@@ -19,6 +19,7 @@ class SteriaApp extends StatelessWidget {
         textTheme: TextTheme(headline6: TextStyle(color: Colors.red)),
         visualDensity: VisualDensity.adaptivePlatformDensity,
       ),
+      home: HomePage(),
       initialRoute: '/home-page',
       routes: {
         '/home-page': (context) => HomePage(),
