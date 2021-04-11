@@ -4,7 +4,7 @@ import 'package:steriaf/ui/pages/home_page.dart';
 
 void main() {
   runApp(
-      SteriaApp()
+      SteriaApp(),
   );
 }
 

@@ -9,10 +9,6 @@ class HomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: Text('Demo'),
-      ),
       body: ListView(
         padding: EdgeInsets.only(bottom: 88),
         children: [
@@ -26,10 +22,10 @@ class HomePage extends StatelessWidget {
           ),
         ]
       ),
-      floatingActionButtonLocation: FloatingActionButtonLocation.miniCenterFloat,
+      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       bottomNavigationBar: SteriaBottomAppBar(
         fabLocation: FloatingActionButtonLocation.miniCenterFloat,
-        // shape: CircularNotchedRectangle(),
+        shape: CircularNotchedRectangle(),
       ),
     );
   }
