@@ -1,20 +1,43 @@
 
-class HouseData{
-  const HouseData{
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
 
+class HouseData {
+  const HouseData({
+      @required this.name,
+      @required this.assetPath,
+      @required this.distance,
+      @required this.address})
+      : assert(name != null),
+        assert(assetPath != null),
+        assert(distance != null),
+        assert(address != null);
+
+  final String name;
+  final String assetPath;
+  final String distance;
+  final String address;
 }
-}
+
+List<HouseData> getHouse(BuildContext context) => [
+  HouseData(
+    name: 'ГУМ',
+    assetPath: 'lib/data/house_photo_empty.png',
+    distance: '300 метров',
+    address: 'Красная площадь, дом 3'
+  )
+];
 
 class HouseCard extends StatelessWidget {
 
   const HouseCard(
-      {Key key, @required this.destination, this.shape})
+      {Key key, @required this.houseData, this.shape})
       : assert(destination != null),
         super(key: key);
 
   // This height will allow for all the Card's content to fit comfortably within the card.
   static const height = 298.0;
-  final TravelDestination destination;
+  final HouseData houseData;
   final ShapeBorder shape;
 
   @override
@@ -27,7 +50,7 @@ class HouseCard extends StatelessWidget {
         child: Column(
           children: [
             SectionTitle(
-                title: GalleryLocalizations.of(context).cardsDemoTappable),
+                title: 'Test'),
             SizedBox(
               height: height,
               child: Card(
@@ -43,7 +66,7 @@ class HouseCard extends StatelessWidget {
                   Theme.of(context).colorScheme.onSurface.withOpacity(0.12),
                   // Generally, material cards do not have a highlight overlay.
                   highlightColor: Colors.transparent,
-                  child: TravelDestinationContent(destination: destination),
+                  child: HouseCardItem(houseData: houseData),
                 ),
               ),
             ),
@@ -53,8 +76,79 @@ class HouseCard extends StatelessWidget {
     );
   }
 
+}
+
+class HouseCardItem extends StatelessWidget {
+
+  const HouseCardItem({
+    Key key, @required this.houseData,
+  }) : assert(houseData != null),
+       super(key: key);
+
+  final HouseData houseData;
+
   @override
   Widget build(BuildContext context) {
-    return Container();
+    final theme = Theme.of(context);
+    final titleStyle = theme.textTheme.headline5.copyWith(color: Colors.white);
+    final descriptionStyle = theme.textTheme.subtitle1;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 184,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: Ink.image(
+                  image: AssetImage(
+                    houseData.assetPath
+                  ),
+                  fit: BoxFit.cover,
+                  child: Container(),
+                )
+              ),
+              Positioned(
+                bottom: 16,
+                left: 16,
+                right: 16,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    houseData.name,
+                    style: titleStyle,
+                  )
+                )
+              )
+            ]
+          )
+        ),
+
+      ]
+    );
+  }
+}
+
+
+
+class SectionTitle extends StatelessWidget {
+  const SectionTitle({
+    Key key,
+    this.title,
+  }) : super(key: key);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(title, style: TextStyle(color: Colors.black)),
+      ),
+    );
   }
 }
