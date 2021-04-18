@@ -32,7 +32,7 @@ class HouseCard extends StatelessWidget {
 
   const HouseCard(
       {Key key, @required this.houseData, this.shape})
-      : assert(destination != null),
+      : assert(houseData != null),
         super(key: key);
 
   // This height will allow for all the Card's content to fit comfortably within the card.
@@ -49,8 +49,7 @@ class HouseCard extends StatelessWidget {
         padding: const EdgeInsets.all(8),
         child: Column(
           children: [
-            SectionTitle(
-                title: 'Test'),
+            SectionTitle(title: 'Test'),
             SizedBox(
               height: height,
               child: Card(
@@ -90,7 +89,10 @@ class HouseCardItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final titleStyle = theme.textTheme.headline5.copyWith(color: Colors.white);
+    final titleStyle = theme.textTheme.headline5.copyWith(
+      color: Colors.white,
+      // backgroundColor: Colors.black38,
+    );
     final descriptionStyle = theme.textTheme.subtitle1;
 
     return Column(
@@ -110,24 +112,71 @@ class HouseCardItem extends StatelessWidget {
                 )
               ),
               Positioned(
-                bottom: 16,
-                left: 16,
-                right: 16,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    houseData.name,
-                    style: titleStyle,
-                  )
+                bottom: 0,
+                left: 0,
+                right: 0,
+                child: Container(
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: Colors.black38,
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.center,
+                    child: Text(
+                      houseData.name,
+                      style: titleStyle,
+                    )
+                  ),
                 )
               )
             ]
-          )
-        ),
-
-      ]
-    );
+          )),
+      Row(
+        children: [
+          SizedBox(
+            height: 70,
+          ),
+          Icon(
+            Icons.location_pin,
+            size: 50,
+          ),
+          Positioned(
+            bottom: 10,
+            left: 10,
+            right: 10,
+            child: Column(
+              children: [
+                FittedBox(
+                  fit: BoxFit.contain,
+                  alignment: Alignment.center,
+                  child: Text(
+                    houseData.distance,
+                    style: theme.textTheme.headline5.copyWith(
+                      color: Colors.black,
+                      fontSize: 20,
+                      // backgroundColor: Colors.black38,
+                    ),
+                  ),
+                ),
+                FittedBox(
+                  fit: BoxFit.contain,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    houseData.address,
+                    style: theme.textTheme.headline5.copyWith(
+                      color: Colors.black,
+                      fontSize: 30,
+                      // backgroundColor: Colors.black38,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      )
+    ]);
   }
 }
 
