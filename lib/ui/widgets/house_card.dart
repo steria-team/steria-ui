@@ -35,7 +35,6 @@ class HouseCard extends StatelessWidget {
       : assert(houseData != null),
         super(key: key);
 
-  // This height will allow for all the Card's content to fit comfortably within the card.
   static const height = 298.0;
   final HouseData houseData;
   final ShapeBorder shape;
@@ -49,7 +48,6 @@ class HouseCard extends StatelessWidget {
         padding: const EdgeInsets.all(8),
         child: Column(
           children: [
-            SectionTitle(title: 'Test'),
             SizedBox(
               height: height,
               child: Card(
@@ -132,50 +130,28 @@ class HouseCardItem extends StatelessWidget {
               )
             ]
           )),
-      Row(
-        children: [
-          SizedBox(
-            height: 70,
+      ListTile(
+        leading: Icon(
+          Icons.location_pin,
+          size: 60,
+        ),
+        title: Text(
+          houseData.distance,
+          style: theme.textTheme.headline5.copyWith(
+            color: Colors.black,
+            fontSize: 20,
+            // backgroundColor: Colors.black38,
           ),
-          Icon(
-            Icons.location_pin,
-            size: 50,
+        ),
+        subtitle: Text(
+          houseData.address,
+          style: theme.textTheme.headline5.copyWith(
+            color: Colors.black,
+            fontSize: 20,
+            // backgroundColor: Colors.black38,
           ),
-          Positioned(
-            bottom: 10,
-            left: 10,
-            right: 10,
-            child: Column(
-              children: [
-                FittedBox(
-                  fit: BoxFit.contain,
-                  alignment: Alignment.center,
-                  child: Text(
-                    houseData.distance,
-                    style: theme.textTheme.headline5.copyWith(
-                      color: Colors.black,
-                      fontSize: 20,
-                      // backgroundColor: Colors.black38,
-                    ),
-                  ),
-                ),
-                FittedBox(
-                  fit: BoxFit.contain,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    houseData.address,
-                    style: theme.textTheme.headline5.copyWith(
-                      color: Colors.black,
-                      fontSize: 30,
-                      // backgroundColor: Colors.black38,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      )
+        ),
+      ),
     ]);
   }
 }
