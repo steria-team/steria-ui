@@ -2,6 +2,7 @@
 class Pages{
   String get home => '/home';
   String get settings => '/settings';
+  String get favorites => '/favorites';
   String get error => '/fail';
 }
 
@@ -14,7 +15,7 @@ String pageNameByIndex(int index){
   if (index == 0){
     page = pages.home;
   }else if(index == 1){
-    print('Not valid index $index');
+    page = pages.favorites;
   }else if(index == 2){
     page = pages.settings;
   }

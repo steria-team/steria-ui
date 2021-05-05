@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/ui/pages/home_page.dart';
 import 'package:steriaf/ui/pages/settings_page.dart';
+import 'package:steriaf/ui/pages/not_found_page.dart';
 import 'package:steriaf/ui/pages/pages.dart';
 
 import 'package:url_strategy/url_strategy.dart';
@@ -35,8 +36,8 @@ class SteriaApp extends StatelessWidget {
       initialRoute: pages.home,
       routes: {
         pages.home: (context) => HomePage(),
-        pages.settings: (context) => SettingsPage()
-        // '/houseInfo': (context) => MainPage(),
+        pages.settings: (context) => NotFoundPage(),
+        pages.favorites: (context) => NotFoundPage()
       },
     );
   }
