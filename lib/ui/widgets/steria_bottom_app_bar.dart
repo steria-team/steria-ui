@@ -1,4 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+
+import 'package:bloc/bloc.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import 'package:steriaf/bloc/navigator/navigator.dart';
+import 'package:steriaf/ui/pages/pages.dart';
 
 class SteriaBottomAppBar extends StatefulWidget {
 
@@ -22,58 +29,39 @@ class _SteriaBottomAppBarState extends State<SteriaBottomAppBar> {
     FloatingActionButtonLocation.centerFloat,
   ];
 
-  int _selectedIndex = 0;
-
   BottomNavigationBarItem getItem({IconData iconData, String label}){
     return BottomNavigationBarItem(
         icon: Icon(iconData),
         label: label
     );
   }
-  void _onItemTapped(int index){
-    setState(() {
-      _selectedIndex = index;
-    });
-  }
   @override
   Widget build(BuildContext context) {
     return Container(
       child: SizedBox(
         height: 100,
-        child: BottomNavigationBar(
-          onTap: _onItemTapped,
-          iconSize: 45,
-          selectedItemColor: Colors.white,
-          backgroundColor: Colors.grey,
-          // shape: this.shape,
-          currentIndex: _selectedIndex,
-          items: [
-            getItem(iconData: Icons.search, label: 'Поиск'),
-            getItem(iconData: Icons.favorite_border, label: 'Избранное'),
-            getItem(iconData: Icons.settings, label: 'Настройки'),
-          ],
+        child: BlocBuilder<NavigatorBloc, int>(
+        builder: (context, state) {
+          return BottomNavigationBar(
+            onTap: (int index) {
+              var navigatorBloc = BlocProvider.of<NavigatorBloc>(context);
+              navigatorBloc.add(NavigatorChangePageByIndex(index));
+              Navigator.pushNamed(context, pageNameByIndex(index));
+            },
+            iconSize: 45,
+            selectedItemColor: Colors.white,
+            backgroundColor: Colors.grey,
+            currentIndex: state,
+            items: [
+              getItem(iconData: Icons.search, label: 'Поиск'),
+              getItem(iconData: Icons.favorite_border, label: 'Избранное'),
+              getItem(iconData: Icons.settings, label: 'Настройки'),
+            ],
+          );
+        }
         ),
       ),
     );
   }
 }
 
-//
-// class SteriaBottomAppBar extends StatefulWidget {
-//
-//
-//
-//
-//
-//
-//   @override
-//   Widget build(BuildContext context) {
-//     return
-//   }
-//
-//   @override
-//   State<StatefulWidget> createState() {
-//     // TODO: implement createState
-//     throw UnimplementedError();
-//   }
-// }
