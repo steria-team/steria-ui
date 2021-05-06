@@ -9,14 +9,14 @@ class NotFoundPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       body: Container(
-        child: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text('Sorry :(', style: style.main_text_style.copyWith(fontSize: 40)),
-              Text('Раздел в разработке', style: style.main_text_style),
-            ],
-          ),
+        alignment: Alignment.center,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Sorry :(', style: style.main_text_style.copyWith(fontSize: 40)),
+            Text('Раздел в разработке', style: style.main_text_style),
+          ],
         ),
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
