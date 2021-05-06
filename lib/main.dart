@@ -40,7 +40,7 @@ class SteriaApp extends StatelessWidget {
       initialRoute: pages.home,
       routes: {
         pages.home: (context) => HomePage(),
-        pages.settings: (context) => NotFoundPage(),
+        pages.settings: (context) => SettingsPage(),
         pages.favorites: (context) => NotFoundPage()
       },
     );

@@ -23,6 +23,12 @@ class ThemeBlack extends Theme{
     primaryColor: Colors.grey,
     textTheme: TextTheme(headline6: TextStyle(color: Colors.red)),
     visualDensity: VisualDensity.adaptivePlatformDensity,
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+          primary: Colors.purple,
+        backgroundColor: Colors.blue,
+      ),
+    ),
   );
 
 }
