@@ -19,3 +19,16 @@ class SettingsPage extends StatelessWidget {
     );
   }
 }
+
+//
+// class SettingsButton extends StatelessWidget {
+//
+//
+//   final String _text;
+//
+//   @override
+//   Widget build(BuildContext context) {
+//     return Container();
+//   }
+// }
+
