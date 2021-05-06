@@ -5,6 +5,7 @@ abstract class Theme{
   TextStyle textStyle;
   Color mainColor;
   Color secondColor;
+  ThemeData themeData;
 
 }
 
@@ -18,6 +19,11 @@ class ThemeBlack extends Theme{
   final TextStyle textStyle = TextStyle();
   final Color mainColor = Colors.white70;
   final Color secondColor = Colors.grey;
+  final ThemeData themeData = ThemeData(
+    primaryColor: Colors.grey,
+    textTheme: TextTheme(headline6: TextStyle(color: Colors.red)),
+    visualDensity: VisualDensity.adaptivePlatformDensity,
+  );
 
 }
 

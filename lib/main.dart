@@ -10,14 +10,22 @@ import 'package:steriaf/ui/pages/pages.dart';
 
 import 'package:url_strategy/url_strategy.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
+import 'package:steriaf/bloc/theme/theme.dart';
 
 void main() {
   setPathUrlStrategy();
   runApp(
-      BlocProvider(
-          create: (context) => NavigatorBloc(),
-          child: SteriaApp()
-      ),
+    MultiBlocProvider(
+        providers: [
+          BlocProvider(
+            create: (context) => NavigatorBloc(),
+          ),
+          BlocProvider(
+            create: (context) => ThemeBloc(),
+          )
+        ],
+        child: SteriaApp()
+    ),
   );
 }
 
@@ -27,11 +35,7 @@ class SteriaApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: "Steria",
-      theme: ThemeData(
-        primarySwatch: Colors.grey,
-        textTheme: TextTheme(headline6: TextStyle(color: Colors.red)),
-        visualDensity: VisualDensity.adaptivePlatformDensity,
-      ),
+      theme: BlocProvider.of<ThemeBloc>(context).state.theme.themeData,
       home: HomePage(),
       initialRoute: pages.home,
       routes: {
