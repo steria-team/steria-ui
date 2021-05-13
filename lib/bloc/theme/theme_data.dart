@@ -20,7 +20,8 @@ class ThemeBlack extends Theme{
   final Color mainColor = Colors.white70;
   final Color secondColor = Colors.grey;
   final ThemeData themeData = ThemeData(
-    primaryColor: Colors.grey,
+    primaryColor: Colors.lightBlue,
+    backgroundColor: Colors.grey,
     textTheme: TextTheme(headline6: TextStyle(color: Colors.red)),
     visualDensity: VisualDensity.adaptivePlatformDensity,
     outlinedButtonTheme: OutlinedButtonThemeData(

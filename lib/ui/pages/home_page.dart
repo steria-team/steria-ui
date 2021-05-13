@@ -10,13 +10,15 @@ class HomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: Theme.of(context).backgroundColor,
       body: ListView(
         padding: EdgeInsets.only(bottom: 88),
         children: [
           Container(
             padding: const EdgeInsets.all(10),
             child: Column(children: [
-              Text('Воспользуйся строкой поиска', style: style.main_text_style),
+              Text('Воспользуйся строкой поиска', style: style.main_text_style.copyWith(fontSize: 18)),
+              SizedBox(height: 10),
               SearchBoxWidget(desc: 'Название улицы и номер дома'),
               SizedBox(height: 30),
               HouseCard(
@@ -26,9 +28,17 @@ class HomePage extends StatelessWidget {
                   assetPath: 'lib/data/house_photo_empty.png',
                   address: 'Москва, Красная площадь'
                 )
+              ),
+              HouseCard(
+                  houseData: HouseData(
+                      name: 'Test2',
+                      distance: '100500',
+                      assetPath: 'lib/data/house_photo_empty.png',
+                      address: 'Москва, Красная площадь'
+                  )
               )
             ]),
-            color: Colors.grey,
+            // color: Colors.grey,
           ),
         ]
       ),

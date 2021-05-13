@@ -34,7 +34,7 @@ class SearchBoxWidget extends StatelessWidget {
                   // onSubmitted: (String text) {
                   //   searchBehavior(context);
                   // },
-                  style: TextStyle(fontSize: 14, color: Colors.black),
+                  style: TextStyle(fontSize: 20, color: Colors.black),
                   decoration: InputDecoration(
                     border: InputBorder.none,
                     hintStyle: TextStyle(
