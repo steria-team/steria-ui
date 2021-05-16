@@ -4,6 +4,7 @@ class Pages{
   String get settings => '/settings';
   String get favorites => '/favorites';
   String get error => '/fail';
+  String get house => '/house';
 }
 
 var pages = Pages();

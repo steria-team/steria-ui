@@ -4,6 +4,8 @@ import 'package:steriaf/ui/widgets/search_box.dart';
 import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
 import 'package:steriaf/ui/widgets/house_card.dart';
 
+import 'package:steriaf/bloc/house/house.dart';
+
 import 'package:steriaf/ui/style.dart' as style;
 
 class HomePage extends StatelessWidget {
