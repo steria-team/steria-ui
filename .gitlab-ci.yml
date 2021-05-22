@@ -1,3 +1,4 @@
+
 image: cirrusci/flutter:stable
 
 before_script:
@@ -16,6 +17,5 @@ pages:
   artifacts:
     paths:
     - public
-
-  only:
-  - master
+  when:
+    - manual
