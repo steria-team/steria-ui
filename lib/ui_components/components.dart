@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:steriaf/house.dart';
 import 'package:steriaf/steria_provider.dart';
@@ -10,8 +10,9 @@ class SearchFieldWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    TextEditingController _controller =
-        context.watch<HouseProvider>().searchController;
+    TextEditingController _controller = context
+        .watch<HouseProvider>()
+        .searchController;
 
     return Container(
       height: 60,
@@ -24,9 +25,7 @@ class SearchFieldWidget extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
               Icon(Icons.search),
-              SizedBox(
-                width: 10.0,
-              ),
+              SizedBox(width: 10.0),
               Expanded(
                 child: TextField(
                   controller: _controller,
@@ -37,9 +36,10 @@ class SearchFieldWidget extends StatelessWidget {
                   decoration: InputDecoration(
                     border: InputBorder.none,
                     hintStyle: TextStyle(
-                        fontSize: 14,
-                        color: Colors.grey,
-                        fontWeight: FontWeight.bold),
+                      fontSize: 14,
+                      color: Colors.grey,
+                      fontWeight: FontWeight.bold,
+                    ),
                     hintText: "Название улицы и номер дома",
                     focusColor: Colors.blue,
                   ),
@@ -63,34 +63,41 @@ class ButtonWidget extends StatelessWidget {
     return Container(
       height: 60,
       child: Material(
-          elevation: 1.00,
-          borderRadius: BorderRadius.all(Radius.circular(15)),
-          color: Color.fromRGBO(149, 16, 172, 100),
-          child: InkWell(
-              onTap: () => {searchBehavior(context)},
-              splashColor: Color.fromRGBO(160, 16, 172, 100),
-              child: Ink(
-                  height: 50.0,
-                  width: 150.0,
-                  child: Center(
-                      child: Text(
-                    'Найти',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.normal,
-                        fontSize: 18.0),
-                  ))))),
+        elevation: 1.00,
+        borderRadius: BorderRadius.all(Radius.circular(15)),
+        color: Color.fromRGBO(149, 16, 172, 100),
+        child: InkWell(
+          onTap: () => {searchBehavior(context)},
+          splashColor: Color.fromRGBO(160, 16, 172, 100),
+          child: Ink(
+            height: 50.0,
+            width: 150.0,
+            child: Center(
+              child: Text(
+                'Найти',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.normal,
+                  fontSize: 18.0,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
 
 class SearchBlockWidget extends StatelessWidget {
+  const SearchBlockWidget({super.key});
+
   void _searchBehavior(BuildContext context) {
     context.read<HouseProvider>().loadData();
-    var currentRoute = ModalRoute.of(context).settings.name;
+    final currentRoute = ModalRoute.of(context)?.settings.name;
 
-    if (currentRoute == null || currentRoute != '/houseInfo') {
+    if (currentRoute != '/houseInfo') {
       Navigator.pushNamed(context, '/houseInfo');
     }
   }
@@ -98,63 +105,75 @@ class SearchBlockWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-        child: Column(children: <Widget>[
-      Padding(
-        padding: EdgeInsets.only(bottom: 20.0),
-        child: SearchFieldWidget(_searchBehavior),
+      child: Column(
+        children: <Widget>[
+          Padding(
+            padding: EdgeInsets.only(bottom: 20.0),
+            child: SearchFieldWidget(_searchBehavior),
+          ),
+          Padding(
+            padding: EdgeInsets.only(
+              top: 5.0,
+              bottom: 30.0,
+              left: 10.0,
+              right: 10.0,
+            ),
+            child: ButtonWidget(_searchBehavior),
+          ),
+        ],
       ),
-      Padding(
-        padding:
-            EdgeInsets.only(top: 5.0, bottom: 30.0, left: 10.0, right: 10.0),
-        child: ButtonWidget(_searchBehavior),
-      ),
-    ]));
+    );
   }
 }
 
 class CardWidget extends StatelessWidget {
   final Widget child;
 
-  CardWidget({@required this.child});
+  const CardWidget({required this.child, super.key});
 
   @override
   Widget build(BuildContext context) {
     return Container(
-        height: 400.0,
-        child: Center(
-          child: Material(
-            elevation: 10.0,
-            borderRadius: BorderRadius.all(Radius.circular(20)),
-            color: Colors.white,
-            child: this.child,
-          ),
-        ));
+      height: 400.0,
+      child: Center(
+        child: Material(
+          elevation: 10.0,
+          borderRadius: BorderRadius.all(Radius.circular(20)),
+          color: Colors.white,
+          child: this.child,
+        ),
+      ),
+    );
   }
 }
 
 class HouseCardInfoWidget extends StatelessWidget {
+  const HouseCardInfoWidget({super.key});
+
   Widget _wrapTextRow(String text) {
     return Text(
       text,
       textAlign: TextAlign.left,
       style: TextStyle(
-          color: Colors.grey, fontWeight: FontWeight.normal, fontSize: 14.0),
+        color: Colors.grey,
+        fontWeight: FontWeight.normal,
+        fontSize: 14.0,
+      ),
     );
   }
 
   Widget _wrapRow(String leftText, String rightText) {
     return Padding(
-        padding: EdgeInsets.only(bottom: 10.0),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: <Widget>[
-            SizedBox(width: 100, child: this._wrapTextRow(leftText)),
-            SizedBox(
-              width: 30,
-            ),
-            SizedBox(width: 100, child: this._wrapTextRow(rightText)),
-          ],
-        ));
+      padding: EdgeInsets.only(bottom: 10.0),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: <Widget>[
+          SizedBox(width: 100, child: this._wrapTextRow(leftText)),
+          SizedBox(width: 30),
+          SizedBox(width: 100, child: this._wrapTextRow(rightText)),
+        ],
+      ),
+    );
   }
 
   @override
@@ -166,28 +185,32 @@ class HouseCardInfoWidget extends StatelessWidget {
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: 20.0),
           child: Column(
-              mainAxisAlignment: MainAxisAlignment.start,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: <Widget>[
-                SizedBox(height: 8),
-                Column(children: <Widget>[
+            mainAxisAlignment: MainAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: <Widget>[
+              SizedBox(height: 8),
+              Column(
+                children: <Widget>[
                   SizedBox(height: 8.0),
                   Text(
                     '${_data.title}',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                        color: Colors.black,
-                        fontWeight: FontWeight.normal,
-                        fontSize: 20.0),
-                  )
-                ]),
-                SizedBox(height: 10.00),
-                this._wrapRow('Архитекторы:', '${_data.architect}'),
-                SizedBox(height: 4.00),
-                this._wrapRow('Год постройки:', '${_data.year}'),
-                SizedBox(height: 4.00),
-                this._wrapRow('Стиль:', '${_data.style}'),
-              ]),
+                      color: Colors.black,
+                      fontWeight: FontWeight.normal,
+                      fontSize: 20.0,
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(height: 10.00),
+              this._wrapRow('Архитекторы:', '${_data.architect}'),
+              SizedBox(height: 4.00),
+              this._wrapRow('Год постройки:', '${_data.year}'),
+              SizedBox(height: 4.00),
+              this._wrapRow('Стиль:', '${_data.style}'),
+            ],
+          ),
         ),
       ),
     );
@@ -195,36 +218,40 @@ class HouseCardInfoWidget extends StatelessWidget {
 }
 
 class ErrorCardWidget extends StatelessWidget {
+  const ErrorCardWidget({super.key});
+
   @override
   Widget build(BuildContext context) {
     return CardWidget(
       child: Center(
         child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 50.0),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: <Widget>[
-                Icon(Icons.error, color: Colors.red),
-                SizedBox(
-                  width: 10,
+          padding: EdgeInsets.symmetric(horizontal: 50.0),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: <Widget>[
+              Icon(Icons.error, color: Colors.red),
+              SizedBox(width: 10),
+              Text(
+                'Упс. Попробуйте другой адрес.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.black,
+                  fontWeight: FontWeight.normal,
+                  fontSize: 15.0,
                 ),
-                Text(
-                  'Упс. Попробуйте другой адрес.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      color: Colors.black,
-                      fontWeight: FontWeight.normal,
-                      fontSize: 15.0),
-                ),
-              ],
-            )),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
 class LoadingCardWidget extends StatelessWidget {
+  const LoadingCardWidget({super.key});
+
   @override
   Widget build(BuildContext context) {
     return CardWidget(
@@ -239,9 +266,10 @@ class LoadingCardWidget extends StatelessWidget {
               'Поиск...',
               textAlign: TextAlign.center,
               style: TextStyle(
-                  color: Colors.black,
-                  fontWeight: FontWeight.normal,
-                  fontSize: 12.0),
+                color: Colors.black,
+                fontWeight: FontWeight.normal,
+                fontSize: 12.0,
+              ),
             ),
           ],
         ),
@@ -251,13 +279,15 @@ class LoadingCardWidget extends StatelessWidget {
 }
 
 class VersionInfoWidget extends StatelessWidget {
+  const VersionInfoWidget({super.key});
+
   @override
   Widget build(BuildContext context) {
     return Container(
-        alignment: Alignment.bottomCenter,
-        padding: EdgeInsets.symmetric(horizontal: 50.0),
-        child: Center(
-            child: Column(
+      alignment: Alignment.bottomCenter,
+      padding: EdgeInsets.symmetric(horizontal: 50.0),
+      child: Center(
+        child: Column(
           children: <Widget>[
             SizedBox(height: 10),
             InkWell(
@@ -265,12 +295,15 @@ class VersionInfoWidget extends StatelessWidget {
                 'v0.1.1',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                    color: Colors.black,
-                    fontWeight: FontWeight.normal,
-                    fontSize: 12.0),
+                  color: Colors.black,
+                  fontWeight: FontWeight.normal,
+                  fontSize: 12.0,
+                ),
               ),
             ),
           ],
-        )));
+        ),
+      ),
+    );
   }
 }
