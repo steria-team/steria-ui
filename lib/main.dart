@@ -1,36 +1,33 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:steriaf/pages/main_page.dart';
 import 'package:steriaf/steria_provider.dart';
 
-
 void main() {
   runApp(
-      MultiProvider(
-          providers: [
-            ChangeNotifierProvider(create: (_) => HouseProvider())
-          ],
-          child: SteriaApp()));
+    MultiProvider(
+      providers: [ChangeNotifierProvider(create: (_) => HouseProvider())],
+      child: const SteriaApp(),
+    ),
+  );
 }
 
 class SteriaApp extends StatelessWidget {
-  
+  const SteriaApp({super.key});
+
   @override
   Widget build(BuildContext context) {
-
-    bool _isFail = context.watch<HouseProvider>().isFail;
-
     return MaterialApp(
-      title: "Steria",
+      title: 'Steria',
       theme: ThemeData(
         primarySwatch: Colors.grey,
-        textTheme: TextTheme(title: TextStyle(color: Colors.red)),
+        textTheme: const TextTheme(titleLarge: TextStyle(color: Colors.red)),
         visualDensity: VisualDensity.adaptivePlatformDensity,
       ),
       initialRoute: '/',
       routes: {
-        '/': (context) => StartPage(),
-        '/houseInfo': (context) => MainPage(),
+        '/': (context) => const StartPage(),
+        '/houseInfo': (context) => const MainPage(),
       },
     );
   }
