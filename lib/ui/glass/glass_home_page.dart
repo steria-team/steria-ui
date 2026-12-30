@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/data/featured_houses.dart';
 import 'package:steriaf/bloc/city/city.dart';
+import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/ui/widgets/city_controls.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
 import 'package:steriaf/ui/widgets/samui_feed.dart';
@@ -12,8 +13,8 @@ import 'package:steriaf/ui/widgets/house_image.dart';
 
 import 'frosted_photo.dart';
 import 'glass_house_page.dart';
+import 'glass_house_morph.dart';
 import 'glass_search_bar.dart';
-import 'glass_surface.dart';
 import 'glass_theme.dart';
 import 'glass_widgets.dart';
 
@@ -24,7 +25,11 @@ class GlassHomePage extends StatelessWidget {
   static const _onFirstScreen = 3;
 
   static Widget _card(int i, HouseData house) => RepaintBoundary(
-    child: _HouseCard(house: house, photo: house.photo!, heroTag: 'house-$i'),
+    child: _HouseCard(
+      house: house,
+      photo: house.photo!,
+      heroTag: houseMorphIdentity(house),
+    ),
   );
 
   @override
@@ -32,7 +37,9 @@ class GlassHomePage extends StatelessWidget {
     return BlocListener<HouseBloc, HouseState>(
       listener: (context, state) {
         final house = state.houseData;
-        if (state is SetHouseState && house != null) {
+        if (context.read<NavigatorBloc>().state == SteriaDestination.search &&
+            state is SetHouseState &&
+            house != null) {
           if (house.cityId != 'spb') {
             openCitySearchResult(context, house, (value) async {
               final cities = context.read<CityCubit>();
@@ -57,13 +64,7 @@ class GlassHomePage extends StatelessWidget {
     title: 'Поиск',
     bottomSpace: GlassSearchBar.height + GlassSearchBar.gap,
     children: [
-      CityControls(
-        onOpen: (house) async {
-          final cities = context.read<CityCubit>();
-          await GlassHousePage.open(context, house);
-          if (house.cityId == 'samui') cities.notifyFeedChanged();
-        },
-      ),
+      const CityControls(),
       if (context.watch<CityCubit>().state.id != 'spb')
         const Text('Выберите объект на карте или воспользуйтесь поиском.')
       else
@@ -86,7 +87,8 @@ class GlassHomePage extends StatelessWidget {
           card: (context, house) => _HouseCard(
             house: house,
             photo: house.photo,
-            heroTag: 'samui-${house.featureId}',
+            heroTag: houseMorphIdentity(house),
+            key: ValueKey(house.featureId),
           ),
         ),
       if (context.watch<CityCubit>().state.id == 'spb')
@@ -101,6 +103,7 @@ class GlassHomePage extends StatelessWidget {
 
 class _HouseCard extends StatelessWidget {
   const _HouseCard({
+    super.key,
     required this.house,
     required this.photo,
     required this.heroTag,
@@ -108,7 +111,7 @@ class _HouseCard extends StatelessWidget {
 
   final HouseData house;
   final HousePhoto? photo;
-  final String heroTag;
+  final String? heroTag;
 
   static const _height = 280.0;
   static const _inset = 10.0;
@@ -117,6 +120,11 @@ class _HouseCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = GlassColors.of(context);
+    final morphIdentity = heroTag;
+    final image = ClipRRect(
+      borderRadius: BorderRadius.circular(32),
+      child: HouseImage(photo: photo),
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: 18),
       child: Pressable(
@@ -134,19 +142,20 @@ class _HouseCard extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              Hero(
-                tag: heroTag,
-                transitionOnUserGestures: true,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(32),
-                  child: HouseImage(photo: photo),
-                ),
-              ),
+              if (photo != null && morphIdentity != null)
+                GlassHousePhotoHero(
+                  identity: morphIdentity,
+                  photo: photo!,
+                  radius: BorderRadius.circular(32),
+                )
+              else
+                image,
               Positioned(
                 left: _inset,
                 right: _inset,
                 bottom: _inset,
-                child: GlassSurface(
+                child: GlassHouseMorphPanel(
+                  identity: morphIdentity,
                   radius: 24,
                   shadow: false,
                   minTint: _minTint,
@@ -169,8 +178,10 @@ class _HouseCard extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              house.name,
+                            GlassHouseMorphText(
+                              identity: morphIdentity,
+                              part: 'title',
+                              text: house.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -180,21 +191,27 @@ class _HouseCard extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 2),
-                            Text(
-                              house.address,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: colors.label,
-                                fontSize: 15,
+                            GlassHouseMorphReveal(
+                              identity: morphIdentity,
+                              source: true,
+                              child: Text(
+                                house.address,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: colors.label,
+                                  fontSize: 15,
+                                ),
                               ),
                             ),
                           ],
                         ),
                       ),
                       const SizedBox(width: 10),
-                      Text(
-                        house.year ?? '',
+                      GlassHouseMorphText(
+                        identity: morphIdentity,
+                        part: 'year',
+                        text: house.year ?? '',
                         style: TextStyle(
                           color: colors.label,
                           fontSize: 15,

@@ -354,31 +354,12 @@ class _ProblemsSheetState extends State<_ProblemsSheet> {
                   for (final problem in page.problems) ...[
                     const Divider(),
                     Text(
-                      switch (problem.category) {
-                        'provider_empty_answer' =>
-                          'Модель вернула пустой ответ',
-                        'provider_truncated_answer' => 'Ответ модели обрезан',
-                        'provider_unexpected_finish' =>
-                          'Модель завершила ответ неожиданно',
-                        'invalid_schema' =>
-                          'Ответ не соответствует ожидаемой структуре',
-                        'invalid_prompt' =>
-                          'Не удалось подготовить корректный промпт',
-                        _ => problem.category,
-                      },
+                      problem.category,
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    if (const {
-                      'provider_empty_answer',
-                      'provider_truncated_answer',
-                      'provider_unexpected_finish',
-                      'invalid_schema',
-                      'invalid_prompt',
-                    }.contains(problem.category))
-                      Text(problem.category),
                     Text(
                       '${problem.algorithm == "classic"
                           ? "Старый"
@@ -386,6 +367,12 @@ class _ProblemsSheetState extends State<_ProblemsSheet> {
                           ? "Новый (beta)"
                           : "Другой"} · ${problem.stage}',
                     ),
+                    if (problem.operation case final operation?)
+                      Text('Операция: $operation'),
+                    if (problem.httpStatus case final status?)
+                      Text('HTTP $status'),
+                    if (problem.providerCode case final code?)
+                      Text('Код сервиса: $code'),
                     Text('${problem.status} · Повторов: ${problem.count}'),
                     Text('Здание: ${problem.houseId}'),
                     Text('Последний: ${_date(problem.lastAt)}'),

@@ -16,12 +16,15 @@ class IllustrationProblem {
       stage = _stages[json['stage']] ?? 'Другой этап',
       category = _categories[json['category']] ?? 'Другая причина',
       status = _statuses[json['status']] ?? 'Неизвестно',
+      httpStatus = _safeStatus(json['http_status']),
+      providerCode = _safeCode(json['provider_code']),
+      operation = _operations[json['operation']],
       count = json['count'] as int,
       firstAt = DateTime.parse(json['first_at'] as String),
       lastAt = DateTime.parse(json['last_at'] as String);
 
   static String _houseId(dynamic value) =>
-      value is String && RegExp(r'^[0-9a-f]{16}$').hasMatch(value)
+      value is String && RegExp(r'^(samui-)?[0-9a-f]{16}$').hasMatch(value)
       ? value
       : '—';
 
@@ -53,6 +56,13 @@ class IllustrationProblem {
     'image_decode': 'Ошибка обработки изображения',
     'retry_limit': 'Исчерпаны попытки',
     'house_unavailable': 'Здание недоступно',
+    'provider_empty_answer': 'Модель вернула пустой ответ',
+    'provider_truncated_answer': 'Ответ модели обрезан',
+    'provider_unexpected_finish': 'Модель завершила ответ неожиданно',
+    'invalid_schema': 'Ответ не соответствует ожидаемой структуре',
+    'invalid_prompt': 'Не удалось подготовить корректный промпт',
+    'invalid_image_input': 'Ошибка входных фотографий',
+    'interrupted_unknown': 'Прервано при перезапуске, исход неизвестен',
   };
   static const _statuses = {
     'failed': 'Не получилось',
@@ -60,7 +70,69 @@ class IllustrationProblem {
     'unknown': 'Недостаточно сведений',
   };
 
+  static int? _safeStatus(dynamic value) =>
+      value is int && value >= 100 && value <= 599 ? value : null;
+
+  static const _operations = {
+    'paint': 'Генерация изображения',
+    'chat': 'Подготовка / проверка описания',
+    'research': 'Поиск сведений',
+    'photo_search': 'Поиск фото',
+    'unknown': 'Неизвестная операция',
+  };
+
+  // Mirror the backend's fixed safe vocabulary, including synthetic
+  // structured response issue codes. Never trust a free-form provider string.
+  static const _providerCodes = {
+    'cancelled',
+    'unknown',
+    'invalid_argument',
+    'deadline_exceeded',
+    'not_found',
+    'already_exists',
+    'permission_denied',
+    'resource_exhausted',
+    'failed_precondition',
+    'aborted',
+    'out_of_range',
+    'unimplemented',
+    'internal',
+    'unavailable',
+    'data_loss',
+    'unauthenticated',
+    'content_filter',
+    'image_content_policy_violation',
+    'content_policy_violation',
+    'rate_limit_exceeded',
+    'invalid_request_error',
+    'invalid_prompt',
+    'invalid_image',
+    'invalid_image_format',
+    'invalid_base64_image',
+    'invalid_image_url',
+    'image_too_large',
+    'image_too_small',
+    'image_parse_error',
+    'image_file_too_large',
+    'unsupported_image_media_type',
+    'empty_image_file',
+    'failed_to_download_image',
+    'image_file_not_found',
+    'insufficient_quota',
+    'server_error',
+    'empty_answer',
+    'length',
+    'unexpected_finish',
+    'response_too_large',
+    'invalid_json',
+    'response_read_error',
+  };
+  static String? _safeCode(dynamic value) =>
+      value is String && _providerCodes.contains(value) ? value : null;
+
   final String houseId, algorithm, stage, category, status;
+  final int? httpStatus;
+  final String? providerCode, operation;
   final int count;
   final DateTime firstAt, lastAt;
 }

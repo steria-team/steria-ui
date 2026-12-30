@@ -16,6 +16,7 @@ import 'package:steriaf/ui/widgets/house_picture_switch.dart';
 import 'package:steriaf/ui/widgets/illustration_story.dart';
 import 'package:steriaf/ui/widgets/picture_viewer.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
+import 'package:steriaf/ui/glass/glass_house_morph.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 
 /// The photo of a building with a switch to a drawing by an AI, or only the
@@ -27,6 +28,7 @@ class HousePicture extends StatefulWidget {
     required this.house,
     required this.height,
     this.heroTag,
+    this.morph = false,
     this.radius = BorderRadius.zero,
     this.topInset = 12,
     this.bottomInset = 12,
@@ -43,6 +45,7 @@ class HousePicture extends StatefulWidget {
 
   /// Set when the photo flies in from a card.
   final String? heroTag;
+  final bool morph;
   final BorderRadius radius;
 
   /// Distances from the edges to the switch and to the label of a drawing.
@@ -197,23 +200,43 @@ class _HousePictureState extends State<HousePicture> {
     );
     return Stack(
       children: [
-        if (widget.heroTag case final tag? when !_showDrawing)
-          Hero(tag: tag, transitionOnUserGestures: true, child: image)
+        if (widget.morph &&
+            widget.heroTag != null &&
+            photo != null &&
+            !_showDrawing)
+          GlassHousePhotoHero(
+            identity: widget.heroTag,
+            photo: photo,
+            radius: widget.radius,
+            height: height,
+          )
+        else if (photo != null &&
+            !_showDrawing &&
+            houseMorphEnabled(context, widget.heroTag))
+          Hero(
+            tag: widget.heroTag!,
+            transitionOnUserGestures: true,
+            child: image,
+          )
         else
           image,
         // Over the photo and not around it, so that the flight from a card
         // stays as it was.
         if (photo != null && !_showDrawing)
           Positioned.fill(
-            child: _OpenPicture(
-              image: houseImage(photo),
-              label: 'Фото: ${widget.house.name}',
-              caption: (_) => Center(
-                child: GestureDetector(
-                  onTap: () => launchUrl(photo.page),
-                  child: Semantics(
-                    link: true,
-                    child: _Label('Фото: ${photo.credit}'),
+            child: GlassHouseMorphReveal(
+              identity: widget.morph ? widget.heroTag : null,
+              revealStart: .82,
+              child: _OpenPicture(
+                image: houseImage(photo),
+                label: 'Фото: ${widget.house.name}',
+                caption: (_) => Center(
+                  child: GestureDetector(
+                    onTap: () => launchUrl(photo.page),
+                    child: Semantics(
+                      link: true,
+                      child: _Label('Фото: ${photo.credit}'),
+                    ),
                   ),
                 ),
               ),
@@ -249,10 +272,14 @@ class _HousePictureState extends State<HousePicture> {
               alignment: Alignment.centerRight,
               child: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: HousePictureSwitch(
-                  choices: choices,
-                  selected: _choice,
-                  onChanged: _choose,
+                child: GlassHouseMorphReveal(
+                  identity: widget.morph ? widget.heroTag : null,
+                  revealStart: .82,
+                  child: HousePictureSwitch(
+                    choices: choices,
+                    selected: _choice,
+                    onChanged: _choose,
+                  ),
                 ),
               ),
             ),
@@ -292,7 +319,9 @@ class _Illustration extends StatefulWidget {
 
 class _IllustrationState extends State<_Illustration> {
   static const _pause = Duration(seconds: 3);
-  static const _attempts = 200;
+  // Backend may continue the job for up to 18 minutes. Allow at
+  // least 20 minutes of polling, and never convert a running job to failure.
+  static const _attempts = 400;
 
   Timer? _timer;
   int _asked = 0;
@@ -303,6 +332,7 @@ class _IllustrationState extends State<_Illustration> {
   String? _problem;
   bool _signIn = false;
   bool _started = false;
+  bool _waiting = false;
 
   @override
   void initState() {
@@ -348,17 +378,26 @@ class _IllustrationState extends State<_Illustration> {
           IllustrationStatus.drawing,
           stage: stage,
         ),
-        null => const IllustrationAnswer(IllustrationStatus.failed),
+        null => IllustrationAnswer(_started ? IllustrationStatus.absent : IllustrationStatus.failed),
       };
     }
     if (!mounted) return;
     setState(() {
       switch (answer.status) {
         case IllustrationStatus.ready:
+          _started = true;
+          _waiting = false;
           _picture = answer.picture;
-        case IllustrationStatus.drawing when _asked < _attempts:
+        case IllustrationStatus.drawing:
+          // Another variant/device may already have started the generation.
+          // Seeing it running makes all later checks read-only.
+          _started = true;
           _stage = answer.stage;
-          _timer = Timer(_pause, _ask);
+          if (_asked < _attempts) {
+            _timer = Timer(_pause, _ask);
+          } else {
+            _waiting = true;
+          }
         case IllustrationStatus.unknown:
           _problem = 'Рисунка пока нет';
         case IllustrationStatus.signIn:
@@ -367,13 +406,25 @@ class _IllustrationState extends State<_Illustration> {
           _problem = 'Ваши рисунки на сегодня закончились';
         case IllustrationStatus.limited:
           _problem = 'Новые рисунки появятся завтра';
-        case IllustrationStatus.drawing ||
-            IllustrationStatus.absent ||
-            IllustrationStatus.failed:
+        case IllustrationStatus.absent when _started:
+          _waiting = true;
+          _stage = null;
+        case IllustrationStatus.absent || IllustrationStatus.failed:
           _problem = 'Рисунок не получился';
       }
     });
     if (_picture != null) widget.onDrawn();
+  }
+
+  void _checkAgain() {
+    if (!_waiting) return;
+    setState(() {
+      _waiting = false;
+      _asked = 0;
+      _started = true; // This is a read-only check, not a new submission.
+      _problem = null;
+    });
+    _ask();
   }
 
   static const _paper = Color(0xFFF3EEE3);
@@ -449,6 +500,40 @@ class _IllustrationState extends State<_Illustration> {
                   bottom: widget.bottomInset,
                 ),
                 child: SignInPrompt(house: widget.house),
+              )
+            : _waiting
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _stage != null
+                            ? 'Рисунок ещё готовится'
+                            : 'Рисунок пока недоступен',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: _checkAgain,
+                        style: TextButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: Colors.black87,
+                        ),
+                        child: const Text('Проверить состояние'),
+                      ),
+                    ],
+                  ),
+                ),
               )
             : problem != null
             ? NoPicture(problem)

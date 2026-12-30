@@ -18,6 +18,9 @@ import 'package:steriaf/ui/widgets/reset_illustrations.dart';
 import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
 
 class SettingsPage extends StatelessWidget {
+  SettingsPage({super.key, this.showBottomBar = true});
+  final bool showBottomBar;
+
   final TextStyle _textStyle = const TextStyle(fontSize: 30);
 
   Widget _themeButtonSelecter() {
@@ -261,10 +264,12 @@ class SettingsPage extends StatelessWidget {
         ),
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
-      bottomNavigationBar: SteriaBottomAppBar(
-        fabLocation: FloatingActionButtonLocation.miniCenterFloat,
-        shape: CircularNotchedRectangle(),
-      ),
+      bottomNavigationBar: showBottomBar
+          ? SteriaBottomAppBar(
+              fabLocation: FloatingActionButtonLocation.miniCenterFloat,
+              shape: CircularNotchedRectangle(),
+            )
+          : null,
     );
   }
 }

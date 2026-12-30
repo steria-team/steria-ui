@@ -97,6 +97,63 @@ const _post = 'POST /v1/illustration/0a1b';
 void main() {
   setUp(sessions.clear);
 
+  testWidgets(
+    'Long-running drawing remains active past ten minutes and retries by GET only',
+    (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final answers = <_Answer>[
+        for (var i = 0; i < 400; i++) 'painting',
+        204,
+        200,
+      ];
+      await _show(tester, answers, (requests) async {
+        // Old 200-poll deadline used to falsely report failure.
+        for (var i = 0; i < 210; i++) {
+          await tester.pump(const Duration(seconds: 3));
+          await tester.pump();
+        }
+        expect(find.text('Рисунок не получился'), findsNothing);
+        expect(find.text('Рисунок ещё готовится'), findsNothing);
+        for (var i = 210; i < 405; i++) {
+          await tester.pump(const Duration(seconds: 3));
+          await tester.pump();
+        }
+        expect(find.text('Рисунок ещё готовится'), findsOneWidget);
+        expect(requests.length, 400);
+        await tester.tap(find.text('Проверить состояние'));
+        await tester.pumpAndSettle();
+        expect(find.text('Рисунок пока недоступен'), findsOneWidget);
+        await tester.tap(find.text('Проверить состояние'));
+        await tester.pumpAndSettle();
+        expect(find.text(_label), findsOneWidget);
+        expect(requests.every((r) => r == _get), isTrue);
+      });
+    },
+  );
+
+  testWidgets('A lost start response is uncertain and checks without submitting again',
+      (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await _show(tester, [204, null, 'painting', 200], (requests) async {
+      await tester.pumpAndSettle();
+      expect(find.text('Рисунок пока недоступен'), findsOneWidget);
+      expect(find.text('Рисунок не получился'), findsNothing);
+      expect(requests, [_get, _post]);
+      await tester.tap(find.text('Проверить состояние'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.text(_label), findsOneWidget);
+      expect(requests, [_get, _post, _get, _get]);
+    });
+  });
+
   testWidgets('A finished drawing is seen whole, a photo keeps its height',
       (tester) async {
     await _show(tester, [200], photo: true, (requests) async {
@@ -180,7 +237,7 @@ void main() {
     ([204, 429], 'Новые рисунки появятся завтра'),
     ([502], 'Рисунок не получился'),
     ([null], 'Рисунок не получился'),
-    ([204, null], 'Рисунок не получился'),
+    ([204, null], 'Рисунок пока недоступен'),
   ]) {
     testWidgets('Says why there is no drawing: $answers', (tester) async {
       await _show(tester, answers, (requests) async {

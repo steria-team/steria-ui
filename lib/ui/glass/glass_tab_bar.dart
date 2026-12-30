@@ -61,7 +61,15 @@ class _GlassTabBarState extends State<GlassTabBar>
   @override
   void didUpdateWidget(GlassTabBar old) {
     super.didUpdateWidget(old);
-    if (old.index != widget.index) _settle(widget.index);
+    if (old.tabs.length != widget.tabs.length) {
+      // The same destination now has a different physical slot. Do not
+      // animate from an out-of-range slot or keep an obsolete drag alive.
+      _dragging = false;
+      _position.stop();
+      _position.value = widget.index.toDouble();
+    } else if (old.index != widget.index) {
+      _settle(widget.index);
+    }
   }
 
   @override
@@ -95,6 +103,7 @@ class _GlassTabBarState extends State<GlassTabBar>
   }
 
   void _endDrag() {
+    if (!_dragging) return;
     setState(() => _dragging = false);
     final index = _position.value.round();
     _settle(index);
@@ -119,8 +128,9 @@ class _GlassTabBarState extends State<GlassTabBar>
                   setState(() => _dragging = true);
                   _dragTo(details.localPosition.dx, tabWidth);
                 },
-                onHorizontalDragUpdate: (details) =>
-                    _dragTo(details.localPosition.dx, tabWidth),
+                onHorizontalDragUpdate: (details) {
+                  if (_dragging) _dragTo(details.localPosition.dx, tabWidth);
+                },
                 onHorizontalDragEnd: (_) => _endDrag(),
                 onHorizontalDragCancel: () {
                   if (_dragging) _endDrag();
@@ -152,7 +162,8 @@ class _GlassTabBarState extends State<GlassTabBar>
     final stretch = math.min(speed * 0.035, 0.3);
     final width = (tabWidth - 2 * _inset) * (1 + stretch);
     final height = (_height - 2 * _inset) * (1 - stretch * 0.4);
-    final center = (_position.value + 0.5) * tabWidth;
+    final center =
+        (_position.value.clamp(0.0, widget.tabs.length - 1.0) + 0.5) * tabWidth;
     // The spring may overshoot; the drop flattens against the wall instead.
     final left = math.max(_inset, center - width / 2);
     final right = math.min(barWidth - _inset, center + width / 2);

@@ -8,6 +8,7 @@ import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
+import 'package:steriaf/ui/glass/glass_house_morph_route.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/glass/glass_widgets.dart';
 
@@ -27,9 +28,14 @@ class FeatureHouseLoader extends StatefulWidget {
     super.key,
     required this.seed,
     required this.builder,
+    this.deferInitialLoad = false,
   });
   final HouseData seed;
   final FeatureHouseBuilder builder;
+
+  /// For a verified photo flight, keep the synchronous feed seed unchanged
+  /// until the entrance is complete. An ordinary/text route loads immediately.
+  final bool deferInitialLoad;
   @override
   State<FeatureHouseLoader> createState() => _FeatureHouseLoaderState();
 }
@@ -41,6 +47,10 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   String? _error;
   int _generation = 0, _polls = 0;
   Timer? _timer;
+  Animation<double>? _opening;
+  Completer<bool>? _settled;
+  bool _initialLoadStarted = false;
+  bool _arrivalBound = false;
   bool get _researching => _detail?.status == 'researching';
   bool get _unidentified =>
       _detail?.reason == 'unidentified_building' ||
@@ -48,11 +58,67 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   @override
   void initState() {
     super.initState();
+    if (!widget.deferInitialLoad) _startInitialLoad();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!widget.deferInitialLoad) return;
+    final route = ModalRoute.of(context);
+    final animation = route?.animation;
+    if (_opening != animation) {
+      _opening?.removeStatusListener(_routeStatus);
+      _opening = animation;
+      animation?.addStatusListener(_routeStatus);
+    }
+    if (!_arrivalBound && route is GlassHouseMorphRoute) {
+      _arrivalBound = true;
+      route.arrival.then((arrived) {
+        if (arrived && mounted) _startInitialLoad();
+      });
+    } else if (!_arrivalBound && route != null) {
+      // The flag is only passed by a morph route, but keep an ordinary route
+      // usable if embedded without one.
+      _arrivalBound = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _startInitialLoad();
+      });
+    }
+  }
+
+  void _routeStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed) {
+      _settled?.complete(true);
+      _settled = null;
+    } else if (status == AnimationStatus.dismissed) {
+      _settled?.complete(false);
+      _settled = null;
+    }
+  }
+
+  void _startInitialLoad() {
+    if (_initialLoadStarted || !mounted) return;
+    _initialLoadStarted = true;
     _load();
+  }
+
+  /// A slow GET may finish while the user is already swiping back. Defer
+  /// committing its new image/facts until the swipe settles; discard on pop.
+  Future<bool> _stableForUpdate() {
+    final status = _opening?.status;
+    if (status == null || status == AnimationStatus.completed) {
+      return Future.value(true);
+    }
+    if (status == AnimationStatus.dismissed) return Future.value(false);
+    return (_settled ??= Completer<bool>()).future;
   }
 
   @override
   void dispose() {
+    _opening?.removeStatusListener(_routeStatus);
+    _settled?.complete(false);
+    _settled = null;
     _generation++;
     _timer?.cancel();
     super.dispose();
@@ -79,7 +145,8 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         widget.seed.featureId!,
         session: session,
       );
-      if (!mounted || generation != _generation) return;
+      if (!await _stableForUpdate() || !mounted || generation != _generation)
+        return;
       final data = detail.displayHouse(widget.seed);
       final completed = _researching || session != null;
       setState(() {
@@ -100,7 +167,8 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           setState(() => _error = 'Поиск ещё идёт. Проверьте состояние позже.');
       }
     } on FeatureRequestFailure catch (failure) {
-      if (!mounted || generation != _generation) return;
+      if (!await _stableForUpdate() || !mounted || generation != _generation)
+        return;
       if (failure.code == 401 && session != null)
         await context.read<AccountCubit>().expired();
       if (!mounted || generation != _generation) return;
@@ -114,7 +182,8 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         };
       });
     } catch (_) {
-      if (!mounted || generation != _generation) return;
+      if (!await _stableForUpdate() || !mounted || generation != _generation)
+        return;
       setState(() {
         _busy = false;
         _error = 'Не удалось получить сведения. Повторите проверку.';

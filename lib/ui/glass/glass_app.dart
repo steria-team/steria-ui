@@ -5,6 +5,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
+import 'package:steriaf/bloc/city/city.dart';
+import 'package:steriaf/ui/widgets/city_map_page.dart';
+
+import 'glass_house_page.dart';
 
 import 'package:steriaf/ui/version/update_banner.dart';
 import 'package:steriaf/ui/widgets/motion_settings.dart';
@@ -55,51 +59,128 @@ class GlassApp extends StatelessWidget {
   }
 }
 
-class _GlassShell extends StatelessWidget {
+class _GlassShell extends StatefulWidget {
   const _GlassShell();
 
-  static const _tabs = [
-    GlassTab(CupertinoIcons.search, CupertinoIcons.search, 'Поиск'),
-    GlassTab(CupertinoIcons.gear, CupertinoIcons.gear_solid, 'Настройки'),
-  ];
-  static const _pages = [GlassHomePage(), GlassSettingsPage()];
+  @override
+  State<_GlassShell> createState() => _GlassShellState();
+}
+
+class _GlassShellState extends State<_GlassShell> {
+  @override
+  void initState() {
+    super.initState();
+    final nav = context.read<NavigatorBloc>();
+    if (!context.read<CityCubit>().showControls &&
+        nav.state == SteriaDestination.map) {
+      nav.add(const NavigatorChangePageByIndex(SteriaDestination.search));
+    }
+  }
+
+  static const _tabs = {
+    SteriaDestination.search: GlassTab(
+      CupertinoIcons.search,
+      CupertinoIcons.search,
+      'Поиск',
+    ),
+    SteriaDestination.map: GlassTab(
+      CupertinoIcons.map,
+      CupertinoIcons.map_fill,
+      'Карта',
+    ),
+    SteriaDestination.settings: GlassTab(
+      CupertinoIcons.gear,
+      CupertinoIcons.gear_solid,
+      'Настройки',
+    ),
+  };
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<NavigatorBloc, int>(
-      builder: (context, index) => GlassBackground(
-        shift: index.toDouble(),
-        child: Scaffold(
-          backgroundColor: Colors.transparent,
-          resizeToAvoidBottomInset: false,
-          body: Stack(
-            children: [
-              for (var i = 0; i < _pages.length; i++)
-                Positioned.fill(
-                  child: _TabPage(offset: i - index, child: _pages[i]),
-                ),
-              Align(
-                alignment: Alignment.bottomCenter,
-                child: SafeArea(
-                  minimum: GlassTabBar.margin,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 380),
-                    child: GlassTabBar(
-                      tabs: _tabs,
-                      index: index,
-                      onChanged: (i) {
-                        FocusManager.instance.primaryFocus?.unfocus();
-                        context.read<NavigatorBloc>().add(
-                          NavigatorChangePageByIndex(i),
-                        );
-                      },
+    final city = context.watch<CityCubit>().state;
+    final showMap = context.read<CityCubit>().showControls;
+    final tabs = SteriaDestination.tabs(showMap);
+    return BlocListener<CityCubit, City>(
+      listener: (context, _) {
+        if (!context.read<CityCubit>().showControls &&
+            context.read<NavigatorBloc>().state == SteriaDestination.map) {
+          context.read<NavigatorBloc>().add(
+            const NavigatorChangePageByIndex(SteriaDestination.search),
+          );
+        }
+      },
+      child: BlocBuilder<NavigatorBloc, int>(
+        builder: (context, destination) {
+          final index = tabs.indexOf(
+            SteriaDestination.visible(destination, showMap),
+          );
+          return GlassBackground(
+            shift: index.toDouble(),
+            child: Scaffold(
+              backgroundColor: Colors.transparent,
+              resizeToAvoidBottomInset: false,
+              body: Stack(
+                children: [
+                  Positioned.fill(
+                    child: Offstage(
+                      offstage: destination == SteriaDestination.map && showMap,
+                      child: _TabPage(
+                        offset: tabs.indexOf(SteriaDestination.search) - index,
+                        child: const GlassHomePage(),
+                      ),
                     ),
                   ),
-                ),
+                  Positioned.fill(
+                    child: _TabPage(
+                      offset: tabs.indexOf(SteriaDestination.settings) - index,
+                      child: const GlassSettingsPage(),
+                    ),
+                  ),
+                  if (showMap && destination == SteriaDestination.map)
+                    Positioned.fill(
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0.0, end: 1.0),
+                        duration: GlassMotion.of(context, 220),
+                        curve: Curves.easeOut,
+                        builder: (_, opacity, child) =>
+                            Opacity(opacity: opacity, child: child),
+                        child: CityMapPage(
+                          key: ValueKey('map-tab-${city.id}'),
+                          city: city,
+                          embedded: true,
+                          onOpen: (house) async {
+                            final cities = context.read<CityCubit>();
+                            await GlassHousePage.open(context, house);
+                            if (house.cityId == 'samui')
+                              cities.notifyFeedChanged();
+                          },
+                        ),
+                      ),
+                    ),
+                  Align(
+                    alignment: Alignment.bottomCenter,
+                    child: SafeArea(
+                      minimum: GlassTabBar.margin,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 380),
+                        child: GlassTabBar(
+                          tabs: [for (final tab in tabs) _tabs[tab]!],
+                          index: index,
+                          onChanged: (i) {
+                            FocusManager.instance.primaryFocus?.unfocus();
+                            context.read<NavigatorBloc>().add(
+                              NavigatorChangePageByIndex(tabs[i]),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }
