@@ -146,20 +146,8 @@ class SettingsPage extends StatelessWidget {
 
   Widget _versionInfo(){
     return VersionsBuilder(
-      builder: (context, lines, update) => Column(
+      builder: (context, lines) => Column(
         children: [
-          if (update != null) ...[
-            Text(
-              [update.title, ?update.status].join(', '),
-              textAlign: TextAlign.center,
-              style: _textStyle.copyWith(fontSize: 15),
-            ),
-            OutlinedButton(
-              onPressed: update.onUpdate,
-              child: Text('Обновить',
-                  style: _textStyle.copyWith(color: Colors.white, fontSize: 20)),
-            ),
-          ],
           for (final line in lines)
             Text(
               [

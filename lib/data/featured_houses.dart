@@ -365,7 +365,7 @@ const featuredHouses = [
     name: 'Лахта-центр',
     address: 'Лахтинский проспект, 2, корпус 3',
     city: 'Санкт-Петербург',
-    architect: 'RMJM',
+    architect: 'RMJM, Горпроект',
     style: 'Современный',
     year: '2012–2018',
     lat: 59.987536,

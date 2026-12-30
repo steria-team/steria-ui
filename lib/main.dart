@@ -9,6 +9,7 @@ import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/pages/pages.dart';
 
 import 'package:steriaf/ui/glass/glass_app.dart';
+import 'package:steriaf/ui/version/update_banner.dart';
 
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
@@ -49,11 +50,13 @@ class SteriaApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final design = context.select((AppearanceCubit cubit) => cubit.state.design);
-    return AnimatedSwitcher(
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 450),
-      child: design == AppDesign.glass ? const GlassApp() : ClassicApp(),
+    return GlobalAppUpdate(
+      child: AnimatedSwitcher(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 450),
+        child: design == AppDesign.glass ? const GlassApp() : ClassicApp(),
+      ),
     );
   }
 }
@@ -65,6 +68,7 @@ class ClassicApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: "Steria",
+      builder: (context, child) => AppUpdateBanner(child: child!),
       theme: BlocProvider.of<ThemeBloc>(context).state.theme.themeData,
       // After a switch of design the same section stays open.
       initialRoute: pageNameByIndex(context.read<NavigatorBloc>().state),
