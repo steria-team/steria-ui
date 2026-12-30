@@ -3,6 +3,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
+import 'package:steriaf/ui/widgets/house_map.dart';
+import 'package:steriaf/ui/widgets/house_surroundings.dart';
 import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
 
 class HousePage extends StatelessWidget {
@@ -57,6 +59,7 @@ class HousePage extends StatelessWidget {
               onTap: () => launchUrl(photo.page),
               child: _row('Фото:', photo.credit),
             ),
+          _Surroundings(house: houseData),
           SizedBox(height: 30),
           OutlinedButton(
             onPressed: () => Navigator.pop(context),
@@ -72,6 +75,71 @@ class HousePage extends StatelessWidget {
         fabLocation: FloatingActionButtonLocation.miniCenterFloat,
         shape: CircularNotchedRectangle(),
       ),
+    );
+  }
+}
+
+/// The map and the list of the nearest buildings.
+class _Surroundings extends StatelessWidget {
+  const _Surroundings({required this.house});
+
+  final HouseData house;
+
+  @override
+  Widget build(BuildContext context) {
+    const heading = TextStyle(fontSize: 18, fontWeight: FontWeight.bold);
+    void open(HouseData house) => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => HousePage(houseData: house)),
+        );
+
+    return HouseSurroundingsLoader(
+      house: house,
+      builder: (context, snapshot, retry) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return SizedBox(
+            height: HouseMap.height,
+            child: Center(child: CircularProgressIndicator()),
+          );
+        }
+        final located = locatedHouse(house, snapshot.data);
+        final nearby = snapshot.data?.nearby ?? const <NearbyHouse>[];
+        final accent = Theme.of(context).colorScheme.primary;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (located != null) ...[
+              SizedBox(height: 10),
+              Text('На карте', style: heading),
+              SizedBox(height: 10),
+              HouseMap(
+                house: located,
+                nearby: nearby,
+                accent: accent,
+                onOpen: open,
+              ),
+            ],
+            if (snapshot.hasError)
+              TextButton(
+                onPressed: retry,
+                child: Text('Не удалось загрузить соседние здания. Повторить'),
+              ),
+            if (nearby.isNotEmpty) ...[
+              SizedBox(height: 24),
+              Text('Рядом', style: heading),
+              for (final (i, item) in nearby.indexed)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: HouseNumber(i + 1, color: accent),
+                  title: Text(nearbyTitle(item),
+                      maxLines: 2, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(nearbySubtitle(item)),
+                  trailing: Icon(Icons.chevron_right),
+                  onTap: () => open(item.house),
+                ),
+            ],
+          ],
+        );
+      },
     );
   }
 }

@@ -1,0 +1,275 @@
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'package:steriaf/app_version.dart';
+import 'package:steriaf/bloc/house/house.dart';
+
+/// A map with [house] in the middle and its numbered neighbours around it.
+///
+/// One finger scrolls the page the map is on, two fingers move and zoom the
+/// map.
+class HouseMap extends StatefulWidget {
+  const HouseMap({
+    super.key,
+    required this.house,
+    required this.nearby,
+    required this.accent,
+    required this.onOpen,
+  });
+
+  /// Must have coordinates.
+  final HouseData house;
+  final List<NearbyHouse> nearby;
+  final Color accent;
+  final ValueChanged<HouseData> onOpen;
+
+  static const height = 260.0;
+
+  @override
+  State<HouseMap> createState() => _HouseMapState();
+}
+
+class _HouseMapState extends State<HouseMap> {
+  static const _minZoom = 10.0;
+  static const _maxZoom = 18.0;
+
+  /// Room for the markers between the outermost neighbour and the edge.
+  static const _margin = 30.0;
+
+  final _map = MapController();
+  double _zoomAtStart = 0;
+
+  @override
+  void dispose() {
+    _map.dispose();
+    super.dispose();
+  }
+
+  static LatLng _point(HouseData house) => LatLng(house.lat!, house.lon!);
+
+  /// The closest zoom at which every neighbour is in sight.
+  double _zoomToFit(Size size) {
+    const crs = Epsg3857();
+    final center = crs.latLngToOffset(_point(widget.house), 0);
+    var zoom = 17.45;
+    for (final item in widget.nearby) {
+      final away = crs.latLngToOffset(_point(item.house), 0) - center;
+      for (final (distance, room) in [
+        (away.dx.abs(), size.width / 2 - _margin),
+        (away.dy.abs(), size.height / 2 - _margin),
+      ]) {
+        if (distance > 0) {
+          zoom = math.min(zoom, math.log(room / distance) / math.ln2);
+        }
+      }
+    }
+    // Just below the half the tiles are drawn at their largest, which keeps
+    // the street names readable.
+    return math.max(_minZoom, (zoom - 0.45).floorToDouble() + 0.45);
+  }
+
+  void _onScale(ScaleUpdateDetails details) {
+    if (details.pointerCount < 2) return;
+    final camera = _map.camera;
+    final zoom = (_zoomAtStart + math.log(details.scale) / math.ln2)
+        .clamp(_minZoom, _maxZoom);
+    final center = camera.focusedZoomCenter(
+      details.localFocalPoint - details.focalPointDelta,
+      zoom,
+    );
+    _map.move(
+      camera.unprojectAtZoom(
+        camera.projectAtZoom(center, zoom) - details.focalPointDelta,
+        zoom,
+      ),
+      zoom,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final tiles = TileLayer(
+      urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      userAgentPackageName: 'io.github.steria-team.steria-ui',
+      maxNativeZoom: 19,
+      // The server has no tiles for dense screens; this takes smaller ones.
+      retinaMode: MediaQuery.devicePixelRatioOf(context) > 1,
+      // Without a connection the markers stay on an empty background.
+      tileProvider: NetworkTileProvider(silenceExceptions: true),
+      panBuffer: 0,
+    );
+    return RepaintBoundary(
+      child: SizedBox(
+        height: HouseMap.height,
+        child: RawGestureDetector(
+          gestures: {
+            _TwoFingerRecognizer:
+                GestureRecognizerFactoryWithHandlers<_TwoFingerRecognizer>(
+              _TwoFingerRecognizer.new,
+              (recognizer) => recognizer
+                ..onStart = ((_) => _zoomAtStart = _map.camera.zoom)
+                ..onUpdate = _onScale,
+            ),
+          },
+          child: LayoutBuilder(
+            builder: (context, constraints) => FlutterMap(
+              mapController: _map,
+              options: MapOptions(
+                initialCenter: _point(widget.house),
+                initialZoom: _zoomToFit(constraints.biggest),
+                backgroundColor:
+                    dark ? const Color(0xFF22252B) : const Color(0xFFE6E4DF),
+                backgroundGridOptions: null,
+                interactionOptions:
+                    const InteractionOptions(flags: InteractiveFlag.none),
+              ),
+              children: [
+                if (dark)
+                  ColorFiltered(colorFilter: _darkMap, child: tiles)
+                else
+                  tiles,
+                MarkerLayer(
+                  markers: [
+                    // The nearest one is on top of the others.
+                    for (final (i, item) in widget.nearby.indexed.toList().reversed)
+                      Marker(
+                        point: _point(item.house),
+                        width: 40,
+                        height: 40,
+                        child: Semantics(
+                          button: true,
+                          label: item.house.name,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => widget.onOpen(item.house),
+                            child: Center(
+                              child: ExcludeSemantics(
+                                child: HouseNumber(i + 1, color: widget.accent),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    Marker(
+                      point: _point(widget.house),
+                      width: 46,
+                      height: 46,
+                      // The tip of the pin points at the building.
+                      alignment: Alignment.topCenter,
+                      child: IgnorePointer(
+                        child: Icon(
+                          Icons.location_on,
+                          size: 46,
+                          color: const Color(0xFFE5372B),
+                          shadows: const [
+                            Shadow(color: Colors.white, blurRadius: 3),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const Align(
+                  alignment: Alignment.bottomRight,
+                  child: _MapCredit(),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Inverts the light tiles and turns the hues back.
+const _darkMap = ColorFilter.matrix([
+  0.51, -1.29, -0.13, 0, 235, //
+  -0.38, -0.40, -0.13, 0, 235, //
+  -0.38, -1.29, 0.76, 0, 235, //
+  0, 0, 0, 1, 0,
+]);
+
+/// Links a neighbour on the map with its line in the list.
+class HouseNumber extends StatelessWidget {
+  const HouseNumber(this.number, {super.key, required this.color});
+
+  final int number;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 26,
+      height: 26,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: 2),
+      ),
+      child: Text(
+        '$number',
+        textScaler: TextScaler.noScaling,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 13,
+          height: 1,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+/// The licence of the map requires this on the map itself.
+class _MapCredit extends StatelessWidget {
+  const _MapCredit();
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      link: true,
+      child: GestureDetector(
+        onTap: () => launchUrl(mapCreditPage),
+        child: Container(
+          color: const Color(0xCCFFFFFF),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: const Text(
+            mapCredit,
+            style: TextStyle(color: Color(0xFF1A4F9C), fontSize: 11),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Takes over from the scrolling page as soon as a second finger lands.
+class _TwoFingerRecognizer extends ScaleGestureRecognizer {
+  int _fingers = 0;
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    if (++_fingers == 2) resolve(GestureDisposition.accepted);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    // One finger never wins: it belongs to the page.
+    if (_fingers >= 2 || event is! PointerMoveEvent) super.handleEvent(event);
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    _fingers = 0;
+    super.didStopTrackingLastPointer(pointer);
+  }
+}

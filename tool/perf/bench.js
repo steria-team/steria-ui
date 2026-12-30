@@ -64,6 +64,17 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       }
     }
   });
+  // The same map and neighbours in every run, without the network.
+  const cors = { 'access-control-allow-origin': '*' };
+  await context.route('https://tile.openstreetmap.org/**', (route) =>
+    route.fulfill({ path: path.join(root, 'icons/Icon-192.png'), headers: cors }));
+  const building = (i) => ({
+    r_name: `Дом ${i}`, r_adress: `Улица, дом ${i}`,
+    lat: 59.934087 + i * 0.0003, lon: 30.306124 + i * 0.0003, distance_m: i * 40,
+  });
+  await context.route('**/v1/house/nearby?*', (route) => route.fulfill({
+    json: { house: building(0), nearby: [1, 2, 3, 4, 5].map(building) }, headers: cors,
+  }));
   const page = await context.newPage();
   page.on('pageerror', (error) => console.error('page error:', error.message));
   const cdp = await context.newCDPSession(page);
@@ -134,6 +145,17 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       await wait(1100);
     }
   });
+  await page.touchscreen.tap(195, 300);
+  await wait(1500);
+  await measure('scroll house', async () => {
+    for (let i = 0; i < 4; i++) { await swipe(-300); await swipe(300); }
+  });
+  await swipe(-300);
+  await wait(500);
+  await shot('house-map');
+  await measure('idle house', () => wait(3000));
+  await page.touchscreen.tap(39, 37);
+  await wait(1100);
   await page.touchscreen.tap(150, 113);
   await wait(1200);
   await shot('search');

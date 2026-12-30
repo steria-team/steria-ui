@@ -15,6 +15,8 @@ const featuredHouses = [
     architect: 'Монферран О.',
     style: 'Классицизм',
     year: '1818–1858',
+    lat: 59.934087,
+    lon: 30.306124,
     photo: HousePhoto(
       asset: 'lib/data/photos/saint_isaac.jpg',
       file: 'Saint_Isaac%27s_Cathedral_in_SPB.jpeg',
@@ -29,6 +31,8 @@ const featuredHouses = [
     architect: 'Маттарнови Г., Чевакинский С. И.',
     style: 'Барокко',
     year: '1718–1734',
+    lat: 59.94153,
+    lon: 30.30425,
     photo: HousePhoto(
       asset: 'lib/data/photos/kunstkamera.jpg',
       file: 'Kunstkamera_SPB.jpg',
@@ -43,6 +47,8 @@ const featuredHouses = [
     architect: 'Васильев Н. В., Гоген А. И. фон, Кричинский С. С.',
     style: 'Модерн',
     year: '1909–1913',
+    lat: 59.955195,
+    lon: 30.323899,
     photo: HousePhoto(
       asset: 'lib/data/photos/mosque.jpg',
       file: 'Mosque_SPB.jpg',
@@ -57,6 +63,8 @@ const featuredHouses = [
     architect: 'Бренна В. Ф.',
     style: 'Классицизм',
     year: '1797–1801',
+    lat: 59.940414,
+    lon: 30.33767,
     photo: HousePhoto(
       asset: 'lib/data/photos/mikhailovsky_castle.jpg',
       file: 'Saint_Michael%27s_Castle_South.jpg',
@@ -71,6 +79,8 @@ const featuredHouses = [
     architect: 'Растрелли Ф.-Б., Стасов В. П.',
     style: 'Барокко',
     year: '1748–1835',
+    lat: 59.948857,
+    lon: 30.395391,
     photo: HousePhoto(
       asset: 'lib/data/photos/smolny_cathedral.jpg',
       file: '%D0%A1%D0%BC%D0%BE%D0%BB%D1%8C%D0%BD%D1%8B%D0%B9_%D1%81%D0%BE%D0%B1%D0%BE%D1%80_2.jpg',
@@ -85,6 +95,8 @@ const featuredHouses = [
     architect: 'Барановский Г. В., Березовский Н. М.',
     style: 'Модерн',
     year: '1909–1915',
+    lat: 59.983494,
+    lon: 30.255978,
     photo: HousePhoto(
       asset: 'lib/data/photos/buddhist_temple.jpg',
       file: 'Buddhist_temple_Gunzechoinei01.jpg',
@@ -99,6 +111,8 @@ const featuredHouses = [
     architect: 'Кавос А. К., Шрётер В. А.',
     style: 'Эклектика',
     year: '1849–1860',
+    lat: 59.92543,
+    lon: 30.295916,
     photo: HousePhoto(
       asset: 'lib/data/photos/mariinsky_theatre.jpg',
       file: '%D0%A1%D0%B0%D0%BD%D0%BA%D1%82-%D0%9F%D0%B5%D1%82%D0%B5%D1%80%D0%B1%D1%83%D1%80%D0%B3%2C_%D0%9C%D0%B0%D1%80%D0%B8%D0%B8%D0%BD%D1%81%D0%BA%D0%B8%D0%B9_%D1%82%D0%B5%D0%B0%D1%82%D1%80%2C_%D1%84%D0%B0%D1%81%D0%B0%D0%B4_%28edited_version%29.jpg',
@@ -113,6 +127,8 @@ const featuredHouses = [
     architect: 'Фельтен Ю. М.',
     style: 'Псевдоготика',
     year: '1777–1780',
+    lat: 59.856957,
+    lon: 30.330851,
     photo: HousePhoto(
       asset: 'lib/data/photos/chesme_church.jpg',
       file: 'Spb_06-2012_Chesme_Church.jpg',
@@ -127,6 +143,8 @@ const featuredHouses = [
     architect: 'Лидваль Ф. И.',
     style: 'Модерн',
     year: '1911–1912',
+    lat: 59.933044,
+    lon: 30.309121,
     photo: HousePhoto(
       asset: 'lib/data/photos/astoria.jpg',
       file: 'Astoria_Hotel_SPB.jpg',
@@ -141,6 +159,8 @@ const featuredHouses = [
     architect: 'Штакеншнейдер А. И.',
     style: 'Необарокко',
     year: '1846–1848',
+    lat: 59.932661,
+    lon: 30.344578,
     photo: HousePhoto(
       asset: 'lib/data/photos/beloselsky_palace.jpg',
       file: '%D0%9D%D0%B5%D0%B2%D1%81%D0%BA%D0%B8%D0%B9_41.jpg',
@@ -155,6 +175,8 @@ const featuredHouses = [
     architect: 'Тома де Томон Ж.-Ф.',
     style: 'Классицизм',
     year: '1805–1816',
+    lat: 59.943484,
+    lon: 30.304561,
     photo: HousePhoto(
       asset: 'lib/data/photos/exchange.jpg',
       file: 'Spb_06-2017_img04_Spit_of_Vasilievsky_Island.jpg',
@@ -169,6 +191,8 @@ const featuredHouses = [
     architect: 'Росси К. И.',
     style: 'Классицизм',
     year: '1819–1825',
+    lat: 59.938707,
+    lon: 30.332328,
     photo: HousePhoto(
       asset: 'lib/data/photos/mikhailovsky_palace.jpg',
       file: 'Spb_06-2012_MichaelPalace.jpg',
@@ -183,6 +207,8 @@ const featuredHouses = [
     architect: 'RMJM',
     style: 'Современный',
     year: '2012–2018',
+    lat: 59.987536,
+    lon: 30.176021,
     photo: HousePhoto(
       asset: 'lib/data/photos/lakhta_center.jpg',
       file: 'Lakhta_Center_%28img4%29.jpg',
@@ -191,3 +217,9 @@ const featuredHouses = [
     ),
   ),
 ];
+
+/// The same building with its photo, if it is one of [featuredHouses].
+HouseData withPhoto(HouseData house) => featuredHouses.firstWhere(
+      (it) => it.lat == house.lat && it.lon == house.lon,
+      orElse: () => house,
+    );

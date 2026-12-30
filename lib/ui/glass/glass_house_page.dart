@@ -6,6 +6,7 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 
 import 'glass_surface.dart';
+import 'glass_surroundings.dart';
 import 'glass_theme.dart';
 import 'glass_widgets.dart';
 
@@ -123,6 +124,17 @@ class GlassHousePage extends StatelessWidget {
                       ),
                     ),
                   ],
+                ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                      16 + insets.left, 0, 16 + insets.right, 0),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints:
+                          const BoxConstraints(maxWidth: glassContentWidth),
+                      child: GlassSurroundings(house: house),
+                    ),
+                  ),
                 ),
               ],
             ),

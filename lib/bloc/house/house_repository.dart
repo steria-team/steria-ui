@@ -21,16 +21,35 @@ class HouseRepository {
       throw Exception('house not found');
     }
     // 200 response is a flat JSON object of columns (not wrapped in "message").
-    final msg = json.decode(res.body) as Map<String, dynamic>;
-    String s(dynamic v) => (v == null) ? '' : v.toString();
-    final name = s(msg['r_name']);
-    final fullAddress = s(msg['r_adress']);
-    return HouseData(
-      name: name.isEmpty ? fullAddress : name,
-      address: fullAddress,
-      architect: s(msg['r_architect']),
-      style: s(msg['r_style']),
-      year: s(msg['r_years_string']),
+    return HouseData.fromJson(json.decode(res.body) as Map<String, dynamic>);
+  }
+
+  Future<HouseSurroundings> surroundings(HouseData house) async {
+    final uri = Uri.parse('$baseUrl/v1/house/nearby').replace(
+      queryParameters: {
+        'address': house.fullAddress,
+        // Several buildings can share an address.
+        if ((house.lat, house.lon) case (final lat?, final lon?)) ...{
+          'lat': '$lat',
+          'lon': '$lon',
+        },
+      },
+    );
+    final res = await http.get(uri).timeout(const Duration(seconds: 10));
+    if (res.statusCode != 200) {
+      throw Exception('no buildings nearby: ${res.statusCode}');
+    }
+    final body = json.decode(res.body) as Map<String, dynamic>;
+    return HouseSurroundings(
+      house: HouseData.fromJson(body['house'] as Map<String, dynamic>),
+      nearby: [
+        for (final item
+            in (body['nearby'] as List).cast<Map<String, dynamic>>())
+          NearbyHouse(
+            house: HouseData.fromJson(item),
+            distance: item['distance_m'] as int,
+          ),
+      ],
     );
   }
 }
