@@ -14,12 +14,14 @@ class ResearchDesk extends StatefulWidget {
     required this.stage,
     this.label,
     this.active = true,
+    this.checkingStatus = false,
     this.algorithm,
     this.awaitingStart = false,
   });
   final String stage;
   final String? label;
   final bool active;
+  final bool checkingStatus;
   final String? algorithm;
   final bool awaitingStart;
   static const stages = <String, String>{
@@ -120,11 +122,7 @@ class _ResearchDeskState extends State<ResearchDesk>
                 top: 0,
                 bottom: SteriaProgressCaption.height,
                 child: RepaintBoundary(
-                  child: AnimatedBuilder(
-                    animation: _motion,
-                    builder: (_, _) =>
-                        CustomPaint(painter: _DeskPainter(_motion.value)),
-                  ),
+                  child: CustomPaint(painter: _DeskPainter(_motion)),
                 ),
               ),
               Positioned(
@@ -137,7 +135,9 @@ class _ResearchDeskState extends State<ResearchDesk>
                       widget.label ??
                       ResearchDesk.stageLabel(widget.stage) ??
                       'Ищу сведения…',
-                  help: widget.awaitingStart
+                  help: widget.checkingStatus
+                      ? 'Проверяю состояние…'
+                      : widget.awaitingStart
                       ? (widget.active
                             ? 'Жду подтверждения'
                             : 'Проверьте состояние')
@@ -159,8 +159,8 @@ class _ResearchDeskState extends State<ResearchDesk>
 }
 
 class _DeskPainter extends CustomPainter {
-  const _DeskPainter(this.motion);
-  final double motion;
+  _DeskPainter(this.animation) : super(repaint: animation);
+  final Animation<double> animation;
   static const ink = Color(0xFF4A4658),
       fur = Color(0xFFA9A6B4),
       orange = Color(0xFFF08A3C),
@@ -168,6 +168,7 @@ class _DeskPainter extends CustomPainter {
       paper = Color(0xFFFBF6EA);
   @override
   void paint(Canvas canvas, Size size) {
+    final motion = animation.value;
     final s = math.min(size.width / 180, size.height / 116);
     canvas.save();
     canvas.translate((size.width - 180 * s) / 2, (size.height - 116 * s) / 2);
@@ -283,5 +284,5 @@ class _DeskPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _DeskPainter old) => old.motion != motion;
+  bool shouldRepaint(covariant _DeskPainter old) => old.animation != animation;
 }

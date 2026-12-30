@@ -20,6 +20,8 @@ import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 
+import 'osm_tiles.dart';
+
 class CityMapPage extends StatefulWidget {
   const CityMapPage({
     super.key,
@@ -35,6 +37,8 @@ class CityMapPage extends StatefulWidget {
   State<CityMapPage> createState() => _CityMapPageState();
 }
 
+enum _MapLoadStatus { ready, loading, failed }
+
 class _CityMapPageState extends State<CityMapPage> {
   final _controller = MapController();
   final _repository = CityFeatureRepository();
@@ -45,17 +49,22 @@ class _CityMapPageState extends State<CityMapPage> {
   int _generation = 0;
   String? _wanted;
   FeaturePage? _page;
-  bool _loading = false;
-  bool _failed = false;
+  final _status = ValueNotifier(_MapLoadStatus.ready);
   bool _showing = false;
   List<CityFeature> get _features => _page?.features ?? const [];
 
   @override
   void dispose() {
     _debounce?.cancel();
+    _status.dispose();
     _hits.dispose();
     _controller.dispose();
     super.dispose();
+  }
+
+  void _showPage(FeaturePage? page, _MapLoadStatus status) {
+    if (!identical(_page, page)) setState(() => _page = page);
+    _status.value = status;
   }
 
   void _schedule() {
@@ -77,13 +86,10 @@ class _CityMapPageState extends State<CityMapPage> {
     ];
     final zoom = camera.zoom.floor();
     if (bounds[0] >= bounds[2] || bounds[1] >= bounds[3] || zoom < 15) {
+      if (_wanted == null) return;
       _generation++;
       _wanted = null;
-      setState(() {
-        _page = null;
-        _loading = false;
-        _failed = false;
-      });
+      _showPage(null, _MapLoadStatus.ready);
       return;
     }
     final key =
@@ -92,27 +98,20 @@ class _CityMapPageState extends State<CityMapPage> {
     _wanted = key;
     final generation = ++_generation;
     final cached = _cache[key];
-    setState(() {
-      _failed = false;
-      _loading = cached == null;
-      if (cached != null) _page = cached;
-    });
+    _showPage(
+      cached ?? _page,
+      cached == null ? _MapLoadStatus.loading : _MapLoadStatus.ready,
+    );
     if (cached != null && !retry) return;
     try {
       final page = await _repository.features(city.id, bounds, zoom);
       if (!mounted || generation != _generation) return;
       _cache[key] = page;
       if (_cache.length > 20) _cache.remove(_cache.keys.first);
-      setState(() {
-        _page = page;
-        _loading = false;
-      });
+      _showPage(page, _MapLoadStatus.ready);
     } catch (_) {
       if (!mounted || generation != _generation) return;
-      setState(() {
-        _failed = true;
-        _loading = false;
-      });
+      _status.value = _MapLoadStatus.failed;
     }
   }
 
@@ -129,9 +128,8 @@ class _CityMapPageState extends State<CityMapPage> {
     }
   }
 
-  /// Fall back to a geometric hit when the map itself receives the tap.
-  /// Respect polygon holes and prefer the smallest containing outline.
-  void _tapMap(LatLng point) {
+  /// Prefer the smallest containing outline, excluding holes.
+  void _tapMap(LatLng point, {Set<String>? hitIds}) {
     if (_showing) return;
     CityFeature? best;
     double smallest = double.infinity;
@@ -152,6 +150,7 @@ class _CityMapPageState extends State<CityMapPage> {
     }
 
     for (final feature in _features) {
+      if (hitIds != null && !hitIds.contains(feature.id)) continue;
       for (final part in feature.rings) {
         if (!inside(part.first) || part.skip(1).any(inside)) continue;
         var area = 0.0;
@@ -204,12 +203,6 @@ class _CityMapPageState extends State<CityMapPage> {
               GlassTabBar.height +
               8
         : MediaQuery.paddingOf(context).bottom;
-    final tiles = TileLayer(
-      urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-      userAgentPackageName: 'io.github.steria-team.steria-ui',
-      tileProvider: NetworkTileProvider(silenceExceptions: true),
-      panBuffer: 0,
-    );
     return BlocListener<CityCubit, City>(
       listener: (context, value) {
         if (!widget.embedded &&
@@ -253,14 +246,16 @@ class _CityMapPageState extends State<CityMapPage> {
               ),
               children: [
                 if (glassColors != null && dark)
-                  ColorFiltered(colorFilter: darkMapFilter, child: tiles)
+                  const ColorFiltered(colorFilter: darkMapFilter, child: OsmTiles())
                 else
-                  tiles,
+                  const OsmTiles(),
                 GestureDetector(
                   behavior: HitTestBehavior.deferToChild,
                   onTap: () {
-                    final id = _hits.value?.hitValues.firstOrNull;
-                    if (id != null) _select(id);
+                    final hit = _hits.value;
+                    if (hit != null) {
+                      _tapMap(hit.coordinate, hitIds: hit.hitValues.toSet());
+                    }
                   },
                   child: PolygonLayer<String>(
                     hitNotifier: _hits,
@@ -443,39 +438,43 @@ class _CityMapPageState extends State<CityMapPage> {
               child: _MapPane(
                 child: Padding(
                   padding: const EdgeInsets.all(8),
-                  child: Row(
-                    children: [
-                      if (_loading)
-                        const SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                  child: ValueListenableBuilder<_MapLoadStatus>(
+                    valueListenable: _status,
+                    builder: (context, status, _) => Row(
+                      children: [
+                        if (status == _MapLoadStatus.loading)
+                          const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        if (status == _MapLoadStatus.loading)
+                          const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            status == _MapLoadStatus.failed
+                                ? (_page == null
+                                      ? 'Не удалось загрузить объекты.'
+                                      : 'Не удалось загрузить объекты. Последние данные сохранены.')
+                                : status == _MapLoadStatus.loading
+                                ? 'Загружаем объекты…'
+                                : _page?.truncated == true && _features.isEmpty
+                                ? 'Увеличьте масштаб, чтобы появились контуры.'
+                                : _page?.truncated == true
+                                ? 'Нажмите на контур. Увеличьте масштаб для остальных объектов.'
+                                : _page == null
+                                ? 'Приблизьте карту, чтобы увидеть объекты.'
+                                : _features.isEmpty
+                                ? 'Здесь нет контуров в базе. Попробуйте соседний район.'
+                                : 'Нажмите на выделенный контур здания или отметку.',
+                          ),
                         ),
-                      if (_loading) const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _failed
-                              ? (_page == null
-                                    ? 'Не удалось загрузить объекты.'
-                                    : 'Не удалось загрузить объекты. Последние данные сохранены.')
-                              : _loading
-                              ? 'Загружаем объекты…'
-                              : _page?.truncated == true && _features.isEmpty
-                              ? 'Увеличьте масштаб, чтобы появились контуры.'
-                              : _page?.truncated == true
-                              ? 'Нажмите на контур. Увеличьте масштаб для остальных объектов.'
-                              : _page == null
-                              ? 'Приблизьте карту, чтобы увидеть объекты.'
-                              : _features.isEmpty
-                              ? 'Здесь нет контуров в базе. Попробуйте соседний район.'
-                              : 'Нажмите на выделенный контур здания или отметку.',
-                        ),
-                      ),
-                      if (_failed)
-                        TextButton(
-                          onPressed: () => _load(retry: true),
-                          child: const Text('Повторить'),
-                        ),
-                    ],
+                        if (status == _MapLoadStatus.failed)
+                          TextButton(
+                            onPressed: () => _load(retry: true),
+                            child: const Text('Повторить'),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),

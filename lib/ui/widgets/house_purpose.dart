@@ -43,7 +43,7 @@ class _HousePurposeViewState extends State<HousePurposeView> {
   static const _pause = Duration(seconds: 3);
   static const _attempts = 60;
 
-  late HousePurpose? _purpose = widget.house.purpose;
+  HousePurpose? _fetchedPurpose;
   Timer? _timer;
   int _asked = 0;
   bool _searching = false;
@@ -71,7 +71,10 @@ class _HousePurposeViewState extends State<HousePurposeView> {
     HousePurpose? found;
     try {
       (status, found) = await repository.purpose(path);
-      if (status == PurposeStatus.absent && session != null && mounted) {
+      if (_asked == 1 &&
+          status == PurposeStatus.absent &&
+          session != null &&
+          mounted) {
         (status, found) = await repository.purpose(path, session: session);
       }
     } catch (_) {
@@ -80,41 +83,42 @@ class _HousePurposeViewState extends State<HousePurposeView> {
     }
     if (!mounted) return;
     setState(() {
-      _purpose = found ?? _purpose;
+      _fetchedPurpose = found ?? _fetchedPurpose;
       _searching = status == PurposeStatus.searching && _asked < _attempts;
-      _signIn = status == PurposeStatus.absent;
+      _signIn = status == PurposeStatus.absent && session == null;
       if (_searching) _timer = Timer(_pause, () => _ask(path));
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final now = _purpose?.now ?? '';
-    final was = _purpose?.was ?? '';
-    final sources = _purpose?.sources ?? const <Uri>[];
+    final purpose = _fetchedPurpose ?? widget.house.purpose;
+    final now = purpose?.now ?? '';
+    final was = purpose?.was ?? '';
+    final sources = purpose?.sources ?? const <Uri>[];
     final canSignIn = context.select(
       (AccountCubit account) => account.state.providers.isNotEmpty,
     );
     if (widget.canonicalRow case final canonicalRow?) {
       if (widget.house.hasCanonicalFacts ||
-          _purpose?.hasCanonicalFacts == true) {
+          purpose?.hasCanonicalFacts == true) {
         BuildingFact evidence(String field, String value) {
           final fact =
-              _purpose?.accuracy(field) ?? widget.house.accuracy(field);
+              purpose?.accuracy(field) ?? widget.house.accuracy(field);
           if (fact != null && (value.isEmpty || fact.value == value))
             return fact;
           // Compatibility with an older purpose-only endpoint. Never infer
           // verified status from its value. AI is explicitly marked by it.
           return BuildingFact(
             value: value.isEmpty ? null : value,
-            confidence: _purpose?.ai == true && value.isNotEmpty
+            confidence: purpose?.ai == true && value.isNotEmpty
                 ? BuildingFactConfidence.aiFound
                 : BuildingFactConfidence.unknown,
             sources: [
               for (final source in sources)
                 BuildingFactSource(
                   url: source,
-                  confidence: _purpose?.ai == true
+                  confidence: purpose?.ai == true
                       ? BuildingFactConfidence.aiFound
                       : BuildingFactConfidence.unknown,
                 ),
@@ -170,7 +174,7 @@ class _HousePurposeViewState extends State<HousePurposeView> {
               padding: const EdgeInsets.only(top: 2),
               child: Text(note, style: widget.noteStyle),
             ),
-          if (_purpose?.ai ?? false)
+          if (purpose?.ai ?? false)
             Wrap(
               spacing: 10,
               crossAxisAlignment: WrapCrossAlignment.center,

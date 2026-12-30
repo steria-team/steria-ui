@@ -93,7 +93,7 @@ Map<String, dynamic> _detail({String status = 'partial', bool image = false}) =>
       'sources': [_source],
       'info': {
         'purpose': {'value': 'Гостиница', 'source': _source},
-        'year': {'value': '1950', 'source': _source},
+        'years': {'value': '1950', 'source': _source},
       },
     };
 http.Response _json(Object body, [int code = 200]) => http.Response.bytes(
@@ -103,6 +103,22 @@ http.Response _json(Object body, [int code = 200]) => http.Response.bytes(
 );
 
 void main() {
+  test(
+    'a verified backend years fact fills a Samui card without a house envelope',
+    () {
+      final seed = HouseData.fromJson(
+        _house()..remove('r_years_string'),
+        cityId: 'samui',
+      );
+      final payload = _detail()..remove('house');
+      expect(FeatureDetail(payload).displayHouse(seed).year, '1950');
+      payload['info'] = {
+        'years': {'value': '1850'},
+      };
+      expect(FeatureDetail(payload).displayHouse(seed).year, isEmpty);
+    },
+  );
+
   test(
     'Samui only accepts licensed proxied photo and matching drawing IDs',
     () {
@@ -165,7 +181,8 @@ void main() {
         'location.city': 'samui',
         'appearance.animations': false,
       });
-      var failing = false;
+      var failingOffset = 20;
+      final offsets = <int>[];
       final requests = <http.Request>[];
       await http.runWithClient(
         () async {
@@ -179,12 +196,16 @@ void main() {
           );
           await tester.tap(more);
           await tester.pumpAndSettle();
-          expect(
-            requests.where((r) => r.url.queryParameters['offset'] == '20'),
-            hasLength(1),
-          );
+          expect(offsets, [0, 20]);
+          final retry = find.text('Повторить');
+          await tester.ensureVisible(retry);
+          failingOffset = -1;
+          await tester.tap(retry);
+          await tester.pumpAndSettle();
+          expect(offsets, [0, 20, 20]);
+          expect(find.text('Fixture Research Hotel'), findsOneWidget);
           expect(find.text('Second fixture'), findsOneWidget);
-          failing = true;
+          failingOffset = 0;
           tester
               .element(find.text('Second fixture'))
               .read<CityCubit>()
@@ -200,14 +221,25 @@ void main() {
           );
           expect(error, findsOneWidget);
           expect(find.text('Примеры объектов на карте'), findsNothing);
+          await Scrollable.ensureVisible(tester.element(retry), alignment: 0.5);
+          await tester.pumpAndSettle();
+          expect(retry.hitTestable(), findsOneWidget);
+          failingOffset = -1;
+          await tester.tap(retry);
+          await tester.pumpAndSettle();
+          expect(offsets, [0, 20, 20, 0, 0]);
+          expect(find.text('Fixture Research Hotel'), findsOneWidget);
+          expect(find.text('Second fixture'), findsNothing);
           expect(requests.where((r) => r.method != 'GET'), isEmpty);
         },
         () => MockClient((r) async {
           requests.add(r);
           if (r.url.path == '/v1/cities') return _json(_catalog);
           if (r.url.path == '/v1/city/houses') {
-            if (failing) return http.Response('', 503);
-            if (r.url.queryParameters['offset'] == '20')
+            final offset = int.parse(r.url.queryParameters['offset']!);
+            offsets.add(offset);
+            if (offset == failingOffset) return http.Response('', 503);
+            if (offset == 20)
               return _json({
                 'houses': [
                   _house(id: 'samui-osm-way-2', name: 'Second fixture'),

@@ -26,7 +26,8 @@ class _SamuiFeedState extends State<SamuiFeed> {
   late final StreamSubscription<void> _changes;
   List<HouseData>? _houses;
   int? _next, _total;
-  bool _busy = true, _error = false;
+  bool _busy = true;
+  int? _failedOffset;
   int _generation = 0;
   @override
   void initState() {
@@ -54,7 +55,7 @@ class _SamuiFeedState extends State<SamuiFeed> {
     if (!_busy)
       setState(() {
         _busy = true;
-        _error = false;
+        _failedOffset = null;
       });
     try {
       final page = await _repository.houses(widget.cityId, offset: offset);
@@ -74,7 +75,7 @@ class _SamuiFeedState extends State<SamuiFeed> {
         _next = page.nextOffset;
         _total = page.total;
         _busy = false;
-        _error = false;
+        _failedOffset = null;
       });
     } catch (_) {
       if (!mounted ||
@@ -83,7 +84,7 @@ class _SamuiFeedState extends State<SamuiFeed> {
         return;
       setState(() {
         _busy = false;
-        _error = true;
+        _failedOffset = offset;
       });
     }
   }
@@ -91,6 +92,7 @@ class _SamuiFeedState extends State<SamuiFeed> {
   @override
   Widget build(BuildContext context) {
     final houses = _houses;
+    final failedOffset = _failedOffset;
     final city = context.watch<CityCubit>().state;
     if (city.id != widget.cityId) return const SizedBox.shrink();
     final metro = city.metropolis;
@@ -118,7 +120,7 @@ class _SamuiFeedState extends State<SamuiFeed> {
             padding: EdgeInsets.all(12),
             child: LinearProgressIndicator(),
           ),
-        if (_error) ...[
+        if (failedOffset != null) ...[
           Padding(
             padding: const EdgeInsets.all(12),
             child: Text(
@@ -129,7 +131,10 @@ class _SamuiFeedState extends State<SamuiFeed> {
                   : 'Не удалось загрузить базу Самуи. Попробуйте позже.',
             ),
           ),
-          TextButton(onPressed: () => _fetch(), child: const Text('Повторить')),
+          TextButton(
+            onPressed: () => _fetch(offset: failedOffset),
+            child: const Text('Повторить'),
+          ),
         ] else if (houses != null && houses.isEmpty && !_busy)
           if (metro)
             const Padding(
@@ -140,7 +145,7 @@ class _SamuiFeedState extends State<SamuiFeed> {
             )
           else
             const SamuiExamples(),
-        if (_next != null && !_busy && !_error)
+        if (_next != null && !_busy && failedOffset == null)
           TextButton(
             key: ValueKey('${widget.cityId}-more'),
             onPressed: () => _fetch(offset: _next!),

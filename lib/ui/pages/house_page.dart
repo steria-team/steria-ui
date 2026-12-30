@@ -41,15 +41,17 @@ class HousePage extends StatelessWidget {
       );
     }
     if (houseData.cityId == 'samui' && houseData.featureId != null) {
-      return FeatureHouseLoader(
-        seed: houseData,
-        builder: (context, data, panel) => _content(context, data, panel),
-      );
+      return FeatureHouseLoader(seed: houseData, builder: _content);
     }
     return _content(context, houseData, null);
   }
 
-  Widget _content(BuildContext context, HouseData houseData, Widget? research) {
+  Widget _content(
+    BuildContext context,
+    HouseData houseData,
+    Widget? research, [
+    Widget? readStatus,
+  ]) {
     final samui = houseData.cityId != 'spb';
     final metroColor = Theme.of(context).colorScheme.onSurface;
     final photoLookup =
@@ -107,7 +109,7 @@ class HousePage extends StatelessWidget {
             )
           else if (houseData.fact('name')?.needsLabel == true)
             ResearchProvenance(fact: houseData.fact('name')),
-          SizedBox(height: 20),
+          readStatus ?? const SizedBox(height: 20),
           if (samui)
             ClassicHouseDetailRow(
               title: 'Назначение:',

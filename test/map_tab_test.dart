@@ -97,9 +97,21 @@ void main() {
                 .widget<FlutterMap>(find.byType(FlutterMap))
                 .mapController!;
             final point = const LatLng(9.46582285, 100.0453893);
+            TileProvider provider() =>
+                tester.widget<TileLayer>(find.byType(TileLayer)).tileProvider;
+            final initialProvider = provider();
+            controller().move(point, 13);
+            await tester.pump(const Duration(milliseconds: 350));
+            await tester.pumpAndSettle();
+            final overview = tester.widget<FlutterMap>(find.byType(FlutterMap));
+            controller().move(const LatLng(9.50, 100.045), 13);
+            await tester.pump(const Duration(milliseconds: 350));
+            await tester.pumpAndSettle();
+            expect(tester.widget<FlutterMap>(find.byType(FlutterMap)), same(overview));
             controller().move(point, 18);
             await tester.pump(const Duration(milliseconds: 350));
             await tester.pumpAndSettle();
+            expect(provider(), same(initialProvider));
             expect(controller().camera.zoom, 18);
             final zoom = controller().camera.zoom;
             final center = controller().camera.center;

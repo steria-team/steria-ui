@@ -136,6 +136,114 @@ const _realMap = {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets(
+    'Petersburg map retries a failed read, polls and opens the verified house',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({'account.session': 'fixture'});
+      final account = await AccountCubit.load();
+      final cities = await CityCubit.load();
+      addTearDown(account.close);
+      addTearDown(cities.close);
+      const id = 'spb-map-1';
+      const feature = CityFeature(
+        id: id,
+        name: 'Дом на карте',
+        address: 'Невский, 28',
+        source: 'OpenStreetMap',
+        hasInfo: false,
+        rings: [],
+      );
+      final calls = <String>[];
+      HouseData? opened;
+      await http.runWithClient(
+        () async {
+          await tester.pumpWidget(
+            MultiBlocProvider(
+              providers: [
+                BlocProvider.value(value: account),
+                BlocProvider.value(value: cities),
+              ],
+              child: MaterialApp(
+                home: Builder(
+                  builder: (context) => Scaffold(
+                    body: TextButton(
+                      child: const Text('Открыть объект'),
+                      onPressed: () => openCityFeature(
+                        context,
+                        City.spb,
+                        feature,
+                        (house) => opened = house,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.tap(find.text('Открыть объект'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Не удалось загрузить. Повторить'));
+          await tester.pumpAndSettle();
+          expect(find.text('Дополнительных сведений пока нет'), findsOneWidget);
+          expect(calls, ['GET', 'GET']);
+          await tester.tap(find.text('Найти сведения'));
+          await tester.pumpAndSettle();
+          expect(find.text('Ищем сведения…'), findsOneWidget);
+          await tester.pump(const Duration(seconds: 3));
+          await tester.pumpAndSettle();
+          expect(find.text('Год постройки'), findsOneWidget);
+          expect(find.text('1904'), findsOneWidget);
+          await tester.tap(find.text('Подробнее'));
+          await tester.pumpAndSettle();
+          expect(opened?.name, 'Дом Зингера');
+          expect(find.text('Открыть объект'), findsOneWidget);
+          expect(calls, ['GET', 'GET', 'POST', 'GET']);
+        },
+        () => MockClient((request) async {
+          calls.add(request.method);
+          if (calls.length == 1) return http.Response('', 503);
+          final starting = request.method == 'POST';
+          expect(
+            request.url.path,
+            starting ? '/v1/feature/$id/research' : '/v1/feature/$id',
+          );
+          if (starting)
+            expect(request.headers['Authorization'], 'Bearer fixture');
+          final ready = calls.length == 4;
+          return _json({
+            'id': id,
+            'city': 'spb',
+            'name': feature.name,
+            'address': feature.address,
+            'status': ready
+                ? 'known'
+                : starting
+                ? 'researching'
+                : 'metadata_only',
+            'lat': 59.93586,
+            'lon': 30.32587,
+            if (ready) ...{
+              'house': {'r_name': 'Дом Зингера', 'r_adress': feature.address},
+              'info': {
+                'years': {
+                  'value': '1904',
+                  'checked_at': '2026-12-30',
+                  'source': {
+                    'url': 'https://example.org/building',
+                    'title': 'Архив',
+                  },
+                },
+              },
+              'sources': [
+                {'url': 'https://example.org/catalog', 'title': 'Каталог'},
+              ],
+            },
+          }, starting ? 202 : 200);
+        }),
+      );
+    },
+  );
+
   test('City selection persists and disabling restores old Petersburg without losing selection', () async {
     await http.runWithClient(() async {
       final cubit = await CityCubit.load();

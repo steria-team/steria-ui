@@ -28,15 +28,19 @@ class SuggestCubit extends Cubit<SuggestState> {
 
   static const pause = Duration(milliseconds: 180);
 
+  static const _cacheLimit = 64;
+
   final _repository = SuggestRepository();
   final _cache = <String, List<Suggestion>>{};
   Timer? _timer;
   String _wanted = '';
   String _city = 'spb';
   bool _osm = false;
+  int _generation = 0;
 
   void changeCity(String city, {bool osm = false}) {
     if (city == _city && osm == _osm) return;
+    _generation++;
     _osm = osm;
     _city = city;
     _timer?.cancel();
@@ -46,6 +50,7 @@ class SuggestCubit extends Cubit<SuggestState> {
 
   void type(String text) {
     if (text == _wanted) return;
+    final generation = ++_generation;
     _wanted = text;
     _timer?.cancel();
     if (text.trim().isEmpty) {
@@ -60,21 +65,23 @@ class SuggestCubit extends Cubit<SuggestState> {
     emit(SuggestState(text: state.text, items: state.items, loading: true));
     final city = _city;
     final osm = _osm;
-    _timer = Timer(pause, () => _load(text, city, osm));
+    _timer = Timer(pause, () => _load(text, city, osm, generation));
   }
 
-  Future<void> _load(String text, String city, bool osm) async {
+  Future<void> _load(String text, String city, bool osm, int generation) async {
     var items = const <Suggestion>[];
     try {
       items = osm && ['samui', 'bangkok'].contains(city)
           ? await _repository.suggestWithOsm(text, city: city)
           : await _repository.suggest(text, city: city);
+      if (isClosed || generation != _generation) return;
+      if (_cache.length >= _cacheLimit) _cache.remove(_cache.keys.first);
       _cache['$city|$osm|$text'] = items;
     } catch (_) {
       // Suggestions only help; the search itself reports its errors.
     }
     // An answer to an older text may come after a newer one.
-    if (!isClosed && text == _wanted && city == _city && osm == _osm) {
+    if (!isClosed && generation == _generation) {
       emit(SuggestState(text: text, items: items));
     }
   }

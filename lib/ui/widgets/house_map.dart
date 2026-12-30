@@ -9,6 +9,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:steriaf/app_version.dart';
 import 'package:steriaf/bloc/house/house.dart';
 
+import 'osm_tiles.dart';
+
 /// A map with [house] in the middle and its numbered neighbours around it.
 ///
 /// One finger scrolls the page the map is on, two fingers move and zoom the
@@ -96,15 +98,8 @@ class _HouseMapState extends State<HouseMap> {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final tiles = TileLayer(
-      urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-      userAgentPackageName: 'io.github.steria-team.steria-ui',
-      maxNativeZoom: 19,
-      // The server has no tiles for dense screens; this takes smaller ones.
+    final tiles = OsmTiles(
       retinaMode: MediaQuery.devicePixelRatioOf(context) > 1,
-      // Without a connection the markers stay on an empty background.
-      tileProvider: NetworkTileProvider(silenceExceptions: true),
-      panBuffer: 0,
     );
     return RepaintBoundary(
       child: SizedBox(
