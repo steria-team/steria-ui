@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/app_version.dart';
+import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/ui/version/versions_builder.dart';
 import 'package:steriaf/ui/widgets/reset_illustrations.dart';
@@ -94,6 +95,27 @@ class SettingsPage extends StatelessWidget {
   }
 
 
+  /// Hidden while the backend needs no sign-in.
+  Widget _account(BuildContext context){
+    final account = context.watch<AccountCubit>().state;
+    final cubit = context.read<AccountCubit>();
+    return Column(
+      children: [
+        for (final (title, onPressed) in [
+          if (account.signedIn)
+            ('Выйти', () { cubit.signOut(); })
+          else
+            for (final provider in account.providers)
+              ('Войти через ${provider.title}', () { cubit.signIn(provider); }),
+        ])
+          TextButton(
+            onPressed: onPressed,
+            child: Text(title, style: _textStyle.copyWith(fontSize: 20)),
+          ),
+      ],
+    );
+  }
+
   Widget _versionInfo(){
     return VersionsBuilder(
       builder: (context, lines, update) => Column(
@@ -140,6 +162,7 @@ class SettingsPage extends StatelessWidget {
             _themeButtonSelecter(),
             SizedBox(height: 24),
             _designButtonSelecter(context),
+            _account(context),
             Spacer(),
             _menuItem('Кто мы?', Icons.people, themeData),
             _menuItem('Что нового?', Icons.web_rounded, themeData),

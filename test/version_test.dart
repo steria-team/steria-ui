@@ -54,6 +54,8 @@ void main() {
       var online = false;
       final updated = DateTime.now().toUtc().subtract(const Duration(hours: 3));
       final client = MockClient((request) async {
+        // The sign-in is not about versions.
+        if (request.url.path == '/v1/auth') return http.Response('', 404);
         requests++;
         expect(request.url.path, '/v1/version');
         return online

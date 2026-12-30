@@ -99,8 +99,14 @@ enum IllustrationStatus {
   /// Too little is known about the building to draw it.
   unknown,
 
+  /// Only a visitor who has signed in may start a new drawing.
+  signIn,
+
   /// No more new drawings today.
   limited,
+
+  /// No more new drawings today for this visitor.
+  visitorLimited,
   failed,
 }
 
@@ -135,14 +141,14 @@ class IllustrationStory {
   factory IllustrationStory.fromJson(Map<String, dynamic> json) =>
       IllustrationStory(
         prompt: json['prompt'] as String,
-        unique: [...?(json['unique'] as List?)?.cast<String>()],
+        unique: json['unique'] as String? ?? '',
         photos: json['photos'] as int? ?? 0,
       );
 
   final String prompt;
 
-  /// What sets the building apart from the others.
-  final List<String> unique;
+  /// What sets the building apart from the others. May be empty.
+  final String unique;
 
   /// Number of photos from the internet that the AI looked at.
   final int photos;

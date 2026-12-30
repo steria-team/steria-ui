@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/app_version.dart';
+import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/ui/version/versions_builder.dart';
 import 'package:steriaf/ui/widgets/reset_illustrations.dart';
@@ -80,6 +81,7 @@ class GlassSettingsPage extends StatelessWidget {
               onTap: () => cubit.setDesign(AppDesign.classic),
             ),
           ),
+          const _Account(),
           _Group(
             title: 'Рисунки ИИ',
             child: _Item(
@@ -111,6 +113,7 @@ class GlassSettingsPage extends StatelessWidget {
                   onTap: () => _showSheet(context, 'Версия $appVersion', const [
                     'Кнопка «Обновить» в настройках, '
                         'когда выходит новая версия.',
+                    'Вход, чтобы ИИ рисовал новые здания.',
                     'ИИ рисует здания по фотографиям из интернета, '
                         'а карточка показывает ход работы и промпт.',
                     'Переключатель между фотографией и рисунком ИИ.',
@@ -295,6 +298,44 @@ class _Update extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Hidden while the backend needs no sign-in.
+class _Account extends StatelessWidget {
+  const _Account();
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.read<AccountCubit>();
+    final account = context.watch<AccountCubit>().state;
+    if (account.providers.isEmpty && !account.signedIn) {
+      return const SizedBox.shrink();
+    }
+    return _Group(
+      title: 'Аккаунт',
+      child: account.signedIn
+          ? _Item(
+              icon: CupertinoIcons.person_crop_circle_badge_xmark,
+              title: 'Выйти',
+              subtitle: switch (account.provider) {
+                final provider? => 'Вы вошли через ${provider.title}',
+                null => 'Вы вошли',
+              },
+              onTap: cubit.signOut,
+            )
+          : Column(
+              children: [
+                for (final provider in account.providers)
+                  _Item(
+                    icon: CupertinoIcons.person_crop_circle,
+                    title: 'Войти через ${provider.title}',
+                    subtitle: account.problem ?? 'Чтобы ИИ рисовал здания',
+                    onTap: () => cubit.signIn(provider),
+                  ),
+              ],
+            ),
     );
   }
 }

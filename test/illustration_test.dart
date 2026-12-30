@@ -1,9 +1,12 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/widgets/construction_site.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
@@ -40,6 +43,7 @@ Future<void> _show(
   List<_Answer> answers,
   Future<void> Function(List<String> requests) body, {
   bool photo = false,
+  AccountCubit? account,
 }) {
   final requests = <String>[];
   final client = MockClient((request) async {
@@ -47,37 +51,76 @@ Future<void> _show(
       return http.Response.bytes(
         utf8.encode(json.encode({
           'prompt': 'Дом с башней',
-          'unique': ['Башня на углу'],
+          'unique': 'Башня на углу',
           'photos': 3,
         })),
         200,
         headers: {'content-type': 'application/json'},
       );
     }
+    if (request.url.path == '/v1/auth') {
+      return http.Response('{"providers":["yandex"]}', 200);
+    }
+    sessions.add(request.headers['Authorization']);
     final answer = answers[requests.length.clamp(0, answers.length - 1)];
     requests.add('${request.method} ${request.url.path}');
     return switch (answer) {
       final String stage => http.Response(
           json.encode({'status': 'drawing', 'stage': stage}), 202),
       200 => http.Response.bytes(_png, 200),
+      -429 => http.Response('{"limit":"visitor"}', 429),
       final int status => http.Response('', status),
       _ => throw http.ClientException('offline'),
     };
   });
   return http.runWithClient(() async {
-    await tester.pumpWidget(MaterialApp(
-        home: Scaffold(
-            body: HousePicture(house: _house(photo: photo), height: 260))));
+    await tester.pumpWidget(BlocProvider(
+        create: (_) => account ?? AccountCubit(),
+        child: MaterialApp(
+            home: Scaffold(
+                body: HousePicture(house: _house(photo: photo), height: 260)))));
     await tester.pump();
     await tester.pump();
     await body(requests);
   }, () => client);
 }
 
+/// The headers that tell the backend who asks.
+final sessions = <String?>[];
+
 const _get = 'GET /v1/illustration/0a1b';
 const _post = 'POST /v1/illustration/0a1b';
 
 void main() {
+  setUp(sessions.clear);
+
+  testWidgets('Offers to sign in when the backend wants it', (tester) async {
+    SharedPreferences.setMockInitialValues({'account.session': 'old'});
+    final left = <Uri>[];
+    final account = AccountCubit(
+      prefs: await SharedPreferences.getInstance(),
+      leave: left.add,
+    );
+    await _show(tester, [204, 401], (requests) async {
+      await tester.pumpAndSettle();
+      expect(requests, [_get, _post]);
+      expect(sessions, [null, 'Bearer old']);
+      // The session has ended.
+      expect(account.state.signedIn, false);
+      await tester.tap(find.text('Войти через Яндекс'));
+      await tester.pump();
+      expect(left.single.path, '/v1/auth/start');
+    }, account: account);
+  });
+
+  testWidgets('Tells the limit of the visitor from the limit of all',
+      (tester) async {
+    await _show(tester, [204, -429], (_) async {
+      await tester.pumpAndSettle();
+      expect(find.text('Ваши рисунки на сегодня закончились'), findsOneWidget);
+    });
+  });
+
   testWidgets('Starts a drawing, tells the stages and shows the prompt',
       (tester) async {
     // Losing the network while waiting is not the end.
@@ -103,7 +146,7 @@ void main() {
       await tester.tap(find.text('Промпт'));
       await tester.pumpAndSettle();
       expect(find.text('Дом с башней'), findsOneWidget);
-      expect(find.text('• Башня на углу'), findsOneWidget);
+      expect(find.text('Башня на углу'), findsOneWidget);
       expect(find.textContaining('изучал здание: 3'), findsOneWidget);
       await tester.pump(const Duration(minutes: 1));
       expect(requests, [_get, _post, _get, _get, _get, _get]);

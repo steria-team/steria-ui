@@ -1,0 +1,166 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:steriaf/browser/browser.dart' as browser;
+
+import 'account_repository.dart';
+import 'account_state.dart';
+
+/// Signs the visitor in and remembers it between launches.
+///
+/// The browser leaves the app for the page of Google or Yandex and comes back
+/// with a ticket in the address. The ticket works only together with a secret
+/// that stayed here.
+class AccountCubit extends Cubit<AccountState> {
+  AccountCubit({
+    SharedPreferences? prefs,
+    this._leave = browser.leaveFor,
+    this._replaceAddress = browser.replaceAddress,
+  })  : _prefs = prefs,
+        super(_read(prefs));
+
+  static const _sessionKey = 'account.session';
+  static const _providerKey = 'account.provider';
+  static const _verifierKey = 'account.verifier';
+  static const _houseKey = 'account.house';
+
+  /// Null when the storage is unavailable; signing in is then impossible.
+  final SharedPreferences? _prefs;
+  final void Function(Uri page) _leave;
+  final void Function(Uri address) _replaceAddress;
+  final _repository = AccountRepository();
+
+  /// Never throws: a blocked storage must not stop the app from starting.
+  static Future<AccountCubit> load() async {
+    try {
+      return AccountCubit(prefs: await SharedPreferences.getInstance());
+    } catch (_) {
+      return AccountCubit();
+    }
+  }
+
+  static AccountState _read(SharedPreferences? prefs) {
+    final session = prefs?.get(_sessionKey);
+    if (session is! String) return const AccountState();
+    return AccountState(
+      session: session,
+      provider: SignInProvider.values.asNameMap()[prefs?.get(_providerKey)],
+    );
+  }
+
+  /// Finishes a sign-in if [address] is the way back from one. Returns the
+  /// house that was open before it.
+  Future<String?> start(Uri address) async {
+    final offered = _offer();
+    final query = {...address.queryParameters};
+    final ticket = query.remove('signin');
+    final error = query.remove('signin_error');
+    if (ticket == null && error == null) {
+      await offered;
+      return null;
+    }
+    // A reload or a shared link must not repeat it.
+    _replaceAddress(Uri(
+      scheme: address.scheme,
+      host: address.host,
+      port: address.hasPort ? address.port : null,
+      path: address.path,
+      queryParameters: query.isEmpty ? null : query,
+      fragment: address.hasFragment ? address.fragment : null,
+    ));
+    final verifier = _prefs?.getString(_verifierKey);
+    final house = _prefs?.getString(_houseKey);
+    await _forget([_verifierKey, _houseKey]);
+    // Not started here: an old link, or somebody else's.
+    if (verifier == null) return null;
+
+    if (ticket == null) {
+      _fail(error == 'denied' ? 'Вы не вошли' : 'Войти не получилось');
+      return house;
+    }
+    try {
+      final session = await _repository.session(ticket, verifier);
+      await _save(_sessionKey, session);
+      emit(AccountState(
+        providers: state.providers,
+        session: session,
+        provider: SignInProvider.values.asNameMap()[_prefs?.get(_providerKey)],
+      ));
+    } catch (_) {
+      _fail('Войти не получилось');
+    }
+    return house;
+  }
+
+  Future<void> _offer() async {
+    try {
+      final providers = await _repository.providers();
+      emit(AccountState(
+        providers: providers,
+        session: state.session,
+        provider: state.provider,
+        problem: state.problem,
+      ));
+    } catch (_) {
+      // Asked again when a drawing needs the sign-in.
+    }
+  }
+
+  void _fail(String problem) =>
+      emit(AccountState(providers: state.providers, problem: problem));
+
+  /// Leaves the app for the page of [provider]. The [house], an address, opens
+  /// again on return.
+  Future<void> signIn(SignInProvider provider, {String? house}) async {
+    final random = Random.secure();
+    final verifier = _encode([for (var i = 0; i < 32; i++) random.nextInt(256)]);
+    if (!await _save(_verifierKey, verifier)) {
+      _fail('Браузер не даёт сохранить вход');
+      return;
+    }
+    await _save(_providerKey, provider.name);
+    if (house == null) {
+      await _forget([_houseKey]);
+    } else {
+      await _save(_houseKey, house);
+    }
+    _leave(_repository.page(
+        provider, _encode(sha256.convert(utf8.encode(verifier)).bytes)));
+  }
+
+  static String _encode(List<int> bytes) =>
+      base64Url.encode(bytes).replaceAll('=', '');
+
+  /// The backend no longer accepts the session, or nobody has signed in.
+  Future<void> expired() async {
+    if (state.signedIn) await signOut();
+    if (state.providers.isEmpty) await _offer();
+  }
+
+  Future<void> signOut() async {
+    emit(AccountState(providers: state.providers));
+    await _forget([_sessionKey, _providerKey]);
+  }
+
+  Future<bool> _save(String key, String value) async {
+    try {
+      return await _prefs?.setString(key, value) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _forget(List<String> keys) async {
+    try {
+      for (final key in keys) {
+        await _prefs?.remove(key);
+      }
+    } catch (_) {
+      // Nothing else depends on it.
+    }
+  }
+}

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
@@ -15,6 +16,8 @@ Future<void> launch(WidgetTester tester, {double width = 390}) async {
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final appearance = await AppearanceCubit.load();
+  final account = await AccountCubit.load();
+  await account.start(Uri.parse('http://localhost/'));
   await tester.pumpWidget(
     MultiBlocProvider(
       key: UniqueKey(),
@@ -23,6 +26,7 @@ Future<void> launch(WidgetTester tester, {double width = 390}) async {
         BlocProvider(create: (_) => ThemeBloc()),
         BlocProvider(create: (_) => HouseBloc()),
         BlocProvider.value(value: appearance),
+        BlocProvider.value(value: account),
       ],
       child: SteriaApp(),
     ),
