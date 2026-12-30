@@ -113,6 +113,12 @@ class GlassSettingsPage extends StatelessWidget {
           textAlign: TextAlign.center,
           style: caption,
         ),
+        const SizedBox(height: 4),
+        Text(
+          dataCredit,
+          textAlign: TextAlign.center,
+          style: caption,
+        ),
       ],
     );
   }
