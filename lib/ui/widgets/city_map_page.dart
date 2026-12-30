@@ -132,9 +132,8 @@ class _CityMapPageState extends State<CityMapPage> {
     }
   }
 
-  /// Fall back to a geometric hit when the map itself receives the tap.
-  /// Respect polygon holes and prefer the smallest containing outline.
-  void _tapMap(LatLng point) {
+  /// Prefer the smallest containing outline, excluding holes.
+  void _tapMap(LatLng point, {Set<String>? hitIds}) {
     if (_showing) return;
     CityFeature? best;
     double smallest = double.infinity;
@@ -155,6 +154,7 @@ class _CityMapPageState extends State<CityMapPage> {
     }
 
     for (final feature in _features) {
+      if (hitIds != null && !hitIds.contains(feature.id)) continue;
       for (final part in feature.rings) {
         if (!inside(part.first) || part.skip(1).any(inside)) continue;
         var area = 0.0;
@@ -256,8 +256,10 @@ class _CityMapPageState extends State<CityMapPage> {
                 GestureDetector(
                   behavior: HitTestBehavior.deferToChild,
                   onTap: () {
-                    final id = _hits.value?.hitValues.firstOrNull;
-                    if (id != null) _select(id);
+                    final hit = _hits.value;
+                    if (hit != null) {
+                      _tapMap(hit.coordinate, hitIds: hit.hitValues.toSet());
+                    }
                   },
                   child: PolygonLayer<String>(
                     hitNotifier: _hits,

@@ -8,6 +8,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
@@ -425,6 +426,200 @@ void main() {
         );
       },
     );
+  }
+
+  testWidgets(
+    'Moscow map keeps loaded outlines during an outage and retries the current viewport',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.animations': false,
+        'location.city': 'msk',
+        'location.cities': json.encode(catalog()),
+      });
+      final viewports = <http.Request>[];
+      var offline = false;
+      const closeUpId = 'msk-osm-way-43';
+      final closeUp = polygon('msk');
+      closeUp['features'].single['id'] = closeUpId;
+      await http.runWithClient(
+        () async {
+          await launch(tester, width: 390, loadCities: true);
+          await tester.tap(find.text('Карта').last);
+          final layer = find.byType(PolygonLayer<String>);
+          String? outline() => tester
+              .widget<PolygonLayer<String>>(layer)
+              .polygons
+              .single
+              .hitValue;
+          Future<void> settleViewport() async {
+            await tester.pumpAndSettle();
+            await tester.pump(const Duration(milliseconds: 400));
+            await tester.pumpAndSettle();
+          }
+
+          void expectViewport(http.Request request, int zoom) {
+            final camera = MapCamera.of(tester.element(layer));
+            final bounds = camera.visibleBounds;
+            expect(camera.zoom, zoom);
+            expect(request.method, 'GET');
+            expect(request.url.queryParameters['city'], 'msk');
+            expect(request.url.queryParameters['zoom'], '$zoom');
+            final bbox = request.url.queryParameters['bbox']!
+                .split(',')
+                .map(double.parse);
+            expect(bbox, [
+              closeTo(bounds.west, .00001),
+              closeTo(bounds.south, .00001),
+              closeTo(bounds.east, .00001),
+              closeTo(bounds.north, .00001),
+            ]);
+          }
+
+          await settleViewport();
+          final provider = tester
+              .widget<TileLayer>(find.byType(TileLayer))
+              .tileProvider;
+          expectViewport(viewports.single, 16);
+          final initial = viewports.single.url;
+          expect(outline(), id('msk'));
+
+          offline = true;
+          await tester.tap(find.byKey(const ValueKey('map-zoom-in')));
+          await settleViewport();
+          expect(viewports, hasLength(2));
+          expectViewport(viewports.last, 17);
+          final failed = viewports.last.url;
+          expect(
+            failed.queryParameters['bbox'],
+            isNot(initial.queryParameters['bbox']),
+          );
+          expect(
+            find.text(
+              'Не удалось загрузить объекты. Последние данные сохранены.',
+            ),
+            findsOneWidget,
+          );
+          expect(outline(), id('msk'));
+
+          offline = false;
+          await tester.tap(find.text('Повторить'));
+          await settleViewport();
+          expect(viewports.map((r) => r.url), [initial, failed, failed]);
+          expect(find.text('Повторить'), findsNothing);
+          expect(outline(), closeUpId);
+          expect(
+            tester.widget<TileLayer>(find.byType(TileLayer)).tileProvider,
+            same(provider),
+          );
+
+          await tester.tap(find.byKey(const ValueKey('map-zoom-out')));
+          await settleViewport();
+          expectViewport(viewports.first, 16);
+          expect(
+            viewports,
+            hasLength(3),
+            reason: 'the original viewport is cached',
+          );
+          expect(outline(), id('msk'));
+        },
+        () => MockClient((request) async {
+          if (request.url.path == '/v1/map/features') {
+            viewports.add(request);
+            if (offline) return http.Response('', 503);
+            if (request.url.queryParameters['zoom'] == '17')
+              return jsonResponse(closeUp);
+          }
+          return response(request);
+        }),
+      );
+    },
+  );
+
+  const annex = 'msk-osm-way-43';
+  for (final (scenario, offset, annexOnTop, expected) in [
+    ('leaves the empty courtyard unselected', 0.0, false, null),
+    ('opens the annex visible through the courtyard', .0004, false, annex),
+    ('opens the smaller overlapping outline painted last', .001, true, annex),
+    ('opens the smaller overlapping outline painted first', .001, false, annex),
+  ]) {
+    testWidgets('Moscow map $scenario', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.animations': false,
+        'location.city': 'msk',
+        'location.cities': json.encode(catalog()),
+      });
+      final x = lon('msk'), y = lat('msk');
+      List<List<double>> ring(double west, double east, double halfHeight) => [
+        [x + west, y - halfHeight],
+        [x + east, y - halfHeight],
+        [x + east, y + halfHeight],
+        [x + west, y + halfHeight],
+        [x + west, y - halfHeight],
+      ];
+      Map<String, dynamic> building(
+        String featureId,
+        List<List<List<double>>> rings,
+      ) => {
+        'type': 'Feature',
+        'id': featureId,
+        'properties': {'name': featureId, 'source': 'osm', 'has_info': true},
+        'geometry': {'type': 'Polygon', 'coordinates': rings},
+      };
+      final small = building(annex, [ring(.0002, .0015, .00045)]);
+      final large = building(id('msk'), [
+        ring(-.0025, .0025, .0013),
+        ring(-.0006, .0006, .0003).reversed.toList(),
+      ]);
+      final features = {
+        'type': 'FeatureCollection',
+        'features': annexOnTop ? [large, small] : [small, large],
+      };
+      final opened = <String>[];
+      await http.runWithClient(
+        () async {
+          await launch(tester, width: 390, loadCities: true);
+          await tester.tap(find.text('Карта').last);
+          await tester.pumpAndSettle();
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pumpAndSettle();
+          final layer = find.byType(PolygonLayer<String>);
+          expect(
+            tester.widget<PolygonLayer<String>>(layer).polygons,
+            hasLength(2),
+          );
+          final camera = MapCamera.of(tester.element(layer));
+          final local = camera.latLngToScreenOffset(LatLng(y, x + offset));
+          await tester.tapAt(
+            tester.getTopLeft(find.byType(FlutterMap)) + local,
+          );
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pumpAndSettle();
+          if (expected == null) {
+            expect(opened, isEmpty);
+            expect(find.byType(MetropolisHouseLoader), findsNothing);
+          } else {
+            expect(opened, [expected]);
+            expect(find.byType(MetropolisHouseLoader), findsOneWidget);
+            expect(find.text(expected), findsWidgets);
+          }
+        },
+        () => MockClient((request) async {
+          if (request.url.path == '/v1/map/features')
+            return jsonResponse(features);
+          if (request.url.path.startsWith('/v1/feature/')) {
+            final featureId = request.url.pathSegments.last;
+            opened.add(featureId);
+            return jsonResponse({
+              'city': 'msk',
+              'id': featureId,
+              'name': featureId,
+              'status': 'metadata_only',
+            });
+          }
+          return response(request);
+        }),
+      );
+    });
   }
 
   testWidgets(
