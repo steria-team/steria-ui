@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/ui/widgets/architect_works.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
 
+import 'glass_architect_page.dart';
 import 'glass_surface.dart';
 import 'glass_surroundings.dart';
 import 'glass_theme.dart';
@@ -41,10 +43,20 @@ class GlassHousePage extends StatelessWidget {
     final photoHeight = MediaQuery.sizeOf(context).height *
         (HousePicture.offered(house) ? 0.42 : 0.3);
     final rows = [
-      (CupertinoIcons.map_pin_ellipse, 'Адрес', house.fullAddress),
-      (CupertinoIcons.person_2, 'Архитекторы', house.architect ?? ''),
-      (CupertinoIcons.calendar, 'Год постройки', house.year ?? ''),
-      (CupertinoIcons.building_2_fill, 'Стиль', house.style ?? ''),
+      (CupertinoIcons.map_pin_ellipse, 'Адрес', house.fullAddress, null),
+      (
+        CupertinoIcons.person_2,
+        'Архитекторы',
+        house.architect ?? '',
+        ArchitectNames(
+          architects: house.architect ?? '',
+          style: TextStyle(color: colors.label, fontSize: 17),
+          accent: colors.accent,
+          onOpen: (name) => GlassArchitectPage.open(context, name),
+        ),
+      ),
+      (CupertinoIcons.calendar, 'Год постройки', house.year ?? '', null),
+      (CupertinoIcons.building_2_fill, 'Стиль', house.style ?? '', null),
     ].where((row) => row.$3.isNotEmpty).toList();
 
     return GlassBackground(
@@ -104,6 +116,7 @@ class GlassHousePage extends StatelessWidget {
                                       icon: row.$1,
                                       title: row.$2,
                                       value: row.$3,
+                                      content: row.$4,
                                     ),
                                   ),
                                 if (house.photo case final photo?)
@@ -160,43 +173,48 @@ class _DetailRow extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.value,
+    this.content,
   });
 
   final IconData icon;
   final String title;
   final String value;
 
+  /// Shown instead of [value] when it has parts to tap.
+  final Widget? content;
+
   @override
   Widget build(BuildContext context) {
     final colors = GlassColors.of(context);
-    return MergeSemantics(
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 16),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, size: 22, color: colors.accent),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style:
-                        TextStyle(color: colors.secondaryLabel, fontSize: 13),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    value,
-                    style: TextStyle(color: colors.label, fontSize: 17),
-                  ),
-                ],
-              ),
+    final row = Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 22, color: colors.accent),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style:
+                      TextStyle(color: colors.secondaryLabel, fontSize: 13),
+                ),
+                const SizedBox(height: 2),
+                content ??
+                    Text(
+                      value,
+                      style: TextStyle(color: colors.label, fontSize: 17),
+                    ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
+    // The names to tap stay separate for screen readers.
+    return content == null ? MergeSemantics(child: row) : row;
   }
 }

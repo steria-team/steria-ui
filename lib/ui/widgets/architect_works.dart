@@ -1,0 +1,151 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+
+import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/data/featured_houses.dart';
+import 'package:steriaf/ui/widgets/house_image.dart';
+
+/// The names in [HouseData.architect], each on its own line. A tap on one
+/// opens the works of that architect.
+class ArchitectNames extends StatelessWidget {
+  const ArchitectNames({
+    super.key,
+    required this.architects,
+    required this.style,
+    required this.accent,
+    required this.onOpen,
+  });
+
+  final String architects;
+  final TextStyle style;
+  final Color accent;
+  final ValueChanged<String> onOpen;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final name in architectNames(architects))
+        if (hasWorks(name))
+          Semantics(
+            button: true,
+            child: InkWell(
+              onTap: () => onOpen(name),
+              borderRadius: BorderRadius.circular(10),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 40),
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(name, style: style.copyWith(color: accent)),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(
+                      CupertinoIcons.chevron_forward,
+                      size: 15,
+                      color: accent,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Text(name, style: style),
+          ),
+    ],
+  );
+}
+
+typedef WorksBuilder = Widget Function(
+  BuildContext context,
+  AsyncSnapshot<List<HouseData>> snapshot,
+  VoidCallback retry,
+);
+
+/// Loads the works of [architect] for the pages of both designs.
+class ArchitectWorksLoader extends StatefulWidget {
+  const ArchitectWorksLoader({
+    super.key,
+    required this.architect,
+    required this.builder,
+  });
+
+  final String architect;
+  final WorksBuilder builder;
+
+  @override
+  State<ArchitectWorksLoader> createState() => _ArchitectWorksLoaderState();
+}
+
+class _ArchitectWorksLoaderState extends State<ArchitectWorksLoader> {
+  late Future<List<HouseData>> _future = _load();
+
+  Future<List<HouseData>> _load() async => [
+    for (final house in await HouseRepository().works(widget.architect))
+      withPhoto(house),
+  ];
+
+  void _retry() => setState(() {
+    _future = _load();
+  });
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _future,
+    builder: (context, snapshot) => widget.builder(context, snapshot, _retry),
+  );
+}
+
+String workTitle(HouseData house) =>
+    house.name == house.address ? house.shortAddress : house.name;
+
+/// «Невский проспект, 28 · 1902-1904», without what the title already says.
+String workSubtitle(HouseData house) => [
+  if (house.name != house.address) house.shortAddress,
+  if (house.year case final year? when year.isNotEmpty) year,
+].join(' · ');
+
+/// A small photo of a building, or an icon. It never asks for a drawing, since
+/// a list would start many of them.
+class HouseThumbnail extends StatelessWidget {
+  const HouseThumbnail({super.key, required this.photo});
+
+  static const size = 68.0;
+
+  final HousePhoto? photo;
+
+  @override
+  Widget build(BuildContext context) {
+    const icon = Icon(Icons.apartment, size: 32, color: Colors.white70);
+    final photo = this.photo;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        width: size,
+        height: size,
+        color: const Color(0xFF8E9AA8),
+        child: photo == null
+            ? icon
+            : Image(
+                // A long list of photos in full size would fill the memory.
+                image: ResizeImage(
+                  houseImage(photo),
+                  width: (size * 1.5 * MediaQuery.devicePixelRatioOf(context))
+                      .round(),
+                ),
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
+                frameBuilder: (context, child, frame, _) => frame == null
+                    ? const Center(
+                        child: CupertinoActivityIndicator(color: Colors.white),
+                      )
+                    : child,
+                errorBuilder: (_, _, _) => icon,
+              ),
+      ),
+    );
+  }
+}
