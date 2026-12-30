@@ -261,11 +261,13 @@ class _ReviewedSiteFacts extends StatelessWidget {
     final former =
         evidence.relationship == 'operator_confirmed_former_site_name';
     final shrine = evidence.relationship == 'reviewed_public_shrine_site';
+    final operatorSite = evidence.relationship == 'reviewed_operator_site';
     final category = const {
       'religious_site': 'Религиозное место',
       'resort': 'Курорт',
       'hotel': 'Гостиница',
       'shrine': 'Святилище',
+      'restaurant': 'Ресторан',
     }[evidence.category];
     final license = switch (evidence.license) {
       'Creative Commons Attributions (version unspecified in catalog)' =>
@@ -286,7 +288,9 @@ class _ReviewedSiteFacts extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Text(
-          former
+          operatorSite
+              ? 'Оператор и независимый источник'
+              : former
               ? 'Официальный сайт оператора указывает:'
               : shrine
               ? 'Местный источник описывает публичное святилище:'
@@ -306,7 +310,9 @@ class _ReviewedSiteFacts extends StatelessWidget {
         if (evidence.address.isNotEmpty) Text(evidence.address),
         const SizedBox(height: 5),
         Text(
-          former
+          operatorSite
+              ? 'Официальный сайт и независимый источник подтверждают место, а не контур отдельного здания. Это не сведения о здании целиком.'
+              : former
               ? 'Подтверждено прежнее название места, не история конкретного здания или юридическая преемственность.'
               : shrine
               ? 'Сопоставлено публичное святилище по местному источнику, не государственному реестру и не отдельному зданию.'
@@ -325,13 +331,20 @@ class _ReviewedSiteFacts extends StatelessWidget {
         TextButton(
           onPressed: () => launchUrl(evidence.source),
           child: Text(
-            former || sameAddress
+            former || sameAddress || operatorSite
                 ? 'Официальный сайт'
                 : shrine
                 ? 'Местный источник'
                 : 'Запись в реестре',
           ),
         ),
+        if (evidence.corroboratingSource case final Uri source)
+          TextButton(
+            onPressed: () => launchUrl(source),
+            child: Text(
+              'Независимый источник: ${evidence.corroboratingPublisher}',
+            ),
+          ),
         if (evidence.unresolvedLabel)
           const Text('Новый поиск по этой подписи карты недоступен.'),
         if (evidence.historicalNameSource case final Uri source)

@@ -51,6 +51,8 @@ class _CityMapPageState extends State<CityMapPage> {
   FeaturePage? _page;
   final _status = ValueNotifier(_MapLoadStatus.ready);
   bool _showing = false;
+  ({FeaturePage page, String city, String? viewport, double offset})?
+  _loadedListScroll;
   List<CityFeature> get _features => _page?.features ?? const [];
 
   @override
@@ -63,6 +65,11 @@ class _CityMapPageState extends State<CityMapPage> {
   }
 
   void _showPage(FeaturePage? page, _MapLoadStatus status) {
+    // An accepted replacement or a different viewport is a different list,
+    // even if a cached page happens to contain the same buildings.
+    if (!identical(_page, page) || _loadedListScroll?.viewport != _wanted) {
+      _loadedListScroll = null;
+    }
     if (!identical(_page, page)) setState(() => _page = page);
     _status.value = status;
   }
@@ -152,6 +159,35 @@ class _CityMapPageState extends State<CityMapPage> {
       return;
     final page = _page!;
     final snapshotCity = widget.city.id;
+    final snapshotViewport = _wanted;
+    final previous = _loadedListScroll;
+    final initialOffset =
+        previous != null &&
+            identical(previous.page, page) &&
+            previous.city == snapshotCity &&
+            previous.viewport == snapshotViewport
+        ? previous.offset
+        : 0.0;
+    void rememberOffset(double offset) {
+      // A closing sheet may still build/scroll while a delayed viewport or
+      // city change has taken effect; never let it overwrite the new list.
+      if (!mounted ||
+          !identical(_page, page) ||
+          _wanted != snapshotViewport ||
+          widget.city.id != snapshotCity ||
+          context.read<CityCubit>().state.id != snapshotCity ||
+          !context.read<CityCubit>().enabled ||
+          _status.value != _MapLoadStatus.ready) {
+        return;
+      }
+      _loadedListScroll = (
+        page: page,
+        city: snapshotCity,
+        viewport: snapshotViewport,
+        offset: math.max(0.0, offset),
+      );
+    }
+
     // A local snapshot, not a new request or map-camera update. Named and
     // addressed objects are more useful first; the stable ID breaks ties.
     final items = List<CityFeature>.of(page.features);
@@ -179,7 +215,12 @@ class _CityMapPageState extends State<CityMapPage> {
                 current.id != snapshotCity)
               Navigator.of(sheetContext).maybePop();
           },
-          child: _LoadedMapObjects(features: items, truncated: page.truncated),
+          child: _LoadedMapObjects(
+            features: items,
+            truncated: page.truncated,
+            initialOffset: initialOffset,
+            onOffsetChanged: rememberOffset,
+          ),
         ),
       );
     } finally {
@@ -612,9 +653,16 @@ class _CityMapPageState extends State<CityMapPage> {
 /// List only the actual loaded snapshot. The server may truncate a viewport;
 /// never imply the count covers every building in the area.
 class _LoadedMapObjects extends StatefulWidget {
-  const _LoadedMapObjects({required this.features, required this.truncated});
+  const _LoadedMapObjects({
+    required this.features,
+    required this.truncated,
+    required this.initialOffset,
+    required this.onOffsetChanged,
+  });
   final List<CityFeature> features;
   final bool truncated;
+  final double initialOffset;
+  final ValueChanged<double> onOffsetChanged;
 
   @override
   State<_LoadedMapObjects> createState() => _LoadedMapObjectsState();
@@ -622,6 +670,26 @@ class _LoadedMapObjects extends StatefulWidget {
 
 class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
   double _drag = 0;
+  late final ScrollController _scroll;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll = ScrollController(
+      initialScrollOffset: widget.initialOffset,
+      keepScrollOffset: false,
+    )..addListener(_rememberOffset);
+  }
+
+  void _rememberOffset() {
+    if (_scroll.hasClients) widget.onOffsetChanged(_scroll.offset);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -701,6 +769,8 @@ class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
           Flexible(
             child: ListView.separated(
               key: const ValueKey('map-loaded-objects-list'),
+              controller: _scroll,
+              primary: false,
               shrinkWrap: true,
               padding: const EdgeInsets.only(bottom: 12),
               itemCount: features.length,

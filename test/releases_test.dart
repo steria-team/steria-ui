@@ -28,6 +28,32 @@ bool newestFirst(List<String> versions) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('5.3.4 documents site evidence not building and map list restore', () {
+    final release = releases.singleWhere((r) => r.app == '5.3.4');
+    expect(release.server, '0.21.3');
+    expect(release.headline, 'Места острова');
+    expect(release.highlights, hasLength(4));
+    final notes = release.notes.join(' ');
+    for (final phrase in [
+      'Crystal Bay',
+      'Phensiri',
+      'адрес не утверждается',
+      'оператор и независимый источник',
+      'не государственный реестр',
+      'не доказательство тождества отдельного здания',
+      'Буддийская пагода-реликварий',
+      'Архитектура Шривиджая',
+      'год, архитектор и фото неизвестны',
+      'рисунок ещё не создавался',
+      'изменён масштаб или город',
+      'не подтверждают точность 95%',
+      'без подтверждённого явного действия',
+      'Чтение готового результата и состояния сохраняется',
+      'новые обычные платные запросы также отклоняются',
+    ]) {
+      expect(notes, contains(phrase));
+    }
+  });
   test('5.3.3 documents only card presentation and accessible evidence', () {
     final release = releases.singleWhere((r) => r.app == '5.3.3');
     expect(release.server, isNull);

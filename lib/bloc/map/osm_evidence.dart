@@ -161,6 +161,8 @@ class ReviewedSiteEvidence {
     this.historicalNameSource,
     this.addressSource,
     this.locationEvidence,
+    this.corroboratingSource,
+    this.corroboratingPublisher = '',
   });
 
   final String relationship, name, address, category, publisher, license;
@@ -168,6 +170,8 @@ class ReviewedSiteEvidence {
   final Uri? catalog;
   final String mappedNameStatus, historicalName;
   final Uri? historicalNameSource, addressSource, locationEvidence;
+  final Uri? corroboratingSource;
+  final String corroboratingPublisher;
   bool get unresolvedLabel => mappedNameStatus.isNotEmpty;
   String? get mapLabelNotice => switch (mappedNameStatus) {
     'former_site_name' => 'Прежнее название места',
@@ -200,12 +204,26 @@ class ReviewedSiteEvidence {
           'official_name_at_same_address',
           'operator_confirmed_former_site_name',
           'reviewed_public_shrine_site',
+          'reviewed_operator_site',
         ].contains(relationship) ||
         text('name').isEmpty ||
         text('publisher').isEmpty ||
         text('license').isEmpty ||
         source == null ||
         checkedAt == null)
+      return null;
+    final operatorSite = relationship == 'reviewed_operator_site';
+    final corroborating = operatorSite
+        ? publicLink(text('corroborating_source_url'))
+        : null;
+    final corroboratingPublisher = operatorSite
+        ? text('corroborating_publisher')
+        : '';
+    if (operatorSite &&
+        (corroborating == null ||
+            corroboratingPublisher.isEmpty ||
+            corroborating.host.toLowerCase() == source.host.toLowerCase() ||
+            !const ['hotel', 'restaurant'].contains(text('category'))))
       return null;
     final mappedStatus = text('mapped_name_status');
     if (mappedStatus.isNotEmpty &&
@@ -232,6 +250,8 @@ class ReviewedSiteEvidence {
       catalog: publicLink(text('catalog_url')),
       mappedNameStatus: mappedStatus,
       historicalName: text('historical_name'),
+      corroboratingSource: corroborating,
+      corroboratingPublisher: corroboratingPublisher,
       historicalNameSource: publicLink(text('historical_name_source_url')),
       addressSource: publicLink(text('address_source_url')),
       locationEvidence:

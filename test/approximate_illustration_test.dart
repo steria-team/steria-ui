@@ -18,6 +18,7 @@ import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'launch.dart';
 import 'metropolises_test.dart' as cityFixture;
 import 'city_photo_parity_test.dart' as cityPhoto;
+import 'building_facts_test.dart' as building;
 
 final png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -371,6 +372,133 @@ void main() {
                       202,
                     )
                   : http.Response('', 204);
+            return http.Response('', 404);
+          }),
+        );
+      },
+    );
+  }
+
+  for (final design in ['glass', 'classic']) {
+    testWidgets(
+      '$design: exact reviewed Samui pagoda keeps separate source confidence and no-photo explicit drawing',
+      (tester) async {
+        const city = 'samui';
+        const feature = 'samui-osm-way-179791388';
+        const name = 'วัดพระเจดีย์แหลมสอ';
+        const purpose = 'Буддийская пагода-реликварий';
+        const style = 'Архитектура Шривиджая';
+        final route =
+            '/v1/illustration/${cityPhoto.imageId(city, feature)}/approximate';
+        final facts = {
+          'name': building.fact(name, 'map_derived'),
+          'purpose': {
+            ...building.fact(purpose, 'verified'),
+            'sources': [
+              building.claim(
+                purpose,
+                'verified',
+                url: 'https://culturalenvi.onep.go.th/site/detail/6229',
+              ),
+              building.claim(
+                purpose,
+                'verified',
+                url: 'https://www.thailandtourismdirectory.go.th/en/attraction/2125',
+              ),
+            ],
+          },
+          'style': {
+            ...building.fact(style, 'source_reported'),
+            'sources': [
+              building.claim(
+                style,
+                'source_reported',
+                url: 'https://www.thailandtourismdirectory.go.th/en/attraction/2125',
+              ),
+            ],
+          },
+          'years': {'confidence': 'unknown'},
+          'architect': {'confidence': 'unknown'},
+        };
+        final raw = {
+          ...cityPhoto.house(city, id: feature),
+          'r_name': name,
+          'r_adress': '',
+          'r_years_string': '',
+          'r_architect': '',
+          'r_style': style,
+          'purpose': {'now': purpose},
+          'lat': 9.4,
+          'lon': 100.0,
+          'building_facts': facts,
+          'illustration_approximate':
+              '$route?city=$city&feature_id=$feature&v=1',
+          'illustration_approximate_available': true,
+        };
+        final catalog = cityPhoto.catalog();
+        SharedPreferences.setMockInitialValues({
+          'appearance.design': design,
+          'appearance.animations': false,
+          'location.city': city,
+          'location.cities': json.encode(catalog),
+          'account.session': 'session',
+        });
+        final requests = <http.Request>[];
+        await http.runWithClient(
+          () async {
+            await launch(
+              tester,
+              width: design == 'glass' ? 320 : 390,
+              loadCities: true,
+            );
+            await tester.tap(find.text(name).first);
+            await tester.pumpAndSettle();
+            final action = find.text('Создать примерный рисунок');
+            expect(action, findsOneWidget);
+            final picture = tester.widget<HousePicture>(
+              find.byType(HousePicture),
+            );
+            expect(picture.house.name, name);
+            expect(picture.house.purpose?.now, purpose);
+            expect(
+              picture.house.accuracy('purpose')?.displayConfidence,
+              BuildingFactConfidence.verified,
+            );
+            expect(picture.house.accuracy('purpose')?.sources, hasLength(2));
+            expect(
+              picture.house.accuracy('style')?.displayConfidence,
+              BuildingFactConfidence.sourceReported,
+            );
+            expect(picture.house.style, style);
+            expect(picture.house.year, isEmpty);
+            expect(picture.house.architect, isEmpty);
+            expect(picture.house.photo, isNull);
+            expect(picture.house.illustration, isNull);
+            expect(picture.house.illustrationBeta, isNull);
+            expect(requests.where((r) => r.method == 'POST'), isEmpty);
+            expect(tester.takeException(), isNull);
+          },
+          () => MockClient((r) async {
+            requests.add(r);
+            if (r.url.path == '/v1/cities')
+              return cityFixture.jsonResponse(catalog);
+            if (r.url.path == '/v1/city/houses')
+              return cityFixture.jsonResponse({
+                'houses': [raw],
+                'total': 1,
+              });
+            if (r.url.path == '/v1/feature/$feature')
+              return cityFixture.jsonResponse({
+                ...cityFixture.detail(city),
+                'id': feature,
+                'name': name,
+                'address': '',
+                'lat': 9.4,
+                'lon': 100.0,
+                'house': raw,
+                'building_facts': facts,
+              });
+            if (r.url.path == route) return http.Response('', 204);
             return http.Response('', 404);
           }),
         );
