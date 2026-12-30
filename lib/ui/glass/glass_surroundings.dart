@@ -1,0 +1,171 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+
+import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/ui/widgets/house_map.dart';
+import 'package:steriaf/ui/widgets/house_surroundings.dart';
+
+import 'glass_house_page.dart';
+import 'glass_surface.dart';
+import 'glass_theme.dart';
+import 'glass_widgets.dart';
+
+/// The map and the list of the nearest buildings on the page of a house.
+class GlassSurroundings extends StatelessWidget {
+  const GlassSurroundings({super.key, required this.house});
+
+  final HouseData house;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = GlassColors.of(context);
+    void open(HouseData house) => GlassHousePage.open(context, house);
+
+    return HouseSurroundingsLoader(
+      house: house,
+      builder: (context, snapshot, retry) {
+        final loading = snapshot.connectionState != ConnectionState.done;
+        final located = locatedHouse(house, snapshot.data);
+        final nearby = snapshot.data?.nearby ?? const <NearbyHouse>[];
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (loading || located != null) ...[
+              const _Title('На карте'),
+              GlassSurface(
+                radius: 28,
+                blur: false,
+                child: loading
+                    ? SizedBox(
+                        height: HouseMap.height,
+                        child: Center(
+                          child: CupertinoActivityIndicator(
+                            radius: 14,
+                            color: colors.label,
+                          ),
+                        ),
+                      )
+                    : HouseMap(
+                        house: located!,
+                        nearby: nearby,
+                        accent: colors.accent,
+                        onOpen: open,
+                      ),
+              ),
+            ],
+            if (snapshot.hasError && !loading)
+              Padding(
+                padding: const EdgeInsets.only(top: 18),
+                child: Pressable(
+                  onTap: retry,
+                  child: Text(
+                    'Не удалось загрузить соседние здания. Повторить',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: colors.accent, fontSize: 15),
+                  ),
+                ),
+              ),
+            if (nearby.isNotEmpty) ...[
+              const _Title('Рядом'),
+              GlassSurface(
+                radius: 28,
+                blur: false,
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Column(
+                  children: [
+                    for (final (i, item) in nearby.indexed)
+                      _NearbyRow(
+                        number: i + 1,
+                        item: item,
+                        onTap: () => open(item.house),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _Title extends StatelessWidget {
+  const _Title(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 26, 4, 12),
+        child: Semantics(
+          header: true,
+          child: Text(
+            text,
+            style: TextStyle(
+              color: GlassColors.of(context).label,
+              fontSize: 22,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      );
+}
+
+class _NearbyRow extends StatelessWidget {
+  const _NearbyRow({
+    required this.number,
+    required this.item,
+    required this.onTap,
+  });
+
+  final int number;
+  final NearbyHouse item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = GlassColors.of(context);
+    return Pressable(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Row(
+          children: [
+            HouseNumber(number, color: colors.accent),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    nearbyTitle(item),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.label,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    nearbySubtitle(item),
+                    style:
+                        TextStyle(color: colors.secondaryLabel, fontSize: 14),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Icon(
+              CupertinoIcons.chevron_forward,
+              size: 18,
+              color: colors.secondaryLabel,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

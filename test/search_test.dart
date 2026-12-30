@@ -91,7 +91,7 @@ void main() {
 
       await tester.tap(find.text('Невский проспект, 28'));
       await tester.pumpAndSettle();
-      expect(backend.requests.last, '/v1/house $zinger');
+      expect(backend.requests, contains('/v1/house $zinger'));
       expect(housePage, findsOneWidget);
     });
 
