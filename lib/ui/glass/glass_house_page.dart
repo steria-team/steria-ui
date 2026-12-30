@@ -85,13 +85,18 @@ class GlassHousePage extends StatelessWidget {
       return FeatureHouseLoader(
         seed: house,
         deferInitialLoad: houseMorphEnabled(context, heroTag),
-        builder: (context, data, panel) => _content(context, data, panel),
+        builder: _content,
       );
     }
     return _content(context, house, null);
   }
 
-  Widget _content(BuildContext context, HouseData house, Widget? research) {
+  Widget _content(
+    BuildContext context,
+    HouseData house,
+    Widget? research, [
+    Widget? readStatus,
+  ]) {
     final colors = GlassColors.of(context);
     final insets = MediaQuery.paddingOf(context);
     final morphIdentity = houseMorphEndpointsMatch(this.house, house)
@@ -225,7 +230,7 @@ class GlassHousePage extends StatelessWidget {
                                 )
                               else if (house.fact('name')?.needsLabel == true)
                                 ResearchProvenance(fact: house.fact('name')),
-                              const SizedBox(height: 14),
+                              readStatus ?? const SizedBox(height: 14),
                               if (samui)
                                 GlassHouseDetailRow(
                                   icon: CupertinoIcons.info,

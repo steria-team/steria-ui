@@ -23,6 +23,7 @@ typedef FeatureHouseBuilder = Widget Function(
   BuildContext context,
   HouseData house,
   Widget? research,
+  Widget readStatus,
 );
 
 /// Wraps the ordinary house page for a city-scoped feature. Reading and
@@ -575,7 +576,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
                 : null,
             active: !_pollPaused && (!_awaitingStatus || _busy),
           )
-        else if (_busy)
+        else if (_busy && detail != null)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 12),
             child: LinearProgressIndicator(),
@@ -815,7 +816,28 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           paused: _pollPaused || _error != null,
           stage: _detail?.photoStage ?? '',
           child: Builder(
-            builder: (context) => widget.builder(context, _house, panel),
+            builder: (context) {
+              final reading =
+                  _generation > 0 &&
+                  _busy &&
+                  _detail == null &&
+                  PhotoLookupScope.of(context)?.showHeader != true;
+              // Keep one line under the title while the seed becomes a full card.
+              return widget.builder(
+                context,
+                _house,
+                panel,
+                Semantics(
+                  liveRegion: reading,
+                  child: Text(
+                    reading ? 'Загружаю сведения…' : '',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+              );
+            },
           ),
         ),
       ),
