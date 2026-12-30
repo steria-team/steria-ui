@@ -128,6 +128,11 @@ class HouseData {
   bool get hasAiFound => researchFacts.values.any((fact) => fact.aiFound);
   bool get hasSourceReported =>
       researchFacts.values.any((fact) => fact.sourceReported);
+  bool get sourcedArchitectCredit =>
+      architect?.trim().isNotEmpty == true &&
+      fact('architect')?.source?.scheme == 'https' &&
+      fact('architect')?.aiFound == false &&
+      fact('architect')?.value?.trim() == architect?.trim();
   bool get metropolis => cityId == 'msk' || cityId == 'bangkok';
   ResearchFact? fact(String field) =>
       researchFacts[ResearchFact.canonicalField(field)];
@@ -196,9 +201,12 @@ class ResearchFact {
     this.sourceSnapshot,
     this.sourceLicenseUrl,
     this.precision,
+    this.verifiedPurpose = false,
+    this.value,
   });
-  final bool aiFound, sourceReported;
-  bool get needsLabel => aiFound || sourceReported;
+  final bool aiFound, sourceReported, verifiedPurpose;
+  final String? value;
+  bool get needsLabel => aiFound || sourceReported || verifiedPurpose;
   final Uri? source;
   final String? sourceTitle, sourceLicense, sourceMatch;
   final DateTime? sourceSnapshot;
@@ -242,7 +250,12 @@ class ResearchFact {
       final data = entry.value as Map;
       final confidence = data['confidence'];
       final sourceReported = confidence == 'source_reported';
-      if (sourceReportedOnly && !sourceReported) continue;
+      if (sourceReportedOnly &&
+          !sourceReported &&
+          !(const ['purpose', 'original_purpose'].contains(field) &&
+              confidence == 'verified' &&
+              data['verified'] == true))
+        continue;
       if (field.startsWith('imported_') && !sourceReported) continue;
       final aiFound = confidence == 'ai_found' || data['verified'] == false;
       // An explicit unrecognised confidence is not a verified claim.
@@ -260,7 +273,13 @@ class ResearchFact {
           uri.userInfo.isEmpty;
       facts[field] = ResearchFact(
         aiFound: uncertain,
+        value: data['value'] is String ? data['value'] as String : null,
         sourceReported: sourceReported,
+        verifiedPurpose:
+            const ['purpose', 'original_purpose'].contains(field) &&
+            confidence == 'verified' &&
+            data['verified'] == true &&
+            valid,
         precision: data['precision'] is String
             ? data['precision'] as String
             : null,

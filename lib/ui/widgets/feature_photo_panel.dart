@@ -10,7 +10,8 @@ import 'package:steriaf/ui/glass/glass_widgets.dart';
 
 import 'research_desk.dart';
 
-/// Explicit building-photo lookup. Opening/reopening a card only reads status.
+/// Explicit city lookup. Opening/reopening a card only reads status; same
+/// request/loader/check behavior for photos and building purpose.
 class FeaturePhotoPanel extends StatefulWidget {
   const FeaturePhotoPanel({
     super.key,
@@ -20,12 +21,13 @@ class FeaturePhotoPanel extends StatefulWidget {
     this.onBusy,
     this.blocked = false,
     this.pollPaused = false,
+    this.purpose = false,
   });
   final HouseData house;
   final FeatureDetail detail;
   final ValueChanged<FeatureDetail> onChanged;
   final ValueChanged<bool>? onBusy;
-  final bool blocked, pollPaused;
+  final bool blocked, pollPaused, purpose;
 
   @override
   State<FeaturePhotoPanel> createState() => _FeaturePhotoPanelState();
@@ -39,7 +41,20 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
   String? _error;
   final _desk = GlobalKey();
 
-  bool get _running => widget.detail.photoLookupRunning;
+  bool get _purpose => widget.purpose;
+  bool get _running => _purpose
+      ? widget.detail.purposeLookupRunning
+      : widget.detail.photoLookupRunning;
+  bool get _available => _purpose
+      ? widget.detail.purposeSearchAvailable
+      : widget.detail.photoSearchAvailable;
+  String get _stage =>
+      _purpose ? widget.detail.purposeStage : widget.detail.photoStage;
+  String get _reason =>
+      _purpose ? widget.detail.purposeReason : widget.detail.photoReason;
+  String get _status =>
+      _purpose ? widget.detail.purposeStatus : widget.detail.photoStatus;
+  String get _subject => _purpose ? 'назначения' : 'фото';
 
   Future<void> _read({String? session}) async {
     if (_request || !mounted) return;
@@ -56,37 +71,49 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
         widget.house.cityId,
         widget.house.featureId!,
         session: session,
-        photoOnly: session != null,
+        photoOnly: session != null && !_purpose,
+        purposeOnly: session != null && _purpose,
         enrichment: city.hiddenTreasures,
       );
       if (!mounted || !city.enabled || city.state.id != widget.house.cityId)
         return;
-      final running = detail.photoLookupRunning;
+      final running = _purpose
+          ? detail.purposeLookupRunning
+          : detail.photoLookupRunning;
       setState(() {
         _request = false;
         _unknown = false;
       });
       widget.onChanged(detail);
       widget.onBusy?.call(running);
-      if (!running && detail.photoStatus == 'ready') city.notifyFeedChanged();
+      if (!running &&
+          (_purpose ? detail.purposeStatus : detail.photoStatus) == 'ready')
+        city.notifyFeedChanged();
     } on FeatureRequestFailure catch (error) {
       if (!mounted) return;
       if (error.code == 401) await context.read<AccountCubit>().expired();
       if (!mounted) return;
       setState(() {
         _request = false;
-        _unknown = error.code >= 500 && error.reason != 'photo_search_disabled';
+        _unknown =
+            error.code >= 500 &&
+            ![
+              'photo_search_disabled',
+              'purpose_search_disabled',
+            ].contains(error.reason);
         _paused = _running;
         _error = switch (error.reason) {
           'busy' => 'Поиск уже выполняется. Проверьте состояние.',
           'daily_limit' => 'Дневной лимит поиска исчерпан.',
+          'catalog_limit' => 'Лимит поиска для этого каталога исчерпан.',
+          'purpose_search_disabled' => 'Поиск назначения выключен на сервере.',
           'photo_search_disabled' => 'Поиск фото выключен на сервере.',
           'unidentified_building' ||
           'ambiguous_building' => 'Здание нельзя определить однозначно.',
           _ =>
             error.code == 401
-                ? 'Войдите снова, чтобы найти фото.'
-                : 'Не удалось подтвердить состояние поиска фото.',
+                ? 'Войдите снова, чтобы начать поиск.'
+                : 'Не удалось подтвердить состояние поиска $_subject.',
         };
       });
       widget.onBusy?.call(_running || _unknown);
@@ -96,18 +123,14 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
         _request = false;
         _paused = true;
         _unknown = _unknown || session != null;
-        _error = 'Не удалось подтвердить состояние поиска фото.';
+        _error = 'Не удалось подтвердить состояние поиска $_subject.';
       });
       widget.onBusy?.call(_running || _unknown);
     }
   }
 
   void _start() {
-    if (_request ||
-        _running ||
-        _unknown ||
-        widget.blocked ||
-        !widget.detail.photoSearchAvailable)
+    if (_request || _running || _unknown || widget.blocked || !_available)
       return;
     final session = context.read<AccountCubit>().state.session;
     if (session == null) return;
@@ -127,8 +150,10 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
     super.build(context);
     final account = context.watch<AccountCubit>();
     final colors = Theme.of(context).extension<GlassColors>();
-    final status = widget.detail.photoStatus;
+    final status = _status;
     final active = _request || _running || _unknown;
+    if (_purpose && !active && !_available && _status == 'ready')
+      return const SizedBox.shrink();
     Widget action(String title, VoidCallback callback) => colors == null
         ? OutlinedButton(onPressed: callback, child: Text(title))
         : Pressable(
@@ -150,23 +175,30 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
             ),
           );
     return Column(
-      key: const ValueKey('feature-photo-panel'),
+      key: ValueKey(_purpose ? 'feature-purpose-panel' : 'feature-photo-panel'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 10),
-        const Text(
-          'Фотография здания',
+        Text(
+          _purpose ? 'Поиск назначения здания' : 'Фотография здания',
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
         ),
         if (active)
           ResearchDesk(
             key: _desk,
-            stage: widget.detail.photoStage,
+            stage: _stage,
             awaitingStart: _unknown,
             active: !_paused && !widget.pollPaused && (_request || _running),
             label: _unknown
                 ? (_request ? 'Отправляю запрос…' : 'Запуск не подтверждён')
-                : widget.detail.photoStage == 'saving'
+                : _purpose
+                ? switch (_stage) {
+                    'research' => 'Ищу назначение',
+                    'checking_sources' => 'Сверяю источники',
+                    'saving' => 'Сохраняю назначение',
+                    _ => 'Ищу назначение',
+                  }
+                : _stage == 'saving'
                 ? 'Сохраняю фото'
                 : 'Ищу лицензированное фото',
           ),
@@ -175,28 +207,44 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
             _paused ||
             (_unknown && !_request) ||
             _error != null)
-          action('Проверить состояние фото', () {
+          action('Проверить состояние $_subject', () {
             _read();
           }),
-        if (!active && widget.house.photo == null) ...[
-          Text(switch (status) {
-            'not_found' =>
-              'Не найдено подходящее лицензированное фото именно этого здания.',
-            'failed' => 'Не удалось завершить поиск фото. Повторная попытка доступна после ожидания.',
-            _ => 'Фото с подтверждённой лицензией пока нет. Рисунок ИИ недоступен.',
-          }),
-          if ([
-            'unidentified_building',
-            'ambiguous_building',
-          ].contains(widget.detail.photoReason))
-            const Text(
-              'Нельзя безопасно подобрать фото: здание не определено однозначно.',
+        if (!active &&
+            (_purpose
+                ? _available || status != 'ready'
+                : widget.house.photo == null)) ...[
+          Text(
+            _purpose
+                ? switch (status) {
+                    'not_found' => 'Подтверждённое назначение пока не найдено.',
+                    'failed' => 'Поиск назначения не завершился. Повторная попытка доступна после ожидания.',
+                    _ =>
+                      _available
+                          ? 'Можно поискать недостающее текущее или первоначальное назначение.'
+                          : 'Поиск назначения для этого здания пока недоступен.',
+                  }
+                : switch (status) {
+                    'not_found' => 'Не найдено подходящее лицензированное фото именно этого здания.',
+                    'failed' => 'Не удалось завершить поиск фото. Повторная попытка доступна после ожидания.',
+                    _ => 'Фото с подтверждённой лицензией пока нет. Рисунок ИИ недоступен.',
+                  },
+          ),
+          if (['unidentified_building', 'ambiguous_building'].contains(_reason))
+            Text(
+              _purpose
+                  ? 'Нельзя безопасно определить назначение: здание не идентифицировано.'
+                  : 'Нельзя безопасно подобрать фото: здание не определено однозначно.',
             ),
-          if (!widget.blocked && widget.detail.photoSearchAvailable)
+          if (!widget.blocked && _available)
             if (account.state.signedIn)
-              action('Найти фото', _start)
+              action(_purpose ? 'Найти назначение' : 'Найти фото', _start)
             else ...[
-              const Text('Войдите, чтобы найти фото здания.'),
+              Text(
+                _purpose
+                    ? 'Войдите, чтобы найти назначение здания.'
+                    : 'Войдите, чтобы найти фото здания.',
+              ),
               for (final provider in account.state.providers)
                 action(
                   'Войти через ${provider.title}',

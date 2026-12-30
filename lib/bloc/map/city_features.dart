@@ -80,6 +80,13 @@ class FeatureDetail {
   String get address => json['address'] as String? ?? '';
   String get reason => json['reason'] as String? ?? '';
   String get stage => json['stage'] as String? ?? '';
+  String get purposeStatus => json['purpose_status'] as String? ?? '';
+  String get purposeStage => json['purpose_stage'] as String? ?? '';
+  String get purposeReason => json['purpose_reason'] as String? ?? '';
+  bool get purposeSearchAvailable => json['purpose_search_available'] == true;
+  bool get purposeLookupRunning =>
+      purposeStatus == 'searching' &&
+      ['research', 'checking_sources', 'saving'].contains(purposeStage);
   String get photoStatus => json['photo_status'] as String? ?? '';
   String get photoStage => json['photo_stage'] as String? ?? '';
   String get photoReason => json['photo_reason'] as String? ?? '';
@@ -203,13 +210,19 @@ class FeatureDetail {
       'lon': validated['lon'] ?? json['lon'] ?? seed.lon,
     };
     final purposeFact = fact('purpose');
-    if (validated['purpose'] == null && purposeFact != null) {
+    final originalFact = fact('original_purpose');
+    if (validated['purpose'] == null &&
+        (purposeFact != null || originalFact != null)) {
       final facts = json['info'] as Map;
-      final source = (facts['purpose'] as Map)['source'] as Map;
       houseJson['purpose'] = {
-        'now': purposeFact,
+        'now': purposeFact ?? '',
+        'was': originalFact ?? '',
         'ai': seed.cityId == 'samui',
-        'sources': [source['url']],
+        'sources': [
+          for (final key in ['purpose', 'original_purpose'])
+            if (facts[key] is Map && (facts[key] as Map)['source'] is Map)
+              ((facts[key] as Map)['source'] as Map)['url'],
+        ],
       };
     }
     return HouseData.fromJson(houseJson, cityId: seed.cityId);
@@ -315,12 +328,22 @@ class CityFeatureRepository {
     String? accuracy,
     bool enrichment = false,
     bool photoOnly = false,
+    bool purposeOnly = false,
   }) async {
+    if (photoOnly && purposeOnly)
+      throw const FormatException('one operation only');
+    if (purposeOnly &&
+        (session == null || !['samui', 'msk', 'bangkok'].contains(city)))
+      throw const FeatureRequestFailure(422, reason: 'purpose_search_disabled');
     if (photoOnly &&
         (session == null || !['samui', 'msk', 'bangkok'].contains(city))) {
       throw const FeatureRequestFailure(422, reason: 'photo_search_disabled');
     }
-    if (!photoOnly && session != null && city != 'samui' && city != 'spb') {
+    if (!photoOnly &&
+        !purposeOnly &&
+        session != null &&
+        city != 'samui' &&
+        city != 'spb') {
       throw const FeatureRequestFailure(
         422,
         reason: 'city_research_not_enabled',
@@ -332,12 +355,15 @@ class CityFeatureRepository {
           ? path
           : photoOnly
           ? '$path/photo'
+          : purposeOnly
+          ? '$path/purpose'
           : '$path/research',
       {
         'city': city,
         if (session == null && enrichment && city == 'samui') 'enrichment': '1',
         if (session != null &&
             !photoOnly &&
+            !purposeOnly &&
             city == 'samui' &&
             ['strict', 'balanced', 'expanded'].contains(accuracy)) ...{
           'algorithm': 'managed',
@@ -365,6 +391,11 @@ class CityFeatureRepository {
             [
               'daily_limit',
               'photo_search_disabled',
+              'purpose_search_disabled',
+              'catalog_limit',
+              'no_verified_purpose',
+              'purpose_search_failed',
+              'purpose_search_interrupted',
               'unidentified_building',
               'ambiguous_building',
               'photo_search_failed',

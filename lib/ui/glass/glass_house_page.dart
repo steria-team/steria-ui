@@ -123,7 +123,9 @@ class GlassHousePage extends StatelessWidget {
         house.architect?.isNotEmpty != true
             ? null
             : ArchitectNames(
-                interactive: house.cityId == 'spb',
+                interactive:
+                    house.cityId == 'spb' || house.sourcedArchitectCredit,
+                exactCredit: house.cityId != 'spb',
                 architects: house.architect ?? '',
                 style: TextStyle(color: colors.label, fontSize: 17),
                 accent: colors.accent,
@@ -131,6 +133,7 @@ class GlassHousePage extends StatelessWidget {
                   context,
                   name,
                   house: house.fullAddress,
+                  city: house.cityId,
                 ),
               ),
       ),
@@ -209,21 +212,12 @@ class GlassHousePage extends StatelessWidget {
                               if (house.fact('name')?.needsLabel == true)
                                 ResearchProvenance(fact: house.fact('name')),
                               const SizedBox(height: 14),
-                              if (house.metropolis)
+                              if (samui)
                                 GlassHouseDetailRow(
                                   icon: CupertinoIcons.info,
                                   title: 'Назначение',
                                   value: show(house.purpose?.now),
                                   provenance: house.fact('purpose'),
-                                )
-                              else if (samui &&
-                                  (house.purpose == null ||
-                                      (house.purpose!.now.isEmpty &&
-                                          house.purpose!.was.isEmpty)))
-                                const GlassHouseDetailRow(
-                                  icon: CupertinoIcons.info,
-                                  title: 'Назначение',
-                                  value: 'Пока неизвестно',
                                 )
                               else
                                 HousePurposeView(
@@ -248,12 +242,17 @@ class GlassHousePage extends StatelessWidget {
                                     ),
                                   ),
                                 ),
-                              if (house.metropolis &&
-                                  house.purpose?.was.isNotEmpty == true)
+                              if (samui &&
+                                  (house.purpose?.was.isNotEmpty == true ||
+                                      context
+                                              .watch<CityCubit>()
+                                              .state
+                                              .purposeSearchEnabled ==
+                                          true))
                                 GlassHouseDetailRow(
                                   icon: CupertinoIcons.clock,
                                   title: 'Первоначальное назначение',
-                                  value: house.purpose!.was,
+                                  value: show(house.purpose?.was),
                                   provenance: house.fact('original_purpose'),
                                 ),
                               for (final (i, row) in rows.indexed)
