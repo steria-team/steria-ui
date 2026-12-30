@@ -292,7 +292,9 @@ void main() {
               findsOneWidget,
             );
             expect(
-              requests.where((r) => r.url.path.startsWith('/v1/illustration')),
+              // The owner trace gate may read old public statistics. Never
+              // confuse that GET with touching a drawing's endpoint.
+              requests.where((r) => r.url.path.startsWith('/v1/illustration/')),
               isEmpty,
             );
             await tester.tap(find.byKey(const ValueKey('picture-choice-beta')));

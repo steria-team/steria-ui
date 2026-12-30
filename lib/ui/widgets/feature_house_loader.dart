@@ -14,6 +14,8 @@ import 'package:steriaf/ui/glass/glass_widgets.dart';
 
 import 'research_desk.dart';
 
+import 'package:steriaf/ui/research/owner_research_trace_button.dart';
+
 typedef FeatureHouseBuilder = Widget Function(
   BuildContext context,
   HouseData house,
@@ -103,7 +105,12 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
 
   void _startInitialLoad() {
     if (_initialLoadStarted || !mounted) return;
-    _initialLoadStarted = true;
+    if (widget.deferInitialLoad) {
+      // The owner button must not resize the glass panel mid-flight.
+      setState(() => _initialLoadStarted = true);
+    } else {
+      _initialLoadStarted = true;
+    }
     _load();
   }
 
@@ -302,6 +309,14 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 8),
+        if (widget.seed.cityId == 'samui' &&
+            widget.seed.featureId != null &&
+            (!widget.deferInitialLoad || _initialLoadStarted))
+          OwnerResearchTraceButton(
+            city: widget.seed.cityId,
+            feature: widget.seed.featureId!,
+            title: _house.name,
+          ),
         if (_submitting || _researching || _awaitingStatus)
           ResearchDesk(
             key: _deskKey,
