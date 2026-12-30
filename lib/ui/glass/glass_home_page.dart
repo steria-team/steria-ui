@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
 
+import 'frosted_photo.dart';
 import 'glass_house_page.dart';
 import 'glass_surface.dart';
 import 'glass_theme.dart';
@@ -17,13 +18,13 @@ class GlassHomePage extends StatelessWidget {
     HouseData(
       name: 'Test',
       distance: '100',
-      assetPath: 'lib/data/house_photo_empty.png',
+      assetPath: 'lib/data/house_photo_empty.jpg',
       address: 'Москва, Красная площадь',
     ),
     HouseData(
       name: 'Test2',
       distance: '100500',
-      assetPath: 'lib/data/house_photo_empty.png',
+      assetPath: 'lib/data/house_photo_empty.jpg',
       address: 'Москва, Красная площадь',
     ),
   ];
@@ -40,13 +41,15 @@ class GlassHomePage extends StatelessWidget {
       child: GlassPage(
         title: 'Поиск',
         children: [
-          const _SearchField(),
+          const RepaintBoundary(child: _SearchField()),
           const _SearchStatus(),
           const SizedBox(height: 20),
           for (final (i, house) in _houses.indexed)
             Appear(
               order: i,
-              child: _HouseCard(house: house, heroTag: 'house-$i'),
+              child: RepaintBoundary(
+                child: _HouseCard(house: house, heroTag: 'house-$i'),
+              ),
             ),
         ],
       ),
@@ -109,6 +112,10 @@ class _SearchFieldState extends State<_SearchField> {
                     TextStyle(color: colors.secondaryLabel, fontSize: 17),
                 style: TextStyle(color: colors.label, fontSize: 17),
                 cursorColor: colors.accent,
+                // A fading cursor redraws the whole screen in every frame for
+                // as long as the field is focused; a blinking one, twice a
+                // second.
+                cursorOpacityAnimates: false,
                 keyboardAppearance: Theme.of(context).brightness,
                 decoration: null,
                 padding: const EdgeInsets.fromLTRB(20, 15, 8, 15),
@@ -184,6 +191,10 @@ class _HouseCard extends StatelessWidget {
   final HouseData house;
   final String heroTag;
 
+  static const _height = 280.0;
+  static const _inset = 10.0;
+  static const _minTint = 0.25;
+
   @override
   Widget build(BuildContext context) {
     final colors = GlassColors.of(context);
@@ -192,7 +203,7 @@ class _HouseCard extends StatelessWidget {
       child: Pressable(
         onTap: () => GlassHousePage.open(context, house, heroTag: heroTag),
         child: SizedBox(
-          height: 280,
+          height: _height,
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -205,13 +216,19 @@ class _HouseCard extends StatelessWidget {
                 ),
               ),
               Positioned(
-                left: 10,
-                right: 10,
-                bottom: 10,
+                left: _inset,
+                right: _inset,
+                bottom: _inset,
                 child: GlassSurface(
                   radius: 24,
                   shadow: false,
-                  minTint: 0.25,
+                  minTint: _minTint,
+                  backdrop: FrostedPhoto(
+                    assetPath: house.assetPath,
+                    photoHeight: _height,
+                    inset: _inset,
+                    minTint: _minTint,
+                  ),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 18,
                     vertical: 12,

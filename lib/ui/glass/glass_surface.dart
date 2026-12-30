@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/bloc/appearance/appearance.dart';
 
+import 'glass_shadow.dart';
 import 'glass_theme.dart';
 
 /// A pane of iOS 27 style glass: diffused backdrop, tint, bright specular rim
@@ -16,6 +17,7 @@ class GlassSurface extends StatelessWidget {
     this.radius = 28,
     this.padding = EdgeInsets.zero,
     this.blur = true,
+    this.backdrop,
     this.shadow = true,
     this.minTint = 0,
   });
@@ -27,6 +29,11 @@ class GlassSurface extends StatelessWidget {
   /// Turn off for panes that only ever lie on the smooth page background:
   /// the result looks the same and costs no backdrop pass.
   final bool blur;
+
+  /// What lies behind the pane, already diffused. Use it over content that
+  /// never moves under the pane: it replaces the backdrop pass of [blur],
+  /// which is redone in every frame.
+  final Widget? backdrop;
   final bool shadow;
 
   /// Lower limit of the tint, for panes with much text over busy content.
@@ -55,15 +62,23 @@ class GlassSurface extends StatelessWidget {
       ),
       child: Padding(padding: padding, child: child),
     );
-    if (blur) {
+    if (backdrop case final backdrop?) {
+      pane = Stack(children: [Positioned.fill(child: backdrop), pane]);
+    } else if (blur) {
       pane = BackdropFilter(
-        filter: glassFilter(lerpDouble(5, 26, tint)!),
+        filter: glassFilter(glassSigma(tint)),
         child: pane,
       );
     }
 
     return CustomPaint(
-      painter: shadow ? _ShadowPainter(radius, colors.shadow) : null,
+      painter: shadow
+          ? GlassShadowPainter(
+              radius: radius,
+              color: colors.shadow,
+              pixelRatio: MediaQuery.devicePixelRatioOf(context),
+            )
+          : null,
       foregroundPainter: _RimPainter(
         radius: radius,
         highlight: colors.highlight,
@@ -73,6 +88,9 @@ class GlassSurface extends StatelessWidget {
     );
   }
 }
+
+/// Blur radius of the glass for a tint from 0 to 1.
+double glassSigma(double tint) => lerpDouble(5, 26, tint)!;
 
 /// Blur that also makes the colours behind the glass livelier.
 ImageFilter glassFilter(double sigma) {
@@ -91,39 +109,6 @@ ImageFilter glassFilter(double sigma) {
       tileMode: TileMode.mirror,
     ),
   );
-}
-
-/// Drop shadow that is cut out under the pane, so it does not show through.
-class _ShadowPainter extends CustomPainter {
-  const _ShadowPainter(this.radius, this.color);
-
-  final double radius;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final shape = RRect.fromRectAndRadius(rect, Radius.circular(radius));
-    canvas
-      ..save()
-      ..clipPath(
-        Path()
-          ..fillType = PathFillType.evenOdd
-          ..addRect(rect.inflate(60))
-          ..addRRect(shape),
-      )
-      ..drawRRect(
-        shape.shift(const Offset(0, 8)),
-        Paint()
-          ..color = color
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12),
-      )
-      ..restore();
-  }
-
-  @override
-  bool shouldRepaint(_ShadowPainter old) =>
-      old.radius != radius || old.color != color;
 }
 
 class _RimPainter extends CustomPainter {

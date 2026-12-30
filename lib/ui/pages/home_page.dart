@@ -57,7 +57,7 @@ class HomePage extends StatelessWidget {
                       houseData: HouseData(
                         name: 'Test',
                         distance: '100',
-                        assetPath: 'lib/data/house_photo_empty.png',
+                        assetPath: 'lib/data/house_photo_empty.jpg',
                         address: 'Москва, Красная площадь',
                       ),
                     ),
@@ -65,7 +65,7 @@ class HomePage extends StatelessWidget {
                       houseData: HouseData(
                         name: 'Test2',
                         distance: '100500',
-                        assetPath: 'lib/data/house_photo_empty.png',
+                        assetPath: 'lib/data/house_photo_empty.jpg',
                         address: 'Москва, Красная площадь',
                       ),
                     )

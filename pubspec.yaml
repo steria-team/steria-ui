@@ -1,7 +1,7 @@
 name: steriaf
 description: Steria UI application.
 publish_to: 'none'
-version: 2.0.0
+version: 2.1.0
 
 environment:
   sdk: ^3.14.4
@@ -24,4 +24,4 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - lib/data/house_photo_empty.png
+    - lib/data/house_photo_empty.jpg

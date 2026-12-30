@@ -1,3 +1,4 @@
+import 'dart:ui' as ui show Image, PictureRecorder;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/cupertino.dart';
@@ -25,23 +26,68 @@ class GlassBackground extends StatelessWidget {
       duration: GlassMotion.of(context, 900),
       curve: GlassMotion.curve,
       builder: (context, value, child) => CustomPaint(
-        painter: _BlobPainter(colors.background, colors.blobs, value),
+        painter: _BlobPainter(
+          colors.background,
+          colors.blobs,
+          value,
+          resting: value == shift,
+        ),
         child: child,
       ),
-      child: child,
+      child: RepaintBoundary(child: child),
     );
   }
 }
 
 class _BlobPainter extends CustomPainter {
-  const _BlobPainter(this.background, this.blobs, this.shift);
+  const _BlobPainter(
+    this.background,
+    this.blobs,
+    this.shift, {
+    required this.resting,
+  });
 
   final Color background;
   final List<Color> blobs;
   final double shift;
 
+  /// Whether the spots stand still, so that one picture serves many frames.
+  final bool resting;
+
+  /// The spots are smooth, so a small picture looks the same when stretched.
+  static const _scale = 0.25;
+  static (Color, List<Color>, double, Size)? _bakedKey;
+  static ui.Image? _baked;
+
   @override
   void paint(Canvas canvas, Size size) {
+    if (!resting || size.isEmpty) {
+      _paintSpots(canvas, size);
+      return;
+    }
+    final width = (size.width * _scale).ceil();
+    final height = (size.height * _scale).ceil();
+    final key = (background, blobs, shift, size);
+    if (_bakedKey != key) {
+      final recorder = ui.PictureRecorder();
+      final small = Canvas(recorder)
+        ..scale(width / size.width, height / size.height);
+      _paintSpots(small, size);
+      final picture = recorder.endRecording();
+      _baked?.dispose();
+      _baked = picture.toImageSync(width, height);
+      _bakedKey = key;
+      picture.dispose();
+    }
+    canvas.drawImageRect(
+      _baked!,
+      Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+      Offset.zero & size,
+      Paint()..filterQuality = FilterQuality.low,
+    );
+  }
+
+  void _paintSpots(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = background);
     final centers = [
       Offset(0.1 + 0.3 * shift, 0.12 + 0.08 * shift),
@@ -68,7 +114,10 @@ class _BlobPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BlobPainter old) =>
-      old.shift != shift || old.background != background || old.blobs != blobs;
+      old.shift != shift ||
+      old.background != background ||
+      old.blobs != blobs ||
+      old.resting != resting;
 }
 
 /// Shrinks slightly under the finger, like iOS controls do.

@@ -2,39 +2,15 @@ import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/app_version.dart';
-import 'package:steriaf/bloc/appearance/appearance.dart';
-import 'package:steriaf/bloc/house/house.dart';
-import 'package:steriaf/bloc/navigator/navigator.dart';
-import 'package:steriaf/bloc/theme/theme.dart';
 import 'package:steriaf/main.dart';
 import 'package:steriaf/ui/glass/glass_app.dart';
 import 'package:steriaf/ui/glass/glass_house_page.dart';
 import 'package:steriaf/ui/glass/glass_tab_bar.dart';
 
-/// Starts the app the way a launch does.
-Future<void> launch(WidgetTester tester, {double width = 390}) async {
-  tester.view.physicalSize = Size(width, 844);
-  tester.view.devicePixelRatio = 1;
-  addTearDown(tester.view.reset);
-  final appearance = await AppearanceCubit.load();
-  await tester.pumpWidget(
-    MultiBlocProvider(
-      key: UniqueKey(),
-      providers: [
-        BlocProvider(create: (_) => NavigatorBloc()),
-        BlocProvider(create: (_) => ThemeBloc()),
-        BlocProvider(create: (_) => HouseBloc()),
-        BlocProvider.value(value: appearance),
-      ],
-      child: SteriaApp(),
-    ),
-  );
-  await tester.pumpAndSettle();
-}
+import 'launch.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
