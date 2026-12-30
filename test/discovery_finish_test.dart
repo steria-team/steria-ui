@@ -1,0 +1,414 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/data/featured_houses.dart';
+import 'package:steriaf/ui/glass/glass_house_page.dart';
+import 'package:steriaf/ui/glass/glass_tab_bar.dart';
+import 'package:steriaf/ui/pages/house_page.dart';
+import 'package:steriaf/ui/widgets/discovery_metadata.dart';
+import 'package:steriaf/ui/widgets/house_card.dart';
+import 'package:steriaf/ui/widgets/house_image.dart';
+import 'package:steriaf/ui/widgets/house_map.dart';
+import 'package:steriaf/ui/widgets/research_provenance.dart';
+
+import 'launch.dart';
+import 'map_tab_test.dart' as fixture;
+
+const longName =
+    'Очень длинное историческое название административного здания на улице';
+const longAddress =
+    'Улица с очень длинным названием, исторический квартал, дом 125, корпус 7';
+
+HouseData cardHouse({
+  String city = 'samui',
+  HousePhoto? photo,
+  Map<String, BuildingFact> facts = const {},
+  String? year,
+}) => HouseData(
+  name: longName,
+  address: longAddress,
+  cityId: city,
+  featureId: '$city-osm-way-123',
+  photo: photo,
+  year: year,
+  hasCanonicalFacts: true,
+  buildingFacts: facts,
+);
+
+Map<String, dynamic> mapPoint(
+  String id,
+  String name,
+  double lon,
+  double lat,
+) => {
+  'id': id,
+  'type': 'Feature',
+  'geometry': {
+    'type': 'Point',
+    'coordinates': [lon, lat],
+  },
+  'properties': {'name': name, 'source': 'OpenStreetMap', 'has_info': false},
+};
+
+Map<String, dynamic> mapPage(Map<String, dynamic> item) => {
+  'type': 'FeatureCollection',
+  'features': [item],
+  'truncated': false,
+};
+
+Future<void> showCard(
+  WidgetTester tester,
+  HouseData house, {
+  required double width,
+  required bool dark,
+  required double textScale,
+}) async {
+  tester.view.physicalSize = Size(width, 844);
+  tester.view.devicePixelRatio = 1;
+  tester.platformDispatcher.textScaleFactorTestValue = textScale;
+  addTearDown(tester.view.reset);
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: dark ? ThemeData.dark() : ThemeData.light(),
+      home: Scaffold(
+        body: ListView(
+          children: [HouseCard(houseData: house, photo: house.photo)],
+        ),
+      ),
+    ),
+  );
+  if (house.photo != null) {
+    await tester.runAsync(() async {
+      await precacheImage(
+        houseImage(house.photo!),
+        tester.element(find.byType(HouseCard)),
+      );
+    });
+  }
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  for (final (width, dark, scale) in [
+    (320.0, true, 2.0),
+    (390.0, false, 1.0),
+    (1000.0, true, 2.0),
+  ]) {
+    testWidgets('Classic real photo card $width / dark $dark / text $scale', (
+      tester,
+    ) async {
+      final house = cardHouse(
+        city: 'msk',
+        photo: featuredHouses.first.photo,
+        year: 'STALE',
+        facts: const {
+          'years': BuildingFact(
+            value: '1902–1904',
+            confidence: BuildingFactConfidence.sourceReported,
+          ),
+        },
+      );
+      await showCard(tester, house, width: width, dark: dark, textScale: scale);
+      final card = find.byType(Card);
+      final photo = find.byKey(const ValueKey('classic-discovery-photo'));
+      final size = tester.getSize(photo);
+      expect(size.height, closeTo((size.width * .75).clamp(0, 320), 1));
+      expect(tester.getSize(card).width, lessThanOrEqualTo(560));
+      final title = tester.widget<Text>(find.text(longName));
+      final address = tester.widget<Text>(find.text(longAddress));
+      final theme = Theme.of(tester.element(find.text(longName)));
+      expect(title.maxLines, 2);
+      expect(address.maxLines, 2);
+      expect(title.style?.color, theme.colorScheme.onSurface);
+      expect(address.style?.color, theme.colorScheme.onSurfaceVariant);
+      expect(find.text('1902–1904'), findsOneWidget);
+      expect(find.text('STALE'), findsNothing);
+      final evidence = find.byType(SourceReportedBadge);
+      expect(evidence, findsOneWidget);
+      expect(find.text(sourceReportedLabel), findsOneWidget);
+      expect(
+        tester.getRect(evidence).top,
+        greaterThan(tester.getRect(photo).bottom),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final city in ['samui', 'msk', 'bangkok']) {
+    testWidgets('$city without photo is compact, unknown is not a source', (
+      tester,
+    ) async {
+      final house = cardHouse(
+        city: city,
+        year: '9999',
+        facts: const {
+          'years': BuildingFact(),
+          'name': BuildingFact(),
+          'address': BuildingFact(),
+        },
+      );
+      await showCard(tester, house, width: 320, dark: true, textScale: 1.0);
+      expect(find.byType(HouseImage), findsNothing);
+      expect(find.text('Фото пока нет'), findsOneWidget);
+      expect(find.text('9999'), findsNothing);
+      expect(find.byType(SourceReportedBadge), findsNothing);
+      expect(find.byType(AiFoundBadge), findsNothing);
+      expect(tester.getSize(find.byType(Card)).height, lessThan(220));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets(
+    'Canonical snippets, map-derived and conflicts are explicitly distinct',
+    (tester) async {
+      final snippet = BuildingFact(
+        value: '1910',
+        confidence: BuildingFactConfidence.aiFound,
+        sources: [
+          BuildingFactSource(
+            value: '1910',
+            confidence: BuildingFactConfidence.aiFound,
+            match: 'yandex_search_snippet',
+            url: Uri.parse('https://example.org/snippet'),
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Column(
+                children: [
+                  discoveryEvidence(
+                    context,
+                    cardHouse(facts: {'years': snippet}),
+                  )!,
+                  discoveryEvidence(
+                    context,
+                    cardHouse(
+                      facts: const {
+                        'address': BuildingFact(
+                          value: 'Address',
+                          confidence: BuildingFactConfidence.mapDerived,
+                        ),
+                      },
+                    ),
+                  )!,
+                  discoveryEvidence(
+                    context,
+                    cardHouse(
+                      facts: const {
+                        'years': BuildingFact(
+                          confidence: BuildingFactConfidence.conflict,
+                          conflict: true,
+                        ),
+                      },
+                    ),
+                  )!,
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('В выдаче Яндекса · не проверено'), findsOneWidget);
+      expect(find.text('Данные карты · не проверено'), findsOneWidget);
+      expect(find.text('Есть разночтения в сведениях'), findsOneWidget);
+      expect(find.byType(SourceReportedBadge), findsNothing);
+      expect(
+        discoveryYear(
+          cardHouse(
+            year: '8888',
+            facts: const {
+              'years': BuildingFact(
+                confidence: BuildingFactConfidence.conflict,
+                conflict: true,
+              ),
+            },
+          ),
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  for (final design in ['glass', 'classic']) {
+    testWidgets(
+      '$design loaded map selection survives a delayed replacement viewport',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'appearance.design': design,
+          'appearance.animations': false,
+          'location.cities': json.encode(fixture.catalog),
+          'location.city': 'samui',
+        });
+        const oldId = fixture.featureId;
+        const newId = 'samui-osm-way-99999';
+        final requests = <http.Request>[];
+        final delayed = Completer<http.Response>();
+        var hold = false;
+        var mapCalls = 0;
+        await http.runWithClient(
+          () async {
+            await launch(
+              tester,
+              width: design == 'glass' ? 320 : 390,
+              loadCities: true,
+            );
+            final bar = design == 'glass'
+                ? find.byType(GlassTabBar)
+                : find.byType(BottomNavigationBar);
+            await tester.tap(
+              find.descendant(of: bar, matching: find.text('Карта')),
+            );
+            await tester.pumpAndSettle();
+            final controller = tester
+                .widget<FlutterMap>(find.byType(FlutterMap))
+                .mapController!;
+            controller.move(const LatLng(9.46582285, 100.0453893), 18);
+            await tester.pump(const Duration(milliseconds: 350));
+            await tester.pumpAndSettle();
+            final before = mapCalls;
+            final open = find.byKey(const ValueKey('map-loaded-objects'));
+            expect(open, findsOneWidget);
+            // A small pan schedules a new request after 300ms. Open the existing
+            // visible list before that debounce expires.
+            hold = true;
+            // The map retains viewports across test cases. Choose distinct
+            // replacement coordinates for each design so the cache cannot
+            // accidentally satisfy this deliberately delayed request.
+            final replacement = design == 'glass'
+                ? const LatLng(9.505, 100.055)
+                : const LatLng(9.515, 100.065);
+            controller.move(replacement, 18);
+            await tester.tap(open);
+            await tester.pump(const Duration(milliseconds: 350));
+            final oldRow = find.byKey(const ValueKey('map-list-$oldId'));
+            expect(oldRow, findsOneWidget);
+            expect(mapCalls, before + 1);
+            delayed.complete(
+              fixture.jsonResponse(
+                mapPage(
+                  mapPoint(
+                    newId,
+                    'Replacement viewport fixture',
+                    replacement.longitude,
+                    replacement.latitude,
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(oldRow, findsOneWidget);
+            expect(find.byKey(const ValueKey('map-list-$newId')), findsNothing);
+            await tester.tap(oldRow);
+            await tester.pumpAndSettle();
+            expect(find.text('Old snapshot fixture'), findsOneWidget);
+            expect(find.text('Подробнее'), findsOneWidget);
+            expect(
+              find.byKey(const ValueKey('map-loaded-objects-list')),
+              findsNothing,
+            );
+            expect(mapCalls, before + 1);
+            expect(requests.where((r) => r.method == 'POST'), isEmpty);
+            expect(tester.takeException(), isNull);
+          },
+          () => MockClient((r) async {
+            requests.add(r);
+            if (r.url.path == '/v1/cities')
+              return fixture.jsonResponse(fixture.catalog);
+            if (r.url.path == '/v1/city/houses')
+              return fixture.jsonResponse({'houses': [], 'total': 0});
+            if (r.url.path == '/v1/map/features') {
+              mapCalls++;
+              if (hold) return delayed.future;
+              return fixture.jsonResponse(
+                mapPage(
+                  mapPoint(
+                    oldId,
+                    'Old snapshot fixture',
+                    100.0453893,
+                    9.46582285,
+                  ),
+                ),
+              );
+            }
+            return http.Response('', 404);
+          }),
+        );
+      },
+    );
+
+    testWidgets(
+      '$design sticky jump shows unknown location on a successful empty response',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'appearance.design': design,
+          'appearance.animations': false,
+        });
+        final sample = const HouseData(
+          name: 'Unknown location fixture',
+          address: 'Fixture address',
+        );
+        var nearbyReads = 0;
+        final requests = <http.Request>[];
+        await http.runWithClient(
+          () async {
+            await launch(tester, width: design == 'glass' ? 320 : 390);
+            final context = tester.element(
+              find.text(featuredHouses.first.name).first,
+            );
+            if (design == 'glass') {
+              unawaited(GlassHousePage.open(context, sample));
+            } else {
+              unawaited(
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => HousePage(houseData: sample),
+                  ),
+                ),
+              );
+            }
+            await tester.pumpAndSettle();
+            final jump = find.byKey(const ValueKey('house-jump-nearby'));
+            expect(jump, findsOneWidget);
+            await tester.tap(jump);
+            await tester.pumpAndSettle();
+            expect(
+              find.text('Местоположение пока неизвестно.').hitTestable(),
+              findsOneWidget,
+            );
+            expect(find.byType(HouseMap), findsNothing);
+            expect(
+              find.textContaining('Не удалось загрузить соседние здания'),
+              findsNothing,
+            );
+            expect(nearbyReads, 1);
+            expect(requests.where((r) => r.method == 'POST'), isEmpty);
+            expect(tester.takeException(), isNull);
+          },
+          () => MockClient((r) async {
+            requests.add(r);
+            if (r.url.path == '/v1/house/nearby') {
+              nearbyReads++;
+              return fixture.jsonResponse({
+                'house': {'r_name': sample.name, 'r_adress': sample.address},
+                'nearby': [],
+              });
+            }
+            return http.Response('', 404);
+          }),
+        );
+      },
+    );
+  }
+}

@@ -115,10 +115,26 @@ class _CityMapPageState extends State<CityMapPage> {
     }
   }
 
-  Future<void> _select(String id) async {
+  Future<void> _select(
+    String id, {
+    CityFeature? snapshot,
+    String? snapshotCity,
+  }) async {
     if (_showing || !mounted || ModalRoute.of(context)?.isCurrent == false)
       return;
-    final feature = _features.where((it) => it.id == id).firstOrNull;
+    // A list row was actually rendered from a read-only snapshot. A late
+    // viewport response cannot invalidate that selection or substitute a
+    // different object. Reject cross-city snapshots explicitly.
+    if (snapshot != null) {
+      final cities = context.read<CityCubit>();
+      if (!cities.enabled ||
+          snapshotCity != widget.city.id ||
+          snapshotCity != cities.state.id ||
+          snapshot.id != id)
+        return;
+    }
+    final feature =
+        snapshot ?? _features.where((it) => it.id == id).firstOrNull;
     if (feature == null) return;
     _showing = true;
     try {
@@ -135,6 +151,7 @@ class _CityMapPageState extends State<CityMapPage> {
         _features.isEmpty)
       return;
     final page = _page!;
+    final snapshotCity = widget.city.id;
     // A local snapshot, not a new request or map-camera update. Named and
     // addressed objects are more useful first; the stable ID breaks ties.
     final items = List<CityFeature>.of(page.features);
@@ -159,7 +176,7 @@ class _CityMapPageState extends State<CityMapPage> {
         builder: (sheetContext) => BlocListener<CityCubit, City>(
           listener: (context, current) {
             if (!context.read<CityCubit>().enabled ||
-                current.id != widget.city.id)
+                current.id != snapshotCity)
               Navigator.of(sheetContext).maybePop();
           },
           child: _LoadedMapObjects(features: items, truncated: page.truncated),
@@ -168,7 +185,18 @@ class _CityMapPageState extends State<CityMapPage> {
     } finally {
       _showing = false;
     }
-    if (selected != null && mounted) await _select(selected);
+    if (selected != null && mounted) {
+      final selectedFeature = items
+          .where((it) => it.id == selected)
+          .firstOrNull;
+      if (selectedFeature != null) {
+        await _select(
+          selected,
+          snapshot: selectedFeature,
+          snapshotCity: snapshotCity,
+        );
+      }
+    }
   }
 
   /// Prefer the smallest containing outline, excluding holes.

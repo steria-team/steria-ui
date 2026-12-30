@@ -5,7 +5,7 @@ import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
-import 'package:steriaf/ui/widgets/research_provenance.dart';
+import 'package:steriaf/ui/widgets/discovery_metadata.dart';
 
 class HouseCard extends StatelessWidget {
   const HouseCard({
@@ -15,7 +15,6 @@ class HouseCard extends StatelessWidget {
     this.shape,
   }) : super(key: key);
 
-  static const height = 298.0;
   final HouseData houseData;
   final HousePhoto? photo;
   final ShapeBorder? shape;
@@ -27,15 +26,11 @@ class HouseCard extends StatelessWidget {
       bottom: false,
       child: Padding(
         padding: const EdgeInsets.all(8),
-        child: Column(
-          children: [
-            SizedBox(
-              height:
-                  MediaQuery.sizeOf(context).width <= 390 ||
-                      houseData.hasAiFound ||
-                      houseData.metropolis
-                  ? null
-                  : height,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: SizedBox(
+              width: double.infinity,
               child: Card(
                 clipBehavior: Clip.antiAlias,
                 shape: shape,
@@ -58,7 +53,7 @@ class HouseCard extends StatelessWidget {
                 ),
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -75,81 +70,112 @@ class HouseCardItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    if (houseData.metropolis && photo == null) {
-      return ListTile(
-        leading: Icon(Icons.location_city, color: theme.colorScheme.primary),
-        trailing: const Icon(Icons.chevron_right),
-        title: Text(
+    final year = discoveryYear(houseData);
+    final status = discoveryEvidence(context, houseData);
+    final metadata = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
           houseData.name,
-          style: theme.textTheme.titleMedium?.copyWith(
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.titleLarge?.copyWith(
+            color: theme.colorScheme.onSurface,
             fontWeight: FontWeight.w700,
+            fontSize: 19,
           ),
         ),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 5, bottom: 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (houseData.address.isNotEmpty) Text(houseData.address),
-              if (houseData.year?.isNotEmpty == true) Text(houseData.year!),
-              const SourceReportedBadge(),
-            ],
+        if (houseData.address.isNotEmpty) ...[
+          const SizedBox(height: 3),
+          Text(
+            houseData.address,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
           ),
+        ],
+        if (year.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            year,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurface,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+        if (photo == null) ...[
+          const SizedBox(height: 6),
+          Text(
+            'Фото пока нет',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+        if (status != null) ...[const SizedBox(height: 5), status],
+      ],
+    );
+    if (photo == null) {
+      // A missing photo does not require a large illustrated placeholder.
+      // Keep the exact same text-first row in every city.
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ExcludeSemantics(
+              child: Icon(
+                Icons.location_city,
+                color: theme.colorScheme.primary,
+                size: 30,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: metadata),
+            const SizedBox(width: 8),
+            ExcludeSemantics(
+              child: Icon(
+                Icons.chevron_right,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
         ),
       );
     }
-    final titleStyle = theme.textTheme.titleLarge?.copyWith(
-      color: Colors.white,
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          height: 184,
-          child: Stack(
-            children: [
-              Positioned.fill(child: HouseImage(photo: photo)),
-              Positioned(
-                bottom: 0,
-                left: 0,
-                right: 0,
-                child: Container(
-                  height: 40,
-                  decoration: BoxDecoration(color: Colors.black38),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.center,
-                    child: Text(houseData.name, style: titleStyle),
+    return LayoutBuilder(
+      builder: (context, constraints) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            key: const ValueKey('classic-discovery-photo'),
+            height: discoveryPhotoHeight(constraints.maxWidth),
+            child: HouseImage(photo: photo),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 12, 14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: metadata),
+                const SizedBox(width: 8),
+                ExcludeSemantics(
+                  child: Icon(
+                    Icons.chevron_right,
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
-              ),
-            ],
-          ),
-        ),
-        ListTile(
-          leading: Icon(Icons.location_pin, size: 60),
-          title: Text(
-            houseData.year ?? '',
-            style: theme.textTheme.titleLarge?.copyWith(
-              color: Colors.black,
-              fontSize: 20,
+              ],
             ),
           ),
-          subtitle: Text(
-            houseData.address,
-            style: theme.textTheme.titleLarge?.copyWith(
-              color: Colors.black,
-              fontSize: 20,
-            ),
-          ),
-        ),
-        if (houseData.hasAiFound)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(14, 0, 14, 12),
-            child: AiFoundBadge(),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }

@@ -133,7 +133,7 @@ class SourceReportedBadge extends StatelessWidget {
   const SourceReportedBadge({super.key});
   @override
   Widget build(BuildContext context) => Text(
-    'По данным открытых источников',
+    sourceReportedLabel,
     style: TextStyle(
       fontSize: 12,
       fontWeight: FontWeight.w600,

@@ -15,6 +15,8 @@ import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/research/research_trace_page.dart';
 
 import 'launch.dart';
+import 'metropolises_test.dart' as metro;
+import 'city_photo_parity_test.dart' as metroPhoto;
 
 const feature = 'samui-osm-way-115';
 const city = 'samui';
@@ -862,4 +864,306 @@ void main() {
       }),
     );
   });
+  test('refusal subtypes and redacted origins are typed, old traces remain compatible', () {
+    Map<String, dynamic> error(
+      String cause, {
+      int http = 200,
+      String provider = 'content_filter',
+      String operation = 'chat',
+    }) => {
+      'stage': 'extracting',
+      'code': 'refused',
+      'http_status': http,
+      'provider_code': provider,
+      'operation': operation,
+      'refusal_cause': cause,
+    };
+    for (final (cause, http, provider) in [
+      ('message_refusal', 200, 'content_filter'),
+      ('finish_reason_content_filter', 200, 'content_filter'),
+      ('provider_http_policy', 403, 'content_policy_violation'),
+    ]) {
+      final parsed = ResearchTraceError.fromJson(
+        error(cause, http: http, provider: provider),
+      );
+      expect(parsed.refusalCause, cause);
+      expect(parsed.httpStatus, http);
+      expect(parsed.providerCode, provider);
+    }
+    for (final invalid in [
+      error('PRIVATE_REFUSAL_TEXT'),
+      error('message_refusal', http: 403),
+      error('provider_http_policy', provider: 'permission_denied'),
+      {...error('message_refusal'), 'provider_code': 'PRIVATE_PROVIDER_BODY'},
+      {...error('message_refusal'), 'operation': 'PRIVATE_OPERATION'},
+    ]) {
+      expect(ResearchTraceError.fromJson(invalid).refusalCause, isNull);
+    }
+    final old = ResearchTraceError.fromJson({
+      'stage': 'photos',
+      'code': 'photo_lookup_failed',
+    });
+    expect(old.code, 'photo_lookup_failed');
+    expect(old.refusalCause, isNull);
+    final unknown = ResearchTraceError.fromJson({
+      'stage': 'PRIVATE_STAGE',
+      'code': 'PRIVATE_ERROR',
+      'provider_code': 'PRIVATE_PROVIDER',
+    });
+    expect(unknown.code, 'other');
+    expect(unknown.stage, isNull);
+    expect(unknown.providerCode, isNull);
+    final result = ResearchTraceRetrievalResult.fromJson({
+      'url_redacted': true,
+      'source_origin': 'https://example.org',
+      'url': 'https://example.org/PRIVATE_LONG_PATH',
+    });
+    expect(result.url, isNull);
+    expect(result.sourceOriginHost, 'example.org');
+    for (final origin in [
+      'https://example.org/path',
+      'https://example.org?secret=abc',
+      'https://a@example.org',
+      'https://127.0.0.1',
+      'http://example.org',
+      'https://private.internal',
+      'https://example.org/',
+      'https://password.example.org',
+      'https://example.org:443',
+    ]) {
+      expect(
+        ResearchTraceRetrievalResult.fromJson({
+          'url_redacted': true,
+          'source_origin': origin,
+        }).sourceOriginHost,
+        isNull,
+      );
+    }
+    expect(
+      ResearchTraceRetrievalResult.fromJson({
+        'source_origin': 'https://example.org',
+      }).sourceOriginHost,
+      isNull,
+    );
+    final refused = ResearchTraceRun.fromJson({
+      ...trace(),
+      'raw_ai_answer': 'PRIVATE_REFUSAL_TEXT',
+      'errors': [error('message_refusal')],
+    });
+    expect(refused.rawAnswer, isNull);
+    expect(refused.rawStatus, 'provider_refusal_hidden');
+    expect(ResearchTraceRun.fromJson(trace()).rawAnswer, raw);
+  });
+  for (final (design, width) in [('glass', 320.0), ('classic', 390.0)]) {
+    testWidgets(
+      '$design owner trace shows safe refusal and non-clickable redacted host',
+      (tester) async {
+        SharedPreferences.setMockInitialValues(prefs('owner', design: design));
+        final calls = <http.Request>[];
+        final result = {
+          ...trace(status: 'failed'),
+          'raw_ai_answer': 'PRIVATE_REFUSAL_TEXT',
+          'retrieval': [
+            {
+              'language': 'en',
+              'query': 'Public temple',
+              'status': 'completed',
+              'results': [
+                {
+                  'url_redacted': true,
+                  'source_origin': 'https://example.org',
+                  'url': 'https://example.org/PRIVATE_LONG_PATH',
+                  'decision': 'discovery_only',
+                  'reason': 'source_not_approved',
+                },
+                {
+                  'url_redacted': true,
+                  'source_origin': 'https://example.org/PRIVATE_ORIGIN_PATH',
+                  'decision': 'rejected',
+                  'reason': 'invalid_source_url',
+                },
+              ],
+            },
+          ],
+          'errors': [
+            {
+              'stage': 'extracting',
+              'code': 'refused',
+              'http_status': 200,
+              'provider_code': 'content_filter',
+              'operation': 'chat',
+              'refusal_cause': 'message_refusal',
+              'message': 'PRIVATE_PROVIDER_BODY',
+            },
+          ],
+        };
+        await http.runWithClient(
+          () async {
+            await openHouse(tester, width: width);
+            await tester.ensureVisible(ownerButton);
+            await tester.pumpAndSettle();
+            await tester.tap(ownerButton);
+            await tester.pumpAndSettle();
+            final origin = find.text('Адрес скрыт; источник: example.org');
+            await visible(tester, origin);
+            expect(origin, findsOneWidget);
+            expect(
+              find.ancestor(of: origin, matching: find.byType(TextButton)),
+              findsNothing,
+            );
+            expect(find.text('Адрес скрыт'), findsOneWidget);
+            final refusal = find.text(
+              'Причина отказа: Модель явно вернула отказ в ответе',
+            );
+            await visible(tester, refusal);
+            expect(refusal, findsOneWidget);
+            expect(find.text('HTTP: 200'), findsOneWidget);
+            expect(find.text('Код сервиса: content_filter'), findsOneWidget);
+            expect(find.textContaining('PRIVATE_'), findsNothing);
+            expect(find.text('Показать исходный ответ'), findsNothing);
+            expect(calls.where((r) => r.method != 'GET'), isEmpty);
+            expect(tester.takeException(), isNull);
+          },
+          () => MockClient((r) async {
+            calls.add(r);
+            if (r.url.path == listPath)
+              return jsonResponse({
+                'runs': [summary(status: 'failed')],
+                'total': 1,
+              });
+            if (r.url.path == '$listPath/run-new') return jsonResponse(result);
+            return common(r) ?? http.Response('', 404);
+          }),
+        );
+      },
+    );
+  }
+  for (final (cityId, design, width) in [
+    ('msk', 'glass', 320.0),
+    ('bangkok', 'classic', 390.0),
+  ]) {
+    testWidgets(
+      '$cityId restored trace accessible with new research disabled, verified owner read only',
+      (tester) async {
+        final featureId = metro.id(cityId),
+            houseData = metroPhoto.house(cityId);
+        final list = '/v1/feature/$featureId/research/traces';
+        SharedPreferences.setMockInitialValues({
+          'location.cities': json.encode(metroPhoto.catalog()),
+          'location.city': cityId,
+          'appearance.design': design,
+          'appearance.animations': false,
+          'account.session': 'owner',
+        });
+        final calls = <http.Request>[];
+        final run = {
+          ...summary(status: 'failed'),
+          'city': cityId,
+          'feature_id': featureId,
+        };
+        await http.runWithClient(
+          () async {
+            await launch(tester, width: width, loadCities: true);
+            await tester.tap(find.text('Parity $cityId').first);
+            await tester.pumpAndSettle();
+            if (ownerButton.evaluate().isEmpty)
+              await tester.scrollUntilVisible(
+                ownerButton,
+                180,
+                scrollable: find.byType(Scrollable).first,
+              );
+            await tester.ensureVisible(ownerButton);
+            await tester.pumpAndSettle();
+            await tester.tap(ownerButton);
+            await tester.pumpAndSettle();
+            expect(page, findsOneWidget);
+            expect(
+              find.byKey(const ValueKey('research-run-run-new')),
+              findsOneWidget,
+            );
+            expect(calls.where((r) => r.method != 'GET'), isEmpty);
+            expect(
+              calls
+                  .where((r) => r.url.path.startsWith(list))
+                  .every((r) => r.headers['Authorization'] == 'Bearer owner'),
+              isTrue,
+            );
+          },
+          () => MockClient((r) async {
+            calls.add(r);
+            if (r.url.path == '/v1/cities')
+              return jsonResponse(metroPhoto.catalog());
+            if (r.url.path == '/v1/city/houses')
+              return jsonResponse({
+                'houses': [houseData],
+                'total': 1,
+              });
+            if (r.url.path == '/v1/feature/$featureId')
+              return jsonResponse({
+                ...metro.detail(cityId),
+                'house': houseData,
+              });
+            if (r.url.path == list)
+              return jsonResponse({
+                'runs': [run],
+                'total': 1,
+              });
+            if (r.url.path == '$list/run-new')
+              return jsonResponse({...trace(status: 'failed'), ...run});
+            return http.Response('', 404);
+          }),
+        );
+      },
+    );
+  }
+  testWidgets(
+    'Bangkok visitor cannot open owner trace even if the research route is disabled',
+    (tester) async {
+      const cityId = 'bangkok';
+      final featureId = metro.id(cityId), houseData = metroPhoto.house(cityId);
+      final list = '/v1/feature/$featureId/research/traces';
+      SharedPreferences.setMockInitialValues({
+        'location.cities': json.encode(metroPhoto.catalog()),
+        'location.city': cityId,
+        'appearance.design': 'classic',
+        'appearance.animations': false,
+        'account.session': 'visitor',
+      });
+      final calls = <http.Request>[];
+      await http.runWithClient(
+        () async {
+          await launch(tester, width: 390, loadCities: true);
+          await tester.tap(find.text('Parity bangkok').first);
+          await tester.pumpAndSettle();
+          final details = find.text('Открытые данные');
+          if (details.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(
+              details,
+              180,
+              scrollable: find.byType(Scrollable).first,
+            );
+          }
+          await tester.ensureVisible(details);
+          await tester.pumpAndSettle();
+          expect(ownerButton, findsNothing);
+          expect(calls.where((r) => r.url.path == list), hasLength(1));
+          expect(calls.where((r) => r.method != 'GET'), isEmpty);
+        },
+        () => MockClient((r) async {
+          calls.add(r);
+          if (r.url.path == '/v1/cities')
+            return jsonResponse(metroPhoto.catalog());
+          if (r.url.path == '/v1/city/houses')
+            return jsonResponse({
+              'houses': [houseData],
+              'total': 1,
+            });
+          if (r.url.path == '/v1/feature/$featureId')
+            return jsonResponse({...metro.detail(cityId), 'house': houseData});
+          if (r.url.path == list) return http.Response('', 403);
+          return http.Response('', 404);
+        }),
+      );
+    },
+  );
 }

@@ -339,6 +339,16 @@ class _Surroundings extends StatelessWidget {
                 accent: accent,
                 onOpen: open,
               ),
+            ] else if (!snapshot.hasError) ...[
+              const SizedBox(height: 10),
+              const Text('На карте', style: heading),
+              const SizedBox(height: 10),
+              Text(
+                'Местоположение пока неизвестно.',
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
             ],
             if (snapshot.hasError)
               TextButton(
