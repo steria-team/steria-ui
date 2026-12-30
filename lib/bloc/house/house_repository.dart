@@ -30,9 +30,16 @@ class HouseRepository {
   Future<IllustrationAnswer> illustration(String path) =>
       _illustration(path, http.get);
 
-  /// Asks to make the drawing at [path]. Each new drawing costs money.
-  Future<IllustrationAnswer> startIllustration(String path) =>
-      _illustration(path, http.post);
+  /// Asks to make the drawing at [path]. Each new drawing costs money, so the
+  /// backend may want the [session] of a visitor who has signed in.
+  Future<IllustrationAnswer> startIllustration(String path, {String? session}) =>
+      _illustration(
+        path,
+        (uri) => http.post(
+          uri,
+          headers: {if (session != null) 'Authorization': 'Bearer $session'},
+        ),
+      );
 
   Future<IllustrationAnswer> _illustration(
     String path,
@@ -54,7 +61,12 @@ class HouseRepository {
       ),
       204 => const IllustrationAnswer(IllustrationStatus.absent),
       404 => const IllustrationAnswer(IllustrationStatus.unknown),
-      429 => const IllustrationAnswer(IllustrationStatus.limited),
+      401 => const IllustrationAnswer(IllustrationStatus.signIn),
+      429 => IllustrationAnswer(
+        res.body.contains('"limit":"visitor"')
+            ? IllustrationStatus.visitorLimited
+            : IllustrationStatus.limited,
+      ),
       _ => const IllustrationAnswer(IllustrationStatus.failed),
     };
   }

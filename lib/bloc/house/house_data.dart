@@ -99,8 +99,14 @@ enum IllustrationStatus {
   /// Too little is known about the building to draw it.
   unknown,
 
+  /// Only a visitor who has signed in may start a new drawing.
+  signIn,
+
   /// No more new drawings today.
   limited,
+
+  /// No more new drawings today for this visitor.
+  visitorLimited,
   failed,
 }
 

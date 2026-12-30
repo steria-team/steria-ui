@@ -109,6 +109,7 @@ class GlassSettingsPage extends StatelessWidget {
                 icon: CupertinoIcons.sparkles,
                 title: 'Что нового?',
                 onTap: () => _showSheet(context, 'Версия $appVersion', const [
+                  'Вход, чтобы ИИ рисовал новые здания.',
                   'ИИ рисует здания по фотографиям из интернета, '
                       'а карточка показывает ход работы и промпт.',
                   'Переключатель между фотографией и рисунком ИИ.',

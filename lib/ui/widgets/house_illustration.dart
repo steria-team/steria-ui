@@ -3,8 +3,11 @@ import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/ui/account/sign_in_prompt.dart';
 import 'package:steriaf/ui/widgets/construction_site.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 import 'package:steriaf/ui/widgets/illustration_story.dart';
@@ -75,6 +78,7 @@ class _HousePictureState extends State<HousePicture> {
             child: ClipRRect(
               borderRadius: widget.radius,
               child: _Illustration(
+                house: widget.house,
                 path: illustration,
                 height: widget.height,
                 topInset: widget.topInset,
@@ -150,12 +154,14 @@ class _Switch extends StatelessWidget {
 
 class _Illustration extends StatefulWidget {
   const _Illustration({
+    required this.house,
     required this.path,
     required this.height,
     required this.topInset,
     required this.bottomInset,
   });
 
+  final HouseData house;
   final String path;
   final double height;
   final double topInset;
@@ -176,6 +182,7 @@ class _IllustrationState extends State<_Illustration> {
   IllustrationStage? _stage;
   Uint8List? _picture;
   String? _problem;
+  bool _signIn = false;
 
   @override
   void initState() {
@@ -190,8 +197,15 @@ class _IllustrationState extends State<_Illustration> {
   }
 
   /// The only place that makes the backend draw.
-  Future<IllustrationAnswer> _start() =>
-      HouseRepository().startIllustration(widget.path);
+  Future<IllustrationAnswer> _start() async {
+    final account = context.read<AccountCubit>();
+    final answer = await HouseRepository().startIllustration(
+      widget.path,
+      session: account.state.session,
+    );
+    if (answer.status == IllustrationStatus.signIn) await account.expired();
+    return answer;
+  }
 
   Future<void> _ask() async {
     _asked++;
@@ -221,6 +235,10 @@ class _IllustrationState extends State<_Illustration> {
           _timer = Timer(_pause, _ask);
         case IllustrationStatus.unknown:
           _problem = 'Рисунка пока нет';
+        case IllustrationStatus.signIn:
+          _signIn = true;
+        case IllustrationStatus.visitorLimited:
+          _problem = 'Ваши рисунки на сегодня закончились';
         case IllustrationStatus.limited:
           _problem = 'Новые рисунки появятся завтра';
         case IllustrationStatus.drawing ||
@@ -276,6 +294,14 @@ class _IllustrationState extends State<_Illustration> {
                     ),
                   ),
                 ],
+              )
+            : _signIn
+            ? Padding(
+                padding: EdgeInsets.only(
+                  top: widget.topInset,
+                  bottom: widget.bottomInset,
+                ),
+                child: SignInPrompt(house: widget.house),
               )
             : problem != null
             ? NoPicture(problem)
