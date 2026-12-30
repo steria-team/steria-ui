@@ -19,6 +19,8 @@ dependencies:
   url_launcher: ^6.3.3
   flutter_map: ^8.4.0
   latlong2: ^0.10.1
+  crypto: ^3.0.8
+  web: ^1.1.2
 
 dev_dependencies:
   flutter_test:
