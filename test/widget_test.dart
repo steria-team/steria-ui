@@ -1,20 +1,27 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
+import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/navigator/navigator.dart';
+import 'package:steriaf/bloc/theme/theme.dart';
 import 'package:steriaf/main.dart';
-import 'package:steriaf/steria_provider.dart';
 
 void main() {
-  testWidgets('Start page renders search controls', (tester) async {
+  testWidgets('Home page renders search and navigation', (tester) async {
     await tester.pumpWidget(
-      ChangeNotifierProvider(
-        create: (_) => HouseProvider(),
-        child: const SteriaApp(),
+      MultiBlocProvider(
+        providers: [
+          BlocProvider(create: (_) => NavigatorBloc()),
+          BlocProvider(create: (_) => ThemeBloc()),
+          BlocProvider(create: (_) => HouseBloc()),
+        ],
+        child: SteriaApp(),
       ),
     );
 
-    expect(find.text('Найти'), findsOneWidget);
     expect(find.byType(TextField), findsOneWidget);
-    expect(find.text('0'), findsNothing);
+    expect(find.text('Воспользуйся строкой поиска'), findsOneWidget);
+    expect(find.text('Избранное'), findsOneWidget);
+    expect(find.text('Настройки'), findsOneWidget);
   });
 }

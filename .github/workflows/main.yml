@@ -1,0 +1,76 @@
+name: ci
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+env:
+  FLUTTER_VERSION: 3.50.4
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      # Only errors fail the build; warnings and deprecations are still printed.
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test
+      # The base href must match the path the site is served from on GitHub Pages.
+      # Set the STERIA_API_URL repository variable to the public HTTPS address of the backend.
+      - name: Build
+        env:
+          BASE_HREF: /${{ github.event.repository.name }}/
+          STERIA_API_URL: ${{ vars.STERIA_API_URL }}
+        run: |
+          args=(--release --base-href "$BASE_HREF")
+          if [ -n "$STERIA_API_URL" ]; then
+            args+=("--dart-define=STERIA_API_URL=$STERIA_API_URL")
+          else
+            echo "::warning::STERIA_API_URL is not set, search will not work on the deployed site"
+          fi
+          flutter build web "${args[@]}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web
+          path: build/web
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: gh-pages
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: gh-pages
+      - name: Remove the previous site
+        run: git rm -rq --ignore-unmatch .
+      - uses: actions/download-artifact@v8
+        with:
+          name: web
+          path: .
+      - name: Publish to gh-pages
+        run: |
+          # Serve the files as they are, without Jekyll.
+          touch .nojekyll
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && exit 0
+          git commit -qm "Deploy ${GITHUB_SHA}"
+          git push origin HEAD:gh-pages
