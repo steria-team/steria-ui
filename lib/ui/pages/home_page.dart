@@ -23,50 +23,24 @@ class HomePage extends StatelessWidget {
       },
       child: Scaffold(
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-        body: BlocBuilder<HouseBloc, HouseState>(
-          builder: (context, state) {
-            return ListView(
-              padding: EdgeInsets.only(bottom: 88),
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  child: Column(children: [
-                    Text('Воспользуйся строкой поиска',
-                        style: style.main_text_style.copyWith(fontSize: 18)),
-                    SizedBox(height: 10),
-                    SearchBoxWidget(
-                      desc: 'Название улицы и номер дома',
-                      onSearch: (q) =>
-                          context.read<HouseBloc>().add(SearchHouseEvent(q)),
-                    ),
-                    if (state is HouseSearchLoading)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        child: LinearProgressIndicator(),
-                      ),
-                    if (state is HouseSearchError)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        child: Text(
-                          'Упс. Попробуйте другой адрес.',
-                          style:
-                              style.main_text_style.copyWith(color: Colors.red),
-                        ),
-                      ),
-                  ]),
+        body: SearchBoxWidget(
+          child: ListView(
+            padding: EdgeInsets.only(top: 10, bottom: 20),
+            children: [
+              Text('Воспользуйся строкой поиска внизу',
+                  textAlign: TextAlign.center,
+                  style: style.main_text_style.copyWith(fontSize: 18)),
+              SizedBox(height: 20),
+              Text('Здания Петербурга',
+                  textAlign: TextAlign.center,
+                  style: style.main_text_style.copyWith(fontSize: 18)),
+              for (final house in featuredHouses)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: HouseCard(houseData: house, photo: house.photo!),
                 ),
-                SizedBox(height: 20),
-                Text('Здания Петербурга',
-                    textAlign: TextAlign.center,
-                    style: style.main_text_style.copyWith(fontSize: 18)),
-                for (final house in featuredHouses)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: HouseCard(houseData: house, photo: house.photo!),
-                  ),
-              ],
-            );
-          },
+            ],
+          ),
         ),
         floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
         bottomNavigationBar: SteriaBottomAppBar(

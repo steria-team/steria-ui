@@ -216,10 +216,18 @@ class _AppearState extends State<Appear> with AutomaticKeepAliveClientMixin {
 
 /// A scrolling page with a large title that shrinks into a blurred top bar.
 class GlassPage extends StatefulWidget {
-  const GlassPage({super.key, required this.title, required this.children});
+  const GlassPage({
+    super.key,
+    required this.title,
+    required this.children,
+    this.bottomSpace = 0,
+  });
 
   final String title;
   final List<Widget> children;
+
+  /// Height of what floats above the tab bar.
+  final double bottomSpace;
 
   @override
   State<GlassPage> createState() => _GlassPageState();
@@ -251,7 +259,10 @@ class _GlassPageState extends State<GlassPage> {
             insets.top + 28,
             16 + insets.right,
             // Room for the floating tab bar, or for the keyboard.
-            insets.bottom + 110 + MediaQuery.viewInsetsOf(context).bottom,
+            insets.bottom +
+                110 +
+                widget.bottomSpace +
+                MediaQuery.viewInsetsOf(context).bottom,
           ),
           // Separate items, so that a long page only builds what is in sight.
           children: [

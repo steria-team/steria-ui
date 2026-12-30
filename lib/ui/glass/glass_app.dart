@@ -77,7 +77,7 @@ class _GlassShell extends StatelessWidget {
               Align(
                 alignment: Alignment.bottomCenter,
                 child: SafeArea(
-                  minimum: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                  minimum: GlassTabBar.margin,
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 380),
                     child: GlassTabBar(

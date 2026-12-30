@@ -134,7 +134,7 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       await wait(1100);
     }
   });
-  await page.touchscreen.tap(150, 113);
+  await page.touchscreen.tap(195, 730);
   await wait(1200);
   await shot('search');
   await measure('search field focused', () => wait(4000));
