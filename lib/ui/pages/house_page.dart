@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/ui/pages/architect_page.dart';
+import 'package:steriaf/ui/widgets/architect_works.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/house_map.dart';
 import 'package:steriaf/ui/widgets/house_surroundings.dart';
@@ -12,7 +14,7 @@ class HousePage extends StatelessWidget {
 
   final HouseData houseData;
 
-  Widget _row(String title, String? value) {
+  Widget _row(String title, String? value, {Widget? content}) {
     if (value == null || value.isEmpty) return SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -26,8 +28,9 @@ class HousePage extends StatelessWidget {
           ),
           SizedBox(width: 10),
           Expanded(
-            child: Text(value,
-                style: TextStyle(color: Colors.black, fontSize: 16)),
+            child: content ??
+                Text(value,
+                    style: TextStyle(color: Colors.black, fontSize: 16)),
           ),
         ],
       ),
@@ -53,7 +56,17 @@ class HousePage extends StatelessWidget {
           ),
           SizedBox(height: 20),
           _row('Адрес:', houseData.fullAddress),
-          _row('Архитекторы:', houseData.architect),
+          _row(
+            'Архитекторы:',
+            houseData.architect,
+            content: ArchitectNames(
+              architects: houseData.architect ?? '',
+              style: TextStyle(color: Colors.black, fontSize: 16),
+              // The colours of the themes are hard to read on the grey page.
+              accent: Colors.black,
+              onOpen: (name) => ArchitectPage.open(context, name),
+            ),
+          ),
           _row('Год постройки:', houseData.year),
           _row('Стиль:', houseData.style),
           if (houseData.photo case final photo?)

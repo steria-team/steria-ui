@@ -221,6 +221,7 @@ class GlassPage extends StatefulWidget {
     required this.title,
     required this.children,
     this.bottomSpace = 0,
+    this.onBack,
   });
 
   final String title;
@@ -228,6 +229,9 @@ class GlassPage extends StatefulWidget {
 
   /// Height of what floats above the tab bar.
   final double bottomSpace;
+
+  /// Set for a page over the tabs: it has a back button and no tab bar.
+  final VoidCallback? onBack;
 
   @override
   State<GlassPage> createState() => _GlassPageState();
@@ -256,11 +260,11 @@ class _GlassPageState extends State<GlassPage> {
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: EdgeInsets.fromLTRB(
             16 + insets.left,
-            insets.top + 28,
+            insets.top + (widget.onBack == null ? 28 : 78),
             16 + insets.right,
             // Room for the floating tab bar, or for the keyboard.
             insets.bottom +
-                110 +
+                (widget.onBack == null ? 110 : 32) +
                 widget.bottomSpace +
                 MediaQuery.viewInsetsOf(context).bottom,
           ),
@@ -300,21 +304,42 @@ class _GlassPageState extends State<GlassPage> {
               final offset = _scroll.hasClients ? _scroll.offset : 0.0;
               final t = ((offset - 16) / 36).clamp(0.0, 1.0);
               if (t == 0) return const SizedBox.shrink();
-              return _TopBar(title: widget.title, t: t, top: insets.top);
+              return _TopBar(
+                title: widget.title,
+                t: t,
+                top: insets.top,
+                height: widget.onBack == null ? 44 : 62,
+              );
             },
           ),
         ),
+        if (widget.onBack case final onBack?)
+          Positioned(
+            top: insets.top + 8,
+            left: insets.left + 16,
+            child: GlassIconButton(
+              icon: CupertinoIcons.chevron_back,
+              label: 'Назад',
+              onTap: onBack,
+            ),
+          ),
       ],
     );
   }
 }
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.title, required this.t, required this.top});
+  const _TopBar({
+    required this.title,
+    required this.t,
+    required this.top,
+    required this.height,
+  });
 
   final String title;
   final double t;
   final double top;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
@@ -325,8 +350,9 @@ class _TopBar extends StatelessWidget {
           child: BackdropFilter(
             filter: glassFilter(0.1 + 18 * t),
             child: Container(
-              height: top + 44,
-              padding: EdgeInsets.only(top: top),
+              height: top + height,
+              // Clear of the back button.
+              padding: EdgeInsets.fromLTRB(70, top, 70, 0),
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: colors.background.withValues(alpha: 0.72 * t),
@@ -342,6 +368,8 @@ class _TopBar extends StatelessWidget {
                 offset: Offset(0, 8 * (1 - t)),
                 child: Text(
                   title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: colors.label.withValues(alpha: t),
                     fontSize: 17,

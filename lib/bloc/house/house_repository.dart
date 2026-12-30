@@ -106,6 +106,24 @@ class HouseRepository {
     }
   }
 
+  /// The buildings of the architect, the oldest first. Empty when the backend
+  /// knows none.
+  Future<List<HouseData>> works(String architect) async {
+    final uri = Uri.parse(
+      '$baseUrl/v1/architect',
+    ).replace(queryParameters: {'name': architect});
+    final res = await http.get(uri).timeout(const Duration(seconds: 10));
+    if (res.statusCode == 404) return const [];
+    if (res.statusCode != 200) {
+      throw Exception('no works: ${res.statusCode}');
+    }
+    final body = json.decode(res.body) as Map<String, dynamic>;
+    return [
+      for (final item in (body['works'] as List).cast<Map<String, dynamic>>())
+        HouseData.fromJson(item),
+    ];
+  }
+
   Future<HouseSurroundings> surroundings(HouseData house) async {
     final uri = Uri.parse('$baseUrl/v1/house/nearby').replace(
       queryParameters: {

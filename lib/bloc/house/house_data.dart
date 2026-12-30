@@ -68,6 +68,20 @@ class HouseData {
       );
 }
 
+/// The names in [HouseData.architect].
+List<String> architectNames(String architects) => [
+  for (final name in architects.split(RegExp('[,;]')))
+    if (name.trim().isNotEmpty) name.trim(),
+];
+
+/// False for what the dataset writes in place of a name: a standard design
+/// («ТП серия 137») or an unknown architect. The backend has the same rule.
+bool hasWorks(String architect) => !RegExp(
+  r'^(тп([^а-яё]|$)|не ?установлен|неизвест)',
+  caseSensitive: false,
+  unicode: true,
+).hasMatch(architect);
+
 /// A building and the ones closest to it.
 class HouseSurroundings {
   const HouseSurroundings({required this.house, required this.nearby});
