@@ -6,6 +6,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/app_version.dart';
+import 'package:steriaf/ui/glass/glass_house_page.dart';
+import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/version/app_update.dart';
 import 'package:steriaf/ui/version/time_ago.dart';
 
@@ -93,6 +95,59 @@ void main() {
       }, () => client);
     });
 
+    testWidgets('$design: global update appears on a pushed page',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({'appearance.design': design});
+      final updater = FakeUpdater();
+      AppUpdater.instance = updater;
+      addTearDown(() => AppUpdater.instance = const AppUpdater());
+      var available = false;
+      var offline = false;
+      var checks = 0;
+      final client = MockClient((request) async {
+        if (!request.url.path.endsWith('version.json')) {
+          return http.Response('', 404);
+        }
+        checks++;
+        if (offline) return http.Response('', 503);
+        return http.Response(json.encode({
+          'version': '9.9.9',
+          'build_time': available
+              ? '2026-12-30T12:05:00Z'
+              : '2026-12-30T12:00:00Z',
+        }), 200);
+      });
+      await http.runWithClient(() async {
+        await launch(tester, width: design == 'classic' ? 600 : 390);
+        final banner = find.byKey(const ValueKey('global-update-banner'));
+        expect(checks, 1);
+        expect(banner, findsNothing);
+
+        await tester.tap(find.text('Исаакиевский собор'));
+        await tester.pumpAndSettle();
+        final detail = find.byType(design == 'glass' ? GlassHousePage : HousePage);
+        expect(detail, findsOneWidget);
+        available = true;
+        await tester.pump(const Duration(minutes: 2));
+        await tester.pumpAndSettle();
+        expect(checks, 2);
+        expect(banner, findsOneWidget);
+        expect(detail, findsOneWidget);
+        expect(tester.getRect(banner).bottom, lessThanOrEqualTo(tester.getRect(detail).top));
+        expect(find.text('Доступна версия 9.9.9'), findsOneWidget);
+        expect(updater.installed, isEmpty);
+
+        // A later unavailable build must not leave a false update offer.
+        offline = true;
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await tester.pumpAndSettle();
+        expect(banner, findsNothing);
+        expect(checks, 3);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }, () => client);
+    });
+
     testWidgets('$design: a newer build is offered and installed',
         (tester) async {
       SharedPreferences.setMockInitialValues({'appearance.design': design});
@@ -145,6 +200,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(updater.installed, hasLength(2));
         expect(find.textContaining('загружаем'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
       }, () => client);
     });
   }

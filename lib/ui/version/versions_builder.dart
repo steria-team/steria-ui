@@ -7,7 +7,6 @@ import 'package:steriaf/app_version.dart';
 import 'package:steriaf/bloc/house/server_version.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 
-import 'app_update.dart';
 import 'time_ago.dart';
 
 /// What the settings say about the version of the app or of the server.
@@ -23,28 +22,12 @@ class VersionLine {
   final String updated;
 }
 
-/// The offer to load a newer build of the app.
-class UpdateOffer {
-  const UpdateOffer({required this.title, this.status, this.onUpdate});
-
-  final String title;
-
-  /// Set while the build loads and after a failure.
-  final String? status;
-
-  /// Null while the build loads.
-  final VoidCallback? onUpdate;
-}
-
-/// Gives both designs the versions of the app or of the server, and an offer if
-/// there is a newer build. Asks each time the settings open or the app comes
-/// back to them, because the glass design never closes them.
+/// Gives both designs the versions of the app and server. Asks each time
+/// the settings open or the app resumes, because the glass design keeps them.
 class VersionsBuilder extends StatefulWidget {
   const VersionsBuilder({super.key, required this.builder});
 
-  final Widget Function(
-          BuildContext context, List<VersionLine> lines, UpdateOffer? update)
-      builder;
+  final Widget Function(BuildContext context, List<VersionLine> lines) builder;
 
   @override
   State<VersionsBuilder> createState() => _VersionsBuilderState();
@@ -56,9 +39,6 @@ class _VersionsBuilderState extends State<VersionsBuilder> {
   ServerVersion? _server;
   bool _loading = false;
   Timer? _clock;
-  AppUpdate? _update;
-  bool _updating = false;
-  bool _updateFailed = false;
   late final AppLifecycleListener _lifecycle;
 
   @override
@@ -86,49 +66,6 @@ class _VersionsBuilderState extends State<VersionsBuilder> {
     // Keeps «5 минут назад» true while the settings stay open.
     _clock = Timer.periodic(const Duration(minutes: 1), (_) => setState(() {}));
     if (!_loading) _load();
-    if (!_updating) _checkUpdate();
-  }
-
-  Future<void> _checkUpdate() async {
-    try {
-      final update = await AppUpdater.instance.check();
-      if (mounted && !_updating) setState(() => _update = update);
-    } catch (_) {
-      // Without a network there is nothing to offer; asked again next time.
-    }
-  }
-
-  Future<void> _install(AppUpdate update) async {
-    setState(() {
-      _updating = true;
-      _updateFailed = false;
-    });
-    try {
-      // Restarts the app, so there is nothing to do after it.
-      await AppUpdater.instance.install(update);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _updating = false;
-        _updateFailed = true;
-      });
-    }
-  }
-
-  UpdateOffer? get _offer {
-    final update = _update;
-    if (update == null) return null;
-    return UpdateOffer(
-      title: update.version == appVersion
-          ? 'Доступно обновление'
-          : 'Доступна версия ${update.version}',
-      status: _updating
-          ? 'загружаем…'
-          : _updateFailed
-              ? 'не получилось, попробуйте через минуту'
-              : null,
-      onUpdate: _updating ? null : () => _install(update),
-    );
   }
 
   Future<void> _load() async {
@@ -170,7 +107,7 @@ class _VersionsBuilderState extends State<VersionsBuilder> {
         else
           VersionLine('Сервер', null,
               _loading ? 'узнаём версию…' : 'не удалось узнать версию'),
-      ], _offer),
+      ]),
     );
   }
 }

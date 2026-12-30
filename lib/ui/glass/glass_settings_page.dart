@@ -27,10 +27,9 @@ class GlassSettingsPage extends StatelessWidget {
     final caption = TextStyle(color: colors.secondaryLabel, fontSize: 13);
 
     return VersionsBuilder(
-      builder: (context, lines, update) => GlassPage(
+      builder: (context, lines) => GlassPage(
         title: 'Настройки',
         children: [
-          if (update != null) _Update(update),
           _Group(
             title: 'Тема',
             child: Padding(
@@ -248,64 +247,6 @@ class _Group extends StatelessWidget {
           ),
           GlassSurface(radius: 26, blur: false, child: child),
         ],
-      ),
-    );
-  }
-}
-
-class _Update extends StatelessWidget {
-  const _Update(this.update);
-
-  final UpdateOffer update;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = GlassColors.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 22),
-      child: GlassSurface(
-        radius: 26,
-        blur: false,
-        padding: const EdgeInsets.fromLTRB(18, 12, 12, 12),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    update.title,
-                    style: TextStyle(color: colors.label, fontSize: 17),
-                  ),
-                  if (update.status case final status?)
-                    Text(
-                      status,
-                      style: TextStyle(
-                        color: colors.secondaryLabel,
-                        fontSize: 13,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            CupertinoButton(
-              color: colors.accent,
-              disabledColor: colors.separator,
-              borderRadius: BorderRadius.circular(22),
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              onPressed: update.onUpdate,
-              child: const Text(
-                'Обновить',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

@@ -6,6 +6,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 
+import 'package:steriaf/ui/version/update_banner.dart';
+
 import 'glass_home_page.dart';
 import 'glass_settings_page.dart';
 import 'glass_tab_bar.dart';
@@ -39,7 +41,7 @@ class GlassApp extends StatelessWidget {
         value: Theme.of(context).brightness == Brightness.dark
             ? SystemUiOverlayStyle.light
             : SystemUiOverlayStyle.dark,
-        child: child!,
+        child: AppUpdateBanner(child: child!),
       ),
     );
   }
