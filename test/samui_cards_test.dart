@@ -35,7 +35,7 @@ const _city = {
   'footprints': true,
 };
 const _id = 'samui-osm-way-1144600396';
-const _drawing = 'samui-0123456789abcdef';
+const _drawing = 'samui-b324890d2f0a0299';
 final _catalog = {
   'cities': [City.spb.toJson(), _city],
 };
@@ -785,6 +785,7 @@ void main() {
             }
             expect(find.byType(rowType), findsWidgets);
             final yearRow = field('Год постройки');
+            await reveal(yearRow);
             expect(
               find.descendant(
                 of: yearRow,

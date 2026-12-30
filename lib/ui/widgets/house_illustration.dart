@@ -35,6 +35,7 @@ class HousePicture extends StatefulWidget {
     this.overlap = 0,
     this.panel,
     this.drawingFirst = false,
+    this.allowDrawings = true,
   });
 
   final HouseData house;
@@ -58,25 +59,22 @@ class HousePicture extends StatefulWidget {
 
   /// Starts with the drawing even if there is a photo.
   final bool drawingFirst;
+  final bool allowDrawings;
 
   /// Whether there is, or may soon be, something to look at.
   static bool offered(HouseData house) =>
-      !house.metropolis &&
-      (house.photo != null ||
-          house.illustration != null ||
-          house.illustrationBeta != null);
+      house.photo != null ||
+      house.illustration != null ||
+      house.illustrationBeta != null;
 
   @override
   State<HousePicture> createState() => _HousePictureState();
 }
 
 class _HousePictureState extends State<HousePicture> {
-  late String? _betaPath = widget.house.metropolis
-      ? null
-      : widget.house.illustrationBeta;
-  late PictureChoice _choice = widget.house.metropolis
-      ? PictureChoice.photo
-      : widget.house.photo != null && !widget.drawingFirst
+  late String? _betaPath = widget.house.illustrationBeta;
+  late PictureChoice _choice =
+      widget.house.photo != null && !widget.drawingFirst
       ? PictureChoice.photo
       : widget.house.illustration != null
       ? PictureChoice.classic
@@ -85,6 +83,7 @@ class _HousePictureState extends State<HousePicture> {
       : PictureChoice.photo;
 
   final _drawn = <PictureChoice>{};
+  final _explicitChoices = <PictureChoice>{};
   // Drawings cost money: mount one only after it has been selected. The
   // backend starts the pair together; GET/POST of the second variant is
   // independent and is needed only once the visitor actually chooses it.
@@ -126,13 +125,10 @@ class _HousePictureState extends State<HousePicture> {
   void didUpdateWidget(HousePicture old) {
     super.didUpdateWidget(old);
     if (widget.house.cityId == 'spb') return;
-    if (widget.house.metropolis) {
-      _betaPath = null;
+    if (!widget.allowDrawings) {
       _wanted.clear();
       _wanted.add(PictureChoice.photo);
-      _drawn.clear();
       _choice = PictureChoice.photo;
-      return;
     }
     _betaPath = widget.house.illustrationBeta;
     if (old.house.illustration != widget.house.illustration) {
@@ -156,6 +152,7 @@ class _HousePictureState extends State<HousePicture> {
   void _choose(PictureChoice choice) {
     setState(() {
       _choice = choice;
+      _explicitChoices.add(choice);
       _wanted.add(choice);
     });
     if (choice == PictureChoice.classic) _discoverBeta();
@@ -199,12 +196,12 @@ class _HousePictureState extends State<HousePicture> {
   );
 
   Widget _picture(BuildContext context, double height) {
-    final photo = widget.house.metropolis ? null : widget.house.photo;
+    final photo = widget.house.photo;
     final paths = <PictureChoice, String>{
-      if (!widget.house.metropolis)
+      if (widget.allowDrawings)
         if (widget.house.illustration case final classic?)
           PictureChoice.classic: classic,
-      if (!widget.house.metropolis)
+      if (widget.allowDrawings)
         if (_betaPath case final beta?) PictureChoice.beta: beta,
     };
     final choices = [if (photo != null) PictureChoice.photo, ...paths.keys];
@@ -269,6 +266,10 @@ class _HousePictureState extends State<HousePicture> {
                   house: widget.house,
                   path: entry.value,
                   beta: entry.key == PictureChoice.beta,
+                  readOnly:
+                      widget.house.cityId != 'spb' &&
+                      widget.drawingFirst &&
+                      !_explicitChoices.contains(entry.key),
                   height: height,
                   topInset: widget.topInset,
                   bottomInset: widget.bottomInset,
@@ -308,6 +309,7 @@ class _Illustration extends StatefulWidget {
     super.key,
     required this.house,
     required this.beta,
+    required this.readOnly,
     required this.path,
     required this.height,
     required this.topInset,
@@ -319,6 +321,7 @@ class _Illustration extends StatefulWidget {
   final HouseData house;
   final String path;
   final bool beta;
+  final bool readOnly;
   final double height;
   final double topInset;
   final double bottomInset;
@@ -376,7 +379,10 @@ class _IllustrationState extends State<_Illustration> {
     IllustrationAnswer answer;
     try {
       answer = await HouseRepository().illustration(widget.path);
-      if (answer.status == IllustrationStatus.absent && mounted && !_started) {
+      if (answer.status == IllustrationStatus.absent &&
+          mounted &&
+          !_started &&
+          !widget.readOnly) {
         if (widget.house.cityId != 'spb' &&
             !context.read<AccountCubit>().state.signedIn) {
           answer = const IllustrationAnswer(IllustrationStatus.signIn);

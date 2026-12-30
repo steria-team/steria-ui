@@ -65,24 +65,6 @@ class CityControls extends StatelessWidget {
                                             fontWeight: FontWeight.w500,
                                           ),
                                         ),
-                                        if (item.metropolis) ...[
-                                          const SizedBox(height: 3),
-                                          Text(
-                                            [
-                                              item.coverageLabel,
-                                              if (item
-                                                      .coverageNote
-                                                      ?.isNotEmpty ==
-                                                  true)
-                                                item.coverageNote!,
-                                            ].join('\n'),
-                                            style: TextStyle(
-                                              color: GlassColors.of(context)
-                                                  .secondaryLabel,
-                                              fontSize: 12,
-                                            ),
-                                          ),
-                                        ],
                                       ],
                                     ),
                                   ),
@@ -99,20 +81,17 @@ class CityControls extends StatelessWidget {
                         else
                           ListTile(
                             title: Text(item.name),
-                            subtitle: item.metropolis
-                                ? Text(
-                                    [
-                                      item.coverageLabel,
-                                      if (item.coverageNote?.isNotEmpty == true)
-                                        item.coverageNote!,
-                                    ].join('\n'),
-                                  )
-                                : null,
                             trailing: cubit.state.id == item.id
                                 ? const Icon(Icons.check)
                                 : null,
                             onTap: () => Navigator.of(context).pop(item),
                           ),
+                      if (cities.any((item) => item.metropolis))
+                        CityAdditionalInformation(
+                          cities: cities
+                              .where((item) => item.metropolis)
+                              .toList(),
+                        ),
                     ],
                   );
                   return glass
@@ -440,4 +419,58 @@ class _CityButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Coverage and limits are deliberately collapsed on the search home and picker.
+class CityAdditionalInformation extends StatelessWidget {
+  const CityAdditionalInformation({
+    super.key,
+    required this.cities,
+    this.total,
+    this.initiallyExpanded = false,
+  });
+  final List<City> cities;
+  final int? total;
+  final bool initiallyExpanded;
+
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+    key: ValueKey('city-extra-${cities.map((c) => c.id).join('-')}'),
+    initiallyExpanded: initiallyExpanded,
+    title: const Text(
+      'Дополнительная информация',
+      style: TextStyle(fontSize: 14),
+    ),
+    childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+    expandedAlignment: Alignment.centerLeft,
+    children: [
+      for (final city in cities)
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (cities.length > 1)
+              Text(
+                city.name,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            Text(city.coverageLabel, key: ValueKey('city-coverage-${city.id}')),
+            if (city.coverageNote?.isNotEmpty == true) Text(city.coverageNote!),
+            if (city.buildingCount != null)
+              Text('Контуров в снимке: ${city.buildingCount}'),
+            if (total != null) Text('Карточек с источниками: $total'),
+            if (city.snapshot case final snapshot?)
+              Text(
+                'Снимок: ${snapshot.day}.${snapshot.month}.${snapshot.year}',
+              ),
+            Text(
+              city.photoSearchEnabled == true
+                  ? 'История из открытых источников; фотографии только с подтверждённой лицензией.'
+                  : 'Сведения из открытых источников. Поиск ИИ и рисунки пока недоступны.',
+            ),
+            const Text('© OpenStreetMap · данные из открытых источников'),
+            const SizedBox(height: 8),
+          ],
+        ),
+    ],
+  );
 }

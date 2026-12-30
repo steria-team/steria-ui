@@ -389,20 +389,19 @@ class _CityMapPageState extends State<CityMapPage> {
                 left: left + 12,
                 right: right + 68,
                 bottom: bottom + 48,
-                child: IgnorePointer(
+                child: Align(
+                  alignment: Alignment.centerLeft,
                   child: _MapPane(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 7,
+                    child: TextButton(
+                      key: const ValueKey('map-city-coverage'),
+                      onPressed: () => showSteriaSheet<void>(
+                        context: context,
+                        builder: (_) => CityAdditionalInformation(
+                          cities: [city],
+                          initiallyExpanded: true,
+                        ),
                       ),
-                      child: Text(
-                        city.coverageLabel,
-                        key: const ValueKey('map-city-coverage'),
-                        style: Theme.of(context).textTheme.bodySmall,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      child: const Text('Доп. информация'),
                     ),
                   ),
                 ),
@@ -538,16 +537,47 @@ Future<void> openCityFeature(
         points.map((p) => p.longitude).reduce((a, b) => a + b) / points.length,
       );
     }
-    onOpen(
-      HouseData(
-        name: feature.name.isNotEmpty ? feature.name : 'Здание без названия',
-        address: feature.address,
-        cityId: city.id,
-        featureId: feature.id,
-        lat: point?.latitude,
-        lon: point?.longitude,
+    final seed = HouseData(
+      name: feature.name.isNotEmpty ? feature.name : 'Здание без названия',
+      address: feature.address,
+      cityId: city.id,
+      featureId: feature.id,
+      lat: point?.latitude,
+      lon: point?.longitude,
+    );
+    final accepted = await showSteriaSheet<bool>(
+      context: context,
+      builder: (sheetContext) => BlocListener<CityCubit, City>(
+        listener: (context, current) {
+          if (!context.read<CityCubit>().enabled || current.id != city.id)
+            Navigator.of(sheetContext).maybePop();
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                seed.name,
+                style: Theme.of(sheetContext).textTheme.titleLarge,
+              ),
+              if (seed.address.isNotEmpty) Text(seed.address),
+              const SizedBox(height: 10),
+              const Text('© OpenStreetMap'),
+              _FeatureAction(
+                onPressed: () => Navigator.of(sheetContext).pop(true),
+                child: const Text('Подробнее'),
+              ),
+            ],
+          ),
+        ),
       ),
     );
+    if (accepted == true &&
+        context.mounted &&
+        context.read<CityCubit>().state.id == city.id)
+      onOpen(seed);
     return;
   }
   await showSteriaSheet<void>(

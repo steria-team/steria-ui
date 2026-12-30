@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/bloc/account/account.dart';
+import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/version/time_ago.dart';
 import 'package:steriaf/ui/widgets/architect_works.dart';
@@ -148,20 +149,17 @@ class MyDrawingRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 3),
-              Text(
-                switch (drawing.status) {
-                  IllustrationStatus.drawing =>
-                    '${ConstructionSite.texts[stage]} · '
-                        'шаг ${stage.index + 1} из $steps',
-                  IllustrationStatus.ready => 'Готов · ${timeAgo(drawing.at)}',
-                  IllustrationStatus.unknown =>
-                    'Об этом здании слишком мало известно, чтобы рисовать',
-                  _ =>
-                    'Не получилось. Попробуйте ещё раз в карточке здания '
-                        'через 10 минут',
-                },
-                style: TextStyle(color: secondaryColor, fontSize: 14),
-              ),
+              Text(switch (drawing.status) {
+                IllustrationStatus.drawing =>
+                  '${ConstructionSite.texts[stage]} · '
+                      'шаг ${stage.index + 1} из $steps',
+                IllustrationStatus.ready => 'Готов · ${timeAgo(drawing.at)}',
+                IllustrationStatus.unknown =>
+                  'Об этом здании слишком мало известно, чтобы рисовать',
+                _ =>
+                  'Не получилось. Попробуйте ещё раз в карточке здания '
+                      'через 10 минут',
+              }, style: TextStyle(color: secondaryColor, fontSize: 14)),
               if (inProgress) ...[
                 const SizedBox(height: 8),
                 ExcludeSemantics(
@@ -199,4 +197,24 @@ String myDrawingsNote(List<MyDrawing> drawings) {
   return drawings.any((one) => one.status == IllustrationStatus.drawing)
       ? 'Рисование идёт на сервере, приложение можно закрыть.'
       : 'Рисунки за последние 60 дней';
+}
+
+/// Restore the correct city before opening a scoped saved drawing. A disabled
+/// city is not silently re-enabled and never becomes a Petersburg address.
+Future<bool> selectDrawingCity(BuildContext context, HouseData house) async {
+  final cities = context.read<CityCubit>();
+  if (house.cityId == 'spb') {
+    if (cities.enabled) await cities.choose(City.spb);
+    return context.mounted;
+  }
+  if (!cities.enabled || (house.metropolis && !cities.metropolises))
+    return false;
+  final catalog = await cities.refresh();
+  if (!context.mounted || !cities.enabled) return false;
+  final city = catalog
+      .where((candidate) => candidate.id == house.cityId)
+      .firstOrNull;
+  if (city == null) return false;
+  await cities.choose(city);
+  return context.mounted && cities.state.id == house.cityId;
 }

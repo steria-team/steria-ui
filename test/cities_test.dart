@@ -609,6 +609,8 @@ void main() {
           );
           await tester.tapAt(tester.getCenter(find.byType(FlutterMap)));
           await tester.pumpAndSettle();
+          await tester.tap(find.text('Подробнее'));
+          await tester.pumpAndSettle();
           expect(find.byType(HousePage), findsOneWidget);
           expect(find.text('Test building'), findsWidgets);
           await tester.scrollUntilVisible(
@@ -922,6 +924,8 @@ void main() {
               tester.getTopLeft(find.byType(FlutterMap)) +
                   controller.camera.latLngToScreenOffset(point),
             );
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Подробнее'));
             await tester.pumpAndSettle();
             if (fixture == _named) {
               expect(find.byType(HousePage), findsOneWidget);

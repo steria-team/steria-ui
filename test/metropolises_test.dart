@@ -367,9 +367,20 @@ void main() {
             expect(find.text(title('msk')), findsNothing);
             expect(
               find.textContaining('Пять исторических районов'),
+              findsNothing,
+            );
+            expect(find.textContaining('20803'), findsNothing);
+            final additional = find.text('Дополнительная информация');
+            await tester.tap(additional);
+            await tester.pumpAndSettle();
+            expect(
+              find.textContaining('Пять исторических районов'),
               findsOneWidget,
             );
             expect(find.textContaining('20803'), findsOneWidget);
+            await tester.tap(additional);
+            await tester.pumpAndSettle();
+            expect(find.textContaining('20803'), findsNothing);
             final field = find.byType(EditableText);
             await tester.tap(field);
             await tester.enterText(field, 'Fixture Bangkok');
@@ -652,6 +663,8 @@ void main() {
           );
           await tester.tapAt(tester.getCenter(find.byType(FlutterMap)));
           await tester.pumpAndSettle();
+          await tester.tap(find.text('Подробнее'));
+          await tester.pumpAndSettle();
           expect(find.byType(MetropolisHouseLoader), findsOneWidget);
           expect(find.text(title('bangkok')), findsWidgets);
           expect(calls.where((r) => r.method == 'POST'), isEmpty);
@@ -731,7 +744,7 @@ void main() {
         await cubit.choose(cubit.cities.singleWhere((c) => c.id == 'msk'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
-        expect(find.byKey(const ValueKey('city-coverage')), findsOneWidget);
+        expect(find.byKey(const ValueKey('city-extra-msk')), findsOneWidget);
         await cubit.choose(cubit.cities.singleWhere((c) => c.id == 'bangkok'));
         await tester.pumpAndSettle();
         expect(find.text(title('bangkok')), findsOneWidget);

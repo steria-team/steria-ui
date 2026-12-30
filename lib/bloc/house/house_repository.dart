@@ -96,11 +96,15 @@ class HouseRepository {
       throw Exception('no drawings: ${res.statusCode}');
     }
     final body = json.decode(res.body) as Map<String, dynamic>;
-    return [
-      for (final item
-          in (body['drawings'] as List).cast<Map<String, dynamic>>())
-        MyDrawing.fromJson(item),
-    ];
+    final drawings = <MyDrawing>[];
+    for (final item in body['drawings'] as List) {
+      try {
+        drawings.add(MyDrawing.fromJson(item as Map<String, dynamic>));
+      } catch (_) {
+        // Never let a malformed or cross-city drawing poison the history.
+      }
+    }
+    return drawings;
   }
 
   /// How the finished drawing at [path] was made.
@@ -183,8 +187,11 @@ class HouseRepository {
   Future<HouseSurroundings> surroundings(HouseData house) async {
     final uri = Uri.parse('$baseUrl/v1/house/nearby').replace(
       queryParameters: {
-        'address': house.fullAddress,
-        if (house.cityId != 'spb') 'city': house.cityId,
+        if (house.cityId == 'spb') 'address': house.fullAddress,
+        if (house.cityId != 'spb') ...{
+          'city': house.cityId,
+          if (house.featureId != null) 'feature_id': house.featureId!,
+        },
         // Several buildings can share an address.
         if ((house.lat, house.lon) case (final lat?, final lon?)) ...{
           'lat': '$lat',
@@ -196,19 +203,28 @@ class HouseRepository {
     if (res.statusCode != 200) {
       throw Exception('no buildings nearby: ${res.statusCode}');
     }
-    final body = json.decode(res.body) as Map<String, dynamic>;
+    final body =
+        json.decode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    final current = body['house'] as Map<String, dynamic>;
+    if (house.cityId != 'spb' &&
+        (current['city_id'] != house.cityId ||
+            current['feature_id'] != house.featureId))
+      throw const FormatException('nearby identity mismatch');
     return HouseSurroundings(
-      house: HouseData.fromJson(
-        body['house'] as Map<String, dynamic>,
-        cityId: house.cityId,
-      ),
+      house: HouseData.fromJson(current, cityId: house.cityId),
       nearby: [
         for (final item
             in (body['nearby'] as List).cast<Map<String, dynamic>>())
-          NearbyHouse(
-            house: HouseData.fromJson(item, cityId: house.cityId),
-            distance: item['distance_m'] as int,
-          ),
+          if (item['lat'] is num &&
+              item['lon'] is num &&
+              (house.cityId == 'spb' ||
+                  (item['city_id'] == house.cityId &&
+                      item['feature_id'] is String &&
+                      item['feature_id'] != house.featureId)))
+            NearbyHouse(
+              house: HouseData.fromJson(item, cityId: house.cityId),
+              distance: item['distance_m'] as int,
+            ),
       ],
     );
   }
