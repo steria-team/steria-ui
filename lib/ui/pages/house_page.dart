@@ -1,51 +1,69 @@
 import 'package:flutter/material.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
-
-import 'package:steriaf/ui/style.dart' as style;
+import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
 
 class HousePage extends StatelessWidget {
-
-
-  const HousePage(
-      {Key key, @required this.houseData}
-      ):
-      assert(houseData != null),
-      super(key: key);
-
+  const HousePage({Key? key, required this.houseData}) : super(key: key);
 
   final HouseData houseData;
 
-  Widget backButton(){
-    return Container();
+  Widget _row(String title, String? value) {
+    if (value == null || value.isEmpty) return SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 120,
+            child: Text(title,
+                style: TextStyle(color: Colors.black54, fontSize: 14)),
+          ),
+          SizedBox(width: 10),
+          Expanded(
+            child: Text(value,
+                style: TextStyle(color: Colors.black, fontSize: 16)),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    TextStyle _textStyle = TextStyle(fontSize: 30);
-
-    return Container(
-      child: Center(
-        child: Row(
-          children: [
-            OutlinedButton(
-              onPressed: () {
-                Navigator.pop(context);
-              },
-              child: SizedBox(
-                  width: 200,
-                  height: 40,
-                  child: Center(
-                      child: Text('Закрыть', style: _textStyle.copyWith(color: Colors.white, fontSize: 25))
-                  )
-              ),
+    return Scaffold(
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      appBar: AppBar(title: Text(houseData.name)),
+      body: ListView(
+        padding: EdgeInsets.all(20),
+        children: [
+          if (houseData.assetPath.isNotEmpty)
+            Image.asset(houseData.assetPath),
+          SizedBox(height: 10),
+          Text(
+            houseData.name,
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          ),
+          SizedBox(height: 20),
+          _row('Адрес:', houseData.address),
+          _row('Архитекторы:', houseData.architect),
+          _row('Год постройки:', houseData.year),
+          _row('Стиль:', houseData.style),
+          SizedBox(height: 30),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(context),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text('Закрыть', style: TextStyle(fontSize: 18)),
             ),
-            Text(
-                'Воспользуйся строкой поиска ${houseData.name}',
-              style: style.main_text_style.copyWith(fontSize: 18)
-            ),
-          ]
-        ),
+          ),
+        ],
+      ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
+      bottomNavigationBar: SteriaBottomAppBar(
+        fabLocation: FloatingActionButtonLocation.miniCenterFloat,
+        shape: CircularNotchedRectangle(),
       ),
     );
   }

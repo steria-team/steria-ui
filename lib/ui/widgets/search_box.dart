@@ -2,15 +2,32 @@ import 'package:flutter/material.dart';
 
 import 'package:steriaf/ui/style.dart' as style;
 
-
-
-class SearchBoxWidget extends StatelessWidget {
-
+class SearchBoxWidget extends StatefulWidget {
   final String desc;
+  final void Function(String)? onSearch;
 
-  const SearchBoxWidget({Key key, @required this.desc})
-      : assert(desc != null),
-        super(key: key);
+  const SearchBoxWidget({Key? key, required this.desc, this.onSearch})
+      : super(key: key);
+
+  @override
+  _SearchBoxWidgetState createState() => _SearchBoxWidgetState();
+}
+
+class _SearchBoxWidgetState extends State<SearchBoxWidget> {
+  final TextEditingController _controller = TextEditingController();
+
+  void _submit() {
+    final q = _controller.text.trim();
+    if (q.isNotEmpty && widget.onSearch != null) {
+      widget.onSearch!(q);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -24,16 +41,15 @@ class SearchBoxWidget extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
-              Icon(Icons.search, color: style.main_color),
-              SizedBox(
-                width: 10.0,
+              InkWell(
+                onTap: _submit,
+                child: Icon(Icons.search, color: style.main_color),
               ),
+              SizedBox(width: 10.0),
               Expanded(
                 child: TextField(
-                  // controller: _controller,
-                  // onSubmitted: (String text) {
-                  //   searchBehavior(context);
-                  // },
+                  controller: _controller,
+                  onSubmitted: (_) => _submit(),
                   style: TextStyle(fontSize: 20, color: Colors.black),
                   decoration: InputDecoration(
                     border: InputBorder.none,
@@ -41,7 +57,7 @@ class SearchBoxWidget extends StatelessWidget {
                         fontSize: 14,
                         color: Colors.grey,
                         fontWeight: FontWeight.bold),
-                    hintText: this.desc,
+                    hintText: widget.desc,
                     focusColor: Colors.blue,
                   ),
                 ),

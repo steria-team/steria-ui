@@ -2,18 +2,19 @@ import 'package:equatable/equatable.dart';
 
 import 'house_data.dart';
 
-
-abstract class HouseEvent extends Equatable{
-  final HouseData houseData;
-
-  const HouseEvent(this.houseData);
+abstract class HouseEvent extends Equatable {
+  const HouseEvent();
 
   @override
-  List<Object> get props => [];
+  List<Object?> get props => [];
 }
 
+class ChangeActiveHouseEvent extends HouseEvent {
+  final HouseData houseData;
+  ChangeActiveHouseEvent(this.houseData);
+}
 
-
-class ChangeActiveHouseEvent extends HouseEvent{
-  ChangeActiveHouseEvent(HouseData houseData) : super(houseData);
+class SearchHouseEvent extends HouseEvent {
+  final String address;
+  SearchHouseEvent(this.address);
 }

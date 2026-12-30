@@ -1,25 +1,17 @@
-
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-import 'package:bloc/bloc.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/ui/pages/pages.dart';
 import 'package:steriaf/bloc/house/house.dart';
 
-
-
 class HouseCard extends StatelessWidget {
-
-  const HouseCard(
-      {Key key, @required this.houseData, this.shape})
-      : assert(houseData != null),
-        super(key: key);
+  const HouseCard({Key? key, required this.houseData, this.shape})
+      : super(key: key);
 
   static const height = 298.0;
   final HouseData houseData;
-  final ShapeBorder shape;
+  final ShapeBorder? shape;
 
   @override
   Widget build(BuildContext context) {
@@ -33,18 +25,15 @@ class HouseCard extends StatelessWidget {
             SizedBox(
               height: height,
               child: Card(
-                // This ensures that the Card's children (including the ink splash) are clipped correctly.
                 clipBehavior: Clip.antiAlias,
                 shape: shape,
                 child: InkWell(
                   onTap: () {
-                    BlocProvider.of<HouseBloc>(context).add(ChangeActiveHouseEvent(houseData));
-                    Navigator.pushNamed(context, pages.house);
+                    BlocProvider.of<HouseBloc>(context)
+                        .add(ChangeActiveHouseEvent(houseData));
                   },
-                  // Generally, material cards use onSurface with 12% opacity for the pressed state.
                   splashColor:
-                  Theme.of(context).colorScheme.onSurface.withOpacity(0.12),
-                  // Generally, material cards do not have a highlight overlay.
+                      Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.12),
                   highlightColor: Colors.transparent,
                   child: HouseCardItem(houseData: houseData),
                 ),
@@ -55,99 +44,89 @@ class HouseCard extends StatelessWidget {
       ),
     );
   }
-
 }
 
 class HouseCardItem extends StatelessWidget {
-
   const HouseCardItem({
-    Key key, @required this.houseData,
-  }) : assert(houseData != null),
-       super(key: key);
+    Key? key,
+    required this.houseData,
+  }) : super(key: key);
 
   final HouseData houseData;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final titleStyle = theme.textTheme.headline5.copyWith(
+    final titleStyle = theme.textTheme.titleLarge?.copyWith(
       color: Colors.white,
-      // backgroundColor: Colors.black38,
     );
-    final descriptionStyle = theme.textTheme.subtitle1;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
           height: 184,
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: Ink.image(
-                  image: AssetImage(
-                    houseData.assetPath
-                  ),
-                  fit: BoxFit.cover,
-                  child: Container(),
-                )
+          child: Stack(children: [
+            Positioned.fill(
+              child: Ink.image(
+                image: AssetImage(houseData.assetPath),
+                fit: BoxFit.cover,
+                child: Container(),
               ),
-              Positioned(
-                bottom: 0,
-                left: 0,
-                right: 0,
-                child: Container(
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: Colors.black38,
+            ),
+            Positioned(
+              bottom: 0,
+              left: 0,
+              right: 0,
+              child: Container(
+                height: 40,
+                decoration: BoxDecoration(
+                  color: Colors.black38,
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.center,
+                  child: Text(
+                    houseData.name,
+                    style: titleStyle,
                   ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.center,
-                    child: Text(
-                      houseData.name,
-                      style: titleStyle,
-                    )
-                  ),
-                )
-              )
-            ]
-          )),
-      ListTile(
-        leading: Icon(
-          Icons.location_pin,
-          size: 60,
+                ),
+              ),
+            )
+          ]),
         ),
-        title: Text(
-          houseData.distance,
-          style: theme.textTheme.headline5.copyWith(
-            color: Colors.black,
-            fontSize: 20,
-            // backgroundColor: Colors.black38,
+        ListTile(
+          leading: Icon(
+            Icons.location_pin,
+            size: 60,
+          ),
+          title: Text(
+            houseData.distance,
+            style: theme.textTheme.titleLarge?.copyWith(
+              color: Colors.black,
+              fontSize: 20,
+            ),
+          ),
+          subtitle: Text(
+            houseData.address,
+            style: theme.textTheme.titleLarge?.copyWith(
+              color: Colors.black,
+              fontSize: 20,
+            ),
           ),
         ),
-        subtitle: Text(
-          houseData.address,
-          style: theme.textTheme.headline5.copyWith(
-            color: Colors.black,
-            fontSize: 20,
-            // backgroundColor: Colors.black38,
-          ),
-        ),
-      ),
-    ]);
+      ],
+    );
   }
 }
 
-
-
 class SectionTitle extends StatelessWidget {
   const SectionTitle({
-    Key key,
+    Key? key,
     this.title,
   }) : super(key: key);
 
-  final String title;
+  final String? title;
 
   @override
   Widget build(BuildContext context) {
@@ -155,7 +134,7 @@ class SectionTitle extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
       child: Align(
         alignment: Alignment.centerLeft,
-        child: Text(title, style: TextStyle(color: Colors.black)),
+        child: Text(title ?? '', style: TextStyle(color: Colors.black)),
       ),
     );
   }

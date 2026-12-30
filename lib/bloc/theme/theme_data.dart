@@ -1,43 +1,41 @@
 import 'package:flutter/material.dart';
 
-abstract class Theme{
-  String name;
-  TextStyle textStyle;
-  Color mainColor;
-  Color secondColor;
-  ThemeData themeData;
-
+abstract class Theme {
+  String get name;
+  TextStyle get textStyle;
+  Color get mainColor;
+  Color get secondColor;
+  ThemeData get themeData;
 }
 
-enum ThemeType{
-  black,
-  white
-}
+enum ThemeType { black, white }
 
-class ThemeBlack extends Theme{
+class ThemeBlack implements Theme {
+  @override
   final String name = 'Black';
+  @override
   final TextStyle textStyle = TextStyle();
+  @override
   final Color mainColor = Colors.white70;
+  @override
   final Color secondColor = Colors.grey;
+  @override
   final ThemeData themeData = ThemeData(
-    primaryColor: Colors.lightBlue,
-    backgroundColor: Colors.grey,
-    textTheme: TextTheme(headline6: TextStyle(color: Colors.red)),
-    visualDensity: VisualDensity.adaptivePlatformDensity,
+    colorScheme: ColorScheme.fromSeed(seedColor: Colors.lightBlue),
+    scaffoldBackgroundColor: Colors.grey,
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-          primary: Colors.purple,
+        foregroundColor: Colors.purple,
         backgroundColor: Colors.blue,
       ),
     ),
   );
-
 }
 
-Theme getThemeByType(ThemeType themeType){
-  if (themeType == ThemeType.black){
+Theme getThemeByType(ThemeType themeType) {
+  if (themeType == ThemeType.black) {
     return ThemeBlack();
-  }else{
+  } else {
     throw Exception('Theme not found');
   }
 }
