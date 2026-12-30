@@ -101,24 +101,24 @@ class _HousePurposeViewState extends State<HousePurposeView> {
     );
     if (widget.canonicalRow case final canonicalRow?) {
       if (widget.house.hasCanonicalFacts ||
-          _purpose?.hasCanonicalFacts == true) {
+          purpose?.hasCanonicalFacts == true) {
         BuildingFact evidence(String field, String value) {
           final fact =
-              _purpose?.accuracy(field) ?? widget.house.accuracy(field);
+              purpose?.accuracy(field) ?? widget.house.accuracy(field);
           if (fact != null && (value.isEmpty || fact.value == value))
             return fact;
           // Compatibility with an older purpose-only endpoint. Never infer
           // verified status from its value. AI is explicitly marked by it.
           return BuildingFact(
             value: value.isEmpty ? null : value,
-            confidence: _purpose?.ai == true && value.isNotEmpty
+            confidence: purpose?.ai == true && value.isNotEmpty
                 ? BuildingFactConfidence.aiFound
                 : BuildingFactConfidence.unknown,
             sources: [
               for (final source in sources)
                 BuildingFactSource(
                   url: source,
-                  confidence: _purpose?.ai == true
+                  confidence: purpose?.ai == true
                       ? BuildingFactConfidence.aiFound
                       : BuildingFactConfidence.unknown,
                 ),
