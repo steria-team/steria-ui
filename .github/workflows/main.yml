@@ -34,6 +34,8 @@ jobs:
           STERIA_API_URL: ${{ vars.STERIA_API_URL }}
         run: |
           args=(--release --base-href "$BASE_HREF")
+          # The settings show how long ago the site was updated.
+          args+=("--dart-define=STERIA_BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)")
           if [ -n "$STERIA_API_URL" ]; then
             args+=("--dart-define=STERIA_API_URL=$STERIA_API_URL")
           fi

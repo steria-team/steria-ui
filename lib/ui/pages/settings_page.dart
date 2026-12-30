@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/app_version.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
+import 'package:steriaf/ui/version/versions_builder.dart';
 import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
 
 import 'package:steriaf/ui/style.dart' as style;
@@ -88,13 +89,20 @@ class SettingsPage extends StatelessWidget {
 
 
   Widget _versionInfo(){
-    return Container(
-      child: Center(
-          child: Text(
-              'Версия $appVersion',
+    return VersionsBuilder(
+      builder: (context, lines) => Column(
+        children: [
+          for (final line in lines)
+            Text(
+              [
+                [line.title, ?line.version].join(' '),
+                if (line.updated.isNotEmpty) line.updated,
+              ].join(', '),
+              textAlign: TextAlign.center,
               style: _textStyle.copyWith(fontSize: 15),
-          )
-      )
+            ),
+        ],
+      ),
     );
   }
 
