@@ -6,9 +6,11 @@ import 'package:http/http.dart' as http;
 import 'house_data.dart';
 
 class HouseRepository {
+  /// For a local backend, run with
+  /// `--dart-define=STERIA_API_URL=http://127.0.0.1:5000`.
   static const String baseUrl = String.fromEnvironment(
     'STERIA_API_URL',
-    defaultValue: 'http://127.0.0.1:5000',
+    defaultValue: 'https://steria-production.up.railway.app',
   );
 
   Future<HouseData> search(String address) async {

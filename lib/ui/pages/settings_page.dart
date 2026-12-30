@@ -117,7 +117,12 @@ class SettingsPage extends StatelessWidget {
             _menuItem('Кто мы?', Icons.people, themeData),
             _menuItem('Что нового?', Icons.web_rounded, themeData),
             Spacer(),
-            _versionInfo()
+            _versionInfo(),
+            Text(
+              dataCredit,
+              textAlign: TextAlign.center,
+              style: _textStyle.copyWith(fontSize: 12),
+            ),
           ]
         ),
       ),

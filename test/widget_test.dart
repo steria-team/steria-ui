@@ -61,12 +61,14 @@ void main() {
     await launch(tester, width: 600);
     await tester.tap(find.text('Настройки').last);
     await tester.pumpAndSettle();
+    expect(find.text(dataCredit, skipOffstage: false), findsOneWidget);
     await tester.ensureVisible(find.text('Вернуть прошлый дизайн'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Вернуть прошлый дизайн'));
     await tester.pumpAndSettle();
     expect(find.byType(GlassApp), findsNothing);
     expect(find.text('Дизайн'), findsOneWidget);
+    expect(find.text(dataCredit), findsOneWidget);
 
     await launch(tester, width: 600);
     expect(find.byType(ClassicApp), findsOneWidget);
