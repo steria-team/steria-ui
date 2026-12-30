@@ -47,7 +47,7 @@ Future<void> _show(
       return http.Response.bytes(
         utf8.encode(json.encode({
           'prompt': 'Дом с башней',
-          'unique': ['Башня на углу'],
+          'unique': 'Башня на углу',
           'photos': 3,
         })),
         200,
@@ -103,7 +103,7 @@ void main() {
       await tester.tap(find.text('Промпт'));
       await tester.pumpAndSettle();
       expect(find.text('Дом с башней'), findsOneWidget);
-      expect(find.text('• Башня на углу'), findsOneWidget);
+      expect(find.text('Башня на углу'), findsOneWidget);
       expect(find.textContaining('изучал здание: 3'), findsOneWidget);
       await tester.pump(const Duration(minutes: 1));
       expect(requests, [_get, _post, _get, _get, _get, _get]);

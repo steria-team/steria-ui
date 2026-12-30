@@ -67,11 +67,8 @@ class _Story extends StatelessWidget {
         if (story.unique.isNotEmpty) ...[
           const SizedBox(height: 18),
           const Text('Что делает здание узнаваемым', style: heading),
-          for (final feature in story.unique)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text('• $feature', style: text),
-            ),
+          const SizedBox(height: 6),
+          Text(story.unique, style: text),
         ],
         const SizedBox(height: 18),
         const Text('Промпт', style: heading),

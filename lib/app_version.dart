@@ -1,6 +1,6 @@
 /// Shown in the settings of both designs. Keep in step with `version` in
 /// pubspec.yaml (checked by a test).
-const String appVersion = '2.7.0';
+const String appVersion = '2.7.1';
 
 /// When this build was made. CI passes it; a local build does not have it.
 final DateTime? appUpdatedAt =
