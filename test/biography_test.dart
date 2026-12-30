@@ -32,6 +32,7 @@ Future<void> _open(
   required http.Response Function() get,
   http.Response Function(http.Request request)? post,
   double width = 390,
+  List<Map<String, dynamic>> works = const [],
   required Future<void> Function() then,
 }) => http.runWithClient(
   () async {
@@ -49,7 +50,11 @@ Future<void> _open(
   },
   () => MockClient((request) async => switch (request.url.path) {
     '/v1/auth' => http.Response('{"providers":["yandex"]}', 200),
-    '/v1/architect' => http.Response('{"works":[]}', 200, headers: _json),
+    '/v1/architect' => http.Response.bytes(
+      utf8.encode(json.encode({'works': works})),
+      200,
+      headers: _json,
+    ),
     '/v1/architect/biography' =>
       request.method == 'POST' ? post!(request) : get(),
     _ => http.Response('', 404),
@@ -76,6 +81,31 @@ void main() {
       );
     });
   });
+
+  for (final design in ['glass', 'classic']) {
+    testWidgets('$design: biography and the only work are visible', (tester) async {
+      SharedPreferences.setMockInitialValues({'appearance.design': design});
+      await _open(
+        tester,
+        width: design == 'classic' ? 600 : 390,
+        works: [
+          {
+            'r_name': 'Единственная работа',
+            'r_adress': 'г.Санкт-Петербург, Улица, дом 1, литера А',
+            'r_architect': 'Монферран О.',
+          },
+        ],
+        get: () => _ready,
+        then: () async {
+          await tester.pumpAndSettle();
+          expect(find.text('Архитектор родом из Франции.'), findsOneWidget);
+          await tester.scrollUntilVisible(find.text('Единственная работа'), 150);
+          expect(find.text('Зданий в базе: 1'), findsOneWidget);
+          expect(find.text('Единственная работа'), findsOneWidget);
+        },
+      );
+    });
+  }
 
   testWidgets('A signed-in visitor starts a new one once', (tester) async {
     SharedPreferences.setMockInitialValues({
