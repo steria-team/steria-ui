@@ -9,6 +9,7 @@ import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/glass/glass_widgets.dart';
 
 import 'research_desk.dart';
+import 'photo_lookup_scope.dart';
 
 /// Explicit city lookup. Opening/reopening a card only reads status; same
 /// request/loader/check behavior for photos and building purpose.
@@ -129,6 +130,12 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
     }
   }
 
+  String _retryTime(DateTime date) {
+    final local = date.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(local.day)}.${two(local.month)} в ${two(local.hour)}:${two(local.minute)}';
+  }
+
   void _start() {
     if (_request || _running || _unknown || widget.blocked || !_available)
       return;
@@ -152,6 +159,15 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
     final colors = Theme.of(context).extension<GlassColors>();
     final status = _status;
     final active = _request || _running || _unknown;
+    final headerShowing =
+        !_purpose && PhotoLookupScope.of(context)?.showHeader == true;
+    if (headerShowing &&
+        active &&
+        !_paused &&
+        !_unknown &&
+        !widget.pollPaused &&
+        _error == null)
+      return const SizedBox.shrink();
     if (_purpose && !active && !_available && _status == 'ready')
       return const SizedBox.shrink();
     Widget action(String title, VoidCallback callback) => colors == null
@@ -183,7 +199,7 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
           _purpose ? 'Поиск назначения здания' : 'Фотография здания',
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
         ),
-        if (active)
+        if (active && !headerShowing)
           ResearchDesk(
             key: _desk,
             stage: _stage,
@@ -236,6 +252,11 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
                   ? 'Нельзя безопасно определить назначение: здание не идентифицировано.'
                   : 'Нельзя безопасно подобрать фото: здание не определено однозначно.',
             ),
+          if (!_purpose && !_available)
+            if (widget.detail.photoRetryAt case final date?)
+              Text(
+                'Повторная попытка после ${_retryTime(date)} (местное время).',
+              ),
           if (!widget.blocked && _available)
             if (account.state.signedIn)
               action(_purpose ? 'Найти назначение' : 'Найти фото', _start)

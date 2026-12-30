@@ -2,6 +2,16 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+/// Static expressions for evidence badges use the same character, not emoji.
+enum SteriaCatMood {
+  working,
+  confident,
+  attentive,
+  thinking,
+  conflict,
+  unknown,
+}
+
 /// Same character in the construction and research scenes. Feet are at (0,0).
 /// Only the workplace and the tool differ; expressions, vest and helmet match.
 class SteriaCat {
@@ -51,6 +61,21 @@ class SteriaCat {
     canvas
       ..translate(0, -42)
       ..rotate(0.06 * math.sin(time * 1.3));
+    _head(canvas, time, SteriaCatMood.working);
+    canvas.restore();
+  }
+
+  /// The original head proportions, fur and yellow hard hat, with a static
+  /// expression appropriate to the fact's actual evidence state.
+  void paintBadge(Canvas canvas, Size size, SteriaCatMood mood) {
+    canvas.save();
+    canvas.translate(size.width / 2, size.height * .61);
+    canvas.scale(math.min(size.width / 48, size.height / 42));
+    _head(canvas, 0, mood);
+    canvas.restore();
+  }
+
+  void _head(Canvas canvas, double time, SteriaCatMood mood) {
     for (final side in const [-1.0, 1.0]) {
       _draw(
         canvas,
@@ -70,16 +95,45 @@ class SteriaCat {
     );
     final blink = time % 3.4 > 3.2;
     for (final side in const [-1.0, 1.0]) {
-      if (blink) {
-        _line(canvas, Offset(side * 8 - 3, 0), Offset(side * 8 + 3, 0));
+      final eye = side * 8;
+      if (blink || mood == SteriaCatMood.unknown) {
+        _line(canvas, Offset(eye - 3, 0), Offset(eye + 3, 0));
+      } else if (mood == SteriaCatMood.confident) {
+        canvas.drawPath(
+          Path()
+            ..moveTo(eye - 3.5, 1)
+            ..quadraticBezierTo(eye, -3, eye + 3.5, 1),
+          Paint()
+            ..color = _ink
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.7
+            ..strokeCap = StrokeCap.round,
+        );
       } else {
+        final gaze = mood == SteriaCatMood.thinking
+            ? const Offset(1, -1)
+            : Offset.zero;
         canvas
-          ..drawCircle(Offset(side * 8, 0), 3.2, Paint()..color = _ink)
           ..drawCircle(
-            Offset(side * 8 + 1, -1.2),
+            Offset(eye, 0) + gaze,
+            mood == SteriaCatMood.attentive ? 3.8 : 3.2,
+            Paint()..color = _ink,
+          )
+          ..drawCircle(
+            Offset(eye + 1, -1.2) + gaze,
             1.1,
             Paint()..color = Colors.white,
           );
+        if (mood == SteriaCatMood.conflict) {
+          _line(
+            canvas,
+            Offset(eye - side * 3, -5),
+            Offset(eye + side * 3, -7),
+            1.7,
+          );
+        } else if (mood == SteriaCatMood.thinking && side == 1) {
+          _line(canvas, Offset(eye - 3, -6), Offset(eye + 3, -8), 1.5);
+        }
       }
       canvas.drawCircle(
         Offset(side * 13, 5.5),
@@ -100,10 +154,21 @@ class SteriaCat {
       0.8,
     );
     canvas.drawPath(
-      Path()
-        ..moveTo(-4, 7.5)
-        ..quadraticBezierTo(-2, 10, 0, 7)
-        ..quadraticBezierTo(2, 10, 4, 7.5),
+      switch (mood) {
+        SteriaCatMood.conflict =>
+          Path()
+            ..moveTo(-4, 10)
+            ..quadraticBezierTo(0, 5, 4, 10),
+        SteriaCatMood.thinking || SteriaCatMood.unknown =>
+          Path()
+            ..moveTo(-3, 8)
+            ..lineTo(3, 8),
+        _ =>
+          Path()
+            ..moveTo(-4, 7.5)
+            ..quadraticBezierTo(-2, 10, 0, 7)
+            ..quadraticBezierTo(2, 10, 4, 7.5),
+      },
       Paint()
         ..color = _ink
         ..style = PaintingStyle.stroke
@@ -128,7 +193,6 @@ class SteriaCat {
       2.4,
       const Color(0xFFFFE9A8),
     );
-    canvas.restore();
   }
 
   /// Fills [shape] and draws its outline.

@@ -724,10 +724,15 @@ class _FeatureSheetState extends State<_FeatureSheet> {
     final detail = _detail;
     final status = detail?.status;
     final house = detail?.house;
-    final name = detail?.name.isNotEmpty == true
+    final canonical = house?.hasCanonicalFacts == true;
+    final name = canonical
+        ? house!.name
+        : detail?.name.isNotEmpty == true
         ? detail!.name
         : widget.feature.name;
-    final address = detail?.address.isNotEmpty == true
+    final address = canonical
+        ? house!.address
+        : detail?.address.isNotEmpty == true
         ? detail!.address
         : widget.feature.address;
     final info = detail?.json['info'];
@@ -777,7 +782,7 @@ class _FeatureSheetState extends State<_FeatureSheet> {
           const Text(
             'Для этого объекта пока недостаточно подтверждённых сведений.',
           ),
-        if (info is Map)
+        if (!canonical && info is Map)
           for (final item in info.entries)
             if (item.value case final Map fact)
               if (fact['value'] case final String value when value.isNotEmpty)

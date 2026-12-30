@@ -7,6 +7,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/house/house.dart';
 
+import 'research_desk.dart';
+
 /// What a building is used for and what it was built for. When that is unknown
 /// and a visitor has signed in, an AI searches the web, and the backend keeps
 /// the answer for everyone. Takes no place when there is nothing to say.
@@ -18,6 +20,7 @@ class HousePurposeView extends StatefulWidget {
     required this.noteStyle,
     required this.accent,
     required this.row,
+    this.canonicalRow,
   });
 
   final HouseData house;
@@ -29,6 +32,8 @@ class HousePurposeView extends StatefulWidget {
 
   /// Puts the text into a row of the page.
   final Widget Function(Widget content) row;
+  final Widget Function(String field, Widget content, BuildingFact accuracy)?
+  canonicalRow;
 
   @override
   State<HousePurposeView> createState() => _HousePurposeViewState();
@@ -90,6 +95,57 @@ class _HousePurposeViewState extends State<HousePurposeView> {
     final canSignIn = context.select(
       (AccountCubit account) => account.state.providers.isNotEmpty,
     );
+    if (widget.canonicalRow case final canonicalRow?) {
+      if (widget.house.hasCanonicalFacts ||
+          _purpose?.hasCanonicalFacts == true) {
+        BuildingFact evidence(String field, String value) {
+          final fact =
+              _purpose?.accuracy(field) ?? widget.house.accuracy(field);
+          if (fact != null && (value.isEmpty || fact.value == value))
+            return fact;
+          // Compatibility with an older purpose-only endpoint. Never infer
+          // verified status from its value. AI is explicitly marked by it.
+          return BuildingFact(
+            value: value.isEmpty ? null : value,
+            confidence: _purpose?.ai == true && value.isNotEmpty
+                ? BuildingFactConfidence.aiFound
+                : BuildingFactConfidence.unknown,
+            sources: [
+              for (final source in sources)
+                BuildingFactSource(
+                  url: source,
+                  confidence: _purpose?.ai == true
+                      ? BuildingFactConfidence.aiFound
+                      : BuildingFactConfidence.unknown,
+                ),
+            ],
+          );
+        }
+
+        Widget text(String value) => Text(
+          value.isEmpty ? 'Пока неизвестно' : value,
+          style: widget.style,
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            canonicalRow('purpose', text(now), evidence('purpose', now)),
+            canonicalRow(
+              'original_purpose',
+              text(was),
+              evidence('original_purpose', was),
+            ),
+            if (_searching)
+              const ResearchDesk(stage: '', label: 'Ищу назначение здания')
+            else if (_signIn && canSignIn)
+              Text(
+                'Войдите, и ИИ поищет нынешнее назначение',
+                style: widget.noteStyle,
+              ),
+          ],
+        );
+      }
+    }
     final notes = [
       if (now.isNotEmpty && was.isNotEmpty) 'Изначально: ${_inside(was)}',
       if (now.isEmpty && was.isNotEmpty) 'Это первоначальное назначение',
@@ -98,8 +154,11 @@ class _HousePurposeViewState extends State<HousePurposeView> {
       else if (_signIn && canSignIn)
         'Войдите, и ИИ поищет нынешнее назначение',
     ];
-    final title = [now, was, if (notes.isNotEmpty) 'Пока неизвестно']
-        .firstWhere((text) => text.isNotEmpty, orElse: () => '');
+    final title = [
+      now,
+      was,
+      if (notes.isNotEmpty) 'Пока неизвестно',
+    ].firstWhere((text) => text.isNotEmpty, orElse: () => '');
     if (title.isEmpty) return const SizedBox.shrink();
     return widget.row(
       Column(

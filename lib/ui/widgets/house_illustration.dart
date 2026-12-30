@@ -4,6 +4,10 @@ import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+
+import 'photo_lookup_scope.dart';
+import 'research_desk.dart';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -209,9 +213,37 @@ class _HousePictureState extends State<HousePicture> {
       borderRadius: widget.radius,
       child: HouseImage(photo: photo, height: height),
     );
+    final lookup = PhotoLookupScope.of(context);
     return Stack(
       children: [
-        if (widget.morph &&
+        if (photo == null && lookup?.showHeader == true && !_showDrawing)
+          Positioned.fill(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                8,
+                widget.topInset,
+                8,
+                widget.overlap + 8,
+              ),
+              child: ClipRRect(
+                borderRadius: widget.radius,
+                child: Center(
+                  child: ResearchDesk(
+                    key: const ValueKey('photo-header-research-cat'),
+                    stage: lookup!.stage,
+                    awaitingStart: lookup.pending,
+                    active: !lookup.paused,
+                    label: lookup.pending
+                        ? 'Проверяю наличие фото…'
+                        : lookup.stage == 'saving'
+                        ? 'Сохраняю фото'
+                        : 'Ищу лицензированное фото',
+                  ),
+                ),
+              ),
+            ),
+          )
+        else if (widget.morph &&
             widget.heroTag != null &&
             photo != null &&
             !_showDrawing)
