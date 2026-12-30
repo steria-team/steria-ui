@@ -1,3 +1,4 @@
+import 'package:steriaf/ui/glass/adaptive_sheet.dart';
 import 'package:flutter/material.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
@@ -5,11 +6,8 @@ import 'package:steriaf/bloc/house/house.dart';
 /// Shows the prompt that the drawing at [path] was made from.
 Future<void> showIllustrationStory(BuildContext context, String path) {
   final story = HouseRepository().illustrationStory(path);
-  return showModalBottomSheet<void>(
+  return showSteriaSheet<void>(
     context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    useSafeArea: true,
     builder: (context) => SafeArea(
       top: false,
       child: SingleChildScrollView(

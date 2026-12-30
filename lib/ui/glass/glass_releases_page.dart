@@ -6,26 +6,30 @@ import 'package:steriaf/data/releases.dart';
 import 'glass_surface.dart';
 import 'glass_theme.dart';
 import 'glass_widgets.dart';
+import 'glass_route.dart';
 
 /// The history of the app by version.
 class GlassReleasesPage extends StatelessWidget {
   const GlassReleasesPage({super.key});
 
   static Future<void> open(BuildContext context) => Navigator.of(context).push(
-        CupertinoPageRoute(builder: (_) => const GlassReleasesPage()),
-      );
+    GlassRoute(
+      reduceMotion: MediaQuery.disableAnimationsOf(context),
+      builder: (_) => const GlassReleasesPage(),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => GlassBackground(
-        child: Scaffold(
-          backgroundColor: Colors.transparent,
-          body: GlassPage(
-            title: 'Что нового',
-            onBack: () => Navigator.maybePop(context),
-            children: [for (final release in releases) _ReleaseCard(release)],
-          ),
-        ),
-      );
+    child: Scaffold(
+      backgroundColor: Colors.transparent,
+      body: GlassPage(
+        title: 'Что нового',
+        onBack: () => Navigator.maybePop(context),
+        children: [for (final release in releases) _ReleaseCard(release)],
+      ),
+    ),
+  );
 }
 
 class _ReleaseCard extends StatelessWidget {

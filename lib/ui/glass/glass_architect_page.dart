@@ -9,6 +9,7 @@ import 'glass_house_page.dart';
 import 'glass_surface.dart';
 import 'glass_theme.dart';
 import 'glass_widgets.dart';
+import 'glass_route.dart';
 
 /// All buildings of one architect.
 class GlassArchitectPage extends StatelessWidget {
@@ -23,23 +24,23 @@ class GlassArchitectPage extends StatelessWidget {
     BuildContext context,
     String architect, {
     String? house,
-  }) =>
-      Navigator.of(context).push(
-        CupertinoPageRoute(
-          builder: (_) => GlassArchitectPage(architect: architect, house: house),
-        ),
-      );
+  }) => Navigator.of(context).push(
+    GlassRoute(
+      reduceMotion: MediaQuery.disableAnimationsOf(context),
+      builder: (_) => GlassArchitectPage(architect: architect, house: house),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final colors = GlassColors.of(context);
     Widget note(String text) => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text(
-            text,
-            style: TextStyle(color: colors.secondaryLabel, fontSize: 15),
-          ),
-        );
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Text(
+        text,
+        style: TextStyle(color: colors.secondaryLabel, fontSize: 15),
+      ),
+    );
 
     return GlassBackground(
       child: Scaffold(
@@ -146,8 +147,10 @@ class _WorkRow extends StatelessWidget {
                       workSubtitle(house),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style:
-                          TextStyle(color: colors.secondaryLabel, fontSize: 14),
+                      style: TextStyle(
+                        color: colors.secondaryLabel,
+                        fontSize: 14,
+                      ),
                     ),
                   ],
                 ),

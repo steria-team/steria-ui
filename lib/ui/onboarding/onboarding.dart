@@ -200,7 +200,9 @@ class _OnboardingTourState extends State<_OnboardingTour> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   for (var i = 0; i < _steps.length; i++)
-                    Container(
+                    AnimatedContainer(
+                      duration: GlassMotion.of(context, 210),
+                      curve: GlassMotion.curve,
                       width: i == _index ? 19 : 7,
                       height: 7,
                       margin: const EdgeInsets.symmetric(horizontal: 3),
@@ -270,7 +272,16 @@ class _OnboardingTourState extends State<_OnboardingTour> {
         Flexible(
           child: SingleChildScrollView(
             key: ValueKey('onboarding-scroll-$_index'),
-            child: content,
+            child: glass == null || MediaQuery.disableAnimationsOf(context)
+                ? content
+                : TweenAnimationBuilder<double>(
+                    key: ValueKey('onboarding-transition-$_index'),
+                    tween: Tween(begin: .65, end: 1),
+                    duration: GlassMotion.of(context, 180),
+                    builder: (_, opacity, child) =>
+                        Opacity(opacity: opacity, child: child),
+                    child: content,
+                  ),
           ),
         ),
         controls,
@@ -287,7 +298,7 @@ class _OnboardingTourState extends State<_OnboardingTour> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
             child: glass != null
-                ? GlassSurface(radius: 36, minTint: 0.58, child: scrolling)
+                ? GlassSurface(radius: 36, minTint: 0.78, child: scrolling)
                 : Material(
                     color: colors.surface,
                     borderRadius: BorderRadius.circular(28),

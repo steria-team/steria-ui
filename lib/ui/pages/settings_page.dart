@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/app_version.dart';
+import 'package:steriaf/ui/widgets/motion_settings.dart';
 import 'package:steriaf/ui/widgets/city_controls.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/account/account.dart';
@@ -16,50 +17,56 @@ import 'package:steriaf/ui/widgets/my_drawings.dart';
 import 'package:steriaf/ui/widgets/reset_illustrations.dart';
 import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
 
-import 'package:steriaf/ui/style.dart' as style;
-
 class SettingsPage extends StatelessWidget {
-  TextStyle _textStyle = TextStyle(fontSize: 30);
+  final TextStyle _textStyle = const TextStyle(fontSize: 30);
 
-  Widget _themeButtonSelecter(){
+  Widget _themeButtonSelecter() {
     return Container(
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-              'Тема',
-            style: _textStyle.copyWith()
-          ),
-          Container(
+          Flexible(child: Text('Тема', style: _textStyle.copyWith())),
+          Flexible(
             child: OutlinedButton(
               onPressed: () {},
               child: SizedBox(
-                  width: 200,
-                  height: 40,
-                  child: Center(
-                      child: Text('Светлая', style: _textStyle.copyWith(color: Colors.white, fontSize: 25))
-                  )
+                width: 200,
+                height: 40,
+                child: Center(
+                  child: Text(
+                    'Светлая',
+                    style: _textStyle.copyWith(
+                      color: Colors.white,
+                      fontSize: 25,
+                    ),
+                  ),
+                ),
               ),
             ),
-          )
-        ]
-      )
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _designButtonSelecter(BuildContext context){
+  Widget _designButtonSelecter(BuildContext context) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text('Дизайн', style: _textStyle),
-        OutlinedButton(
-          onPressed: () =>
-              context.read<AppearanceCubit>().setDesign(AppDesign.glass),
-          child: SizedBox(
-            width: 150,
-            height: 40,
-            child: Center(
-              child: Text('Новый', style: _textStyle.copyWith(color: Colors.white, fontSize: 25))
+        Flexible(child: Text('Дизайн', style: _textStyle)),
+        Flexible(
+          child: OutlinedButton(
+            onPressed: () =>
+                context.read<AppearanceCubit>().setDesign(AppDesign.glass),
+            child: SizedBox(
+              width: 150,
+              height: 40,
+              child: Center(
+                child: Text(
+                  'Новый',
+                  style: _textStyle.copyWith(color: Colors.white, fontSize: 25),
+                ),
+              ),
             ),
           ),
         ),
@@ -67,20 +74,26 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  Widget _menuItem(String text, IconData iconData, ThemeData theme, {VoidCallback? onTap}){
+  Widget _menuItem(
+    String text,
+    IconData iconData,
+    ThemeData theme, {
+    VoidCallback? onTap,
+  }) {
     return Container(
       decoration: BoxDecoration(
-        border: Border.symmetric(horizontal: BorderSide(
-          color: Colors.black,
-          width: 2,
-        ))
+        border: Border.symmetric(
+          horizontal: BorderSide(color: Colors.black, width: 2),
+        ),
       ),
       child: SizedBox(
         height: 70,
         child: InkWell(
-          onTap: onTap ?? () {
-            print('Tap on menu item');
-          },
+          onTap:
+              onTap ??
+              () {
+                print('Tap on menu item');
+              },
           splashColor: theme.colorScheme.onSurface.withOpacity(0.12),
           highlightColor: Colors.transparent,
           child: Row(
@@ -94,26 +107,35 @@ class SettingsPage extends StatelessWidget {
                 ),
               ),
               Icon(iconData, size: 50),
-            ]
+            ],
           ),
         ),
-      )
+      ),
     );
   }
 
-
   /// Hidden while the backend needs no sign-in.
-  Widget _account(BuildContext context){
+  Widget _account(BuildContext context) {
     final account = context.watch<AccountCubit>().state;
     final cubit = context.read<AccountCubit>();
     return Column(
       children: [
         for (final (title, onPressed) in [
           if (account.signedIn)
-            ('Выйти', () { cubit.signOut(); })
+            (
+              'Выйти',
+              () {
+                cubit.signOut();
+              },
+            )
           else
             for (final provider in account.providers)
-              ('Войти через ${provider.title}', () { cubit.signIn(provider); }),
+              (
+                'Войти через ${provider.title}',
+                () {
+                  cubit.signIn(provider);
+                },
+              ),
         ])
           TextButton(
             onPressed: onPressed,
@@ -123,7 +145,7 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  Widget _illustrationStats(){
+  Widget _illustrationStats() {
     return IllustrationStatsBuilder(
       builder: (context, lines, notes) => Column(
         children: [
@@ -139,15 +161,17 @@ class SettingsPage extends StatelessWidget {
           if (notes != null)
             TextButton(
               onPressed: () => showIllustrationNotes(context, notes),
-              child: Text(illustrationNotesTitle,
-                  style: _textStyle.copyWith(fontSize: 17)),
+              child: Text(
+                illustrationNotesTitle,
+                style: _textStyle.copyWith(fontSize: 17),
+              ),
             ),
         ],
       ),
     );
   }
 
-  Widget _versionInfo(){
+  Widget _versionInfo() {
     return VersionsBuilder(
       builder: (context, lines) => Column(
         children: [
@@ -168,44 +192,72 @@ class SettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     ThemeData themeData = Theme.of(context);
+    final compact =
+        MediaQuery.sizeOf(context).height < 750 ||
+        MediaQuery.sizeOf(context).width < 390 ||
+        context.watch<CityCubit>().available ||
+        !context.watch<CityCubit>().enabled;
     return Scaffold(
       body: _Scrolling(
-        padding: EdgeInsets.symmetric(
-          vertical: 40,
-          horizontal: 20
-        ),
+        compact: compact,
+        padding: EdgeInsets.symmetric(vertical: 40, horizontal: 20),
         child: Column(
           children: [
             // On short screens the versions and the update need this space.
-            SizedBox(height: MediaQuery.sizeOf(context).height < 750 || context.watch<CityCubit>().available || !context.watch<CityCubit>().enabled ? 0 : 120),
+            SizedBox(
+              height:
+                  MediaQuery.sizeOf(context).height < 750 ||
+                      context.watch<CityCubit>().available ||
+                      !context.watch<CityCubit>().enabled
+                  ? 0
+                  : 120,
+            ),
             _themeButtonSelecter(),
             SizedBox(height: 24),
             _designButtonSelecter(context),
             _account(context),
-            Spacer(),
+            if (compact) const SizedBox(height: 14) else const Spacer(),
             _menuItem('Кто мы?', Icons.people, themeData),
-            _menuItem('Как пользоваться', Icons.help_outline, themeData,
-                onTap: () => context.read<OnboardingCubit>().open()),
-            _menuItem('Что нового?', Icons.web_rounded, themeData,
-                onTap: () => ReleasesPage.open(context)),
+            _menuItem(
+              'Как пользоваться',
+              Icons.help_outline,
+              themeData,
+              onTap: () => context.read<OnboardingCubit>().open(),
+            ),
+            _menuItem(
+              'Что нового?',
+              Icons.web_rounded,
+              themeData,
+              onTap: () => ReleasesPage.open(context),
+            ),
             if (context.watch<AccountCubit>().state.signedIn)
-              _menuItem(myDrawingsTitle, Icons.brush, themeData,
-                  onTap: () => MyDrawingsPage.open(context)),
-            _menuItem(resetIllustrationsTitle, Icons.delete_outline, themeData,
-                onTap: () => resetIllustrations(context)),
+              _menuItem(
+                myDrawingsTitle,
+                Icons.brush,
+                themeData,
+                onTap: () => MyDrawingsPage.open(context),
+              ),
+            _menuItem(
+              resetIllustrationsTitle,
+              Icons.delete_outline,
+              themeData,
+              onTap: () => resetIllustrations(context),
+            ),
             SizedBox(height: 10),
             _illustrationStats(),
             SizedBox(height: 10),
-            Spacer(),
+            if (compact) const SizedBox(height: 14) else const Spacer(),
             _versionInfo(),
-            if (context.watch<CityCubit>().available || !context.watch<CityCubit>().enabled)
+            const MotionSettings(),
+            if (context.watch<CityCubit>().available ||
+                !context.watch<CityCubit>().enabled)
               const CityModeSwitch(),
             Text(
               dataCredit,
               textAlign: TextAlign.center,
               style: _textStyle.copyWith(fontSize: 12),
             ),
-          ]
+          ],
         ),
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
@@ -219,20 +271,27 @@ class SettingsPage extends StatelessWidget {
 
 /// Fills the screen, and scrolls when the screen is too short.
 class _Scrolling extends StatelessWidget {
-  const _Scrolling({required this.padding, required this.child});
+  const _Scrolling({
+    required this.padding,
+    required this.child,
+    required this.compact,
+  });
 
+  final bool compact;
   final EdgeInsets padding;
   final Widget child;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-        builder: (context, constraints) => SingleChildScrollView(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: constraints.maxHeight),
-            child: IntrinsicHeight(
-              child: Padding(padding: padding, child: child),
+    builder: (context, constraints) => SingleChildScrollView(
+      child: compact
+          ? Padding(padding: padding, child: child)
+          : ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: IntrinsicHeight(
+                child: Padding(padding: padding, child: child),
+              ),
             ),
-          ),
-        ),
-      );
+    ),
+  );
 }

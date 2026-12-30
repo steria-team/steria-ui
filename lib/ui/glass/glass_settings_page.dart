@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/app_version.dart';
+import 'package:steriaf/ui/widgets/motion_settings.dart';
 import 'package:steriaf/ui/widgets/city_controls.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/account/account.dart';
@@ -16,6 +17,7 @@ import 'package:steriaf/ui/widgets/reset_illustrations.dart';
 import 'glass_my_drawings_page.dart';
 import 'glass_releases_page.dart';
 import 'glass_surface.dart';
+import 'adaptive_sheet.dart';
 import 'glass_theme.dart';
 import 'glass_widgets.dart';
 
@@ -107,7 +109,8 @@ class GlassSettingsPage extends StatelessWidget {
                     _Item(
                       icon: CupertinoIcons.exclamationmark_circle,
                       title: illustrationNotesTitle,
-                      subtitle: 'Журнал генерации · недавних заметок: '
+                      subtitle:
+                          'Журнал генерации · недавних заметок: '
                           '${notes.length}',
                       onTap: () => showIllustrationNotes(context, notes),
                     ),
@@ -154,13 +157,11 @@ class GlassSettingsPage extends StatelessWidget {
               ),
             ),
           ),
-          if (context.watch<CityCubit>().available || !context.watch<CityCubit>().enabled)
+          if (context.watch<CityCubit>().available ||
+              !context.watch<CityCubit>().enabled)
             const _Group(title: 'Города и карта', child: CityModeSwitch()),
-          Text(
-            dataCredit,
-            textAlign: TextAlign.center,
-            style: caption,
-          ),
+          Text(dataCredit, textAlign: TextAlign.center, style: caption),
+          const _Group(title: 'Движение', child: MotionSettings()),
           _Group(
             title: 'Помощь',
             child: _Item(
@@ -179,54 +180,33 @@ class GlassSettingsPage extends StatelessWidget {
     String title,
     List<String> lines,
   ) {
-    showModalBottomSheet<void>(
+    showSteriaSheet<void>(
       context: context,
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      isScrollControlled: true,
       builder: (context) {
         final colors = GlassColors.of(context);
-        return SafeArea(
-          minimum: const EdgeInsets.all(10),
-          child: GlassSurface(
-            radius: 36,
-            minTint: 0.55,
-            padding: const EdgeInsets.fromLTRB(24, 10, 24, 24),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 36,
-                      height: 5,
-                      decoration: BoxDecoration(
-                        color: colors.separator,
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  Text(
-                    title,
-                    style: TextStyle(
-                      color: colors.label,
-                      fontSize: 24,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  for (final line in lines)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: Text(
-                        line,
-                        style: TextStyle(color: colors.label, fontSize: 17),
-                      ),
-                    ),
-                ],
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  color: colors.label,
+                  fontSize: 24,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            ),
+              for (final line in lines)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    line,
+                    style: TextStyle(color: colors.label, fontSize: 17),
+                  ),
+                ),
+            ],
           ),
         );
       },

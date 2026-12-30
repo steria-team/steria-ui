@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -10,6 +11,7 @@ import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/pages/pages.dart';
 
 import 'package:steriaf/ui/glass/glass_app.dart';
+import 'package:steriaf/ui/widgets/motion_settings.dart';
 import 'package:steriaf/ui/version/update_banner.dart';
 import 'package:steriaf/ui/version/release_sheet.dart';
 import 'package:steriaf/ui/onboarding/onboarding.dart';
@@ -36,21 +38,17 @@ Future<void> main() async {
   final houses = HouseBloc();
   runApp(
     MultiBlocProvider(
-        providers: [
-          BlocProvider.value(value: appearance),
-          BlocProvider.value(value: onboarding),
-          BlocProvider.value(value: release),
-          BlocProvider(
-            create: (context) => NavigatorBloc(),
-          ),
-          BlocProvider(
-            create: (context) => ThemeBloc(),
-          ),
-          BlocProvider.value(value: houses),
-          BlocProvider.value(value: cities),
-          BlocProvider.value(value: account),
-        ],
-        child: SteriaApp()
+      providers: [
+        BlocProvider.value(value: appearance),
+        BlocProvider.value(value: onboarding),
+        BlocProvider.value(value: release),
+        BlocProvider(create: (context) => NavigatorBloc()),
+        BlocProvider(create: (context) => ThemeBloc()),
+        BlocProvider.value(value: houses),
+        BlocProvider.value(value: cities),
+        BlocProvider.value(value: account),
+      ],
+      child: SteriaApp(),
     ),
   );
   // Back from the sign-in, the visitor sees the house they left.
@@ -61,16 +59,21 @@ Future<void> main() async {
 
 /// Shows the design chosen in the settings.
 class SteriaApp extends StatelessWidget {
-
   @override
   Widget build(BuildContext context) {
-    final design = context.select((AppearanceCubit cubit) => cubit.state.design);
-    return GlobalAppUpdate(
-      child: AnimatedSwitcher(
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 450),
-        child: design == AppDesign.glass ? const GlassApp() : ClassicApp(),
+    final design = context.select(
+      (AppearanceCubit cubit) => cubit.state.design,
+    );
+    return MotionScope(
+      child: Builder(
+        builder: (context) => GlobalAppUpdate(
+          child: AnimatedSwitcher(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 300),
+            child: design == AppDesign.glass ? const GlassApp() : ClassicApp(),
+          ),
+        ),
       ),
     );
   }
@@ -78,12 +81,15 @@ class SteriaApp extends StatelessWidget {
 
 /// The interface from before version 2.0.
 class ClassicApp extends StatelessWidget {
-
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: "Steria",
-      builder: (context, child) => AppUpdateBanner(child: OnboardingGate(child: ReleaseGate(child: child!))),
+      builder: (context, child) => MotionScope(
+        child: AppUpdateBanner(
+          child: OnboardingGate(child: ReleaseGate(child: child!)),
+        ),
+      ),
       theme: BlocProvider.of<ThemeBloc>(context).state.theme.themeData,
       // After a switch of design the same section stays open.
       initialRoute: pageNameByIndex(context.read<NavigatorBloc>().state),
@@ -91,7 +97,11 @@ class ClassicApp extends StatelessWidget {
         pages.home: (context) => HomePage(),
         pages.settings: (context) => SettingsPage(),
         pages.favorites: (context) => NotFoundPage(),
-        pages.house: (context) => HousePage(houseData: BlocProvider.of<HouseBloc>(context).state.houseData ?? HouseData(name: '-', address: '-')),
+        pages.house: (context) => HousePage(
+          houseData:
+              BlocProvider.of<HouseBloc>(context).state.houseData ??
+              HouseData(name: '-', address: '-'),
+        ),
       },
     );
   }

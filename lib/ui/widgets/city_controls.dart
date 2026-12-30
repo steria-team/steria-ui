@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
+import 'package:steriaf/ui/glass/glass_route.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/glass/glass_widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -35,6 +36,9 @@ class CityControls extends StatelessWidget {
                 context: context,
                 useSafeArea: true,
                 backgroundColor: glass ? Colors.transparent : null,
+                sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
+                    ? AnimationStyle.noAnimation
+                    : null,
                 builder: (context) {
                   final list = ListView(
                     shrinkWrap: true,
@@ -112,10 +116,16 @@ class CityControls extends StatelessWidget {
                 return;
               }
               await Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) =>
-                      CityMapPage(city: cubit.state, onOpen: onOpen),
-                ),
+                glass
+                    ? GlassRoute(
+                        reduceMotion: MediaQuery.disableAnimationsOf(context),
+                        builder: (_) =>
+                            CityMapPage(city: cubit.state, onOpen: onOpen),
+                      )
+                    : MaterialPageRoute(
+                        builder: (_) =>
+                            CityMapPage(city: cubit.state, onOpen: onOpen),
+                      ),
               );
             },
           ),

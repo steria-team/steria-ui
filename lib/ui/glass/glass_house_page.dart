@@ -13,9 +13,15 @@ import 'glass_surface.dart';
 import 'glass_surroundings.dart';
 import 'glass_theme.dart';
 import 'glass_widgets.dart';
+import 'glass_route.dart';
 
 class GlassHousePage extends StatelessWidget {
-  const GlassHousePage({super.key, required this.house, this.heroTag, this.drawingFirst = false});
+  const GlassHousePage({
+    super.key,
+    required this.house,
+    this.heroTag,
+    this.drawingFirst = false,
+  });
 
   final HouseData house;
 
@@ -37,7 +43,8 @@ class GlassHousePage extends StatelessWidget {
     bool drawingFirst = false,
   }) {
     return Navigator.of(context).push(
-      CupertinoPageRoute(
+      GlassRoute(
+        reduceMotion: MediaQuery.disableAnimationsOf(context),
         builder: (_) => GlassHousePage(
           house: house,
           heroTag: heroTag,
@@ -52,7 +59,8 @@ class GlassHousePage extends StatelessWidget {
     final colors = GlassColors.of(context);
     final insets = MediaQuery.paddingOf(context);
     // Without a photo there is less to look at.
-    final photoHeight = MediaQuery.sizeOf(context).height *
+    final photoHeight =
+        MediaQuery.sizeOf(context).height *
         (HousePicture.offered(house) ? 0.42 : 0.3);
     final rows = [
       (_addressIcon, 'Адрес', house.fullAddress, null),
@@ -65,11 +73,8 @@ class GlassHousePage extends StatelessWidget {
           architects: house.architect ?? '',
           style: TextStyle(color: colors.label, fontSize: 17),
           accent: colors.accent,
-          onOpen: (name) => GlassArchitectPage.open(
-            context,
-            name,
-            house: house.fullAddress,
-          ),
+          onOpen: (name) =>
+              GlassArchitectPage.open(context, name, house: house.fullAddress),
         ),
       ),
       (CupertinoIcons.calendar, 'Год постройки', house.year ?? '', null),
@@ -84,121 +89,127 @@ class GlassHousePage extends StatelessWidget {
             ListView(
               padding: EdgeInsets.only(bottom: insets.bottom + 32),
               children: [
-                    HousePicture(
-                      house: house,
-                      height: photoHeight,
-                      heroTag: heroTag,
-                      radius: const BorderRadius.vertical(
-                          bottom: Radius.circular(36)),
-                      // In line with the button on the left.
-                      topInset: insets.top + 15,
-                      bottomInset: _overlap + 12,
-                      overlap: _overlap,
-                      drawingFirst: drawingFirst,
-                      panel: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        16 + insets.left,
-                        0,
-                        16 + insets.right,
-                        0,
-                      ),
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints:
-                              const BoxConstraints(maxWidth: glassContentWidth),
-                          child: GlassSurface(
-                            radius: 32,
-                            minTint: 0.3,
-                            padding: const EdgeInsets.fromLTRB(22, 20, 22, 10),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Semantics(
-                                  header: true,
-                                  child: Text(
-                                    house.name,
-                                    style: TextStyle(
-                                      color: colors.label,
-                                      fontSize: 28,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 14),
-                                HousePurposeView(
-                                  house: house,
+                HousePicture(
+                  house: house,
+                  height: photoHeight,
+                  heroTag: heroTag,
+                  radius: const BorderRadius.vertical(
+                    bottom: Radius.circular(36),
+                  ),
+                  // In line with the button on the left.
+                  topInset: insets.top + 15,
+                  bottomInset: _overlap + 12,
+                  overlap: _overlap,
+                  drawingFirst: drawingFirst,
+                  panel: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      16 + insets.left,
+                      0,
+                      16 + insets.right,
+                      0,
+                    ),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: glassContentWidth,
+                        ),
+                        child: GlassSurface(
+                          radius: 32,
+                          minTint: 0.3,
+                          padding: const EdgeInsets.fromLTRB(22, 20, 22, 10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Semantics(
+                                header: true,
+                                child: Text(
+                                  house.name,
                                   style: TextStyle(
                                     color: colors.label,
-                                    fontSize: 17,
-                                  ),
-                                  noteStyle: TextStyle(
-                                    color: colors.secondaryLabel,
-                                    fontSize: 14,
-                                  ),
-                                  accent: colors.accent,
-                                  row: (content) => Appear(
-                                    order: 1,
-                                    child: _DetailRow(
-                                      icon: CupertinoIcons.info,
-                                      title: 'Назначение',
-                                      value: '',
-                                      content: content,
-                                    ),
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
-                                for (final (i, row) in rows.indexed)
-                                  Appear(
-                                    order: i + 1,
-                                    child: row.$1 == _addressIcon
-                                        ? Pressable(
-                                            onTap: () =>
-                                                copyAddress(context, row.$3),
-                                            child: _DetailRow(
-                                              icon: row.$1,
-                                              title: row.$2,
-                                              value: row.$3,
-                                              trailing: CupertinoIcons
-                                                  .doc_on_doc,
-                                            ),
-                                          )
-                                        : _DetailRow(
+                              ),
+                              const SizedBox(height: 14),
+                              HousePurposeView(
+                                house: house,
+                                style: TextStyle(
+                                  color: colors.label,
+                                  fontSize: 17,
+                                ),
+                                noteStyle: TextStyle(
+                                  color: colors.secondaryLabel,
+                                  fontSize: 14,
+                                ),
+                                accent: colors.accent,
+                                row: (content) => Appear(
+                                  order: 1,
+                                  child: _DetailRow(
+                                    icon: CupertinoIcons.info,
+                                    title: 'Назначение',
+                                    value: '',
+                                    content: content,
+                                  ),
+                                ),
+                              ),
+                              for (final (i, row) in rows.indexed)
+                                Appear(
+                                  order: i + 1,
+                                  child: row.$1 == _addressIcon
+                                      ? Pressable(
+                                          onTap: () =>
+                                              copyAddress(context, row.$3),
+                                          child: _DetailRow(
                                             icon: row.$1,
                                             title: row.$2,
                                             value: row.$3,
-                                            content: row.$4,
+                                            trailing: CupertinoIcons.doc_on_doc,
                                           ),
-                                  ),
-                                if (house.photo case final photo?)
-                                  Appear(
-                                    order: rows.length + 1,
-                                    child: Pressable(
-                                      onTap: () => launchUrl(photo.page),
-                                      child: _DetailRow(
-                                        icon: CupertinoIcons.camera,
-                                        title: 'Фото',
-                                        value: photo.credit,
-                                      ),
+                                        )
+                                      : _DetailRow(
+                                          icon: row.$1,
+                                          title: row.$2,
+                                          value: row.$3,
+                                          content: row.$4,
+                                        ),
+                                ),
+                              if (house.photo case final photo?)
+                                Appear(
+                                  order: rows.length + 1,
+                                  child: Pressable(
+                                    onTap: () => launchUrl(photo.page),
+                                    child: _DetailRow(
+                                      icon: CupertinoIcons.camera,
+                                      title: 'Фото',
+                                      value: photo.credit,
                                     ),
                                   ),
-                              ],
-                            ),
+                                ),
+                            ],
                           ),
                         ),
                       ),
                     ),
-                    ),
-                if (house.cityId == 'spb')
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                      16 + insets.left, 0, 16 + insets.right, 0),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints:
-                          const BoxConstraints(maxWidth: glassContentWidth),
-                      child: GlassSurroundings(house: house),
-                    ),
                   ),
                 ),
+                if (house.cityId == 'spb')
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      16 + insets.left,
+                      0,
+                      16 + insets.right,
+                      0,
+                    ),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: glassContentWidth,
+                        ),
+                        child: GlassSurroundings(house: house),
+                      ),
+                    ),
+                  ),
               ],
             ),
             Positioned(
@@ -252,8 +263,7 @@ class _DetailRow extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style:
-                      TextStyle(color: colors.secondaryLabel, fontSize: 13),
+                  style: TextStyle(color: colors.secondaryLabel, fontSize: 13),
                 ),
                 const SizedBox(height: 2),
                 content ??

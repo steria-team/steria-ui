@@ -43,9 +43,20 @@ class _GlassTabBarState extends State<GlassTabBar>
   static const _inset = 4.0;
 
   /// Position of the selection, measured in tabs.
-  late final _position =
-      AnimationController.unbounded(vsync: this, value: widget.index.toDouble());
+  late final _position = AnimationController.unbounded(
+    vsync: this,
+    value: widget.index.toDouble(),
+  );
   bool _dragging = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _position.stop();
+      if (!_dragging) _position.value = widget.index.toDouble();
+    }
+  }
 
   @override
   void didUpdateWidget(GlassTabBar old) {
@@ -77,8 +88,10 @@ class _GlassTabBarState extends State<GlassTabBar>
   }
 
   void _dragTo(double dx, double tabWidth) {
-    _position.value =
-        (dx / tabWidth - 0.5).clamp(0.0, widget.tabs.length - 1.0);
+    _position.value = (dx / tabWidth - 0.5).clamp(
+      0.0,
+      widget.tabs.length - 1.0,
+    );
   }
 
   void _endDrag() {
@@ -149,7 +162,7 @@ class _GlassTabBarState extends State<GlassTabBar>
       width: right - left,
       height: height,
       child: AnimatedScale(
-        scale: _dragging ? 1.06 : 1,
+        scale: _dragging && !MediaQuery.disableAnimationsOf(context) ? 1.06 : 1,
         duration: GlassMotion.of(context, 200),
         child: DecoratedBox(
           decoration: BoxDecoration(
@@ -178,7 +191,9 @@ class _GlassTabBarState extends State<GlassTabBar>
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Transform.scale(
-              scale: 1 + 0.08 * nearness,
+              scale: MediaQuery.disableAnimationsOf(context)
+                  ? 1
+                  : 1 + 0.05 * nearness,
               child: Icon(
                 nearness > 0.5 ? tab.selectedIcon : tab.icon,
                 color: color,

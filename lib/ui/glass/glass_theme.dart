@@ -93,8 +93,9 @@ class GlassColors extends ThemeExtension<GlassColors> {
 }
 
 ThemeData glassThemeData(Brightness brightness) {
-  final colors =
-      brightness == Brightness.light ? GlassColors.light : GlassColors.dark;
+  final colors = brightness == Brightness.light
+      ? GlassColors.light
+      : GlassColors.dark;
   final base = ThemeData(
     brightness: brightness,
     colorScheme: ColorScheme.fromSeed(
@@ -116,13 +117,13 @@ ThemeData glassThemeData(Brightness brightness) {
 abstract final class GlassMotion {
   static const curve = Curves.easeOutCubic;
   static final spring = SpringDescription.withDurationAndBounce(
-    duration: const Duration(milliseconds: 450),
-    bounce: 0.22,
+    duration: const Duration(milliseconds: 350),
+    bounce: 0.12,
   );
 
   /// [duration], or zero when the system asks to reduce motion.
   static Duration of(BuildContext context, int milliseconds) =>
       MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : Duration(milliseconds: milliseconds);
+      ? Duration.zero
+      : Duration(milliseconds: milliseconds);
 }

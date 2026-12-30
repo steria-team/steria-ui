@@ -7,6 +7,7 @@ import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 
 import 'package:steriaf/ui/version/update_banner.dart';
+import 'package:steriaf/ui/widgets/motion_settings.dart';
 import 'package:steriaf/ui/version/release_sheet.dart';
 import 'package:steriaf/ui/onboarding/onboarding.dart';
 
@@ -21,9 +22,9 @@ class GlassApp extends StatelessWidget {
   const GlassApp({super.key});
 
   static Route<void> _shell() => CupertinoPageRoute(
-        settings: const RouteSettings(name: '/'),
-        builder: (_) => const _GlassShell(),
-      );
+    settings: const RouteSettings(name: '/'),
+    builder: (_) => const _GlassShell(),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -31,8 +32,9 @@ class GlassApp extends StatelessWidget {
       title: 'Steria',
       theme: glassThemeData(Brightness.light),
       darkTheme: glassThemeData(Brightness.dark),
-      themeMode:
-          context.select((AppearanceCubit cubit) => cubit.state.themeMode),
+      themeMode: context.select(
+        (AppearanceCubit cubit) => cubit.state.themeMode,
+      ),
       themeAnimationDuration: GlassMotion.of(context, 450),
       themeAnimationCurve: GlassMotion.curve,
       // The classic design leaves addresses such as #/settings in the browser;
@@ -43,7 +45,11 @@ class GlassApp extends StatelessWidget {
         value: Theme.of(context).brightness == Brightness.dark
             ? SystemUiOverlayStyle.light
             : SystemUiOverlayStyle.dark,
-        child: AppUpdateBanner(child: OnboardingGate(child: ReleaseGate(child: child!))),
+        child: MotionScope(
+          child: AppUpdateBanner(
+            child: OnboardingGate(child: ReleaseGate(child: child!)),
+          ),
+        ),
       ),
     );
   }
@@ -56,10 +62,7 @@ class _GlassShell extends StatelessWidget {
     GlassTab(CupertinoIcons.search, CupertinoIcons.search, 'Поиск'),
     GlassTab(CupertinoIcons.gear, CupertinoIcons.gear_solid, 'Настройки'),
   ];
-  static const _pages = [
-    GlassHomePage(),
-    GlassSettingsPage(),
-  ];
+  static const _pages = [GlassHomePage(), GlassSettingsPage()];
 
   @override
   Widget build(BuildContext context) {
@@ -86,9 +89,9 @@ class _GlassShell extends StatelessWidget {
                       index: index,
                       onChanged: (i) {
                         FocusManager.instance.primaryFocus?.unfocus();
-                        context
-                            .read<NavigatorBloc>()
-                            .add(NavigatorChangePageByIndex(i));
+                        context.read<NavigatorBloc>().add(
+                          NavigatorChangePageByIndex(i),
+                        );
                       },
                     ),
                   ),
@@ -124,7 +127,9 @@ class _TabPage extends StatelessWidget {
             duration: GlassMotion.of(context, active ? 320 : 180),
             curve: Curves.easeOut,
             child: AnimatedSlide(
-              offset: Offset(0.08 * offset.sign, 0),
+              offset: MediaQuery.disableAnimationsOf(context)
+                  ? Offset.zero
+                  : Offset(0.04 * offset.sign, 0),
               duration: GlassMotion.of(context, 420),
               curve: GlassMotion.curve,
               child: child,
