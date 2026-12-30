@@ -152,6 +152,11 @@ class GlassSettingsPage extends StatelessWidget {
               ),
             ),
           ),
+          Text(
+            dataCredit,
+            textAlign: TextAlign.center,
+            style: caption,
+          ),
           _Group(
             title: 'Помощь',
             child: _Item(
@@ -159,11 +164,6 @@ class GlassSettingsPage extends StatelessWidget {
               title: 'Как пользоваться',
               onTap: () => context.read<OnboardingCubit>().open(),
             ),
-          ),
-          Text(
-            dataCredit,
-            textAlign: TextAlign.center,
-            style: caption,
           ),
         ],
       ),
