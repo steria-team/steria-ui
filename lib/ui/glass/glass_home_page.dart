@@ -7,7 +7,7 @@ import 'package:steriaf/data/featured_houses.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/ui/widgets/city_controls.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
-import 'package:steriaf/ui/widgets/samui_examples.dart';
+import 'package:steriaf/ui/widgets/samui_feed.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 
 import 'frosted_photo.dart';
@@ -34,11 +34,11 @@ class GlassHomePage extends StatelessWidget {
         final house = state.houseData;
         if (state is SetHouseState && house != null) {
           if (house.cityId != 'spb') {
-            openCitySearchResult(
-              context,
-              house,
-              (value) => GlassHousePage.open(context, value),
-            );
+            openCitySearchResult(context, house, (value) async {
+              final cities = context.read<CityCubit>();
+              await GlassHousePage.open(context, value);
+              cities.notifyFeedChanged();
+            });
           } else {
             GlassHousePage.open(context, house);
           }
@@ -57,7 +57,13 @@ class GlassHomePage extends StatelessWidget {
     title: 'Поиск',
     bottomSpace: GlassSearchBar.height + GlassSearchBar.gap,
     children: [
-      CityControls(onOpen: (house) => GlassHousePage.open(context, house)),
+      CityControls(
+        onOpen: (house) async {
+          final cities = context.read<CityCubit>();
+          await GlassHousePage.open(context, house);
+          if (house.cityId == 'samui') cities.notifyFeedChanged();
+        },
+      ),
       if (context.watch<CityCubit>().state.id != 'spb')
         const Text('Выберите объект на карте или воспользуйтесь поиском.')
       else
@@ -75,7 +81,14 @@ class GlassHomePage extends StatelessWidget {
             ),
           ),
         ),
-      if (context.watch<CityCubit>().state.id == 'samui') const SamuiExamples(),
+      if (context.watch<CityCubit>().state.id == 'samui')
+        SamuiFeed(
+          card: (context, house) => _HouseCard(
+            house: house,
+            photo: house.photo,
+            heroTag: 'samui-${house.featureId}',
+          ),
+        ),
       if (context.watch<CityCubit>().state.id == 'spb')
         for (final (i, house) in featuredHouses.indexed)
           if (i < _onFirstScreen)
@@ -94,7 +107,7 @@ class _HouseCard extends StatelessWidget {
   });
 
   final HouseData house;
-  final HousePhoto photo;
+  final HousePhoto? photo;
   final String heroTag;
 
   static const _height = 280.0;
@@ -107,7 +120,15 @@ class _HouseCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 18),
       child: Pressable(
-        onTap: () => GlassHousePage.open(context, house, heroTag: heroTag),
+        onTap: () async {
+          final cities = context.read<CityCubit>();
+          await GlassHousePage.open(
+            context,
+            house,
+            heroTag: photo != null ? heroTag : null,
+          );
+          if (house.cityId == 'samui') cities.notifyFeedChanged();
+        },
         child: SizedBox(
           height: _height,
           child: Stack(
@@ -129,12 +150,15 @@ class _HouseCard extends StatelessWidget {
                   radius: 24,
                   shadow: false,
                   minTint: _minTint,
-                  backdrop: FrostedPhoto(
-                    image: houseImage(photo),
-                    photoHeight: _height,
-                    inset: _inset,
-                    minTint: _minTint,
-                  ),
+                  blur: false,
+                  backdrop: photo == null
+                      ? null
+                      : FrostedPhoto(
+                          image: houseImage(photo!),
+                          photoHeight: _height,
+                          inset: _inset,
+                          minTint: _minTint,
+                        ),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 18,
                     vertical: 12,

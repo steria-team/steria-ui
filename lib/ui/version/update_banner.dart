@@ -212,7 +212,9 @@ class AppUpdateBanner extends StatelessWidget {
               radius: 24,
               minTint: .76,
               blur: true,
-              child: content,
+              // MaterialApp.builder is outside a route Material; supply a
+              // transparent Material for correct typography and semantics.
+              child: Material(type: MaterialType.transparency, child: content),
             );
     }
     final motion = glass != null && !MediaQuery.disableAnimationsOf(context);

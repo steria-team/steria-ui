@@ -10,6 +10,7 @@ import 'package:steriaf/ui/widgets/classic_nearby_list.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/house_map.dart';
 import 'package:steriaf/ui/widgets/house_purpose.dart';
+import 'package:steriaf/ui/widgets/feature_house_loader.dart';
 import 'package:steriaf/ui/widgets/house_surroundings.dart';
 import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
 
@@ -27,6 +28,22 @@ class HousePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (houseData.cityId == 'samui' && houseData.featureId != null) {
+      return FeatureHouseLoader(
+        seed: houseData,
+        builder: (context, data, panel) => _content(context, data, panel),
+      );
+    }
+    return _content(context, houseData, null);
+  }
+
+  Widget _content(BuildContext context, HouseData houseData, Widget? research) {
+    final samui = houseData.cityId == 'samui';
+    String? show(String? value) => value?.isNotEmpty == true
+        ? value
+        : samui
+        ? 'Пока неизвестно'
+        : value;
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(title: Text(houseData.name)),
@@ -44,13 +61,26 @@ class HousePage extends StatelessWidget {
             style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
           ),
           SizedBox(height: 20),
-          HousePurposeView(
-            house: houseData,
-            style: TextStyle(color: Colors.black, fontSize: 16),
-            noteStyle: TextStyle(color: Colors.black54, fontSize: 14),
-            accent: Colors.black,
-            row: (content) => ClassicHouseDetailRow(title: 'Назначение:', value: '-', content: content),
-          ),
+          if (samui &&
+              (houseData.purpose == null ||
+                  (houseData.purpose!.now.isEmpty &&
+                      houseData.purpose!.was.isEmpty)))
+            const ClassicHouseDetailRow(
+              title: 'Назначение:',
+              value: 'Пока неизвестно',
+            )
+          else
+            HousePurposeView(
+              house: houseData,
+              style: TextStyle(color: Colors.black, fontSize: 16),
+              noteStyle: TextStyle(color: Colors.black54, fontSize: 14),
+              accent: Colors.black,
+              row: (content) => ClassicHouseDetailRow(
+                title: 'Назначение:',
+                value: '-',
+                content: content,
+              ),
+            ),
           if (houseData.fullAddress case final address when address.isNotEmpty)
             InkWell(
               onTap: () => copyAddress(context, address),
@@ -61,8 +91,10 @@ class HousePage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: Text(address,
-                          style: TextStyle(color: Colors.black, fontSize: 16)),
+                      child: Text(
+                        address,
+                        style: TextStyle(color: Colors.black, fontSize: 16),
+                      ),
                     ),
                     SizedBox(width: 8),
                     Icon(Icons.copy, size: 18, color: Colors.black54),
@@ -70,29 +102,40 @@ class HousePage extends StatelessWidget {
                 ),
               ),
             ),
+          if (samui && houseData.fullAddress.isEmpty)
+            const ClassicHouseDetailRow(
+              title: 'Адрес:',
+              value: 'Пока неизвестно',
+            ),
           ClassicHouseDetailRow(
             title: 'Архитекторы:',
-            value: houseData.architect,
-            content: ArchitectNames(
-              interactive: houseData.cityId == 'spb',
-              architects: houseData.architect ?? '',
-              style: TextStyle(color: Colors.black, fontSize: 16),
-              // The colours of the themes are hard to read on the grey page.
-              accent: Colors.black,
-              onOpen: (name) => ArchitectPage.open(
-                context,
-                name,
-                house: houseData.fullAddress,
-              ),
-            ),
+            value: show(houseData.architect),
+            content: houseData.architect?.isNotEmpty != true
+                ? null
+                : ArchitectNames(
+                    interactive: houseData.cityId == 'spb',
+                    architects: houseData.architect ?? '',
+                    style: TextStyle(color: Colors.black, fontSize: 16),
+                    // The colours of the themes are hard to read on the grey page.
+                    accent: Colors.black,
+                    onOpen: (name) => ArchitectPage.open(
+                      context,
+                      name,
+                      house: houseData.fullAddress,
+                    ),
+                  ),
           ),
-          ClassicHouseDetailRow(title: 'Год постройки:', value: houseData.year),
-          ClassicHouseDetailRow(title: 'Стиль:', value: houseData.style),
+          ClassicHouseDetailRow(
+            title: 'Год постройки:',
+            value: show(houseData.year),
+          ),
+          ClassicHouseDetailRow(title: 'Стиль:', value: show(houseData.style)),
           if (houseData.photo case final photo?)
             InkWell(
               onTap: () => launchUrl(photo.page),
               child: ClassicHouseDetailRow(title: 'Фото:', value: photo.credit),
             ),
+          if (research != null) research,
           if (houseData.cityId == 'spb') _Surroundings(house: houseData),
           SizedBox(height: 30),
           OutlinedButton(
@@ -122,9 +165,8 @@ class _Surroundings extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const heading = TextStyle(fontSize: 18, fontWeight: FontWeight.bold);
-    void open(HouseData house) => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => HousePage(houseData: house)),
-        );
+    void open(HouseData house) => Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => HousePage(houseData: house)));
 
     return HouseSurroundingsLoader(
       house: house,

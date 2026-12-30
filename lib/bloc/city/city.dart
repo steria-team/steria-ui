@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -5,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:steriaf/bloc/house/house_repository.dart';
+import 'package:steriaf/bloc/house/house_data.dart';
 
 class City {
   const City({
@@ -82,6 +84,19 @@ class CityCubit extends Cubit<City> {
   bool get showControls => _enabled && _available;
   bool get available => _available;
   Future<List<City>>? _refreshing;
+
+  List<HouseData>? samuiFeedCache;
+  final _feedChanges = StreamController<void>.broadcast();
+  Stream<void> get feedChanges => _feedChanges.stream;
+  void notifyFeedChanged() {
+    if (!isClosed && _enabled && state.id == 'samui') _feedChanges.add(null);
+  }
+
+  @override
+  Future<void> close() async {
+    await _feedChanges.close();
+    await super.close();
+  }
 
   static Future<CityCubit> load() async {
     try {
