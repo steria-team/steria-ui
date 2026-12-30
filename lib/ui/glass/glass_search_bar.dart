@@ -15,10 +15,13 @@ import 'glass_widgets.dart';
 /// suggestions unfolding over it. Both lie on a plain colour: the photos would
 /// show through the text, and one more blur would be redone in every frame.
 class GlassSearchBar extends StatefulWidget {
-  const GlassSearchBar({super.key});
+  const GlassSearchBar({super.key, required this.background});
+  final Widget background;
 
   static const height = 52.0;
   static const gap = 10.0;
+  static double fieldHeight(BuildContext context) =>
+      math.max(height, MediaQuery.textScalerOf(context).scale(17) + 24);
 
   @override
   State<GlassSearchBar> createState() => _GlassSearchBarState();
@@ -36,43 +39,84 @@ class _GlassSearchBarState extends State<GlassSearchBar>
         math.max(insets.bottom, GlassTabBar.margin.bottom) +
         GlassTabBar.height +
         GlassSearchBar.gap;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        16 + insets.left,
-        insets.top + 8,
-        16 + insets.right,
-        math.max(aboveTabs, keyboard + GlassSearchBar.gap),
-      ),
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: glassContentWidth),
-          // Taps on the panel must not take the focus from the field.
-          child: TextFieldTapRegion(
-            child: buildSearch(
-              (context, panel, items) => Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(child: _panel(panel, items)),
-                  _field(),
-                ],
+    final fieldHeight = GlassSearchBar.fieldHeight(context);
+    return buildSearch((context, panel, items) {
+      final active = searchActive;
+      return withSearchDismissal(
+        Stack(
+          fit: StackFit.expand,
+          children: [
+            SearchModeBackdrop(
+              active: active,
+              onCancel: cancelSearch,
+              tint: Colors.black.withValues(alpha: .13),
+              child: widget.background,
+            ),
+            Positioned.fill(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  16 + insets.left,
+                  insets.top + 8,
+                  16 + insets.right,
+                  math.max(aboveTabs, keyboard + GlassSearchBar.gap),
+                ),
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: glassContentWidth,
+                    ),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final panelHeight = math.max(
+                          0.0,
+                          math.min(
+                            constraints.maxHeight -
+                                fieldHeight -
+                                GlassSearchBar.gap,
+                            math.min(
+                              380.0,
+                              MediaQuery.sizeOf(context).height * .56,
+                            ),
+                          ),
+                        );
+                        final compactCancel = active && panelHeight < 54;
+                        return TextFieldTapRegion(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (active && !compactCancel)
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxHeight: panelHeight + GlassSearchBar.gap,
+                                  ),
+                                  child: _panel(panel, items, panelHeight),
+                                ),
+                              _field(fieldHeight, compactCancel: compactCancel),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
+          ],
         ),
-      ),
-    );
+      );
+    });
   }
 
-  Widget _field() {
+  Widget _field(double height, {required bool compactCancel}) {
     final colors = GlassColors.of(context);
     return RepaintBoundary(
       child: GlassSurface(
-        radius: GlassSearchBar.height / 2,
+        radius: height / 2,
         minTint: 0.5,
         backdrop: ColoredBox(color: colors.background),
         child: SizedBox(
-          height: GlassSearchBar.height,
+          height: height,
           child: Row(
             children: [
               Pressable(
@@ -80,7 +124,7 @@ class _GlassSearchBarState extends State<GlassSearchBar>
                 label: 'Найти',
                 scale: 0.88,
                 child: SizedBox.square(
-                  dimension: GlassSearchBar.height,
+                  dimension: math.min(GlassSearchBar.height, height),
                   child: Icon(CupertinoIcons.search, color: colors.accent),
                 ),
               ),
@@ -104,7 +148,7 @@ class _GlassSearchBarState extends State<GlassSearchBar>
                   cursorOpacityAnimates: false,
                   keyboardAppearance: Theme.of(context).brightness,
                   decoration: null,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  padding: const EdgeInsets.symmetric(vertical: 8),
                 ),
               ),
               if (text.text.isEmpty)
@@ -115,11 +159,27 @@ class _GlassSearchBarState extends State<GlassSearchBar>
                   label: 'Очистить',
                   scale: 0.88,
                   child: SizedBox.square(
-                    dimension: GlassSearchBar.height,
+                    dimension: math.min(GlassSearchBar.height, height),
                     child: Icon(
                       CupertinoIcons.clear_circled_solid,
                       color: colors.secondaryLabel,
                       size: 20,
+                    ),
+                  ),
+                ),
+              if (compactCancel)
+                Tooltip(
+                  message: 'Отмена',
+                  child: Pressable(
+                    onTap: cancelSearch,
+                    label: 'Отмена',
+                    child: SizedBox.square(
+                      dimension: 44,
+                      child: Icon(
+                        CupertinoIcons.xmark,
+                        color: colors.accent,
+                        size: 20,
+                      ),
                     ),
                   ),
                 ),
@@ -130,10 +190,13 @@ class _GlassSearchBarState extends State<GlassSearchBar>
     );
   }
 
-  Widget _panel(SearchPanel panel, List<Suggestion> items) {
+  Widget _panel(SearchPanel panel, List<Suggestion> items, double maxHeight) {
     final colors = GlassColors.of(context);
     final content = switch (panel) {
-      SearchPanel.none => null,
+      SearchPanel.none => _message(
+        Icon(CupertinoIcons.search, color: colors.secondaryLabel),
+        'Введите название или адрес.',
+      ),
       SearchPanel.loading => const Padding(
         padding: EdgeInsets.all(18),
         child: Center(heightFactor: 1, child: CupertinoActivityIndicator()),
@@ -150,22 +213,91 @@ class _GlassSearchBarState extends State<GlassSearchBar>
         ),
         currentSearchError,
       ),
+      SearchPanel.empty => _message(
+        Icon(CupertinoIcons.search, color: colors.secondaryLabel),
+        'Подсказок нет. Попробуйте другое название или адрес.',
+      ),
+      SearchPanel.unavailable => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _message(
+            Icon(CupertinoIcons.exclamationmark_circle, color: colors.accent),
+            'Не удалось получить подсказки.',
+          ),
+          TextButton(
+            onPressed: retrySuggestions,
+            child: const Text('Повторить'),
+          ),
+        ],
+      ),
       SearchPanel.suggestions => SingleChildScrollView(
         padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Column(children: [for (final item in items) _row(item)]),
+        child: Column(
+          children: [
+            if (suggestionsIncomplete)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 6, 18, 6),
+                child: Text(
+                  'Не все источники доступны',
+                  style: TextStyle(color: colors.secondaryLabel, fontSize: 13),
+                ),
+              ),
+            for (final item in items) _row(item),
+          ],
+        ),
       ),
     };
-    final pane = content == null
-        ? const SizedBox(width: double.infinity)
-        : Padding(
-            padding: const EdgeInsets.only(bottom: GlassSearchBar.gap),
-            child: GlassSurface(
-              radius: 26,
-              minTint: 0.5,
-              backdrop: ColoredBox(color: colors.background),
-              child: content,
-            ),
-          );
+    final pane = Padding(
+      padding: const EdgeInsets.only(bottom: GlassSearchBar.gap),
+      child: GlassSurface(
+        radius: 26,
+        minTint: .72,
+        backdrop: ColoredBox(color: colors.background),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 8, 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          panel == SearchPanel.suggestions
+                              ? 'Подсказки'
+                              : 'Поиск',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: colors.label,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      key: const ValueKey('search-cancel'),
+                      onPressed: cancelSearch,
+                      child: const Text('Отмена', maxLines: 1),
+                    ),
+                  ],
+                ),
+              ),
+              if (maxHeight >= 96)
+                Flexible(
+                  child: panel == SearchPanel.suggestions
+                      ? content
+                      : SingleChildScrollView(child: content),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
     return MediaQuery.disableAnimationsOf(context)
         ? pane
         : AnimatedSize(

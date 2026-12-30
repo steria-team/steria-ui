@@ -271,10 +271,11 @@ Future<List<OsmSearchMatch>> readOsmSearch(
       .resolve('/v1/osm/search')
       .replace(queryParameters: {'city': city, 'q': query, 'limit': '6'});
   final response = await http.get(url).timeout(const Duration(seconds: 4));
-  if (response.statusCode != 200) return const [];
+  if (response.statusCode != 200)
+    throw StateError('OSM suggestions unavailable');
   final body = json.decode(utf8.decode(response.bodyBytes));
   if (body is! Map || body['enabled'] != true || body['results'] is! List)
-    return const [];
+    throw StateError('OSM suggestions unavailable');
   final results = <OsmSearchMatch>[];
   for (final raw in (body['results'] as List).take(6)) {
     if (raw is! Map ||

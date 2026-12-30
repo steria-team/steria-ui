@@ -28,6 +28,28 @@ bool newestFirst(List<String> versions) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('5.3.2 records exact source, Commons safeguards and focus changes', () {
+    final release = releases.singleWhere((r) => r.app == '5.3.2');
+    expect(release.server, '0.21.2');
+    expect(release.headline, 'Точный адрес');
+    expect(release.highlights, hasLength(4));
+    final notes = release.notes.join(' ');
+    for (final phrase in [
+      'трёх точно сопоставленных',
+      'прежний 1917 сохранён',
+      'корпуса и строения',
+      'бесплатный ручной тест',
+      'при серверном разрешении',
+      'HTTP 200 не означает успешный поиск',
+      'Частичные результаты не кэшируются',
+      'Шторка «Что нового?» стала компактнее',
+      '96/80',
+      'не новое подтверждение точности 95%',
+      'новые запросы поставщикам не запускались',
+    ]) {
+      expect(notes, contains(phrase));
+    }
+  });
   test('5.3.1 records isolated canary limitations and discovery fixes', () {
     final release = releases.singleWhere((r) => r.app == '5.3.1');
     expect(release.server, '0.21.1');

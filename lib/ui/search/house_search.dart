@@ -1,16 +1,26 @@
 import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/suggest/suggest.dart';
+import 'package:steriaf/bloc/navigator/navigator.dart';
 
 const searchHint = 'Название улицы и номер дома';
 const searchLoadingText = 'Ищем дом…';
 const searchErrorText = 'Упс. Попробуйте другой адрес.';
 
 /// What the panel above the search field shows.
-enum SearchPanel { none, loading, suggestions, searching, error }
+enum SearchPanel {
+  none,
+  loading,
+  suggestions,
+  empty,
+  unavailable,
+  searching,
+  error,
+}
 
 /// The behaviour of the search field, the same in both designs.
 mixin HouseSearch<T extends StatefulWidget> on State<T> {
@@ -23,6 +33,7 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
   String _city = 'spb';
   bool _osm = false;
   bool _pressingSuggestion = false;
+  bool _pendingSearch = false;
   String get currentSearchHint =>
       _city == 'spb' ? searchHint : 'Название места или адрес';
   String get currentSearchError => _city == 'spb'
@@ -33,6 +44,7 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
   void initState() {
     super.initState();
     text.addListener(_onText);
+    focus.addListener(_onFocus);
   }
 
   @override
@@ -49,6 +61,9 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
       _city = city;
       _pressingSuggestion = false;
       suggest.changeCity(city, osm: osm);
+      if (_pendingSearch)
+        context.read<HouseBloc>().add(const ResetHouseSearch());
+      _pendingSearch = false;
       _searched = null;
       // Clear text after the current build to avoid rebuilding listeners in it.
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -61,23 +76,78 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
 
   @override
   void dispose() {
+    text.removeListener(_onText);
+    focus.removeListener(_onFocus);
     text.dispose();
     focus.dispose();
     suggest.close();
     super.dispose();
   }
 
+  void _onFocus() {
+    // Cancelled drafts remain in the field. Refocusing them requests the
+    // current query again; a selected address needs no automatic lookup.
+    if (mounted && focus.hasFocus && text.text != _searched) {
+      suggest.type(text.text);
+    }
+  }
+
+  void _invalidateSubmitted() {
+    if (_pendingSearch ||
+        (_searched != null &&
+            context.read<HouseBloc>().state is HouseSearchError)) {
+      context.read<HouseBloc>().add(const ResetHouseSearch());
+    }
+    _pendingSearch = false;
+    _searched = null;
+  }
+
   void _onText() {
     // A found house is written into the field; it needs no suggestions.
-    if (text.text != _searched) suggest.type(text.text);
+    if (text.text == _searched) return;
+    if (_searched != null || _pendingSearch) _invalidateSubmitted();
+    suggest.type(text.text);
   }
 
   void _search(String shown, String query) {
     _searched = shown;
+    _pendingSearch = true;
     text.text = shown;
     suggest.type('');
     focus.unfocus();
     context.read<HouseBloc>().add(SearchHouseEvent(query, city: _city));
+  }
+
+  bool get searchActive {
+    final house = context.read<HouseBloc>().state;
+    return focus.hasFocus ||
+        _pressingSuggestion ||
+        (_searched != null &&
+            text.text == _searched &&
+            (_pendingSearch ||
+                house is HouseSearchLoading ||
+                house is HouseSearchError));
+  }
+
+  bool get suggestionsIncomplete => suggest.state.incomplete;
+
+  /// Dismiss search mode, not the page. Retain an editable draft, but cancel
+  /// pending lookups so their late responses cannot navigate or reappear.
+  void cancelSearch() {
+    if (!mounted) return;
+    setState(() {
+      if (_pendingSearch || context.read<HouseBloc>().state is HouseSearchError)
+        _invalidateSubmitted();
+      _pressingSuggestion = false;
+      suggest.type('');
+      focus.unfocus();
+    });
+  }
+
+  void retrySuggestions() {
+    if (!focus.hasFocus || text.text.trim().isEmpty) return;
+    suggest.type('');
+    suggest.type(text.text);
   }
 
   void submit() {
@@ -90,12 +160,14 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
     final state = suggest.state;
     if (_city == 'spb' &&
         !typed.contains(RegExp('[0-9]')) &&
+        !state.loading &&
         state.text == text.text &&
         state.items.isNotEmpty) {
       pick(state.items.first);
       return;
     }
     if (_city != 'spb' &&
+        !state.loading &&
         state.text == text.text &&
         state.items.length == 1 &&
         state.items.single.featureId != null) {
@@ -125,13 +197,25 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
   }
 
   void pick(Suggestion item) {
+    final state = suggest.state;
+    final wasPressing = _pressingSuggestion;
     _pressingSuggestion = false;
-    if (item.osmScope != null && !_osm) return;
+    // Even if a mouse gesture started on an old row, the pointer-up event
+    // may occur after editing the query. Never act on a retained stale list.
+    if (state.loading ||
+        state.text != text.text ||
+        !state.items.contains(item) ||
+        (item.cityId != null && item.cityId != _city) ||
+        (item.osmScope != null && !_osm)) {
+      if (wasPressing && mounted) setState(() {});
+      return;
+    }
     if (item.type == SuggestionType.house) {
       if (_city != 'spb' &&
           item.cityId == _city &&
           item.featureId?.isNotEmpty == true) {
         _searched = item.title;
+        _pendingSearch = false;
         text.text = item.title;
         suggest.type('');
         focus.unfocus();
@@ -156,9 +240,25 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
   }
 
   void clear() {
+    if (_searched != null || _pendingSearch) _invalidateSubmitted();
     text.clear();
+    suggest.type('');
     focus.requestFocus();
   }
+
+  Widget withSearchDismissal(Widget child) => PopScope(
+    canPop: !searchActive,
+    onPopInvokedWithResult: (didPop, result) {
+      if (!didPop && searchActive) cancelSearch();
+    },
+    child: CallbackShortcuts(
+      bindings: {
+        if (searchActive)
+          const SingleActivator(LogicalKeyboardKey.escape): cancelSearch,
+      },
+      child: child,
+    ),
+  );
 
   /// Rebuilds with the text, the focus, the suggestions and the search.
   Widget buildSearch(
@@ -169,25 +269,97 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
     )
     builder,
   ) {
-    return BlocBuilder<HouseBloc, HouseState>(
-      builder: (context, house) => BlocBuilder<SuggestCubit, SuggestState>(
-        bloc: suggest,
-        builder: (context, state) => ListenableBuilder(
-          listenable: Listenable.merge([text, focus]),
-          builder: (context, _) =>
-              builder(context, _panel(house, state), state.items),
+    return BlocListener<NavigatorBloc, int>(
+      listenWhen: (previous, current) =>
+          previous == SteriaDestination.search &&
+          current != SteriaDestination.search,
+      listener: (context, _) {
+        if (searchActive ||
+            _pendingSearch ||
+            suggest.state.loading ||
+            (text.text.trim().isNotEmpty && text.text != _searched)) {
+          cancelSearch();
+        }
+      },
+      child: BlocConsumer<HouseBloc, HouseState>(
+        listener: (context, house) {
+          if (house is SetHouseState || house is HouseSearchError)
+            _pendingSearch = false;
+        },
+        builder: (context, house) => BlocBuilder<SuggestCubit, SuggestState>(
+          bloc: suggest,
+          builder: (context, state) => ListenableBuilder(
+            listenable: Listenable.merge([text, focus]),
+            builder: (context, _) {
+              final panel = _panel(house, state);
+              return builder(
+                context,
+                panel,
+                panel == SearchPanel.suggestions ? state.items : const [],
+              );
+            },
+          ),
         ),
       ),
     );
   }
 
   SearchPanel _panel(HouseState house, SuggestState state) {
-    if (house is HouseSearchLoading) return SearchPanel.searching;
-    if (house is HouseSearchError && text.text == _searched) {
-      return SearchPanel.error;
+    if (_searched != null && text.text == _searched) {
+      if (_pendingSearch || house is HouseSearchLoading)
+        return SearchPanel.searching;
+      if (house is HouseSearchError) return SearchPanel.error;
     }
     if (!focus.hasFocus && !_pressingSuggestion) return SearchPanel.none;
+    if (text.text.trim().isEmpty || text.text == _searched)
+      return SearchPanel.none;
+    if (state.loading || state.text != text.text) return SearchPanel.loading;
     if (state.items.isNotEmpty) return SearchPanel.suggestions;
-    return state.loading ? SearchPanel.loading : SearchPanel.none;
+    return state.incomplete ? SearchPanel.unavailable : SearchPanel.empty;
   }
+}
+
+/// The catalogue remains mounted and cached during search, but a pointer or
+/// keyboard action cannot accidentally open an underlying result. The first
+/// outside tap dismisses search; the next tap may open a normal card.
+class SearchModeBackdrop extends StatelessWidget {
+  const SearchModeBackdrop({
+    super.key,
+    required this.active,
+    required this.child,
+    required this.onCancel,
+    required this.tint,
+  });
+
+  final bool active;
+  final Widget child;
+  final VoidCallback onCancel;
+  final Color tint;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      ExcludeFocus(
+        excluding: active,
+        child: ExcludeSemantics(
+          excluding: active,
+          child: IgnorePointer(ignoring: active, child: child),
+        ),
+      ),
+      if (active)
+        Semantics(
+          button: true,
+          label: 'Закрыть поиск',
+          onTap: onCancel,
+          child: GestureDetector(
+            key: const ValueKey('search-backdrop'),
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: onCancel,
+            child: ColoredBox(color: tint),
+          ),
+        ),
+    ],
+  );
 }
