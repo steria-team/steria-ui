@@ -63,6 +63,9 @@ class FactAccuracyBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final status = fact.displayConfidence;
+    final label = status == BuildingFactConfidence.aiFound && fact.searchSnippet
+        ? 'В выдаче Яндекса · не проверено'
+        : status.label;
     final theme = Theme.of(context);
     final color = status.color(theme.brightness);
     final surface =
@@ -70,7 +73,7 @@ class FactAccuracyBadge extends StatelessWidget {
     return Semantics(
       button: true,
       onTap: () => _open(context),
-      label: '$field: ${status.label}. Подробнее об источниках',
+      label: '$field: $label. Подробнее об источниках',
       excludeSemantics: true,
       child: TextButton(
         onPressed: () => _open(context),
@@ -98,7 +101,7 @@ class FactAccuracyBadge extends StatelessWidget {
             const SizedBox(width: 4),
             Flexible(
               child: Text(
-                status.label,
+                label,
                 style: TextStyle(
                   fontSize: 11.5,
                   height: 1.12,
@@ -138,6 +141,7 @@ class _FactSheet extends StatelessWidget {
       '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year}';
   String? _match(String? match) => switch (match) {
     'exact_building' || 'exact' => 'Точное здание',
+    'yandex_search_snippet' => 'В выдаче Яндекса, источник не проверен',
     'exact_address_geometry' => 'Адрес и контур',
     'exact_name_geometry' => 'Название и контур',
     'unique_public_poi_inside' => 'Публичный объект внутри контура',
@@ -151,6 +155,8 @@ class _FactSheet extends StatelessWidget {
     'approximate_or_sentinel' => 'Приблизительная или условная дата',
     'source_text' => 'Как указано источником',
     'exact' => 'Точная по источнику',
+    'search_snippet' ||
+    'search_snippet_title' => 'Фрагмент результатов поиска, не проверено',
     _ => null,
   };
   String? _evidence(String? evidence) => switch (evidence) {
@@ -203,6 +209,10 @@ class _FactSheet extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(status.explanation),
+                if (fact.searchSnippet)
+                  const Text(
+                    'Найдено в выдаче Яндекса, страница источника не проверена.',
+                  ),
                 Text(
                   'Область: здание, не организация внутри него.',
                   style: TextStyle(fontSize: 13, color: muted),
@@ -257,7 +267,7 @@ class _FactSheet extends StatelessWidget {
                     ),
                   if (source.checkedAt != null)
                     Text(
-                      'Проверено: ${_day(source.checkedAt!)}',
+                      '${source.searchSnippet ? 'Получено' : 'Проверено'}: ${_day(source.checkedAt!)}',
                       style: TextStyle(color: muted),
                     ),
                   if (source.snapshot != null)

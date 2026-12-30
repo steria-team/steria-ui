@@ -297,12 +297,13 @@ class HiddenTreasuresSwitch extends StatelessWidget {
 }
 
 class ResearchAccuracySettings extends StatelessWidget {
-  const ResearchAccuracySettings({super.key});
+  const ResearchAccuracySettings({super.key, this.forceVisible = false});
+  final bool forceVisible;
 
   @override
   Widget build(BuildContext context) {
     final cubit = context.watch<CityCubit>();
-    if (!cubit.hiddenTreasures || !cubit.enabled)
+    if ((!forceVisible && !cubit.hiddenTreasures) || !cubit.enabled)
       return const SizedBox.shrink();
     final glass = Theme.of(context).extension<GlassColors>();
     final secondary = TextStyle(
@@ -366,7 +367,7 @@ class ResearchAccuracySettings extends StatelessWidget {
           Text(cubit.accuracy.description, style: secondary),
           const SizedBox(height: 4),
           Text(
-            'Только для экспериментального управляемого поиска, когда он доступен. Требования к идентичности объекта, году постройки и правам на фото не ослабляются.',
+            'Строгая проверяет подтверждающие страницы; в остальных режимах могут появиться отдельно отмеченные результаты поиска Яндекса. Идентичность здания, год и права на фото по-прежнему проверяются.',
             style: secondary,
           ),
         ],

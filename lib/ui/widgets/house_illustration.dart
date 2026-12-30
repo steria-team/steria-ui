@@ -41,6 +41,8 @@ class HousePicture extends StatefulWidget {
     this.panel,
     this.drawingFirst = false,
     this.allowDrawings = true,
+    this.allowApproximate = true,
+    this.approximateFirst = false,
   });
 
   final HouseData house;
@@ -64,13 +66,14 @@ class HousePicture extends StatefulWidget {
 
   /// Starts with the drawing even if there is a photo.
   final bool drawingFirst;
-  final bool allowDrawings;
+  final bool allowDrawings, allowApproximate, approximateFirst;
 
   /// Whether there is, or may soon be, something to look at.
   static bool offered(HouseData house) =>
       house.photo != null ||
       house.illustration != null ||
-      house.illustrationBeta != null;
+      house.illustrationBeta != null ||
+      house.illustrationApproximate != null;
 
   @override
   State<HousePicture> createState() => _HousePictureState();
@@ -79,7 +82,16 @@ class HousePicture extends StatefulWidget {
 class _HousePictureState extends State<HousePicture> {
   late String? _betaPath = widget.house.illustrationBeta;
   bool get _displayOnly => widget.house.photo?.displayOnly == true;
-  late PictureChoice _choice = !widget.allowDrawings || _displayOnly
+  bool get _hasApproximate =>
+      widget.allowApproximate && widget.house.illustrationApproximate != null;
+  late PictureChoice _choice =
+      widget.approximateFirst && _hasApproximate ||
+          (_hasApproximate &&
+              widget.house.photo == null &&
+              (!widget.drawingFirst ||
+                  widget.house.illustration == null && _betaPath == null))
+      ? PictureChoice.approximate
+      : !widget.allowDrawings || _displayOnly
       ? PictureChoice.photo
       : widget.house.photo != null && !widget.drawingFirst
       ? PictureChoice.photo
@@ -134,19 +146,43 @@ class _HousePictureState extends State<HousePicture> {
     super.didUpdateWidget(old);
     if (_displayOnly) {
       _betaPath = null;
-      _wanted.clear();
-      _wanted.add(PictureChoice.photo);
+      _wanted.removeAll({PictureChoice.classic, PictureChoice.beta});
+      _drawn.removeAll({PictureChoice.classic, PictureChoice.beta});
+      if (_choice != PictureChoice.approximate) {
+        _wanted.add(PictureChoice.photo);
+        _choice = PictureChoice.photo;
+      }
+    }
+    if (old.house.illustrationApproximate !=
+            widget.house.illustrationApproximate ||
+        !_hasApproximate) {
+      _wanted.remove(PictureChoice.approximate);
+      _drawn.remove(PictureChoice.approximate);
+    }
+    if (_choice == PictureChoice.approximate && _hasApproximate)
+      _wanted.add(_choice);
+    if (_choice == PictureChoice.approximate && !_hasApproximate) {
       _choice = PictureChoice.photo;
-      _drawn.clear();
-      return;
+      _wanted.add(_choice);
+    }
+    if (_hasApproximate &&
+        (widget.approximateFirst && old.house.illustrationApproximate == null ||
+            widget.house.photo == null &&
+                (widget.house.illustration == null &&
+                        widget.house.illustrationBeta == null ||
+                    !widget.drawingFirst &&
+                        old.house.illustrationApproximate == null &&
+                        !_explicitChoices.contains(_choice)))) {
+      _choice = PictureChoice.approximate;
+      _wanted.add(_choice);
     }
     if (widget.house.cityId == 'spb') return;
-    if (!widget.allowDrawings) {
+    if (!widget.allowDrawings && _choice != PictureChoice.approximate) {
       _wanted.clear();
       _wanted.add(PictureChoice.photo);
       _choice = PictureChoice.photo;
     }
-    _betaPath = widget.house.illustrationBeta;
+    _betaPath = _displayOnly ? null : widget.house.illustrationBeta;
     if (old.house.illustration != widget.house.illustration) {
       _wanted.remove(PictureChoice.classic);
       _drawn.remove(PictureChoice.classic);
@@ -163,10 +199,16 @@ class _HousePictureState extends State<HousePicture> {
     }
   }
 
-  bool get _showDrawing => !_displayOnly && _choice != PictureChoice.photo;
+  bool get _showDrawing =>
+      _choice == PictureChoice.approximate && _hasApproximate ||
+      !_displayOnly && _choice != PictureChoice.photo;
 
   void _choose(PictureChoice choice) {
-    if (_displayOnly && choice != PictureChoice.photo) return;
+    if (_displayOnly &&
+        choice != PictureChoice.photo &&
+        choice != PictureChoice.approximate)
+      return;
+    if (choice == PictureChoice.approximate && !_hasApproximate) return;
     setState(() {
       _choice = choice;
       _explicitChoices.add(choice);
@@ -220,12 +262,15 @@ class _HousePictureState extends State<HousePicture> {
           PictureChoice.classic: classic,
       if (widget.allowDrawings && !_displayOnly)
         if (_betaPath case final beta?) PictureChoice.beta: beta,
+      if (_hasApproximate)
+        PictureChoice.approximate: widget.house.illustrationApproximate!,
     };
     final choices = [
       if (photo != null) PictureChoice.photo,
       if (_displayOnly) ...[
         PictureChoice.classic,
         PictureChoice.beta,
+        if (_hasApproximate) PictureChoice.approximate,
       ] else
         ...paths.keys,
     ];
@@ -335,19 +380,29 @@ class _HousePictureState extends State<HousePicture> {
                   house: widget.house,
                   path: entry.value,
                   beta: entry.key == PictureChoice.beta,
+                  approximate: entry.key == PictureChoice.approximate,
+                  approximateAvailable:
+                      widget.house.illustrationApproximateAvailable,
                   readOnly:
+                      entry.key == PictureChoice.approximate ||
                       widget.house.cityId != 'spb' &&
-                      widget.drawingFirst &&
-                      !_explicitChoices.contains(entry.key),
+                          widget.drawingFirst &&
+                          !_explicitChoices.contains(entry.key),
                   height: height,
-                  topInset: widget.topInset,
+                  topInset:
+                      widget.topInset +
+                      (entry.key == PictureChoice.approximate &&
+                              choices.length > 2 &&
+                              MediaQuery.sizeOf(context).width < 465
+                          ? 48
+                          : 0),
                   bottomInset: widget.bottomInset,
                   overlap: widget.overlap,
                   onDrawn: () => setState(() => _drawn.add(entry.key)),
                 ),
               ),
             ),
-        if (_displayOnly)
+        if (_displayOnly && !_showDrawing)
           Positioned(
             left: 12,
             right: 12,
@@ -363,20 +418,30 @@ class _HousePictureState extends State<HousePicture> {
             right: 16 + MediaQuery.paddingOf(context).right,
             child: Align(
               alignment: Alignment.centerRight,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: GlassHouseMorphReveal(
-                  identity: widget.morph ? widget.heroTag : null,
-                  revealStart: .82,
-                  child: HousePictureSwitch(
-                    choices: choices,
-                    selected: _displayOnly ? PictureChoice.photo : _choice,
-                    disabledChoices: _displayOnly
-                        ? const {PictureChoice.classic, PictureChoice.beta}
-                        : const {},
-                    onChanged: _choose,
-                  ),
-                ),
+              child: Builder(
+                builder: (context) {
+                  final control = GlassHouseMorphReveal(
+                    identity: widget.morph ? widget.heroTag : null,
+                    revealStart: .82,
+                    child: HousePictureSwitch(
+                      choices: choices,
+                      selected: _choice,
+                      disabledChoices: _displayOnly
+                          ? const {PictureChoice.classic, PictureChoice.beta}
+                          : const {},
+                      onChanged: _choose,
+                    ),
+                  );
+                  // New full-size accessible controls wrap on narrow screens
+                  // instead of becoming tiny targets in a scaled-down row.
+                  return choices.length > 2 &&
+                          choices.contains(PictureChoice.approximate)
+                      ? ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 430),
+                          child: control,
+                        )
+                      : FittedBox(fit: BoxFit.scaleDown, child: control);
+                },
               ),
             ),
           ),
@@ -390,6 +455,8 @@ class _Illustration extends StatefulWidget {
     super.key,
     required this.house,
     required this.beta,
+    required this.approximate,
+    required this.approximateAvailable,
     required this.readOnly,
     required this.path,
     required this.height,
@@ -401,7 +468,7 @@ class _Illustration extends StatefulWidget {
 
   final HouseData house;
   final String path;
-  final bool beta;
+  final bool beta, approximate, approximateAvailable;
   final bool readOnly;
   final double height;
   final double topInset;
@@ -430,7 +497,7 @@ class _IllustrationState extends State<_Illustration> {
   String? _problem;
   bool _signIn = false;
   bool _started = false;
-  bool _waiting = false;
+  bool _waiting = false, _canStartApproximate = false, _submitting = false;
 
   @override
   void initState() {
@@ -514,7 +581,65 @@ class _IllustrationState extends State<_Illustration> {
         case IllustrationStatus.absent when _started:
           _waiting = true;
           _stage = null;
+        case IllustrationStatus.absent when widget.approximate:
+          _canStartApproximate = widget.approximateAvailable;
+          _problem = _canStartApproximate
+              ? null
+              : 'Недостаточно сведений для нового рисунка';
         case IllustrationStatus.absent || IllustrationStatus.failed:
+          _problem = 'Рисунок не получился';
+      }
+    });
+    if (_picture != null) widget.onDrawn();
+  }
+
+  Future<void> _startApproximate() async {
+    if (!_canStartApproximate ||
+        _started ||
+        !widget.approximateAvailable ||
+        !mounted)
+      return;
+    final account = context.read<AccountCubit>();
+    if (!account.state.signedIn) {
+      setState(() => _signIn = true);
+      return;
+    }
+    setState(() {
+      _canStartApproximate = false;
+      _started = true;
+      _submitting = true;
+    });
+    IllustrationAnswer answer;
+    try {
+      answer = await _start();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _waiting = true;
+      });
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _submitting = false;
+      switch (answer.status) {
+        case IllustrationStatus.ready:
+          _picture = answer.picture;
+        case IllustrationStatus.drawing:
+          _stage = answer.stage;
+          _timer = Timer(_pause, _ask);
+        case IllustrationStatus.signIn:
+          _signIn = true;
+        case IllustrationStatus.visitorLimited:
+          _problem = 'Ваши рисунки на сегодня закончились';
+        case IllustrationStatus.limited:
+          _problem = 'Лимит или бюджет генерации исчерпан';
+        case IllustrationStatus.absent:
+          _waiting = true;
+        case IllustrationStatus.unknown:
+          _problem = 'Недостаточно сведений для рисунка по описанию';
+        default:
           _problem = 'Рисунок не получился';
       }
     });
@@ -540,11 +665,13 @@ class _IllustrationState extends State<_Illustration> {
     runSpacing: 6,
     children: [
       _Label(
-        widget.beta
+        widget.approximate
+            ? 'ИИ по описанию · примерный вид, не фото'
+            : widget.beta
             ? 'Создано ИИ Бета · примерный вид'
             : 'Создано ИИ · примерный вид',
       ),
-      if (widget.house.photo case final photo?)
+      if (widget.house.photo case final photo? when !widget.approximate)
         GestureDetector(
           onTap: () => launchUrl(photo.page),
           child: Semantics(
@@ -595,7 +722,11 @@ class _IllustrationState extends State<_Illustration> {
                   _OpenPicture(
                     image: MemoryImage(picture),
                     label:
-                        '${widget.beta ? 'Рисунок ИИ Бета' : 'Рисунок ИИ'}: ${widget.house.name}',
+                        '${widget.approximate
+                            ? 'ИИ по описанию · примерный вид'
+                            : widget.beta
+                            ? 'Рисунок ИИ Бета'
+                            : 'Рисунок ИИ'}: ${widget.house.name}',
                     caption: _caption,
                   ),
                   Positioned(
@@ -648,6 +779,54 @@ class _IllustrationState extends State<_Illustration> {
                   ),
                 ),
               )
+            : _submitting
+            ? ConstructionSite(
+                stage: IllustrationStage.queued,
+                approximate: true,
+                awaitingStart: true,
+                topInset: widget.topInset,
+                bottomInset: widget.bottomInset - 8,
+              )
+            : _canStartApproximate && widget.approximateAvailable
+            ? Center(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    14,
+                    widget.topInset + 48,
+                    14,
+                    widget.bottomInset,
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'ИИ по описанию',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 18,
+                          ),
+                        ),
+                        const Text(
+                          'Примерный вид, не фотография',
+                          style: TextStyle(color: Colors.white),
+                        ),
+                        const Text(
+                          'Использует лимит рисунков',
+                          style: TextStyle(color: Colors.white, fontSize: 12),
+                        ),
+                        const SizedBox(height: 8),
+                        FilledButton(
+                          onPressed: _startApproximate,
+                          child: const Text('Создать примерный рисунок'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              )
             : problem != null
             ? NoPicture(problem)
             : switch (_stage) {
@@ -659,6 +838,7 @@ class _IllustrationState extends State<_Illustration> {
                 ),
                 final stage => ConstructionSite(
                   stage: stage,
+                  approximate: widget.approximate,
                   topInset: widget.topInset,
                   bottomInset: widget.bottomInset - 8,
                 ),

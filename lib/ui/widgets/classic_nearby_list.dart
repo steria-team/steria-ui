@@ -10,10 +10,12 @@ class ClassicNearbyList extends StatelessWidget {
     required this.nearby,
     required this.onOpen,
     this.topSpace = 24,
+    this.showDistanceNote = false,
   });
   final List<NearbyHouse> nearby;
   final ValueChanged<HouseData> onOpen;
   final double topSpace;
+  final bool showDistanceNote;
 
   @override
   Widget build(BuildContext context) {
@@ -26,6 +28,17 @@ class ClassicNearbyList extends StatelessWidget {
           'Рядом',
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
         ),
+        if (showDistanceNote)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 4),
+            child: Text(
+              'Расстояния по прямой',
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontSize: 12,
+              ),
+            ),
+          ),
         for (final (i, item) in nearby.indexed)
           ListTile(
             contentPadding: EdgeInsets.zero,

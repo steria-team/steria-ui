@@ -44,7 +44,9 @@ class BuildingFactSource {
       match: _text(source['match']),
       snapshot: _date(source['snapshot']),
       checkedAt: _date(raw['checked_at']),
-      confidence: BuildingFactConfidence.parse(raw['confidence']),
+      confidence: _snippet(source['match'], raw['precision'])
+          ? BuildingFactConfidence.aiFound
+          : BuildingFactConfidence.parse(raw['confidence']),
       evidence: _text(raw['evidence']),
       precision: _text(raw['precision']),
     );
@@ -54,6 +56,7 @@ class BuildingFactSource {
   final BuildingFactConfidence confidence;
   final Uri? url, licenseUrl;
   final DateTime? snapshot, checkedAt;
+  bool get searchSnippet => _snippet(match, precision);
 }
 
 class BuildingFact {
@@ -66,7 +69,25 @@ class BuildingFact {
   });
 
   factory BuildingFact.fromJson(Map raw) {
-    final confidence = BuildingFactConfidence.parse(raw['confidence']);
+    final sources = List<BuildingFactSource>.unmodifiable([
+      for (final source
+          in raw['sources'] is List ? raw['sources'] as List : const [])
+        if (source is Map) BuildingFactSource.fromJson(source),
+    ]);
+    final matching = sources
+        .where((source) => source.value == _text(raw['value']))
+        .toList();
+    final declared = BuildingFactConfidence.parse(raw['confidence']);
+    final confidence =
+        [
+              BuildingFactConfidence.verified,
+              BuildingFactConfidence.sourceReported,
+              BuildingFactConfidence.aiFound,
+            ].contains(declared) &&
+            matching.isNotEmpty &&
+            matching.every((source) => source.searchSnippet)
+        ? BuildingFactConfidence.aiFound
+        : declared;
     return BuildingFact(
       // Unknown and tied contradictory claims must not regain a legacy value.
       value:
@@ -79,11 +100,7 @@ class BuildingFact {
           raw['conflict'] == true ||
           confidence == BuildingFactConfidence.conflict,
       checkedAt: _date(raw['checked_at']),
-      sources: List.unmodifiable([
-        for (final source
-            in raw['sources'] is List ? raw['sources'] as List : const [])
-          if (source is Map) BuildingFactSource.fromJson(source),
-      ]),
+      sources: sources,
     );
   }
 
@@ -95,6 +112,9 @@ class BuildingFact {
   final DateTime? checkedAt;
   final List<BuildingFactSource> sources;
 
+  bool get searchSnippet =>
+      confidence == BuildingFactConfidence.aiFound &&
+      sources.any((source) => source.value == value && source.searchSnippet);
   BuildingFactConfidence get displayConfidence => conflict
       ? BuildingFactConfidence.conflict
       : value == null
@@ -140,3 +160,8 @@ Uri? _safeUri(Object? raw) {
       ? uri
       : null;
 }
+
+bool _snippet(Object? match, Object? precision) =>
+    match == 'yandex_search_snippet' ||
+    precision == 'search_snippet' ||
+    precision == 'search_snippet_title';

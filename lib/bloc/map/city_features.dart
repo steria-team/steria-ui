@@ -362,6 +362,7 @@ class CityFeatureRepository {
     bool photoOnly = false,
     bool purposeOnly = false,
     bool moscowManaged = false,
+    bool night = false,
     bool yandexPhotoDiscovery = false,
     String? autoPhotoSession,
   }) async {
@@ -372,6 +373,7 @@ class CityFeatureRepository {
             photoOnly ||
             purposeOnly ||
             moscowManaged ||
+            night ||
             yandexPhotoDiscovery ||
             accuracy != null ||
             !['samui', 'msk', 'bangkok'].contains(city))) {
@@ -394,9 +396,20 @@ class CityFeatureRepository {
             session == null ||
             photoOnly ||
             purposeOnly ||
-            accuracy != null))
+            (!night && accuracy != null)))
       throw const FormatException(
         'Moscow managed research requires an explicit owner request',
+      );
+    if (night &&
+        (session == null ||
+            !['msk', 'samui'].contains(city) ||
+            photoOnly ||
+            purposeOnly ||
+            yandexPhotoDiscovery ||
+            !['strict', 'balanced', 'expanded'].contains(accuracy) ||
+            city == 'msk' && !moscowManaged))
+      throw const FormatException(
+        'Night pilot requires explicit managed research',
       );
     if (photoOnly && purposeOnly)
       throw const FormatException('one operation only');
@@ -431,7 +444,11 @@ class CityFeatureRepository {
         'city': city,
         if (autoPhotoSession != null) 'auto_photo': '1',
         if (session == null && enrichment && city == 'samui') 'enrichment': '1',
-        if (moscowManaged) ...{'algorithm': 'managed', 'accuracy': 'strict'},
+        if (moscowManaged) ...{
+          'algorithm': 'managed',
+          'accuracy': night ? accuracy! : 'strict',
+        },
+        if (night) 'night': '1',
         if (yandexPhotoDiscovery) 'discovery': 'yandex',
         if (session != null &&
             !photoOnly &&
@@ -488,6 +505,15 @@ class CityFeatureRepository {
               'managed_retrieval_owner_only',
               'unsupported_research_accuracy',
               'unsupported_research_algorithm',
+              'night_disabled',
+              'night_deadline',
+              'night_stopped',
+              'night_not_in_cohort',
+              'night_already_reserved',
+              'night_busy',
+              'night_budget',
+              'night_explicit_required',
+              'night_free_photo_miss_required',
             ].contains(reason)
             ? reason as String
             : null,

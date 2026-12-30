@@ -6,6 +6,10 @@ import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
+import 'package:steriaf/bloc/map/night_pilot.dart';
+
+import 'night_pilot_panel.dart';
+
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
 
@@ -49,6 +53,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
   bool _researchSubmitting = false, _researchUnknown = false;
   String? _researchError;
   ResearchQuota? _moscowQuota;
+  NightPilotQuota? _nightQuota;
   bool _quotaChecking = false;
   int _quotaGeneration = 0;
   final _researchDesk = GlobalKey();
@@ -117,14 +122,17 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
     if (session == null) {
       setState(() {
         _moscowQuota = null;
+        _nightQuota = null;
         _quotaChecking = false;
       });
       return;
     }
     setState(() => _quotaChecking = true);
     ResearchQuota? quota;
+    NightPilotQuota? night;
     try {
       quota = await CityFeatureRepository().researchQuota(session);
+      if (quota?.unlimited == true) night = await readNightPilot(session);
     } catch (_) {}
     if (!mounted ||
         !_moscowQuotaNeeded ||
@@ -133,12 +141,33 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
       return;
     setState(() {
       _moscowQuota = quota;
+      _nightQuota = night;
       _quotaChecking = false;
     });
   }
 
-  void _startMoscowResearch() {
-    if (!_canResearch) return;
+  bool get _canNightResearch =>
+      _moscowEnabled &&
+      !_loading &&
+      !_failed &&
+      !_researchActive &&
+      !_photoBusy &&
+      !_purposeBusy &&
+      !_autoPhotoPending &&
+      !_quotaChecking &&
+      _researchError == null &&
+      _detail != null &&
+      context.read<AccountCubit>().state.signedIn &&
+      widget.seed.featureId != null &&
+      _nightQuota?.canResearch(
+            'msk',
+            widget.seed.featureId!,
+            context.read<CityCubit>().accuracy.name,
+          ) ==
+          true;
+
+  void _startMoscowResearch({bool night = false}) {
+    if (night ? !_canNightResearch : !_canResearch) return;
     final session = context.read<AccountCubit>().state.session;
     if (session == null) return;
     _timer?.cancel();
@@ -148,7 +177,10 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
       _researchUnknown = false;
       _researchError = null;
     });
-    _load(researchSession: session);
+    _load(
+      researchSession: session,
+      nightAccuracy: night ? context.read<CityCubit>().accuracy.name : null,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_researchActive || _researchDesk.currentContext == null)
         return;
@@ -267,6 +299,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
     bool poll = false,
     String? autoPhotoSession,
     String? researchSession,
+    String? nightAccuracy,
   }) async {
     final cities = context.read<CityCubit>();
     if (!mounted ||
@@ -287,6 +320,8 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
         autoPhotoSession: autoPhotoSession,
         session: researchSession,
         moscowManaged: researchSession != null,
+        night: nightAccuracy != null,
+        accuracy: nightAccuracy,
       );
       if (!mounted ||
           generation != _generation ||
@@ -314,6 +349,14 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
               failure.reason != 'city_research_not_enabled';
           _researchError = switch (failure.reason) {
             'moscow_pilot_limit' => 'Лимит Московского пилота исчерпан.',
+            'night_budget' => 'Бюджет пилота исчерпан.',
+            'night_already_reserved' =>
+              'Попытка уже зарезервирована. Проверьте состояние.',
+            'night_busy' => 'Выполняется другой запрос пилота.',
+            'night_disabled' ||
+            'night_deadline' ||
+            'night_stopped' => 'Пилот завершён или выключен.',
+            'night_not_in_cohort' => 'Объект не входит в выборку пилота.',
             'busy' =>
               'Сейчас выполняются другие исследования. Попробуйте позже.',
             'managed_retrieval_owner_only' =>
@@ -445,9 +488,28 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
             error: _researchError,
             eligible: _canResearch,
             deskKey: _researchDesk,
-            onStart: _startMoscowResearch,
+            onStart: () => _startMoscowResearch(),
             onCheck: _checkMoscowResearch,
             onQuota: _refreshMoscowQuota,
+          ),
+        if (_moscowEnabled &&
+            _nightQuota != null &&
+            widget.seed.featureId != null)
+          NightPilotPanel(
+            quota: _nightQuota!,
+            city: 'msk',
+            feature: widget.seed.featureId!,
+            allowed: _canNightResearch,
+            batchAllowed:
+                !_researchActive &&
+                !_photoBusy &&
+                !_purposeBusy &&
+                !_autoPhotoPending &&
+                !_loading &&
+                !_quotaChecking &&
+                !_failed,
+            onStart: () => _startMoscowResearch(night: true),
+            onRefresh: _refreshMoscowQuota,
           ),
         if (_moscowEnabled &&
             _moscowQuota?.moscowManagedRetrievalAvailable == true &&
@@ -540,6 +602,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
         _quotaGeneration++;
         setState(() {
           _moscowQuota = null;
+          _nightQuota = null;
           _quotaChecking = false;
         });
         _refreshMoscowQuota();
@@ -558,6 +621,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
             _quotaGeneration++;
             setState(() {
               _moscowQuota = null;
+              _nightQuota = null;
               _quotaChecking = false;
             });
           } else if (_moscowQuotaNeeded &&

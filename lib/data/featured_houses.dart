@@ -405,6 +405,9 @@ HouseData withPhoto(HouseData house) {
     photo: featured.photo,
     illustration: house.illustration ?? featured.illustration,
     illustrationBeta: house.illustrationBeta,
+    illustrationApproximate: house.illustrationApproximate,
+    illustrationApproximateAvailable: house.illustrationApproximateAvailable,
+    illustrationApproximateReason: house.illustrationApproximateReason,
     purpose: house.hasCanonicalFacts
         ? house.purpose
         : house.purpose ?? featured.purpose,

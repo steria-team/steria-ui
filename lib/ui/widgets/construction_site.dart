@@ -16,9 +16,12 @@ class ConstructionSite extends StatefulWidget {
     required this.stage,
     this.topInset = 0,
     this.bottomInset = 0,
+    this.approximate = false,
+    this.awaitingStart = false,
   });
 
   final IllustrationStage stage;
+  final bool approximate, awaitingStart;
 
   /// Parts of the picture hidden by what lies over it.
   final double topInset;
@@ -108,10 +111,16 @@ class _ConstructionSiteState extends State<ConstructionSite>
           bottom: widget.bottomInset,
           height: _textSpace - 8,
           child: SteriaProgressCaption(
-            title: ConstructionSite.texts[stage]!,
+            title: widget.awaitingStart
+                ? 'Отправляю запрос…'
+                : widget.approximate && stage == IllustrationStage.painting
+                ? 'Рисую по описанию'
+                : ConstructionSite.texts[stage]!,
             help: 'Займёт пару минут, карточку можно закрыть',
-            count: IllustrationStage.values.length,
-            current: stage.index,
+            count: widget.approximate ? 2 : IllustrationStage.values.length,
+            current: widget.approximate
+                ? (stage == IllustrationStage.painting ? 1 : 0)
+                : stage.index,
           ),
         ),
       ],

@@ -9,6 +9,7 @@ import 'package:steriaf/ui/widgets/copy_address.dart';
 import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
 import 'package:steriaf/ui/widgets/classic_nearby_list.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
+import 'package:steriaf/ui/widgets/house_section_scroll.dart';
 import 'package:steriaf/ui/widgets/photo_attribution.dart';
 import 'package:steriaf/ui/widgets/photo_lookup_scope.dart';
 import 'package:steriaf/ui/widgets/house_map.dart';
@@ -25,12 +26,13 @@ class HousePage extends StatelessWidget {
     Key? key,
     required this.houseData,
     this.drawingFirst = false,
+    this.approximateFirst = false,
   }) : super(key: key);
 
   final HouseData houseData;
 
   /// Starts with the drawing even if there is a photo.
-  final bool drawingFirst;
+  final bool drawingFirst, approximateFirst;
 
   @override
   Widget build(BuildContext context) {
@@ -51,7 +53,27 @@ class HousePage extends StatelessWidget {
     HouseData houseData,
     Widget? research, [
     Widget? readStatus,
-  ]) {
+  ]) => HouseSectionScroll(
+    builder: (context, scroll, nearbyAnchor, jump) => _scrollContent(
+      context,
+      houseData,
+      research,
+      readStatus,
+      scroll,
+      nearbyAnchor,
+      jump,
+    ),
+  );
+
+  Widget _scrollContent(
+    BuildContext context,
+    HouseData houseData,
+    Widget? research,
+    Widget? readStatus,
+    ScrollController scroll,
+    GlobalKey nearbyAnchor,
+    VoidCallback jump,
+  ) {
     final samui = houseData.cityId != 'spb';
     final metroColor = Theme.of(context).colorScheme.onSurface;
     final photoLookup =
@@ -62,10 +84,23 @@ class HousePage extends StatelessWidget {
         : samui || houseData.hasCanonicalFacts
         ? 'Пока неизвестно'
         : value;
+    final hasNearby = houseData.cityId == 'spb' || houseData.featureId != null;
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(title: Text(houseData.name)),
+      appBar: AppBar(
+        title: Text(houseData.name),
+        actions: [
+          if (hasNearby)
+            IconButton(
+              key: const ValueKey('house-jump-nearby'),
+              tooltip: 'На карте — перейти к карте и соседним зданиям',
+              icon: const Icon(Icons.map_outlined),
+              onPressed: jump,
+            ),
+        ],
+      ),
       body: ListView(
+        controller: scroll,
         padding: EdgeInsets.all(20),
         children: [
           if (houseData.metropolis &&
@@ -82,6 +117,10 @@ class HousePage extends StatelessWidget {
                   ? 260
                   : 160,
               drawingFirst: drawingFirst,
+              approximateFirst: approximateFirst,
+              allowApproximate:
+                  houseData.cityId == 'spb' ||
+                  context.watch<CityCubit>().state.id == houseData.cityId,
               allowDrawings:
                   houseData.cityId == 'spb' ||
                   (context.watch<CityCubit>().state.id == houseData.cityId &&
@@ -96,6 +135,11 @@ class HousePage extends StatelessWidget {
                                     .state
                                     .illustrationEnabled !=
                                 false)),
+            ),
+          if (houseData.approximateAvailabilityNotice case final String notice)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text(notice),
             ),
           SizedBox(height: 10),
           Text(
@@ -234,8 +278,11 @@ class HousePage extends StatelessWidget {
               content: PhotoAttribution(photo: photo),
             ),
           if (research != null) research,
-          if (houseData.cityId == 'spb' || houseData.featureId != null)
-            _Surroundings(house: houseData),
+          if (hasNearby)
+            KeyedSubtree(
+              key: nearbyAnchor,
+              child: _Surroundings(house: houseData),
+            ),
           SizedBox(height: 30),
           OutlinedButton(
             onPressed: () => Navigator.pop(context),
@@ -299,7 +346,11 @@ class _Surroundings extends StatelessWidget {
                 child: Text('Не удалось загрузить соседние здания. Повторить'),
               ),
             if (nearby.isNotEmpty)
-              ClassicNearbyList(nearby: nearby, onOpen: open),
+              ClassicNearbyList(
+                nearby: nearby,
+                onOpen: open,
+                showDistanceNote: true,
+              ),
           ],
         );
       },

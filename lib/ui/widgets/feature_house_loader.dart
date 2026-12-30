@@ -7,6 +7,10 @@ import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
+import 'package:steriaf/bloc/map/night_pilot.dart';
+
+import 'night_pilot_panel.dart';
+
 import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/glass/glass_house_morph_route.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
@@ -60,6 +64,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   String? _error;
   bool _pilotLimitHit = false;
   ResearchQuota? _quota;
+  NightPilotQuota? _nightQuota;
   int _quotaGeneration = 0;
   bool _quotaChecking = false;
 
@@ -70,24 +75,19 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     if (session == null) {
       setState(() {
         _quota = null;
-        _quotaChecking = false;
-      });
-      return;
-    }
-    if (supplied != null) {
-      setState(() {
-        _quota = supplied;
+        _nightQuota = null;
         _quotaChecking = false;
       });
       return;
     }
     setState(() => _quotaChecking = true);
-    ResearchQuota? quota;
+    ResearchQuota? quota = supplied;
+    NightPilotQuota? night;
     try {
-      quota = await CityFeatureRepository().researchQuota(session);
+      quota ??= await CityFeatureRepository().researchQuota(session);
+      if (quota?.unlimited == true) night = await readNightPilot(session);
     } catch (_) {
-      // Optional in older deployments; quota failure never prevents reading
-      // the building or authorizes paid work.
+      // Optional older-server endpoint; never authorizes a new paid attempt.
     }
     if (!await _stableForUpdate() ||
         !mounted ||
@@ -96,6 +96,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
       return;
     setState(() {
       _quota = quota;
+      _nightQuota = night;
       _quotaChecking = false;
     });
   }
@@ -204,6 +205,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   Future<void> _load({
     String? session,
     String? accuracy,
+    bool night = false,
     String? autoPhotoSession,
   }) async {
     if (!mounted) return;
@@ -231,6 +233,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         session: session,
         autoPhotoSession: autoPhotoSession,
         accuracy: accuracy,
+        night: night,
         enrichment: city.enabled && city.hiddenTreasures,
       );
       if (!await _stableForUpdate() || !mounted || generation != _generation)
@@ -333,6 +336,10 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
             'busy' => 'Сейчас выполняются два поиска. Попробуйте позже.',
             'daily_limit' => 'Дневной лимит поиска исчерпан.',
             'managed_pilot_limit' => 'Лимит экспериментального пилота исчерпан. Обычный поиск остаётся доступным.',
+            'night_budget' => 'Бюджет пилота исчерпан.',
+            'night_already_reserved' =>
+              'Попытка уже зарезервирована. Проверьте состояние.',
+            'night_busy' => 'Выполняется другой запрос пилота.',
             'managed_pilot_already_used' => 'Этот объект уже использовал попытку пилота. Обычный поиск остаётся доступным.',
             _ => 'Поиск временно недоступен. Попробуйте позже.',
           },
@@ -340,6 +347,13 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
             failure.reason == 'managed_retrieval_owner_only'
                 ? 'Управляемый поиск доступен только владельцу.'
                 : 'Поиск для этого объекта сейчас недоступен.',
+          503
+              when [
+                'night_disabled',
+                'night_deadline',
+                'night_stopped',
+              ].contains(failure.reason) =>
+            'Пилот завершён или выключен.',
           503 when failure.reason == 'managed_retrieval_disabled' =>
             'Экспериментальный управляемый поиск выключен на сервере.',
           400
@@ -383,7 +397,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     _refreshQuota();
   }
 
-  void _research({bool managed = false}) {
+  void _research({bool managed = false, bool night = false}) {
     if (_busy ||
         _photoBusy ||
         _purposeBusy ||
@@ -396,11 +410,18 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     final session = context.read<AccountCubit>().state.session;
     if (session == null) return;
     final city = context.read<CityCubit>();
-    if (managed &&
-        (!_quotaAvailable(city) || !(_managedEligible || _managedSiteEligible)))
+    if (night
+        ? !_canNightResearch
+        : managed &&
+              (!_quotaAvailable(city) ||
+                  !(_managedEligible || _managedSiteEligible)))
       return;
     _polls = 0;
-    _load(session: session, accuracy: managed ? city.accuracy.name : null);
+    _load(
+      session: session,
+      accuracy: managed || night ? city.accuracy.name : null,
+      night: night,
+    );
     _revealDesk();
   }
 
@@ -418,6 +439,27 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
       );
     });
   }
+
+  bool get _canNightResearch =>
+      !_busy &&
+      !_photoBusy &&
+      !_purposeBusy &&
+      !_researching &&
+      !_awaitingStatus &&
+      !_quotaChecking &&
+      _error == null &&
+      _detail != null &&
+      _detail?.siteIdentityUnresolved != true &&
+      context.read<CityCubit>().enabled &&
+      context.read<CityCubit>().hiddenTreasures &&
+      context.read<AccountCubit>().state.signedIn &&
+      widget.seed.featureId != null &&
+      _nightQuota?.canResearch(
+            'samui',
+            widget.seed.featureId!,
+            context.read<CityCubit>().accuracy.name,
+          ) ==
+          true;
 
   bool _quotaAvailable(CityCubit city) =>
       city.enabled &&
@@ -736,6 +778,25 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           ),
           button('Управляемый поиск · Бета', () => _research(managed: true)),
         ],
+        if (city.hiddenTreasures &&
+            account.state.signedIn &&
+            _nightQuota != null &&
+            widget.seed.featureId != null)
+          NightPilotPanel(
+            quota: _nightQuota!,
+            city: 'samui',
+            feature: widget.seed.featureId!,
+            allowed: _canNightResearch,
+            batchAllowed:
+                !_busy &&
+                !_researching &&
+                !_photoBusy &&
+                !_purposeBusy &&
+                !_awaitingStatus &&
+                !_quotaChecking,
+            onStart: () => _research(managed: true, night: true),
+            onRefresh: () => _refreshQuota(),
+          ),
         if (_house.hasCanonicalFacts) ...[
           if (sources.isNotEmpty ||
               (info is Map &&
@@ -803,6 +864,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         _quotaGeneration++;
         setState(() {
           _quota = null;
+          _nightQuota = null;
           _quotaChecking = false;
         });
         if (_initialLoadStarted) _refreshQuota();
