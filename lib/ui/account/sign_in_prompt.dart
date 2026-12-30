@@ -46,10 +46,8 @@ class SignInPrompt extends StatelessWidget {
                         minimumSize: const Size(0, 44),
                         shape: const StadiumBorder(),
                       ),
-                      onPressed: () => account.signIn(
-                        provider,
-                        house: house.fullAddress,
-                      ),
+                      onPressed: () =>
+                          account.signIn(provider, house: house.signInTarget),
                       child: Text('Войти через ${provider.title}'),
                     ),
                 ],

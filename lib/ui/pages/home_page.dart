@@ -10,7 +10,7 @@ import 'package:steriaf/data/featured_houses.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/ui/widgets/city_controls.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
-import 'package:steriaf/ui/widgets/samui_examples.dart';
+import 'package:steriaf/ui/widgets/samui_feed.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/pages/pages.dart';
 
@@ -25,13 +25,13 @@ class HomePage extends StatelessWidget {
         if (state is SetHouseState && state.houseData != null) {
           final house = state.houseData!;
           if (house.cityId != 'spb') {
-            openCitySearchResult(
-              context,
-              house,
-              (value) => Navigator.of(context).push(
+            openCitySearchResult(context, house, (value) async {
+              final cities = context.read<CityCubit>();
+              await Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => HousePage(houseData: value)),
-              ),
-            );
+              );
+              cities.notifyFeedChanged();
+            });
           } else {
             Navigator.pushNamed(context, pages.house);
           }
@@ -50,11 +50,15 @@ class HomePage extends StatelessWidget {
               ),
               SizedBox(height: 20),
               CityControls(
-                onOpen: (house) => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => HousePage(houseData: house),
-                  ),
-                ),
+                onOpen: (house) async {
+                  final cities = context.read<CityCubit>();
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => HousePage(houseData: house),
+                    ),
+                  );
+                  if (house.cityId == 'samui') cities.notifyFeedChanged();
+                },
               ),
               if (context.watch<CityCubit>().state.id != 'spb')
                 const Text(
@@ -67,7 +71,12 @@ class HomePage extends StatelessWidget {
                   style: style.main_text_style.copyWith(fontSize: 18),
                 ),
               if (context.watch<CityCubit>().state.id == 'samui')
-                const SamuiExamples(),
+                SamuiFeed(
+                  card: (context, house) => Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: HouseCard(houseData: house, photo: house.photo),
+                  ),
+                ),
               if (context.watch<CityCubit>().state.id == 'spb')
                 for (final house in featuredHouses)
                   Padding(

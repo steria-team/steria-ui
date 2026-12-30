@@ -88,7 +88,8 @@ class _HousePictureState extends State<HousePicture> {
   // Discover the optional path on the first selection of their drawing;
   // old/offline servers simply continue to offer the classic variant.
   Future<void> _discoverBeta() async {
-    if (_checkedBeta ||
+    if (widget.house.cityId != 'spb' ||
+        _checkedBeta ||
         _betaPath != null ||
         widget.house.photo?.asset == null ||
         widget.house.illustration == null) {
@@ -112,6 +113,27 @@ class _HousePictureState extends State<HousePicture> {
   void initState() {
     super.initState();
     if (_choice == PictureChoice.classic) _discoverBeta();
+  }
+
+  @override
+  void didUpdateWidget(HousePicture old) {
+    super.didUpdateWidget(old);
+    if (widget.house.cityId == 'spb') return;
+    _betaPath = widget.house.illustrationBeta;
+    if (old.house.illustration != widget.house.illustration) {
+      _wanted.remove(PictureChoice.classic);
+      _drawn.remove(PictureChoice.classic);
+    }
+    if (old.house.illustrationBeta != _betaPath) {
+      _wanted.remove(PictureChoice.beta);
+      _drawn.remove(PictureChoice.beta);
+    }
+    // New research may add photos and generation capabilities. Keep the
+    // photo selected until the user explicitly selects a drawing.
+    if (!_wanted.contains(_choice)) {
+      _choice = PictureChoice.photo;
+      _wanted.add(_choice);
+    }
   }
 
   bool get _showDrawing => _choice != PictureChoice.photo;
@@ -311,8 +333,13 @@ class _IllustrationState extends State<_Illustration> {
     try {
       answer = await HouseRepository().illustration(widget.path);
       if (answer.status == IllustrationStatus.absent && mounted && !_started) {
-        _started = true;
-        answer = await _start();
+        if (widget.house.cityId != 'spb' &&
+            !context.read<AccountCubit>().state.signedIn) {
+          answer = const IllustrationAnswer(IllustrationStatus.signIn);
+        } else {
+          _started = true;
+          answer = await _start();
+        }
       }
     } catch (_) {
       // The phone may have lost the network for a moment while waiting.

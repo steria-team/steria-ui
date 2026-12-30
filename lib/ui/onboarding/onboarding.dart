@@ -1,4 +1,6 @@
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/onboarding/onboarding_cubit.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
@@ -78,8 +80,111 @@ class _OnboardingTourState extends State<_OnboardingTour> {
   ];
 
   int _index = 0;
+  double _horizontal = 0;
+  double _vertical = 0;
+  bool _draggingHorizontal = false;
+  bool _draggingVertical = false;
+  bool _dismissing = false;
+
+  static const _swipeThreshold = 56.0;
+  static const _dismissThreshold = 100.0;
+  static const _minFlingDistance = 18.0;
 
   void _close() => context.read<OnboardingCubit>().closeTour();
+
+  /// Gestures stop at the first/last page. Only the explicit final button
+  /// finishes the tour; a stray horizontal swipe never closes it.
+  void _step(int delta) {
+    if (_dismissing) return;
+    final next = (_index + delta).clamp(0, _steps.length - 1);
+    setState(() {
+      _index = next;
+      _horizontal = 0;
+      _draggingHorizontal = false;
+    });
+  }
+
+  void _horizontalStart(DragStartDetails _) {
+    if (_dismissing || _draggingVertical) return;
+    setState(() {
+      _horizontal = 0;
+      _draggingHorizontal = true;
+    });
+  }
+
+  void _horizontalUpdate(DragUpdateDetails details) {
+    if (!_draggingHorizontal || _dismissing) return;
+    setState(() => _horizontal += details.primaryDelta ?? 0);
+  }
+
+  void _horizontalEnd(DragEndDetails details) {
+    if (!_draggingHorizontal || _dismissing) return;
+    final speed = details.primaryVelocity ?? 0;
+    final distance = _horizontal;
+    if (distance.abs() >= _swipeThreshold ||
+        (distance.abs() >= _minFlingDistance &&
+            speed.abs() >= 550 &&
+            speed.sign == distance.sign)) {
+      _step(distance < 0 ? 1 : -1);
+    } else {
+      _cancelHorizontal();
+    }
+  }
+
+  void _cancelHorizontal() {
+    if (!_draggingHorizontal) return;
+    setState(() {
+      _draggingHorizontal = false;
+      _horizontal = 0;
+    });
+  }
+
+  void _verticalStart(DragStartDetails _) {
+    if (_dismissing || _draggingHorizontal) return;
+    setState(() {
+      _vertical = 0;
+      _draggingVertical = true;
+    });
+  }
+
+  void _verticalUpdate(DragUpdateDetails details) {
+    if (!_draggingVertical || _dismissing) return;
+    setState(() {
+      _vertical = (_vertical + (details.primaryDelta ?? 0)).clamp(
+        0,
+        double.infinity,
+      );
+    });
+  }
+
+  void _verticalEnd(DragEndDetails details) {
+    if (!_draggingVertical || _dismissing) return;
+    final speed = details.primaryVelocity ?? 0;
+    if (_vertical >= _dismissThreshold ||
+        (_vertical >= _minFlingDistance && speed >= 700)) {
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _close();
+        return;
+      }
+      // Let the sheet travel out of view, then persist dismissal via the
+      // same cubit used by Skip and the final button.
+      setState(() {
+        _draggingVertical = false;
+        _dismissing = true;
+        _vertical = MediaQuery.sizeOf(context).height + 24;
+      });
+    } else {
+      _cancelVertical();
+    }
+  }
+
+  void _cancelVertical() {
+    if (!_draggingVertical) return;
+    setState(() {
+      _draggingVertical = false;
+      _vertical = 0;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -96,7 +201,7 @@ class _OnboardingTourState extends State<_OnboardingTour> {
       step.body,
       style: theme.textTheme.bodyLarge?.copyWith(color: label),
     );
-    void forward() => last ? _close() : setState(() => _index++);
+    void forward() => last ? _close() : _step(1);
 
     final content = Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
@@ -104,17 +209,6 @@ class _OnboardingTourState extends State<_OnboardingTour> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(
-            child: Container(
-              height: 4,
-              width: 36,
-              decoration: BoxDecoration(
-                color: glass?.separator ?? colors.outlineVariant,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
           Text(
             'Знакомство со Steria • ${_index + 1} из ${_steps.length}',
             style: theme.textTheme.labelLarge?.copyWith(color: secondary),
@@ -204,7 +298,7 @@ class _OnboardingTourState extends State<_OnboardingTour> {
               if (_index > 0)
                 TextButton(
                   style: TextButton.styleFrom(foregroundColor: accent),
-                  onPressed: () => setState(() => _index--),
+                  onPressed: () => _step(-1),
                   child: const Text('Назад'),
                 ),
               TextButton(
@@ -222,6 +316,39 @@ class _OnboardingTourState extends State<_OnboardingTour> {
     final scrolling = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        // Keep the vertical dismiss gesture on a generous, fixed grab
+        // target. The scrollable body and practice components retain their
+        // own vertical gestures even on a short viewport.
+        Semantics(
+          button: true,
+          label: 'Закрыть знакомство',
+          hint: 'Потяните вниз, чтобы закрыть',
+          onTap: _close,
+          child: GestureDetector(
+            key: const ValueKey('onboarding-drag-handle'),
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            dragStartBehavior: DragStartBehavior.down,
+            onVerticalDragStart: _verticalStart,
+            onVerticalDragUpdate: _verticalUpdate,
+            onVerticalDragEnd: _verticalEnd,
+            onVerticalDragCancel: _cancelVertical,
+            child: SizedBox(
+              height: 40,
+              width: double.infinity,
+              child: Center(
+                child: Container(
+                  height: 4,
+                  width: 36,
+                  decoration: BoxDecoration(
+                    color: glass?.secondaryLabel ?? colors.outlineVariant,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
         Flexible(
           child: SingleChildScrollView(
             key: ValueKey('onboarding-scroll-$_index'),
@@ -250,14 +377,66 @@ class _OnboardingTourState extends State<_OnboardingTour> {
           alignment: Alignment.bottomCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
-            child: glass != null
-                ? GlassSurface(radius: 36, minTint: 0.78, child: scrolling)
-                : Material(
-                    color: colors.surface,
-                    borderRadius: BorderRadius.circular(28),
-                    clipBehavior: Clip.antiAlias,
-                    child: scrolling,
+            child: CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+                    _step(-1),
+                const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+                    _step(1),
+                const SingleActivator(LogicalKeyboardKey.escape): _close,
+              },
+              child: Focus(
+                autofocus: true,
+                child: GestureDetector(
+                  key: const ValueKey('onboarding-swipe-area'),
+                  behavior: HitTestBehavior.translucent,
+                  excludeFromSemantics: true,
+                  dragStartBehavior: DragStartBehavior.down,
+                  onHorizontalDragStart: _horizontalStart,
+                  onHorizontalDragUpdate: _horizontalUpdate,
+                  onHorizontalDragEnd: _horizontalEnd,
+                  onHorizontalDragCancel: _cancelHorizontal,
+                  child: TweenAnimationBuilder<Offset>(
+                    tween: Tween(
+                      begin: Offset.zero,
+                      end: MediaQuery.disableAnimationsOf(context)
+                          ? Offset.zero
+                          : Offset(
+                              (_horizontal * 0.28).clamp(-36.0, 36.0),
+                              _vertical,
+                            ),
+                    ),
+                    duration: _draggingVertical || _draggingHorizontal
+                        ? Duration.zero
+                        : GlassMotion.of(context, 180),
+                    curve: GlassMotion.curve,
+                    onEnd: () {
+                      if (_dismissing) _close();
+                    },
+                    builder: (_, offset, child) => Transform.translate(
+                      key: const ValueKey('onboarding-drag-offset'),
+                      offset: offset,
+                      child: child,
+                    ),
+                    child: IgnorePointer(
+                      ignoring: _dismissing,
+                      child: glass != null
+                          ? GlassSurface(
+                              radius: 36,
+                              minTint: 0.78,
+                              child: scrolling,
+                            )
+                          : Material(
+                              color: colors.surface,
+                              borderRadius: BorderRadius.circular(28),
+                              clipBehavior: Clip.antiAlias,
+                              child: scrolling,
+                            ),
+                    ),
                   ),
+                ),
+              ),
+            ),
           ),
         ),
       ),

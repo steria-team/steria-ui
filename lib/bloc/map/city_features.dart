@@ -79,6 +79,8 @@ class FeatureDetail {
   String get name => json['name'] as String? ?? '';
   String get address => json['address'] as String? ?? '';
   String get reason => json['reason'] as String? ?? '';
+  String get stage => json['stage'] as String? ?? '';
+  String get photoStatus => json['photo_status'] as String? ?? '';
   HouseData? get house => switch (json['house']) {
     final Map<String, dynamic> data => HouseData.fromJson(
       data,
@@ -86,6 +88,72 @@ class FeatureDetail {
     ),
     _ => null,
   };
+
+  /// Keep the selected identity even when the previous server has no
+  /// enriched house envelope. Only house data matching both city and feature
+  /// is accepted; another city's fields and picture paths remain isolated.
+  HouseData displayHouse(HouseData seed) {
+    final city = json['city'];
+    final id = json['id'];
+    if (city != seed.cityId || id != seed.featureId) return seed;
+    final raw = json['house'];
+    final validated =
+        raw is Map<String, dynamic> &&
+            raw['city_id'] == city &&
+            raw['feature_id'] == id
+        ? raw
+        : <String, dynamic>{};
+    String? fact(String key) {
+      final facts = json['info'];
+      if (facts is! Map || facts[key] is! Map) return null;
+      final value = facts[key] as Map;
+      final source = value['source'];
+      final url = source is Map
+          ? Uri.tryParse(source['url']?.toString() ?? '')
+          : null;
+      return value['value'] is String && url != null && url.scheme == 'https'
+          ? value['value'] as String
+          : null;
+    }
+
+    final houseJson = <String, dynamic>{
+      ...validated,
+      'city_id': city,
+      'feature_id': id,
+      'r_name': (validated['r_name']?.toString().trim().isNotEmpty == true
+          ? validated['r_name']
+          : name.isNotEmpty
+          ? name
+          : seed.name.isNotEmpty
+          ? seed.name
+          : 'Здание без названия'),
+      'r_adress': (validated['r_adress']?.toString().trim().isNotEmpty == true
+          ? validated['r_adress']
+          : address.isNotEmpty
+          ? address
+          : seed.address),
+      'r_architect': validated['r_architect'] ?? fact('architect'),
+      'r_style': validated['r_style'] ?? fact('style'),
+      'r_years_string':
+          validated['r_years_string'] ??
+          fact('year') ??
+          fact('construction_year'),
+      'lat': validated['lat'] ?? json['lat'] ?? seed.lat,
+      'lon': validated['lon'] ?? json['lon'] ?? seed.lon,
+    };
+    final purposeFact = fact('purpose');
+    if (validated['purpose'] == null && purposeFact != null) {
+      final facts = json['info'] as Map;
+      final source = (facts['purpose'] as Map)['source'] as Map;
+      houseJson['purpose'] = {
+        'now': purposeFact,
+        'ai': true,
+        'sources': [source['url']],
+      };
+    }
+    return HouseData.fromJson(houseJson, cityId: seed.cityId);
+  }
+
   List<Map<String, dynamic>> get sources => [
     for (final value in json['sources'] as List? ?? [])
       if (value is Map<String, dynamic>) value,
@@ -97,6 +165,42 @@ class CityFeatureRepository {
       Uri.parse(HouseRepository.baseUrl)
           .resolve(path)
           .replace(queryParameters: query);
+
+  Future<CityHousePage> houses(
+    String city, {
+    int offset = 0,
+    int limit = 20,
+  }) async {
+    final response = await http
+        .get(
+          _uri('/v1/city/houses', {
+            'city': city,
+            'offset': '$offset',
+            'limit': '$limit',
+          }),
+        )
+        .timeout(const Duration(seconds: 10));
+    if (response.statusCode != 200)
+      throw FeatureRequestFailure(response.statusCode);
+    final data =
+        json.decode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    final houses = <HouseData>[];
+    for (final item in data['houses'] as List) {
+      if (item is! Map<String, dynamic> ||
+          item['city_id'] != city ||
+          item['feature_id'] is! String ||
+          (item['feature_id'] as String).isEmpty)
+        continue;
+      final house = HouseData.fromJson(item, cityId: city);
+      if (house.name.isNotEmpty) houses.add(house);
+    }
+    final next = data['next_offset'];
+    return CityHousePage(
+      houses,
+      data['total'] is int ? data['total'] as int : houses.length,
+      next is int && next > offset ? next : null,
+    );
+  }
 
   Future<FeaturePage> features(
     String city,
@@ -142,7 +246,7 @@ class CityFeatureRepository {
                 : http.post(uri, headers: {'Authorization': 'Bearer $session'}))
             .timeout(const Duration(seconds: 15));
     if (![200, 202, 404].contains(response.statusCode)) {
-      throw StateError('feature unavailable');
+      throw FeatureRequestFailure(response.statusCode);
     }
     final data =
         json.decode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
@@ -151,4 +255,16 @@ class CityFeatureRepository {
     }
     return FeatureDetail(data);
   }
+}
+
+class FeatureRequestFailure implements Exception {
+  const FeatureRequestFailure(this.code);
+  final int code;
+}
+
+class CityHousePage {
+  const CityHousePage(this.houses, this.total, this.nextOffset);
+  final List<HouseData> houses;
+  final int total;
+  final int? nextOffset;
 }

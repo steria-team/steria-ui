@@ -54,7 +54,33 @@ Future<void> main() async {
   // Back from the sign-in, the visitor sees the house they left.
   if (cities.enabled) unawaited(cities.refresh());
   final house = await account.start(Uri.base);
-  if (house != null) houses.add(SearchHouseEvent(house));
+  if (house != null) {
+    final target = Uri.tryParse(house);
+    if (target?.scheme == 'steria-feature') {
+      if (cities.enabled &&
+          target!.host == 'samui' &&
+          target.pathSegments.length == 1 &&
+          target.pathSegments.single.isNotEmpty) {
+        final catalog = await cities.refresh();
+        final city = catalog
+            .where((value) => value.id == target.host)
+            .firstOrNull;
+        if (city != null && cities.enabled) {
+          await cities.choose(city);
+          houses.add(
+            OpenFeatureEvent(
+              city: city.id,
+              id: target.pathSegments.single,
+              name: 'Объект на Самуи',
+              address: '',
+            ),
+          );
+        }
+      }
+    } else {
+      houses.add(SearchHouseEvent(house));
+    }
+  }
 }
 
 /// Shows the design chosen in the settings.

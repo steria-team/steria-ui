@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import 'package:steriaf/data/releases.dart';
+import 'package:steriaf/ui/version/release_history_artwork.dart';
 
 import 'glass_surface.dart';
 import 'glass_theme.dart';
@@ -63,6 +64,8 @@ class _ReleaseCard extends StatelessWidget {
               release.subtitle,
               style: TextStyle(color: colors.secondaryLabel, fontSize: 13),
             ),
+            if (release.artwork != null && release.app != null)
+              ReleaseHistoryArtwork(release: release),
             for (final note in release.notes)
               Padding(
                 padding: const EdgeInsets.only(top: 8),

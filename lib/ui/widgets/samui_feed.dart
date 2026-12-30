@@ -1,0 +1,123 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/city/city.dart';
+import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/map/city_features.dart';
+
+import 'samui_examples.dart';
+
+/// The shared read-only catalogue. Rows are built by the very same card
+/// widgets as Saint Petersburg; a city with no verified records has examples,
+/// not invented history. A failed refresh retains the last confirmed page.
+class SamuiFeed extends StatefulWidget {
+  const SamuiFeed({super.key, required this.card});
+  final Widget Function(BuildContext, HouseData) card;
+  @override
+  State<SamuiFeed> createState() => _SamuiFeedState();
+}
+
+class _SamuiFeedState extends State<SamuiFeed> {
+  final _repository = CityFeatureRepository();
+  late final StreamSubscription<void> _changes;
+  List<HouseData>? _houses;
+  int? _next;
+  bool _busy = true, _error = false;
+  int _generation = 0;
+  @override
+  void initState() {
+    super.initState();
+    final city = context.read<CityCubit>();
+    _houses = city.samuiFeedCache;
+    _changes = city.feedChanges.listen((_) {
+      _fetch();
+    });
+    _fetch();
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    _changes.cancel();
+    super.dispose();
+  }
+
+  Future<void> _fetch({int offset = 0}) async {
+    if (!mounted) return;
+    final city = context.read<CityCubit>();
+    if (!city.enabled || city.state.id != 'samui') return;
+    final generation = ++_generation;
+    if (!_busy)
+      setState(() {
+        _busy = true;
+        _error = false;
+      });
+    try {
+      final page = await _repository.houses('samui', offset: offset);
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        final items = <String?, HouseData>{
+          for (final house
+              in (offset == 0 ? <HouseData>[] : _houses ?? <HouseData>[]))
+            house.featureId: house,
+          for (final house in page.houses) house.featureId: house,
+        };
+        _houses = items.values.toList();
+        city.samuiFeedCache = List.unmodifiable(_houses!);
+        _next = page.nextOffset;
+        _busy = false;
+        _error = false;
+      });
+    } catch (_) {
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _busy = false;
+        _error = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final houses = _houses;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (houses?.isNotEmpty == true) ...[
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+            child: Text(
+              'Здания Самуи',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+            ),
+          ),
+          for (final house in houses!) widget.card(context, house),
+        ],
+        if (_busy)
+          const Padding(
+            padding: EdgeInsets.all(12),
+            child: LinearProgressIndicator(),
+          ),
+        if (_error) ...[
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              houses?.isNotEmpty == true
+                  ? 'Не удалось обновить базу. Показаны сохранённые сведения.'
+                  : 'Не удалось загрузить базу Самуи. Попробуйте позже.',
+            ),
+          ),
+          TextButton(onPressed: () => _fetch(), child: const Text('Повторить')),
+        ] else if (houses != null && houses.isEmpty && !_busy)
+          const SamuiExamples(),
+        if (_next != null && !_busy && !_error)
+          TextButton(
+            key: const ValueKey('samui-more'),
+            onPressed: () => _fetch(offset: _next!),
+            child: const Text('Показать ещё'),
+          ),
+      ],
+    );
+  }
+}

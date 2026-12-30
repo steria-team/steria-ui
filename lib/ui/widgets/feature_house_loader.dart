@@ -1,0 +1,314 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:steriaf/bloc/account/account.dart';
+import 'package:steriaf/bloc/city/city.dart';
+import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/map/city_features.dart';
+import 'package:steriaf/ui/glass/glass_surface.dart';
+import 'package:steriaf/ui/glass/glass_theme.dart';
+import 'package:steriaf/ui/glass/glass_widgets.dart';
+
+import 'research_desk.dart';
+
+typedef FeatureHouseBuilder = Widget Function(
+  BuildContext context,
+  HouseData house,
+  Widget? research,
+);
+
+/// Wraps the ordinary house page for a city-scoped feature. Reading and
+/// polling never start paid work; only the explicit signed-in research action
+/// sends a POST. The page always remains usable when data is incomplete.
+class FeatureHouseLoader extends StatefulWidget {
+  const FeatureHouseLoader({
+    super.key,
+    required this.seed,
+    required this.builder,
+  });
+  final HouseData seed;
+  final FeatureHouseBuilder builder;
+  @override
+  State<FeatureHouseLoader> createState() => _FeatureHouseLoaderState();
+}
+
+class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
+  late HouseData _house = widget.seed;
+  FeatureDetail? _detail;
+  bool _busy = true;
+  String? _error;
+  int _generation = 0, _polls = 0;
+  Timer? _timer;
+  bool get _researching => _detail?.status == 'researching';
+  bool get _unidentified =>
+      _detail?.reason == 'unidentified_building' ||
+      _detail?.reason == 'ambiguous_building';
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load({String? session}) async {
+    if (!mounted) return;
+    final city = context.read<CityCubit>();
+    if (!city.enabled ||
+        city.state.id != widget.seed.cityId ||
+        widget.seed.featureId == null)
+      return;
+    final generation = ++_generation;
+    _timer?.cancel();
+    if (session != null) {
+      setState(() {
+        _busy = true;
+        _error = null;
+      });
+    }
+    try {
+      final detail = await CityFeatureRepository().detail(
+        widget.seed.cityId,
+        widget.seed.featureId!,
+        session: session,
+      );
+      if (!mounted || generation != _generation) return;
+      final data = detail.displayHouse(widget.seed);
+      final completed = _researching || session != null;
+      setState(() {
+        _detail = detail;
+        _house = data;
+        _busy = false;
+        _error = null;
+      });
+      if (completed &&
+          !_researching &&
+          ['partial', 'known'].contains(detail.status)) {
+        context.read<CityCubit>().notifyFeedChanged();
+      }
+      if (_researching) {
+        if (++_polls <= 100)
+          _timer = Timer(const Duration(seconds: 3), _load);
+        else
+          setState(() => _error = 'Поиск ещё идёт. Проверьте состояние позже.');
+      }
+    } on FeatureRequestFailure catch (failure) {
+      if (!mounted || generation != _generation) return;
+      if (failure.code == 401 && session != null)
+        await context.read<AccountCubit>().expired();
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _busy = false;
+        _error = switch (failure.code) {
+          401 => 'Войдите снова, чтобы начать поиск.',
+          429 => 'Лимит поиска исчерпан. Попробуйте позже.',
+          403 => 'Поиск для этого объекта сейчас недоступен.',
+          _ => 'Не удалось получить сведения. Повторите проверку.',
+        };
+      });
+    } catch (_) {
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _busy = false;
+        _error = 'Не удалось получить сведения. Повторите проверку.';
+      });
+    }
+  }
+
+  void _retry() {
+    _polls = 0;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    _load();
+  }
+
+  void _research() {
+    if (_busy || _researching || _unidentified || _detail == null) return;
+    final session = context.read<AccountCubit>().state.session;
+    if (session == null) return;
+    _polls = 0;
+    _load(session: session);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final account = context.watch<AccountCubit>();
+    final colors = Theme.of(context).extension<GlassColors>();
+    final detail = _detail;
+    final status = detail?.status;
+    final photoOnly = detail?.photoStatus == 'not_tried' && status == 'partial';
+    final info = detail?.json['info'];
+    final photo = _house.photo;
+    final canResearch =
+        !_busy &&
+        !_researching &&
+        !_unidentified &&
+        detail != null &&
+        (photoOnly ||
+            [
+              'metadata_only',
+              'partial',
+              'not_found',
+              'failed',
+            ].contains(status));
+    Widget button(String title, VoidCallback action) {
+      if (colors == null)
+        return OutlinedButton(onPressed: action, child: Text(title));
+      return Pressable(
+        onTap: action,
+        child: GlassSurface(
+          radius: 22,
+          blur: false,
+          minTint: .75,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Center(
+            child: Text(
+              title,
+              style: TextStyle(
+                color: colors.accent,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final panel = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 14),
+        const Text(
+          'Сведения об объекте',
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 8),
+        if (_researching)
+          ResearchDesk(stage: detail?.stage ?? '')
+        else if (_busy)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: LinearProgressIndicator(),
+          ),
+        if (_error != null) ...[
+          Text(_error!),
+          button('Проверить состояние', _retry),
+        ],
+        if (_unidentified)
+          const Text(
+            'Объект нельзя однозначно определить по названию или адресу. Чтобы не перепутать здания, поиск сведений пока недоступен.',
+          )
+        else if (status == 'metadata_only')
+          const Text('Дополнительных сведений пока нет.')
+        else if (status == 'partial')
+          const Text(
+            'Найдены подтверждённые сведения. Остальное пока неизвестно.',
+          )
+        else if (status == 'not_found')
+          const Text('Подтверждённой информации пока не найдено.')
+        else if (status == 'failed')
+          const Text(
+            'Поиск не завершился успешно. Можно проверить состояние повторно.',
+          ),
+        if (photo == null && !_busy && !_researching)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text(
+              'Фото с подтверждённым разрешением пока нет. Рисунок ИИ недоступен до его появления.',
+            ),
+          ),
+        if (canResearch) ...[
+          const SizedBox(height: 10),
+          if (account.state.signedIn)
+            button(
+              photoOnly
+                  ? 'Найти фото'
+                  : status == 'partial'
+                  ? 'Дополнить сведения'
+                  : 'Найти сведения',
+              _research,
+            )
+          else ...[
+            const Text('Войдите, чтобы запустить поиск сведений.'),
+            for (final provider in account.state.providers)
+              button(
+                'Войти через ${provider.title}',
+                () => account.signIn(provider, house: widget.seed.signInTarget),
+              ),
+          ],
+        ],
+        if (info is Map || detail?.sources.isNotEmpty == true) ...[
+          const SizedBox(height: 12),
+          const Text(
+            'Источники',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          ),
+        ],
+        if (info is Map)
+          for (final entry in info.entries)
+            if (entry.value is Map)
+              if ((entry.value as Map)['source'] case final Map source)
+                _SourceLink(
+                  source: source,
+                  label: switch (entry.key) {
+                    'purpose' => 'Назначение',
+                    'year' || 'construction_year' => 'Год постройки',
+                    'architect' => 'Архитектор',
+                    'style' => 'Стиль',
+                    _ => 'Сведения',
+                  },
+                ),
+        if (detail != null)
+          for (final source in detail.sources) _SourceLink(source: source),
+        if (_house.lat != null && _house.lon != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Координаты: ${_house.lat!.toStringAsFixed(5)}, ${_house.lon!.toStringAsFixed(5)}',
+            ),
+          ),
+        const SizedBox(height: 12),
+      ],
+    );
+    return BlocListener<CityCubit, City>(
+      listener: (context, city) {
+        if (!context.read<CityCubit>().enabled ||
+            city.id != widget.seed.cityId) {
+          _generation++;
+          _timer?.cancel();
+          if (ModalRoute.of(context)?.isCurrent == true)
+            Navigator.maybePop(context);
+        }
+      },
+      child: widget.builder(context, _house, panel),
+    );
+  }
+}
+
+class _SourceLink extends StatelessWidget {
+  const _SourceLink({required this.source, this.label});
+  final Map source;
+  final String? label;
+  @override
+  Widget build(BuildContext context) {
+    final uri = Uri.tryParse(source['url']?.toString() ?? '');
+    if (uri == null || uri.scheme != 'https') return const SizedBox.shrink();
+    final title = source['title']?.toString() ?? uri.host;
+    return TextButton(
+      onPressed: () => launchUrl(uri),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(label == null ? title : '$label · $title'),
+      ),
+    );
+  }
+}

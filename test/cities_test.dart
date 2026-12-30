@@ -14,6 +14,8 @@ import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
+import 'package:steriaf/bloc/navigator/navigator.dart';
+import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/bloc/suggest/suggest.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
 
@@ -258,8 +260,13 @@ void main() {
               await tester.pumpAndSettle();
               await tester.testTextInput.receiveAction(TextInputAction.search);
               await tester.pumpAndSettle();
+              await tester.scrollUntilVisible(
+                find.text('Дополнительных сведений пока нет.'),
+                180,
+                scrollable: find.byType(Scrollable).last,
+              );
               expect(
-                find.text('Дополнительных сведений пока нет'),
+                find.text('Дополнительных сведений пока нет.'),
                 findsOneWidget,
               );
               expect(
@@ -269,7 +276,7 @@ void main() {
                 1,
               );
               Navigator.of(
-                tester.element(find.text('Дополнительных сведений пока нет')),
+                tester.element(find.text('Дополнительных сведений пока нет.')),
               ).pop();
               await tester.pumpAndSettle();
             }
@@ -453,6 +460,11 @@ void main() {
       });
       final account = await AccountCubit.load();
       final cities = await CityCubit.load();
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
       var researching = false;
       var finished = false;
       await http.runWithClient(
@@ -462,9 +474,19 @@ void main() {
               providers: [
                 BlocProvider.value(value: account),
                 BlocProvider.value(value: cities),
+                BlocProvider(create: (_) => NavigatorBloc()),
               ],
               child: MaterialApp(
-                home: CityMapPage(city: city, onOpen: (_) {}),
+                home: Builder(
+                  builder: (context) => CityMapPage(
+                    city: city,
+                    onOpen: (house) => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => HousePage(houseData: house),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           );
@@ -479,12 +501,18 @@ void main() {
           );
           await tester.tapAt(tester.getCenter(find.byType(FlutterMap)));
           await tester.pumpAndSettle();
-          expect(find.text('Test building'), findsOneWidget);
+          expect(find.byType(HousePage), findsOneWidget);
+          expect(find.text('Test building'), findsWidgets);
+          await tester.scrollUntilVisible(
+            find.text('Найти сведения'),
+            180,
+            scrollable: find.byType(Scrollable).last,
+          );
           expect(find.text('Найти сведения'), findsOneWidget);
           expect(requests.where((r) => r.method == 'POST'), isEmpty);
           await tester.tap(find.text('Найти сведения'));
           await tester.pumpAndSettle();
-          expect(find.text('Ищем сведения…'), findsOneWidget);
+          expect(find.text('Ищем сведения о здании'), findsOneWidget);
           expect(
             requests
                 .where((r) => r.method == 'POST')
@@ -495,16 +523,28 @@ void main() {
           finished = true;
           await tester.pump(const Duration(seconds: 3));
           await tester.pumpAndSettle();
-          expect(find.text('Найдена часть сведений'), findsOneWidget);
+          await tester.scrollUntilVisible(
+            find.text(
+              'Найдены подтверждённые сведения. Остальное пока неизвестно.',
+            ),
+            180,
+            scrollable: find.byType(Scrollable).last,
+          );
+          expect(
+            find.text(
+              'Найдены подтверждённые сведения. Остальное пока неизвестно.',
+            ),
+            findsOneWidget,
+          );
           expect(find.text('Подтверждённый архитектор'), findsOneWidget);
-          expect(find.text('Источник факта'), findsOneWidget);
+          expect(find.text('Архитектор · Источник факта'), findsOneWidget);
           expect(requests.where((r) => r.method == 'POST'), hasLength(1));
           Navigator.of(tester.element(find.text('Подтверждённый архитектор')))
               .pop();
           await tester.pumpAndSettle();
           await tester.tap(find.byKey(const ValueKey('feature-poi-1')));
           await tester.pumpAndSettle();
-          expect(find.text('Test POI'), findsOneWidget);
+          expect(find.text('Test POI'), findsWidgets);
           expect(requests.where((r) => r.method == 'POST'), hasLength(1));
           await tester.pumpWidget(const SizedBox());
           await account.close();
@@ -570,6 +610,7 @@ void main() {
             'id': 'building-1',
             'city': 'samui',
             'name': 'Test building',
+            if (researching && !finished) 'stage': 'research',
             'status': finished
                 ? 'partial'
                 : researching
@@ -612,12 +653,17 @@ void main() {
               find.byKey(const ValueKey('samui-example-$_namedId')),
             );
             await tester.pumpAndSettle();
+            await tester.scrollUntilVisible(
+              find.text('Дополнительных сведений пока нет.'),
+              180,
+              scrollable: find.byType(Scrollable).last,
+            );
             expect(
-              find.text('Дополнительных сведений пока нет'),
+              find.text('Дополнительных сведений пока нет.'),
               findsOneWidget,
             );
             Navigator.of(
-              tester.element(find.text('Дополнительных сведений пока нет')),
+              tester.element(find.text('Дополнительных сведений пока нет.')),
             ).pop();
             await tester.pumpAndSettle();
             requests.clear();
@@ -639,9 +685,19 @@ void main() {
             await gesture.up();
             await tester.pumpAndSettle();
             await tester.pumpAndSettle();
+            await tester.scrollUntilVisible(
+              find.text('Дополнительных сведений пока нет.'),
+              180,
+              scrollable: find.byType(Scrollable).last,
+            );
             expect(
-              find.text('Дополнительных сведений пока нет'),
+              find.text('Дополнительных сведений пока нет.'),
               findsOneWidget,
+            );
+            await tester.scrollUntilVisible(
+              find.text('OpenStreetMap'),
+              180,
+              scrollable: find.byType(Scrollable).last,
             );
             expect(find.text('OpenStreetMap'), findsOneWidget);
             expect(find.textContaining('9.46582'), findsOneWidget);
@@ -658,6 +714,8 @@ void main() {
               return _json({
                 'cities': [City.spb.toJson(), _liveSamui],
               });
+            if (r.url.path == '/v1/city/houses')
+              return _json({'houses': [], 'total': 0});
             if (r.url.path == '/v1/suggest') {
               expect(r.url.queryParameters['city'], 'samui');
               return _json({
@@ -703,11 +761,18 @@ void main() {
               providers: [
                 BlocProvider.value(value: account),
                 BlocProvider.value(value: cities),
+                BlocProvider(create: (_) => NavigatorBloc()),
               ],
               child: MaterialApp(
-                home: CityMapPage(
-                  city: cities.state,
-                  onOpen: (_) => fail('metadata must not use old house'),
+                home: Builder(
+                  builder: (context) => CityMapPage(
+                    city: cities.state,
+                    onOpen: (house) => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => HousePage(houseData: house),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -741,13 +806,25 @@ void main() {
             );
             await tester.pumpAndSettle();
             if (fixture == _named) {
-              expect(find.text('Bonny hotel'), findsOneWidget);
+              expect(find.byType(HousePage), findsOneWidget);
+              expect(find.text('Bonny hotel'), findsWidgets);
+              await tester.scrollUntilVisible(
+                find.text('Найти сведения'),
+                180,
+                scrollable: find.byType(Scrollable).last,
+              );
               expect(find.text('Найти сведения'), findsOneWidget);
             } else {
-              expect(find.text('Здание без названия'), findsOneWidget);
+              expect(find.byType(HousePage), findsOneWidget);
+              expect(find.text('Здание без названия'), findsWidgets);
               expect(find.text('Найти сведения'), findsNothing);
               expect(find.text('unidentified_building'), findsNothing);
             }
+            await tester.scrollUntilVisible(
+              find.text('OpenStreetMap'),
+              180,
+              scrollable: find.byType(Scrollable).last,
+            );
             expect(find.text('OpenStreetMap'), findsOneWidget);
             Navigator.of(tester.element(find.text('OpenStreetMap'))).pop();
             await tester.pumpAndSettle();

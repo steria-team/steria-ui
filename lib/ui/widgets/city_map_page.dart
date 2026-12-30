@@ -460,6 +460,27 @@ Future<void> openCityFeature(
   CityFeature feature,
   ValueChanged<HouseData> onOpen,
 ) async {
+  if (city.id == 'samui') {
+    var point = feature.point;
+    if (point == null && feature.rings.isNotEmpty) {
+      final points = feature.rings.first.first;
+      point = LatLng(
+        points.map((p) => p.latitude).reduce((a, b) => a + b) / points.length,
+        points.map((p) => p.longitude).reduce((a, b) => a + b) / points.length,
+      );
+    }
+    onOpen(
+      HouseData(
+        name: feature.name.isNotEmpty ? feature.name : 'Здание без названия',
+        address: feature.address,
+        cityId: city.id,
+        featureId: feature.id,
+        lat: point?.latitude,
+        lon: point?.longitude,
+      ),
+    );
+    return;
+  }
   await showSteriaSheet<void>(
     context: context,
     builder: (sheetContext) {
@@ -495,6 +516,10 @@ Future<void> openCitySearchResult(
       cubit.state.id != house.cityId ||
       house.featureId == null)
     return;
+  if (house.cityId == 'samui') {
+    onOpen(house);
+    return;
+  }
   await openCityFeature(
     context,
     cubit.state,

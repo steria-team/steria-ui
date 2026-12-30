@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/city/city.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
@@ -14,7 +16,7 @@ class HouseCard extends StatelessWidget {
 
   static const height = 298.0;
   final HouseData houseData;
-  final HousePhoto photo;
+  final HousePhoto? photo;
   final ShapeBorder? shape;
 
   @override
@@ -32,12 +34,16 @@ class HouseCard extends StatelessWidget {
                 clipBehavior: Clip.antiAlias,
                 shape: shape,
                 child: InkWell(
-                  onTap: () {
-                    Navigator.of(context).push(
+                  onTap: () async {
+                    final cities = houseData.cityId == 'samui'
+                        ? context.read<CityCubit>()
+                        : null;
+                    await Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => HousePage(houseData: houseData),
                       ),
                     );
+                    cities?.notifyFeedChanged();
                   },
                   splashColor: Theme.of(context).colorScheme.onSurface
                       .withValues(alpha: 0.12),
@@ -58,7 +64,7 @@ class HouseCardItem extends StatelessWidget {
     : super(key: key);
 
   final HouseData houseData;
-  final HousePhoto photo;
+  final HousePhoto? photo;
 
   @override
   Widget build(BuildContext context) {

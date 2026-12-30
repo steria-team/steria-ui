@@ -3,6 +3,10 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/appearance/appearance.dart';
+import 'package:steriaf/ui/glass/glass_theme.dart';
+import 'package:steriaf/ui/version/release_history_artwork.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/app_version.dart';
 import 'package:steriaf/data/releases.dart';
@@ -26,8 +30,11 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('The current version is described in lib/data/releases.dart', () {
     final described = releases.firstWhere((release) => release.app != null);
-    expect(described.app, appVersion,
-        reason: 'Add a Release for $appVersion at the top of releases');
+    expect(
+      described.app,
+      appVersion,
+      reason: 'Add a Release for $appVersion at the top of releases',
+    );
   });
 
   test('Every new app release has its own bundled artwork', () async {
@@ -37,12 +44,27 @@ void main() {
       if (newestFirst(['2.21.0', release.app!])) continue;
       final art = release.artwork;
       expect(art, isNotNull, reason: release.title);
-      expect(seen.add(art!), isTrue, reason: 'Generate new art for ${release.title}');
+      expect(
+        seen.add(art!),
+        isTrue,
+        reason: 'Generate new art for ${release.title}',
+      );
       final bytes = await rootBundle.load(art);
       expect(bytes.lengthInBytes, greaterThan(0));
-      expect(checksums.add(sha256.convert(bytes.buffer.asUint8List(
-          bytes.offsetInBytes, bytes.lengthInBytes)).toString()), isTrue,
-          reason: 'Artwork bytes must differ for each new release');
+      expect(
+        checksums.add(
+          sha256
+              .convert(
+                bytes.buffer.asUint8List(
+                  bytes.offsetInBytes,
+                  bytes.lengthInBytes,
+                ),
+              )
+              .toString(),
+        ),
+        isTrue,
+        reason: 'Artwork bytes must differ for each new release',
+      );
     }
   });
 
@@ -58,7 +80,11 @@ void main() {
 
   test('Titles name the app, or the server if only it changed', () {
     const both = Release(
-        app: '2.0.0', server: '1.0.0', date: '2027-01-05', notes: ['Да']);
+      app: '2.0.0',
+      server: '1.0.0',
+      date: '2027-01-05',
+      notes: ['Да'],
+    );
     expect(both.title, 'Версия 2.0.0');
     expect(both.subtitle, '5 января 2027 · сервер 1.0.0');
     const server = Release(server: '1.0.1', date: '2027-01-05', notes: ['Да']);
@@ -67,8 +93,9 @@ void main() {
   });
 
   for (final design in ['glass', 'classic']) {
-    testWidgets('$design: the history opens from the settings and closes',
-        (tester) async {
+    testWidgets('$design: the history opens from the settings and closes', (
+      tester,
+    ) async {
       SharedPreferences.setMockInitialValues({'appearance.design': design});
       await launch(tester, width: 600);
       await tester.tap(find.text('Настройки').last);
@@ -82,17 +109,105 @@ void main() {
           : find.byType(ReleasesPage);
       expect(page, findsOneWidget);
       expect(find.text(releases.first.title), findsOneWidget);
+      final latest = releases.firstWhere(
+        (r) => r.app != null && r.artwork != null,
+      );
+      final art = find.byKey(ValueKey('release-history-artwork-${latest.app}'));
+      expect(art, findsOneWidget);
+      final provider = tester.widget<Image>(art).image;
+      expect(provider, isA<ResizeImage>());
+      final firstArt = (provider as ResizeImage).imageProvider as AssetImage;
+      expect(firstArt.assetName, latest.artwork);
 
-      await tester.scrollUntilVisible(find.text(releases.last.title), 400,
-          scrollable: find
-              .descendant(of: page, matching: find.byType(Scrollable))
-              .first);
+      final older = releases.firstWhere((r) => r.app == '2.21.0');
+      await tester.scrollUntilVisible(
+        find.byKey(ValueKey('release-history-artwork-${older.app}')),
+        400,
+        scrollable: find
+            .descendant(of: page, matching: find.byType(Scrollable))
+            .first,
+      );
+      expect(
+        find.byKey(const ValueKey('release-history-artwork-2.20.0')),
+        findsNothing,
+      );
 
-      await tester.tap(design == 'glass'
-          ? find.byIcon(CupertinoIcons.chevron_back)
-          : find.byType(BackButton));
+      await tester.scrollUntilVisible(
+        find.text(releases.last.title),
+        400,
+        scrollable: find
+            .descendant(of: page, matching: find.byType(Scrollable))
+            .first,
+      );
+
+      await tester.tap(
+        design == 'glass'
+            ? find.byIcon(CupertinoIcons.chevron_back)
+            : find.byType(BackButton),
+      );
       await tester.pumpAndSettle();
       expect(page, findsNothing);
     });
   }
+  for (final design in ['glass', 'classic']) {
+    testWidgets('$design: illustrated history fits a compact viewport', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 480);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        BlocProvider(
+          create: (_) => AppearanceCubit(),
+          child: MaterialApp(
+            theme: design == 'glass'
+                ? glassThemeData(Brightness.light)
+                : ThemeData.light(),
+            home: design == 'glass'
+                ? const GlassReleasesPage()
+                : const ReleasesPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final latest = releases.firstWhere(
+        (r) => r.app != null && r.artwork != null,
+      );
+      final art = find.byKey(ValueKey('release-history-artwork-${latest.app}'));
+      await tester.ensureVisible(art);
+      await tester.pumpAndSettle();
+      final size = tester.getSize(art);
+      expect(size.width, lessThanOrEqualTo(320));
+      expect(size.width / size.height, closeTo(1.6, 0.03));
+      expect(tester.takeException(), isNull);
+    });
+  }
+  testWidgets(
+    'Missing art is a non-blocking fallback, old releases stay text-only',
+    (tester) async {
+      const missing = Release(
+        app: '99.0.0',
+        date: '2026-12-30',
+        notes: ['A'],
+        artwork: 'missing.webp',
+      );
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(body: ReleaseHistoryArtwork(release: missing)),
+        ),
+      );
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.image_not_supported_outlined), findsOneWidget);
+      const old = Release(app: '2.20.0', date: '2026-12-30', notes: ['A']);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(body: ReleaseHistoryArtwork(release: old)),
+        ),
+      );
+      expect(find.byType(Image), findsNothing);
+    },
+  );
 }

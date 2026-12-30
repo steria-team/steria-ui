@@ -27,24 +27,66 @@ class HouseData {
     String text(String key) => json[key]?.toString() ?? '';
     final name = text('r_name');
     final address = text('r_adress');
+    final featureId = json['feature_id'] as String?;
+    // A newly supported city must never reuse a legacy SPB drawing or
+    // external unlicensed photo. Samui supplies one backend-proxied Commons
+    // photo with a matching, city-prefixed drawing identity.
+    HousePhoto? photo;
+    String? imageId;
+    if (json['photo'] case final Map<String, dynamic> raw) {
+      if (cityId == 'spb') {
+        photo = HousePhoto.fromJson(raw);
+      } else if (cityId == 'samui' &&
+          json['city_id'] == cityId &&
+          featureId?.isNotEmpty == true) {
+        final url = raw['url'];
+        final match = url is String
+            ? RegExp(r'^/v1/photo/(samui-[0-9a-f]{16})$').firstMatch(url)
+            : null;
+        final page = Uri.tryParse(raw['page']?.toString() ?? '');
+        if (match != null &&
+            page != null &&
+            page.scheme == 'https' &&
+            page.host == 'commons.wikimedia.org' &&
+            raw['author'] is String &&
+            (raw['author'] as String).trim().isNotEmpty &&
+            raw['license'] is String &&
+            (raw['license'] as String).trim().isNotEmpty) {
+          photo = HousePhoto.fromJson(raw);
+          imageId = match.group(1);
+        }
+      }
+    }
+    String? drawing(String field, {bool beta = false}) {
+      final raw = json[field];
+      if (raw is! String) return null;
+      if (cityId == 'spb') return raw;
+      if (imageId == null) return null;
+      final uri = Uri.tryParse(raw);
+      final expected = '/v1/illustration/$imageId${beta ? '/beta' : ''}';
+      if (uri == null ||
+          uri.hasScheme ||
+          uri.hasAuthority ||
+          uri.path != expected ||
+          uri.hasFragment ||
+          uri.queryParameters.keys.any((key) => key != 'v'))
+        return null;
+      return raw;
+    }
+
     return HouseData(
       name: name.isEmpty ? address : name,
       address: address,
       cityId: cityId,
-      featureId: json['feature_id'] as String?,
+      featureId: featureId,
       architect: text('r_architect'),
       style: text('r_style'),
       year: text('r_years_string'),
       lat: (json['lat'] as num?)?.toDouble(),
       lon: (json['lon'] as num?)?.toDouble(),
-      photo: switch (json['photo']) {
-        final Map<String, dynamic> photo => HousePhoto.fromJson(photo),
-        _ => null,
-      },
-      illustration: cityId == 'spb' ? json['illustration'] as String? : null,
-      illustrationBeta: cityId == 'spb'
-          ? json['illustration_beta'] as String?
-          : null,
+      photo: photo,
+      illustration: drawing('illustration'),
+      illustrationBeta: drawing('illustration_beta', beta: true),
       purpose: switch (json['purpose']) {
         final Map<String, dynamic> purpose => HousePurpose.fromJson(purpose),
         _ => null,
@@ -82,7 +124,23 @@ class HouseData {
   final double? lat;
   final double? lon;
 
-  String get fullAddress => city == null ? address : '$address, $city';
+  String get fullAddress => city == null
+      ? address
+      : address.isEmpty
+      ? city!
+      : '$address, $city';
+
+  /// Return from sign-in using an opaque city-feature target, not an address
+  /// that the legacy SPB search would interpret incorrectly.
+  String? get signInTarget => cityId == 'spb'
+      ? fullAddress
+      : featureId == null
+      ? null
+      : Uri(
+          scheme: 'steria-feature',
+          host: cityId,
+          pathSegments: [featureId!],
+        ).toString();
 
   /// The address without the postal code, the city and the letter:
   /// «Невский проспект, 28».

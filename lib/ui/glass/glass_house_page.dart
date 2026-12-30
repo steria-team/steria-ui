@@ -7,6 +7,7 @@ import 'package:steriaf/ui/widgets/architect_works.dart';
 import 'package:steriaf/ui/widgets/copy_address.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/house_purpose.dart';
+import 'package:steriaf/ui/widgets/feature_house_loader.dart';
 
 import 'glass_architect_page.dart';
 import 'glass_house_detail_row.dart';
@@ -57,29 +58,50 @@ class GlassHousePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (house.cityId == 'samui' && house.featureId != null) {
+      return FeatureHouseLoader(
+        seed: house,
+        builder: (context, data, panel) => _content(context, data, panel),
+      );
+    }
+    return _content(context, house, null);
+  }
+
+  Widget _content(BuildContext context, HouseData house, Widget? research) {
     final colors = GlassColors.of(context);
     final insets = MediaQuery.paddingOf(context);
     // Without a photo there is less to look at.
     final photoHeight =
         MediaQuery.sizeOf(context).height *
         (HousePicture.offered(house) ? 0.42 : 0.3);
+    final samui = house.cityId == 'samui';
+    String show(String? value) => value?.isNotEmpty == true
+        ? value!
+        : samui
+        ? 'Пока неизвестно'
+        : '';
     final rows = [
-      (_addressIcon, 'Адрес', house.fullAddress, null),
+      (_addressIcon, 'Адрес', show(house.fullAddress), null),
       (
         CupertinoIcons.person_2,
         'Архитекторы',
-        house.architect ?? '',
-        ArchitectNames(
-          interactive: house.cityId == 'spb',
-          architects: house.architect ?? '',
-          style: TextStyle(color: colors.label, fontSize: 17),
-          accent: colors.accent,
-          onOpen: (name) =>
-              GlassArchitectPage.open(context, name, house: house.fullAddress),
-        ),
+        show(house.architect),
+        house.architect?.isNotEmpty != true
+            ? null
+            : ArchitectNames(
+                interactive: house.cityId == 'spb',
+                architects: house.architect ?? '',
+                style: TextStyle(color: colors.label, fontSize: 17),
+                accent: colors.accent,
+                onOpen: (name) => GlassArchitectPage.open(
+                  context,
+                  name,
+                  house: house.fullAddress,
+                ),
+              ),
       ),
-      (CupertinoIcons.calendar, 'Год постройки', house.year ?? '', null),
-      (CupertinoIcons.building_2_fill, 'Стиль', house.style ?? '', null),
+      (CupertinoIcons.calendar, 'Год постройки', show(house.year), null),
+      (CupertinoIcons.building_2_fill, 'Стиль', show(house.style), null),
     ].where((row) => row.$3.isNotEmpty).toList();
 
     return GlassBackground(
@@ -133,31 +155,43 @@ class GlassHousePage extends StatelessWidget {
                                 ),
                               ),
                               const SizedBox(height: 14),
-                              HousePurposeView(
-                                house: house,
-                                style: TextStyle(
-                                  color: colors.label,
-                                  fontSize: 17,
-                                ),
-                                noteStyle: TextStyle(
-                                  color: colors.secondaryLabel,
-                                  fontSize: 14,
-                                ),
-                                accent: colors.accent,
-                                row: (content) => Appear(
-                                  order: 1,
-                                  child: GlassHouseDetailRow(
-                                    icon: CupertinoIcons.info,
-                                    title: 'Назначение',
-                                    value: '',
-                                    content: content,
+                              if (samui &&
+                                  (house.purpose == null ||
+                                      (house.purpose!.now.isEmpty &&
+                                          house.purpose!.was.isEmpty)))
+                                const GlassHouseDetailRow(
+                                  icon: CupertinoIcons.info,
+                                  title: 'Назначение',
+                                  value: 'Пока неизвестно',
+                                )
+                              else
+                                HousePurposeView(
+                                  house: house,
+                                  style: TextStyle(
+                                    color: colors.label,
+                                    fontSize: 17,
+                                  ),
+                                  noteStyle: TextStyle(
+                                    color: colors.secondaryLabel,
+                                    fontSize: 14,
+                                  ),
+                                  accent: colors.accent,
+                                  row: (content) => Appear(
+                                    order: 1,
+                                    child: GlassHouseDetailRow(
+                                      icon: CupertinoIcons.info,
+                                      title: 'Назначение',
+                                      value: '',
+                                      content: content,
+                                    ),
                                   ),
                                 ),
-                              ),
                               for (final (i, row) in rows.indexed)
                                 Appear(
                                   order: i + 1,
-                                  child: row.$1 == _addressIcon
+                                  child:
+                                      row.$1 == _addressIcon &&
+                                          house.fullAddress.isNotEmpty
                                       ? Pressable(
                                           onTap: () =>
                                               copyAddress(context, row.$3),
@@ -187,6 +221,7 @@ class GlassHousePage extends StatelessWidget {
                                     ),
                                   ),
                                 ),
+                              if (research != null) research,
                             ],
                           ),
                         ),

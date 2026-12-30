@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -270,6 +271,176 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ClassicNearbyList), findsOneWidget);
       expect(find.text('Начать').hitTestable(), findsOneWidget);
+      await tester.drag(
+        find.text('Исследуйте город').hitTestable(),
+        const Offset(140, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(HousePictureSwitch), findsOneWidget);
+      final smallHandle = find.byKey(const ValueKey('onboarding-drag-handle'));
+      await tester.fling(smallHandle, const Offset(0, 65), 1000);
+      await tester.pumpAndSettle();
+      expect(tour, findsNothing);
+    },
+  );
+  final handle = find.byKey(const ValueKey('onboarding-drag-handle'));
+  final dragOffset = find.byKey(const ValueKey('onboarding-drag-offset'));
+
+  for (final design in ['glass', 'classic']) {
+    testWidgets('$design: swipe both ways, no wrap or accidental completion', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({'appearance.design': design});
+      await launch(tester, width: design == 'classic' ? 600 : 390);
+      tester.element(find.byType(SteriaApp)).read<OnboardingCubit>().open();
+      await tester.pumpAndSettle();
+      Future<void> swipe(double dx) async {
+        final point = tester.getCenter(handle);
+        await tester.dragFrom(point, Offset(dx, 0));
+        await tester.pumpAndSettle();
+      }
+
+      await swipe(160);
+      expect(find.text('Узнайте историю здания'), findsOneWidget);
+      final bodyGesture = await tester.startGesture(
+        tester.getCenter(find.text('Узнайте историю здания')),
+      );
+      await bodyGesture.moveBy(const Offset(-32, 0));
+      await tester.pump();
+      await bodyGesture.moveBy(const Offset(-48, 0));
+      await tester.pump();
+      expect(
+        tester.widget<Transform>(dragOffset).transform.getTranslation().x,
+        lessThan(0),
+      );
+      await bodyGesture.up();
+      await tester.pumpAndSettle();
+      expect(find.text('Познакомьтесь с архитекторами'), findsOneWidget);
+      await swipe(150);
+      expect(find.text('Узнайте историю здания'), findsOneWidget);
+      for (var i = 0; i < 3; i++) {
+        await swipe(-150);
+      }
+      expect(find.text('Исследуйте город'), findsOneWidget);
+      await swipe(-150);
+      expect(tour, findsOneWidget);
+      expect(find.text('Начать'), findsOneWidget);
+      await swipe(150);
+      expect(find.text('Посмотрите на дом по-новому'), findsOneWidget);
+      // The real segmented control still owns its tap.
+      await tester.tap(find.byKey(const ValueKey('picture-choice-beta')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<HousePictureSwitch>(find.byType(HousePictureSwitch))
+            .selected,
+        PictureChoice.beta,
+      );
+    });
+
+    testWidgets(
+      '$design: short sheet drag cancels, longer drag dismisses and persists',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({'appearance.design': design});
+        await launch(
+          tester,
+          width: design == 'classic' ? 600 : 390,
+          firstLaunch: true,
+        );
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(OnboardingCubit.seenKey);
+        tester.element(find.byType(SteriaApp)).read<OnboardingCubit>().open();
+        await tester.pumpAndSettle();
+        final initial = tester.getTopLeft(handle);
+        final gesture = await tester.startGesture(tester.getCenter(handle));
+        await gesture.moveBy(const Offset(0, 35));
+        await tester.pump();
+        await gesture.moveBy(const Offset(0, 30));
+        await tester.pump();
+        expect(tester.getTopLeft(handle).dy, greaterThan(initial.dy));
+        await gesture.cancel();
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(handle), initial);
+        expect(tour, findsOneWidget);
+        final short = await tester.startGesture(tester.getCenter(handle));
+        await short.moveBy(const Offset(0, 45));
+        await tester.pump(const Duration(milliseconds: 350));
+        await short.up();
+        await tester.pumpAndSettle();
+        expect(tour, findsOneWidget);
+        expect(tester.getTopLeft(handle), initial);
+        expect(prefs.getBool(OnboardingCubit.seenKey), isNull);
+        await tester.drag(handle, const Offset(0, 170));
+        await tester.pumpAndSettle();
+        expect(tour, findsNothing);
+        expect(
+          (await SharedPreferences.getInstance()).getBool(
+            OnboardingCubit.seenKey,
+          ),
+          isTrue,
+        );
+        await launch(
+          tester,
+          width: design == 'classic' ? 600 : 390,
+          firstLaunch: true,
+        );
+        expect(tour, findsNothing);
+      },
+    );
+  }
+
+  testWidgets('Short glass viewport scrolls the examples without dismissing', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await launch(tester, firstLaunch: true);
+    tester.view.physicalSize = const Size(320, 480);
+    await tester.pumpAndSettle();
+    final scroll = find.byKey(const ValueKey('onboarding-scroll-0'));
+    expect(scroll, findsOneWidget);
+    await tester.drag(scroll, const Offset(0, -100));
+    await tester.pumpAndSettle();
+    await tester.drag(scroll, const Offset(0, 100));
+    await tester.pumpAndSettle();
+    expect(tour, findsOneWidget);
+    expect(find.text('Далее').hitTestable(), findsOneWidget);
+    await tester.drag(handle, const Offset(-150, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Познакомьтесь с архитекторами'), findsOneWidget);
+  });
+
+  testWidgets(
+    'Reduced motion: gestures and keyboard still work without decorative movement',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({'appearance.animations': false});
+      await launch(tester);
+      tester.element(find.byType(SteriaApp)).read<OnboardingCubit>().open();
+      await tester.pumpAndSettle();
+      final transform = tester.widget<Transform>(dragOffset);
+      expect(transform.transform.getTranslation().y, 0);
+      final gesture = await tester.startGesture(tester.getCenter(handle));
+      await gesture.moveBy(const Offset(0, 65));
+      await tester.pump();
+      expect(
+        tester.widget<Transform>(dragOffset).transform.getTranslation().y,
+        0,
+      );
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(find.text('Познакомьтесь с архитекторами'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('Узнайте историю здания'), findsOneWidget);
+      await tester.drag(handle, const Offset(0, 180));
+      await tester.pumpAndSettle();
+      expect(tour, findsNothing);
+      tester.element(find.byType(SteriaApp)).read<OnboardingCubit>().open();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(tour, findsNothing);
     },
   );
 }
