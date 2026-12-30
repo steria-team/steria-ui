@@ -14,12 +14,14 @@ class ResearchDesk extends StatefulWidget {
     required this.stage,
     this.label,
     this.active = true,
+    this.checkingStatus = false,
     this.algorithm,
     this.awaitingStart = false,
   });
   final String stage;
   final String? label;
   final bool active;
+  final bool checkingStatus;
   final String? algorithm;
   final bool awaitingStart;
   static const stages = <String, String>{
@@ -137,7 +139,9 @@ class _ResearchDeskState extends State<ResearchDesk>
                       widget.label ??
                       ResearchDesk.stageLabel(widget.stage) ??
                       'Ищу сведения…',
-                  help: widget.awaitingStart
+                  help: widget.checkingStatus
+                      ? 'Проверяю состояние…'
+                      : widget.awaitingStart
                       ? (widget.active
                             ? 'Жду подтверждения'
                             : 'Проверьте состояние')

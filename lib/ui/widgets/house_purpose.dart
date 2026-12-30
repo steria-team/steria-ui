@@ -38,7 +38,7 @@ class _HousePurposeViewState extends State<HousePurposeView> {
   static const _pause = Duration(seconds: 3);
   static const _attempts = 60;
 
-  late HousePurpose? _purpose = widget.house.purpose;
+  HousePurpose? _fetchedPurpose;
   Timer? _timer;
   int _asked = 0;
   bool _searching = false;
@@ -66,7 +66,10 @@ class _HousePurposeViewState extends State<HousePurposeView> {
     HousePurpose? found;
     try {
       (status, found) = await repository.purpose(path);
-      if (status == PurposeStatus.absent && session != null && mounted) {
+      if (_asked == 1 &&
+          status == PurposeStatus.absent &&
+          session != null &&
+          mounted) {
         (status, found) = await repository.purpose(path, session: session);
       }
     } catch (_) {
@@ -75,18 +78,19 @@ class _HousePurposeViewState extends State<HousePurposeView> {
     }
     if (!mounted) return;
     setState(() {
-      _purpose = found ?? _purpose;
+      _fetchedPurpose = found ?? _fetchedPurpose;
       _searching = status == PurposeStatus.searching && _asked < _attempts;
-      _signIn = status == PurposeStatus.absent;
+      _signIn = status == PurposeStatus.absent && session == null;
       if (_searching) _timer = Timer(_pause, () => _ask(path));
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final now = _purpose?.now ?? '';
-    final was = _purpose?.was ?? '';
-    final sources = _purpose?.sources ?? const <Uri>[];
+    final purpose = _fetchedPurpose ?? widget.house.purpose;
+    final now = purpose?.now ?? '';
+    final was = purpose?.was ?? '';
+    final sources = purpose?.sources ?? const <Uri>[];
     final canSignIn = context.select(
       (AccountCubit account) => account.state.providers.isNotEmpty,
     );
@@ -98,8 +102,11 @@ class _HousePurposeViewState extends State<HousePurposeView> {
       else if (_signIn && canSignIn)
         'Войдите, и ИИ поищет нынешнее назначение',
     ];
-    final title = [now, was, if (notes.isNotEmpty) 'Пока неизвестно']
-        .firstWhere((text) => text.isNotEmpty, orElse: () => '');
+    final title = [
+      now,
+      was,
+      if (notes.isNotEmpty) 'Пока неизвестно',
+    ].firstWhere((text) => text.isNotEmpty, orElse: () => '');
     if (title.isEmpty) return const SizedBox.shrink();
     return widget.row(
       Column(
@@ -111,7 +118,7 @@ class _HousePurposeViewState extends State<HousePurposeView> {
               padding: const EdgeInsets.only(top: 2),
               child: Text(note, style: widget.noteStyle),
             ),
-          if (_purpose?.ai ?? false)
+          if (purpose?.ai ?? false)
             Wrap(
               spacing: 10,
               crossAxisAlignment: WrapCrossAlignment.center,

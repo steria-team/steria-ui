@@ -47,6 +47,7 @@ class FeatureHouseLoader extends StatefulWidget {
 class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   late HouseData _house = widget.seed;
   FeatureDetail? _detail;
+  FeatureDetail? _cardDetail;
   bool _busy = true;
   bool _photoBusy = false;
   bool _submitting = false;
@@ -217,13 +218,27 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
       );
       if (!await _stableForUpdate() || !mounted || generation != _generation)
         return;
-      final data = detail.displayHouse(widget.seed);
+      final firstRead = _detail == null;
+      // Status-only responses contain no replacement for the visible card.
+      final facts = detail.json['info'];
+      final statusOnly =
+          detail.status == 'researching' &&
+          detail.json['house'] == null &&
+          (facts == null || facts is Map && facts.isEmpty) &&
+          detail.sources.isEmpty &&
+          detail.name.isEmpty &&
+          detail.address.isEmpty &&
+          detail.json['lat'] == null &&
+          detail.json['lon'] == null;
       final completed = _researching || session != null;
       final photoCompleted =
           _detail?.photoLookupRunning == true && detail.photoStatus == 'ready';
       setState(() {
         _detail = detail;
-        _house = data;
+        if (!statusOnly) {
+          _house = detail.displayHouse(widget.seed);
+          _cardDetail = detail;
+        }
         _photoBusy = detail.photoLookupRunning;
         _busy = false;
         _submitting = false;
@@ -232,6 +247,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         _error = null;
         _pilotLimitHit = false;
       });
+      if (firstRead && _researching) _revealDesk(onOpen: true);
       if (session != null || completed && !_researching) {
         _refreshQuota(
           supplied: context.read<AccountCubit>().state.session == session
@@ -321,10 +337,10 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   }
 
   void _retry() {
+    if (_busy) return;
     _polls = 0;
     setState(() {
       _busy = true;
-      _pollPaused = false;
       _error = null;
     });
     _load();
@@ -347,16 +363,19 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
       return;
     _polls = 0;
     _load(session: session, accuracy: managed ? city.accuracy.name : null);
-    // The old button may have been at the bottom of a long card. Bring the
-    // actual progress panel into the viewport once, only while research is
-    // still active. A synchronous cached result doesn't cause a fake delay.
+    _revealDesk();
+  }
+
+  // Reveal on explicit start or first read of a running job, never on polls.
+  void _revealDesk({bool onOpen = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final target = _deskKey.currentContext;
       if (!mounted || target == null || !(_submitting || _researching)) return;
+      if (ModalRoute.of(target)?.isCurrent == false) return;
       Scrollable.ensureVisible(
         target,
         alignment: .35,
-        duration: GlassMotion.of(context, 220),
+        duration: onOpen ? Duration.zero : GlassMotion.of(context, 220),
         curve: GlassMotion.curve,
       );
     });
@@ -400,7 +419,8 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         city.state.photoSearchEnabled == null &&
         detail?.photoStatus == 'not_tried' &&
         status == 'partial';
-    final info = detail?.json['info'];
+    final info = _cardDetail?.json['info'];
+    final sources = _cardDetail?.sources ?? const <Map<String, dynamic>>[];
     final photo = _house.photo;
     final canResearch =
         !_busy &&
@@ -497,7 +517,8 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           ResearchDesk(
             key: _deskKey,
             awaitingStart: _submitting || _awaitingStatus,
-            stage: _submitting
+            checkingStatus: _busy && _pollPaused,
+            stage: _submitting || _awaitingStatus
                 ? ''
                 : (_siteVisible ? detail?.stage : detail?.buildingStage) ?? '',
             algorithm: _siteVisible || detail?.researchScope != 'site'
@@ -562,7 +583,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
             detail: detail,
             blocked: _busy || _researching || _awaitingStatus,
             pollPaused:
-                _pollPaused || (_error != null && detail.photoLookupRunning),
+                detail.photoLookupRunning && (_pollPaused || _error != null),
             onBusy: (value) {
               if (_photoBusy != value) setState(() => _photoBusy = value);
             },
@@ -570,6 +591,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
               _timer?.cancel();
               setState(() {
                 _detail = value;
+                _cardDetail = value;
                 _house = value.displayHouse(widget.seed);
                 _photoBusy = value.photoLookupRunning;
               });
@@ -638,7 +660,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           ),
           button('Управляемый поиск · Бета', () => _research(managed: true)),
         ],
-        if (info is Map || detail?.sources.isNotEmpty == true) ...[
+        if (info is Map || sources.isNotEmpty) ...[
           const SizedBox(height: 12),
           const Text(
             'Источники',
@@ -661,8 +683,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
                     _ => 'Сведения',
                   },
                 ),
-        if (detail != null)
-          for (final source in detail.sources) _SourceLink(source: source),
+        for (final source in sources) _SourceLink(source: source),
         if (_house.lat != null && _house.lon != null)
           Padding(
             padding: const EdgeInsets.only(top: 6),
