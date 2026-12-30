@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
-import 'package:steriaf/ui/widgets/house_image.dart';
+import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/house_map.dart';
 import 'package:steriaf/ui/widgets/house_surroundings.dart';
 import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
@@ -42,9 +42,9 @@ class HousePage extends StatelessWidget {
       body: ListView(
         padding: EdgeInsets.all(20),
         children: [
-          HouseImage(
-            photo: houseData.photo,
-            height: houseData.photo == null ? 160 : 260,
+          HousePicture(
+            house: houseData,
+            height: HousePicture.offered(houseData) ? 260 : 160,
           ),
           SizedBox(height: 10),
           Text(

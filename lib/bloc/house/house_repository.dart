@@ -24,6 +24,19 @@ class HouseRepository {
     return HouseData.fromJson(json.decode(res.body) as Map<String, dynamic>);
   }
 
+  /// The drawing at [path]. The first request makes the backend draw it.
+  Future<IllustrationAnswer> illustration(String path) async {
+    final uri = Uri.parse(baseUrl).resolve(path);
+    final res = await http.get(uri).timeout(const Duration(seconds: 20));
+    return switch (res.statusCode) {
+      200 => IllustrationAnswer(IllustrationStatus.ready, res.bodyBytes),
+      202 => const IllustrationAnswer(IllustrationStatus.drawing),
+      404 => const IllustrationAnswer(IllustrationStatus.unknown),
+      429 => const IllustrationAnswer(IllustrationStatus.limited),
+      _ => const IllustrationAnswer(IllustrationStatus.failed),
+    };
+  }
+
   Future<HouseSurroundings> surroundings(HouseData house) async {
     final uri = Uri.parse('$baseUrl/v1/house/nearby').replace(
       queryParameters: {

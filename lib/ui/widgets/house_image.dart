@@ -26,7 +26,7 @@ class HouseImage extends StatelessWidget {
       width: double.infinity,
       color: const Color(0xFF8E9AA8),
       child: photo == null
-          ? const _NoPhoto('Фото пока нет')
+          ? const NoPicture('Фото пока нет')
           : Image(
               image: houseImage(photo),
               fit: BoxFit.cover,
@@ -50,14 +50,15 @@ class HouseImage extends StatelessWidget {
                                 )
                               : child,
                         ),
-              errorBuilder: (_, _, _) => const _NoPhoto('Фото не загрузилось'),
+              errorBuilder: (_, _, _) => const NoPicture('Фото не загрузилось'),
             ),
     );
   }
 }
 
-class _NoPhoto extends StatelessWidget {
-  const _NoPhoto(this.text);
+/// A note in place of a photo or a drawing.
+class NoPicture extends StatelessWidget {
+  const NoPicture(this.text, {super.key});
 
   final String text;
 
