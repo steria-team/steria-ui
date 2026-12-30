@@ -68,6 +68,49 @@ void main() {
     }
   });
 
+  test(
+    'Release history includes user-visible server fixes and limitations',
+    () {
+      String notes(String app) =>
+          releases.firstWhere((r) => r.app == app).notes.join(' ');
+      final v360 = notes('3.6.0');
+      for (final phrase in [
+        'закрыть карточку или браузер',
+        'не повторяется автоматически',
+        'Qwen',
+        'лимиту длины',
+        'ещё требуют подтверждения',
+      ]) {
+        expect(v360, contains(phrase));
+      }
+      final v361 = notes('3.6.1');
+      for (final phrase in [
+        'нет дневного лимита',
+        'срок обновления лимита',
+        'тот же персонаж',
+      ]) {
+        expect(v361, contains(phrase));
+      }
+      final v362 = notes('3.6.2');
+      for (final phrase in [
+        'суффиксами',
+        '«Гостиница»',
+        'номер адреса',
+        'Найдено ИИ · требует проверки',
+        'одна новая попытка',
+        'лицензии фото не ослаблены',
+        'закрыть карточку',
+        'перезапуска сервера',
+        'без новой платной проверки',
+      ]) {
+        expect(v362, contains(phrase));
+      }
+      final server = releases.singleWhere((r) => r.server == '0.16.2');
+      expect(server.app, isNull);
+      expect(server.notes.join(' '), contains('точному ID'));
+    },
+  );
+
   test('The history goes from new to old and has no empty entries', () {
     expect(newestFirst([for (final r in releases) ?r.app]), isTrue);
     expect(newestFirst([for (final r in releases) ?r.server]), isTrue);
