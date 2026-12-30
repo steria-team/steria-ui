@@ -28,6 +28,33 @@ bool newestFirst(List<String> versions) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('5.3.5 records explicit intent and no automatic paid requests', () {
+    final release = releases.singleWhere((r) => r.app == '5.3.5');
+    expect(release.server, isNull);
+    expect(release.headline, 'Осознанный поиск');
+    expect(release.highlights, hasLength(3));
+    final notes = release.notes.join(' ');
+    for (final phrase in [
+      'только читают состояние',
+      'Найти назначение',
+      'Найти биографию',
+      'единственной работой',
+      'Моих рисунков',
+      'переключения вариантов',
+      'парная генерация',
+      'Сервер 0.21.3',
+      'неопределённом ответе',
+      'только после свежей проверки',
+      'удаление не запускает новое рисование',
+      'версия сервера остаётся 0.21.3',
+    ])
+      expect(notes, contains(phrase));
+    final previous = releases.singleWhere((r) => r.app == '5.3.4');
+    expect(
+      previous.notes.join(' '),
+      contains('без подтверждённого явного действия'),
+    );
+  });
   test('5.3.4 documents site evidence not building and map list restore', () {
     final release = releases.singleWhere((r) => r.app == '5.3.4');
     expect(release.server, '0.21.3');

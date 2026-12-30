@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/widgets/house_purpose.dart';
+import 'package:steriaf/ui/widgets/research_desk.dart';
+import 'package:steriaf/main.dart' show SteriaApp;
 
 import 'launch.dart';
 
@@ -32,6 +34,10 @@ Future<void> _show(
       return http.Response('{"providers":["yandex"]}', 200);
     }
     final answer = answers[requests.length.clamp(0, answers.length - 1)];
+    expect(
+      request.headers['X-Steria-Intent'],
+      request.method == 'POST' ? 'explicit-search' : null,
+    );
     requests.add(
       [
         request.method,
@@ -40,6 +46,7 @@ Future<void> _show(
       ].join(' '),
     );
     return switch (answer) {
+      final http.Response response => response,
       final int status => http.Response('', status),
       _ => http.Response.bytes(
         utf8.encode(json.encode(answer)),
@@ -62,7 +69,10 @@ Future<void> _show(
               noteStyle: const TextStyle(),
               accent: Colors.black,
               row: (content) => Row(
-                children: [const Text('Назначение'), Expanded(child: content)],
+                children: [
+                  const Text('Назначение'),
+                  Expanded(child: content),
+                ],
               ),
             ),
           ),
@@ -93,7 +103,9 @@ void main() {
     );
   });
 
-  testWidgets('An AI searches for a visitor who has signed in', (tester) async {
+  testWidgets('Signed-in visitor explicitly starts purpose once, GET polls', (
+    tester,
+  ) async {
     await _show(
       tester,
       {
@@ -114,7 +126,12 @@ void main() {
       signedIn: true,
       (requests) async {
         expect(find.text('Доходный дом'), findsOneWidget);
-        expect(find.text('ИИ ищет в интернете…'), findsOneWidget);
+        expect(requests, ['GET $_path']);
+        expect(find.byType(ResearchDesk), findsNothing);
+        await tester.tap(find.text('Найти назначение'));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Ищу назначение здания'), findsOneWidget);
         for (var i = 0; i < 2; i++) {
           await tester.pump(const Duration(seconds: 3));
           await tester.pump();
@@ -143,14 +160,137 @@ void main() {
     });
   });
 
-  testWidgets('Nothing is shown when nothing is known', (tester) async {
-    for (final status in [404, 429, 502]) {
-      await _show(tester, {'purpose_url': _path}, [204, status],
-          signedIn: true, (_) async {
-        expect(find.text('Назначение'), findsNothing, reason: '$status');
-      });
-    }
+  testWidgets('A disabled legacy purpose search is explicit and read-only', (
+    tester,
+  ) async {
+    await _show(tester, {'purpose_url': _path}, [404], signedIn: true, (
+      requests,
+    ) async {
+      expect(
+        find.textContaining('Поиск назначения для этого здания недоступен'),
+        findsOneWidget,
+      );
+      expect(find.text('Найти назначение'), findsNothing);
+      expect(requests, ['GET $_path']);
+    });
   });
+  for (final (status, reason, message) in [
+    (428, 'explicit_intent_required', 'Сервер не подтвердил явный запуск'),
+    (429, 'night_experiment_active', 'Поиск временно приостановлен'),
+    (429, 'daily_limit', 'Лимит поиска исчерпан'),
+    (502, 'provider_failed', 'Не удалось подтвердить состояние поиска'),
+  ]) {
+    testWidgets('Explicit purpose response $status $reason never resubmits', (
+      tester,
+    ) async {
+      await _show(
+        tester,
+        {'purpose_url': _path},
+        [
+          204,
+          http.Response(
+            json.encode({'reason': reason, 'raw': 'secret'}),
+            status,
+          ),
+          204,
+        ],
+        signedIn: true,
+        (requests) async {
+          expect(requests, ['GET $_path']);
+          await tester.tap(find.text('Найти назначение'));
+          await tester.pumpAndSettle();
+          expect(find.textContaining(message), findsOneWidget);
+          expect(find.textContaining('secret'), findsNothing);
+          expect(find.text('Найти назначение'), findsNothing);
+          await tester.pump(const Duration(seconds: 12));
+          expect(requests, ['GET $_path', 'POST $_path Bearer secret']);
+          await tester.tap(find.text('Проверить состояние'));
+          await tester.pumpAndSettle();
+          expect(
+            find.text('Найти назначение'),
+            status == 502 ? findsNothing : findsOneWidget,
+          );
+          expect(requests, [
+            'GET $_path',
+            'POST $_path Bearer secret',
+            'GET $_path',
+          ]);
+        },
+      );
+    });
+  }
+
+  for (final design in ['glass', 'classic']) {
+    testWidgets(
+      '$design actual Lakhta card opens and reopens with purpose GET only',
+      (tester) async {
+        const path = '/v1/purpose/ed4da3b9acde8aac';
+        const address = 'Лахтинский проспект, 2, корпус 3';
+        SharedPreferences.setMockInitialValues({
+          'appearance.design': design,
+          'appearance.animations': false,
+          'account.session': 'signed',
+        });
+        final calls = <http.Request>[];
+        final raw = {
+          'r_name': 'Лахта-центр',
+          'r_adress': address,
+          'r_architect': 'RMJM, Горпроект',
+          'lat': 59.987536,
+          'lon': 30.176021,
+          'purpose_url': path,
+          'building_facts': {
+            'purpose': {'confidence': 'unknown'},
+            'original_purpose': {'confidence': 'unknown'},
+          },
+        };
+        await http.runWithClient(
+          () async {
+            await launch(tester, width: design == 'glass' ? 320 : 390);
+            final bloc = tester
+                .element(find.byType(SteriaApp))
+                .read<HouseBloc>();
+            for (var i = 0; i < 2; i++) {
+              bloc.add(SearchHouseEvent(address));
+              await tester.pumpAndSettle();
+              final action = find.text('Найти назначение');
+              if (action.evaluate().isEmpty)
+                await tester.scrollUntilVisible(
+                  action,
+                  160,
+                  scrollable: find.byType(Scrollable).last,
+                );
+              expect(action, findsOneWidget);
+              expect(
+                calls.where((r) => r.url.path == path && r.method == 'GET'),
+                hasLength(i + 1),
+              );
+              expect(calls.where((r) => r.method == 'POST'), isEmpty);
+              Navigator.of(tester.element(action)).pop();
+              await tester.pumpAndSettle();
+            }
+            expect(
+              calls
+                  .where((r) => r.url.path == path)
+                  .every((r) => r.headers['X-Steria-Intent'] == null),
+              true,
+            );
+          },
+          () => MockClient((r) async {
+            calls.add(r);
+            if (r.url.path == '/v1/house')
+              return http.Response.bytes(
+                utf8.encode(json.encode(raw)),
+                200,
+                headers: {'content-type': 'application/json; charset=utf-8'},
+              );
+            if (r.url.path == path) return http.Response('', 204);
+            return http.Response('', 404);
+          }),
+        );
+      },
+    );
+  }
 
   for (final design in ['glass', 'classic']) {
     testWidgets('The card has the purpose, $design', (tester) async {

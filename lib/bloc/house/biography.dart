@@ -51,6 +51,8 @@ enum BiographyStatus {
 
   /// No more new ones today.
   limited,
+  paused,
+  intentRequired,
   failed,
 }
 
@@ -59,16 +61,18 @@ class BiographyRepository {
   Future<(BiographyStatus, Biography?)> look(String architect) =>
       _ask(architect, http.get);
 
-  /// Asks to write one. It costs money, so the backend may want the [session]
-  /// of a visitor who has signed in.
+  /// Explicit user action only. Writing may incur cost; status reads use look().
   Future<(BiographyStatus, Biography?)> start(
     String architect, {
-    String? session,
+    required String session,
   }) => _ask(
     architect,
     (uri) => http.post(
       uri,
-      headers: {if (session != null) 'Authorization': 'Bearer $session'},
+      headers: {
+        'Authorization': 'Bearer $session',
+        'X-Steria-Intent': 'explicit-search',
+      },
     ),
   );
 
@@ -76,10 +80,21 @@ class BiographyRepository {
     String architect,
     Future<http.Response> Function(Uri uri) send,
   ) async {
-    final uri = Uri.parse(
-      '${HouseRepository.baseUrl}/v1/architect/biography',
-    ).replace(queryParameters: {'name': architect});
+    final uri = Uri.parse('${HouseRepository.baseUrl}/v1/architect/biography')
+        .replace(queryParameters: {'name': architect});
     final res = await send(uri).timeout(const Duration(seconds: 15));
+    String? reason;
+    try {
+      final body = json.decode(res.body);
+      if (body is Map &&
+          const [
+            'night_experiment_active',
+            'explicit_intent_required',
+          ].contains(body['reason']))
+        reason = body['reason'] as String;
+    } catch (_) {
+      /* Older responses may omit a reason. */
+    }
     return switch (res.statusCode) {
       200 => (
         BiographyStatus.ready,
@@ -89,7 +104,16 @@ class BiographyRepository {
       204 => (BiographyStatus.absent, null),
       401 => (BiographyStatus.signIn, null),
       404 => (BiographyStatus.unknown, null),
+      428 => (BiographyStatus.intentRequired, null),
+      429 when reason == 'night_experiment_active' => (
+        BiographyStatus.paused,
+        null,
+      ),
       429 => (BiographyStatus.limited, null),
+      503 when reason == 'night_experiment_active' => (
+        BiographyStatus.paused,
+        null,
+      ),
       _ => (BiographyStatus.failed, null),
     };
   }

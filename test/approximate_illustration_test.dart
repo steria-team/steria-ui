@@ -211,6 +211,7 @@ void main() {
             expect(r.url.queryParameters['city'], city == 'spb' ? null : city);
             if (r.method == 'POST') {
               expect(r.headers['Authorization'], 'Bearer session');
+              expect(r.headers['X-Steria-Intent'], 'explicit-search');
               started = true;
               return submit.future;
             }

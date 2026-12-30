@@ -59,7 +59,7 @@ class _ResetDialogState extends State<_ResetDialog> {
         ? AlertDialog(
             title: const Text('Рисунки удалены'),
             content: const Text(
-              'ИИ нарисует здание заново, когда его карточку откроют.',
+              'Новый рисунок можно создать вручную в карточке здания. Открытие карточки не запускает генерацию.',
             ),
             actions: [
               TextButton(

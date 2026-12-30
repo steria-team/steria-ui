@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -7,17 +8,22 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/account/account.dart';
+import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/data/featured_houses.dart';
+import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/widgets/construction_site.dart';
+import 'package:steriaf/ui/account/sign_in_prompt.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
+import 'package:steriaf/ui/widgets/house_image.dart';
 import 'package:steriaf/ui/widgets/reset_illustrations.dart';
 
 import 'launch.dart';
 
 /// A PNG of one pixel.
 final _png = base64Decode(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+);
 
 const _label = 'Создано ИИ · примерный вид';
 
@@ -29,11 +35,11 @@ const _photo = {
 };
 
 HouseData _house({bool photo = false}) => HouseData.fromJson({
-      'r_name': 'Дом',
-      'r_adress': 'Улица, дом 1',
-      'illustration': '/v1/illustration/0a1b?v=2',
-      if (photo) 'photo': _photo,
-    });
+  'r_name': 'Дом',
+  'r_adress': 'Улица, дом 1',
+  'illustration': '/v1/illustration/0a1b?v=2',
+  if (photo) 'photo': _photo,
+});
 
 /// One answer of the backend: a status, or a stage of a drawing in progress.
 /// Null means no connection.
@@ -52,11 +58,13 @@ Future<void> _show(
   final client = MockClient((request) async {
     if (request.url.path.endsWith('/story')) {
       return http.Response.bytes(
-        utf8.encode(json.encode({
-          'prompt': 'Дом с башней',
-          'unique': 'Башня на углу',
-          'photos': 3,
-        })),
+        utf8.encode(
+          json.encode({
+            'prompt': 'Дом с башней',
+            'unique': 'Башня на углу',
+            'photos': 3,
+          }),
+        ),
         200,
         headers: {'content-type': 'application/json'},
       );
@@ -65,23 +73,35 @@ Future<void> _show(
       return http.Response('{"providers":["yandex"]}', 200);
     }
     sessions.add(request.headers['Authorization']);
+    expect(
+      request.headers['X-Steria-Intent'],
+      request.method == 'POST' ? 'explicit-search' : null,
+    );
     final answer = answers[requests.length.clamp(0, answers.length - 1)];
     requests.add('${request.method} ${request.url.path}');
     return switch (answer) {
       final String stage => http.Response(
-          json.encode({'status': 'drawing', 'stage': stage}), 202),
+        json.encode({'status': 'drawing', 'stage': stage}),
+        202,
+      ),
       200 => http.Response.bytes(_png, 200),
       -429 => http.Response('{"limit":"visitor"}', 429),
+      -430 => http.Response('{"reason":"night_experiment_active"}', 429),
       final int status => http.Response('', status),
       _ => throw http.ClientException('offline'),
     };
   });
   return http.runWithClient(() async {
-    await tester.pumpWidget(BlocProvider(
+    await tester.pumpWidget(
+      BlocProvider(
         create: (_) => account ?? AccountCubit(),
         child: MaterialApp(
-            home: Scaffold(
-                body: HousePicture(house: _house(photo: photo), height: 260)))));
+          home: Scaffold(
+            body: HousePicture(house: _house(photo: photo), height: 260),
+          ),
+        ),
+      ),
+    );
     await tester.pump();
     await tester.pump();
     await body(requests);
@@ -93,6 +113,19 @@ final sessions = <String?>[];
 
 const _get = 'GET /v1/illustration/0a1b';
 const _post = 'POST /v1/illustration/0a1b';
+
+Future<void> _create(WidgetTester tester) async {
+  await tester.pumpAndSettle();
+  final button = find.byKey(const ValueKey('explicit-drawing-start'));
+  expect(button, findsOneWidget);
+  if (button.hitTestable().evaluate().isEmpty) {
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+  }
+  await tester.tap(button);
+  await tester.pump();
+  await tester.pump();
+}
 
 void main() {
   setUp(sessions.clear);
@@ -135,27 +168,35 @@ void main() {
     },
   );
 
-  testWidgets('A lost start response is uncertain and checks without submitting again',
-      (tester) async {
-    tester.platformDispatcher.accessibilityFeaturesTestValue =
-        const FakeAccessibilityFeatures(disableAnimations: true);
-    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
-    await _show(tester, [204, null, 'painting', 200], (requests) async {
-      await tester.pumpAndSettle();
-      expect(find.text('Рисунок пока недоступен'), findsOneWidget);
-      expect(find.text('Рисунок не получился'), findsNothing);
-      expect(requests, [_get, _post]);
-      await tester.tap(find.text('Проверить состояние'));
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 3));
-      await tester.pumpAndSettle();
-      expect(find.text(_label), findsOneWidget);
-      expect(requests, [_get, _post, _get, _get]);
-    });
-  });
+  testWidgets(
+    'A lost start response is uncertain and checks without submitting again',
+    (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await _show(tester, [204, null, 'painting', 200], (requests) async {
+        await tester.pumpAndSettle();
+        expect(requests, [_get]);
+        await _create(tester);
+        await tester.pumpAndSettle();
+        expect(find.text('Рисунок пока недоступен'), findsOneWidget);
+        expect(find.text('Рисунок не получился'), findsNothing);
+        expect(requests, [_get, _post]);
+        await tester.tap(find.text('Проверить состояние'));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+        expect(find.text(_label), findsOneWidget);
+        expect(requests, [_get, _post, _get, _get]);
+      });
+    },
+  );
 
-  testWidgets('A finished drawing is seen whole, a photo keeps its height',
-      (tester) async {
+  testWidgets('A finished drawing is seen whole, a photo keeps its height', (
+    tester,
+  ) async {
     await _show(tester, [200], photo: true, (requests) async {
       final size = tester.getSize(find.byType(HousePicture));
       expect(size.height, 260);
@@ -163,9 +204,14 @@ void main() {
       await tester.pumpAndSettle();
       final whole = tester.getSize(find.byType(HousePicture)).height;
       expect(whole, greaterThan(300));
-      final picture = tester.widget<Image>(find.descendant(
-          of: find.byType(HousePicture), matching: find.byWidgetPredicate(
-              (widget) => widget is Image && widget.image is MemoryImage)));
+      final picture = tester.widget<Image>(
+        find.descendant(
+          of: find.byType(HousePicture),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is Image && widget.image is MemoryImage,
+          ),
+        ),
+      );
       expect(picture.fit, BoxFit.contain);
       await tester.tap(find.text('Фото'));
       await tester.pumpAndSettle();
@@ -182,6 +228,9 @@ void main() {
     );
     await _show(tester, [204, 401], (requests) async {
       await tester.pumpAndSettle();
+      expect(requests, [_get]);
+      await _create(tester);
+      await tester.pumpAndSettle();
       expect(requests, [_get, _post]);
       expect(sessions, [null, 'Bearer old']);
       // The session has ended.
@@ -192,19 +241,26 @@ void main() {
     }, account: account);
   });
 
-  testWidgets('Tells the limit of the visitor from the limit of all',
-      (tester) async {
-    await _show(tester, [204, -429], (_) async {
+  testWidgets('Tells the limit of the visitor from the limit of all', (
+    tester,
+  ) async {
+    await _show(tester, [204, -429], (requests) async {
+      expect(requests, [_get]);
+      await _create(tester);
       await tester.pumpAndSettle();
       expect(find.text('Ваши рисунки на сегодня закончились'), findsOneWidget);
     });
   });
 
-  testWidgets('Starts a drawing, tells the stages and shows the prompt',
-      (tester) async {
+  testWidgets('Starts a drawing, tells the stages and shows the prompt', (
+    tester,
+  ) async {
     // Losing the network while waiting is not the end.
-    await _show(tester, [204, 'queued', 'searching', null, 'painting', 200],
-        (requests) async {
+    await _show(tester, [204, 'queued', 'searching', null, 'painting', 200], (
+      requests,
+    ) async {
+      expect(requests, [_get]);
+      await _create(tester);
       expect(requests, [_get, _post]);
       Future<void> next(String text) async {
         await tester.pump(const Duration(seconds: 3));
@@ -242,6 +298,11 @@ void main() {
     testWidgets('Says why there is no drawing: $answers', (tester) async {
       await _show(tester, answers, (requests) async {
         await tester.pumpAndSettle();
+        if (answers.first == 204) {
+          expect(requests, [_get]);
+          await _create(tester);
+          await tester.pumpAndSettle();
+        }
         expect(find.text(text), findsOneWidget);
         expect(find.text(_label), findsNothing);
         await tester.pump(const Duration(minutes: 1));
@@ -249,6 +310,401 @@ void main() {
       });
     });
   }
+
+  for (final (status, message) in [
+    (428, 'Сервер не подтвердил явный запуск. Проверьте состояние.'),
+    (
+      -430,
+      'Обычная генерация временно приостановлена. Проверьте состояние позже.',
+    ),
+    (-429, 'Ваши рисунки на сегодня закончились'),
+  ]) {
+    testWidgets(
+      'A rejected explicit drawing ($status) needs fresh GET and a second deliberate tap',
+      (tester) async {
+        await _show(tester, [204, status, 204, status], (requests) async {
+          await tester.pumpAndSettle();
+          expect(requests, [_get]);
+          await _create(tester);
+          await tester.pumpAndSettle();
+          expect(find.text(message), findsOneWidget);
+          expect(requests, [_get, _post]);
+          expect(
+            find.byKey(const ValueKey('explicit-drawing-start')),
+            findsNothing,
+          );
+          await tester.tap(find.text('Проверить состояние'));
+          await tester.pumpAndSettle();
+          expect(requests, [_get, _post, _get]);
+          expect(
+            find.byKey(const ValueKey('explicit-drawing-start')),
+            findsOneWidget,
+          );
+          await tester.pump(const Duration(seconds: 20));
+          expect(requests, [_get, _post, _get]);
+          await _create(tester);
+          await tester.pumpAndSettle();
+          expect(requests, [_get, _post, _get, _post]);
+          expect(find.text(message), findsOneWidget);
+        });
+      },
+    );
+  }
+
+  for (final glass in [false, true]) {
+    testWidgets(
+      'No-photo ${glass ? "glass" : "classic"} pair: no auto write on open, switch or history; one lost start across remount',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({'account.session': 'signed'});
+        final account = await AccountCubit.load();
+        addTearDown(account.close);
+        final calls = <http.Request>[];
+        final pending = Completer<http.Response>();
+        var ready = false;
+        final house = HouseData.fromJson({
+          'r_name': 'Дом без фото',
+          'r_adress': 'Адрес, 1',
+          'illustration': '/v1/illustration/0a1b?v=2',
+          'illustration_beta': '/v1/illustration/0a1b/beta?v=1',
+        });
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        tester.view.physicalSize = Size(glass ? 320 : 390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        tester.platformDispatcher.textScaleFactorTestValue = glass ? 2 : 1;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        Future<void> mount({bool history = false}) async {
+          await tester.pumpWidget(
+            MultiBlocProvider(
+              providers: [
+                BlocProvider.value(value: account),
+                BlocProvider(create: (_) => AppearanceCubit()),
+              ],
+              child: MaterialApp(
+                theme: glass
+                    ? glassThemeData(Brightness.dark)
+                    : ThemeData.light(),
+                home: Scaffold(
+                  body: HousePicture(
+                    house: house,
+                    drawingFirst: history,
+                    height: 260,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        int writes() => calls.where((r) => r.method == 'POST').length;
+        await http.runWithClient(
+          () async {
+            await mount();
+            expect(writes(), 0);
+            expect(calls.map((r) => r.url.path), ['/v1/illustration/0a1b']);
+            await tester.tap(find.text('ИИ Бета'));
+            await tester.pumpAndSettle();
+            expect(writes(), 0);
+            expect(calls.last.url.path, '/v1/illustration/0a1b/beta');
+            await _create(tester);
+            expect(writes(), 1);
+            expect(calls.last.url.path, '/v1/illustration/0a1b/beta');
+            await tester.tap(find.text('ИИ'));
+            await tester.pumpAndSettle();
+            expect(writes(), 1);
+            expect(
+              find.byKey(const ValueKey('explicit-drawing-start')),
+              findsNothing,
+            );
+            await tester.tap(find.text('Проверить состояние').hitTestable());
+            await tester.pumpAndSettle();
+            expect(writes(), 1);
+            await tester.pumpWidget(const SizedBox());
+            await tester.pump();
+            await mount(history: true);
+            expect(writes(), 1);
+            expect(
+              find.byKey(const ValueKey('explicit-drawing-start')),
+              findsNothing,
+            );
+            pending.completeError(http.ClientException('unknown submission'));
+            await tester.pumpAndSettle();
+            ready = true;
+            await tester.tap(find.text('Проверить состояние').hitTestable());
+            await tester.pumpAndSettle();
+            expect(find.text(_label), findsOneWidget);
+            expect(writes(), 1);
+            expect(tester.takeException(), isNull);
+          },
+          () => MockClient((request) async {
+            calls.add(request);
+            if (request.method == 'POST') {
+              expect(request.headers['Authorization'], 'Bearer signed');
+              expect(request.headers['X-Steria-Intent'], 'explicit-search');
+              return pending.future;
+            }
+            expect(request.headers['X-Steria-Intent'], isNull);
+            return ready
+                ? http.Response.bytes(_png, 200)
+                : http.Response('', 204);
+          }),
+        );
+      },
+    );
+  }
+
+  testWidgets(
+    'A definitive denial cannot clear a pair that its sibling has observed running',
+    (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final pending = Completer<http.Response>();
+      final calls = <http.Request>[];
+      final house = HouseData.fromJson({
+        'r_name': 'Дом',
+        'r_adress': 'Улица, дом 1',
+        'illustration': '/v1/illustration/0a1b?v=2',
+        'illustration_beta': '/v1/illustration/0a1b/beta?v=1',
+      });
+      await http.runWithClient(
+        () async {
+          await tester.pumpWidget(
+            BlocProvider(
+              create: (_) => AccountCubit(),
+              child: MaterialApp(
+                home: Scaffold(body: HousePicture(house: house, height: 300)),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await _create(tester);
+          expect(calls.where((r) => r.method == 'POST'), hasLength(1));
+          await tester.tap(find.text('ИИ Бета'));
+          await tester.pumpAndSettle();
+          expect(find.byType(ConstructionSite).hitTestable(), findsOneWidget);
+          pending.complete(
+            http.Response('{"reason":"night_experiment_active"}', 429),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('ИИ'));
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey('explicit-drawing-start')),
+            findsNothing,
+          );
+          await tester.tap(find.text('Проверить состояние').hitTestable());
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey('explicit-drawing-start')),
+            findsNothing,
+          );
+          expect(calls.where((r) => r.method == 'POST'), hasLength(1));
+          expect(
+            calls.where(
+              (r) => r.method == 'GET' && r.url.path.endsWith('/beta'),
+            ),
+            isNotEmpty,
+          );
+        },
+        () => MockClient((r) async {
+          calls.add(r);
+          if (r.method == 'POST') return pending.future;
+          if (r.url.path.endsWith('/beta')) {
+            return http.Response(
+              '{"status":"drawing","stage":"painting"}',
+              202,
+            );
+          }
+          return http.Response('', 204);
+        }),
+      );
+    },
+  );
+
+  testWidgets(
+    'A sibling stale 204 after denial must read again before a new deliberate start',
+    (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final calls = <http.Request>[];
+      final refreshedClassic = Completer<http.Response>();
+      var classicReads = 0;
+      final house = HouseData.fromJson({
+        'r_name': 'Дом',
+        'r_adress': 'Улица, дом 1',
+        'illustration': '/v1/illustration/0a1b?v=2',
+        'illustration_beta': '/v1/illustration/0a1b/beta?v=1',
+      });
+      int writes() => calls.where((r) => r.method == 'POST').length;
+      await http.runWithClient(
+        () async {
+          await tester.pumpWidget(
+            BlocProvider(
+              create: (_) => AccountCubit(),
+              child: MaterialApp(
+                home: Scaffold(body: HousePicture(house: house, height: 300)),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(classicReads, 1);
+          await tester.tap(find.text('ИИ Бета'));
+          await tester.pumpAndSettle();
+          await _create(tester);
+          await tester.pumpAndSettle();
+          expect(writes(), 1);
+          await tester.tap(find.text('ИИ'));
+          await tester.pumpAndSettle();
+          expect(classicReads, 2);
+          expect(writes(), 1);
+          expect(
+            find.byKey(const ValueKey('explicit-drawing-start')),
+            findsNothing,
+          );
+          refreshedClassic.complete(http.Response('', 204));
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey('explicit-drawing-start')),
+            findsOneWidget,
+          );
+          expect(writes(), 1);
+          await tester.pump(const Duration(seconds: 3));
+          expect(writes(), 1);
+          await _create(tester);
+          await tester.pumpAndSettle();
+          expect(writes(), 2);
+          expect(
+            calls.where((r) => r.method == 'POST').map((r) => r.url.path),
+            ['/v1/illustration/0a1b/beta', '/v1/illustration/0a1b'],
+          );
+        },
+        () => MockClient((r) async {
+          calls.add(r);
+          if (r.method == 'POST') {
+            expect(r.headers['X-Steria-Intent'], 'explicit-search');
+            return http.Response('{"reason":"night_experiment_active"}', 429);
+          }
+          if (r.url.path == '/v1/illustration/0a1b' && ++classicReads == 2) {
+            return refreshedClassic.future;
+          }
+          return http.Response('', 204);
+        }),
+      );
+    },
+  );
+
+  test(
+    'Non-drawing or external URL cannot receive a paid intent or bearer',
+    () async {
+      final calls = <http.Request>[];
+      await http.runWithClient(
+        () async {
+          for (final path in [
+            'https://not-authorized.example/v1/illustration/0a1b',
+            '//not-authorized.example/v1/illustration/0a1b',
+            '/v1/feature/other/research',
+            '/v1/illustration/0a1b/story',
+            '/v1/illustration/0a1b?v=1&v=2',
+          ]) {
+            final answer = await HouseRepository().startIllustration(
+              path,
+              session: 'signed',
+            );
+            expect(answer.status, IllustrationStatus.failed);
+          }
+          expect(calls, isEmpty);
+        },
+        () => MockClient((r) async {
+          calls.add(r);
+          return http.Response('', 204);
+        }),
+      );
+    },
+  );
+
+  testWidgets(
+    'City guest create opens sign-in only; restored signed card still requires a fresh explicit click',
+    (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final calls = <http.Request>[];
+      final house = HouseData(
+        cityId: 'msk',
+        featureId: 'msk-osm-way-123',
+        name: 'Фото здания',
+        address: 'Адрес, 1',
+        photo: featuredHouses.first.photo,
+        illustration: '/v1/illustration/msk-123?v=2',
+        illustrationBeta: '/v1/illustration/msk-123/beta?v=1',
+      );
+      Future<void> mount({required bool signed}) async {
+        SharedPreferences.setMockInitialValues({
+          if (signed) 'account.session': 'new-session',
+        });
+        final account = await AccountCubit.load();
+        addTearDown(account.close);
+        await tester.pumpWidget(
+          BlocProvider.value(
+            value: account,
+            child: MaterialApp(
+              home: Scaffold(body: HousePicture(house: house, height: 300)),
+            ),
+          ),
+        );
+        // Bundled photos are precached by the real app's launch helper.
+        // The standalone guest fixture must decode its asset explicitly.
+        final context = tester.element(find.byType(HousePicture));
+        await tester.runAsync(
+          () => precacheImage(houseImage(house.photo!), context),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('ИИ Бета'));
+        await tester.pumpAndSettle();
+      }
+
+      await http.runWithClient(
+        () async {
+          await mount(signed: false);
+          expect(calls.where((r) => r.method == 'POST'), isEmpty);
+          await _create(tester);
+          await tester.pumpAndSettle();
+          expect(find.byType(SignInPrompt), findsOneWidget);
+          expect(calls.where((r) => r.method == 'POST'), isEmpty);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump();
+          await mount(signed: true);
+          expect(calls.where((r) => r.method == 'POST'), isEmpty);
+          await _create(tester);
+          await tester.pumpAndSettle();
+          final write = calls.where((r) => r.method == 'POST').single;
+          expect(write.headers['Authorization'], 'Bearer new-session');
+          expect(write.headers['X-Steria-Intent'], 'explicit-search');
+          expect(write.url.path, '/v1/illustration/msk-123/beta');
+          expect(find.text('Создано ИИ Бета · примерный вид'), findsOneWidget);
+        },
+        () => MockClient((r) async {
+          calls.add(r);
+          return r.method == 'POST'
+              ? http.Response.bytes(_png, 200)
+              : http.Response('', 204);
+        }),
+      );
+    },
+  );
 
   testWidgets('Closing the page stops the questions', (tester) async {
     await _show(tester, ['queued'], (requests) async {
@@ -258,14 +714,17 @@ void main() {
     });
   });
 
-  testWidgets('A house with a photo is drawn once and only when asked',
-      (tester) async {
+  testWidgets('A house with a photo is drawn once and only when asked', (
+    tester,
+  ) async {
     await _show(tester, [204, 'queued', 200], photo: true, (requests) async {
       await tester.pump(const Duration(minutes: 1));
       expect(requests, isEmpty);
       await tester.tap(find.text('ИИ'));
       await tester.pump();
       await tester.pump();
+      expect(requests, [_get]);
+      await _create(tester);
       expect(requests, [_get, _post]);
       // Going back to the photo does not stop the work.
       await tester.tap(find.text('Фото'));
@@ -324,7 +783,12 @@ void main() {
         }
         if (path == old || path == beta) {
           calls.add('${request.method} $path');
-          if (request.method == 'POST') started = true;
+          if (request.method == 'POST') {
+            expect(request.headers['X-Steria-Intent'], 'explicit-search');
+            started = true;
+          } else {
+            expect(request.headers['X-Steria-Intent'], isNull);
+          }
           if (!started) return http.Response('', 204);
           if (ready) return http.Response.bytes(_png, 200);
           return http.Response('{"status":"drawing","stage":"painting"}', 202);
@@ -339,8 +803,12 @@ void main() {
         await tester.tap(find.text('ИИ'));
         await tester.pump();
         await tester.pump();
-        expect(calls, ['GET $old', 'POST $old']);
+        expect(calls, ['GET $old']);
         expect(find.text('ИИ Бета'), findsOneWidget);
+        await _create(tester);
+        expect(calls, ['GET $old', 'POST $old']);
+        await tester.ensureVisible(find.text('ИИ Бета'));
+        await tester.pump(const Duration(milliseconds: 250));
         await tester.tap(find.text('ИИ Бета'));
         await tester.pump();
         await tester.pump();
@@ -408,17 +876,24 @@ void main() {
       expect(find.text(_label), findsOneWidget);
       await tester.tap(find.text('ИИ Бета'));
       await tester.pumpAndSettle();
-      expect(find.text('Рисунок не получился'), findsOneWidget);
+      expect(requests, [_get, 'GET /v1/illustration/0a1b/beta']);
+      await _create(tester);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Не удалось подтвердить запуск. Проверьте состояние.'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('ИИ'));
       await tester.pumpAndSettle();
       expect(find.text(_label), findsOneWidget);
       await tester.tap(find.text('ИИ Бета'));
       await tester.pumpAndSettle();
-      expect(find.text('Рисунок не получился'), findsOneWidget);
+      expect(find.text('Рисунок пока недоступен'), findsOneWidget);
       expect(requests, [
         _get,
         'GET /v1/illustration/0a1b/beta',
         'POST /v1/illustration/0a1b/beta',
+        'GET /v1/illustration/0a1b/beta',
       ]);
     }, () => client);
   });
@@ -454,13 +929,15 @@ void main() {
   });
 
   testWidgets('The scene stands still when motion is reduced', (tester) async {
-    await tester.pumpWidget(const MediaQuery(
-      data: MediaQueryData(disableAnimations: true),
-      child: Directionality(
-        textDirection: TextDirection.ltr,
-        child: ConstructionSite(stage: IllustrationStage.reviewing),
+    await tester.pumpWidget(
+      const MediaQuery(
+        data: MediaQueryData(disableAnimations: true),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: ConstructionSite(stage: IllustrationStage.reviewing),
+        ),
       ),
-    ));
+    );
     expect(tester.hasRunningAnimations, isFalse);
     expect(find.text('Проверяю, видна ли уникальность'), findsOneWidget);
   });
@@ -468,21 +945,25 @@ void main() {
   testWidgets('Removes all drawings with the right code', (tester) async {
     final codes = <Object?>[];
     final client = MockClient((request) async {
-      expect('${request.method} ${request.url.path}',
-          'POST /v1/illustrations/reset');
+      expect(
+        '${request.method} ${request.url.path}',
+        'POST /v1/illustrations/reset',
+      );
       final code = (json.decode(request.body) as Map)['code'];
       codes.add(code);
       return http.Response('{}', code == 'верный' ? 200 : 403);
     });
     await http.runWithClient(() async {
-      await tester.pumpWidget(MaterialApp(
-        home: Builder(
-          builder: (context) => TextButton(
-            onPressed: () => resetIllustrations(context),
-            child: const Text('Сброс'),
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => resetIllustrations(context),
+              child: const Text('Сброс'),
+            ),
           ),
         ),
-      ));
+      );
       await tester.tap(find.text('Сброс'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Удалить'));

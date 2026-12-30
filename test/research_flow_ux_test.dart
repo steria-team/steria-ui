@@ -347,16 +347,26 @@ void main() {
           ),
         );
         await tester.pump();
-        expect(find.text('ИИ ищет в интернете…'), findsOneWidget);
+        expect(methods, ['GET']);
+        expect(find.text('Найти назначение'), findsOneWidget);
+        await tester.tap(find.text('Найти назначение'));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Ищу назначение здания'), findsOneWidget);
         await tester.pump(const Duration(seconds: 3));
         await tester.pumpAndSettle();
         expect(find.text('Школа'), findsOneWidget);
-        expect(find.text('ИИ ищет в интернете…'), findsNothing);
+        expect(find.text('Ищу назначение здания'), findsNothing);
+        expect(find.text('Найти назначение'), findsNothing);
         expect(methods, ['GET', 'POST', 'GET']);
       },
       () => MockClient((request) async {
         expect(request.url.path, path);
         methods.add(request.method);
+        expect(
+          request.headers['X-Steria-Intent'],
+          request.method == 'POST' ? 'explicit-search' : null,
+        );
         return http.Response('', request.method == 'GET' ? 204 : 202);
       }),
     );

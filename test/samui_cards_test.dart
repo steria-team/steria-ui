@@ -340,6 +340,18 @@ void main() {
                     r.method == 'POST' &&
                     r.url.path == '/v1/illustration/$_drawing/beta',
               ),
+              isEmpty,
+            );
+            final create = find.byKey(const ValueKey('explicit-drawing-start'));
+            await tester.ensureVisible(create);
+            await tester.tap(create);
+            await tester.pumpAndSettle();
+            expect(
+              requests.where(
+                (r) =>
+                    r.method == 'POST' &&
+                    r.url.path == '/v1/illustration/$_drawing/beta',
+              ),
               hasLength(1),
             );
             expect(

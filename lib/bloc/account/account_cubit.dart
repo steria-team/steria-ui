@@ -34,6 +34,28 @@ class AccountCubit extends Cubit<AccountState> {
   final void Function(Uri address) _replaceAddress;
   final _repository = AccountRepository();
 
+  // In-memory admission guard for legacy explicit searches. Closing or
+  // opening a card cannot turn a lost/limited POST into another paid request.
+  // The backend remains authoritative across app sessions.
+  final _legacySearchAttempts = <String>{};
+  final _legacySearchObserved = <String>{};
+  final _legacySearchRevisions = <String, int>{};
+  int legacySearchRevision(String key) => _legacySearchRevisions[key] ?? 0;
+  bool hasLegacySearchAttempt(String key) => _legacySearchAttempts.contains(key);
+  bool claimLegacySearch(String key, {required int revision}) =>
+      state.signedIn && revision == legacySearchRevision(key) && _legacySearchAttempts.add(key);
+  void rememberLegacySearch(String key) {
+    _legacySearchAttempts.add(key);
+    _legacySearchObserved.add(key);
+  }
+  // Only a definitive no-admission reply in the same active session may
+  // clear the claim, and never if running work was already observed.
+  void releaseLegacySearch(String key) {
+    if (!_legacySearchObserved.contains(key) && _legacySearchAttempts.remove(key)) {
+      _legacySearchRevisions[key] = legacySearchRevision(key) + 1;
+    }
+  }
+
   /// Never throws: a blocked storage must not stop the app from starting.
   static Future<AccountCubit> load() async {
     try {

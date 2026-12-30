@@ -8,9 +8,10 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/house/biography.dart';
 
-/// A short biography of [architect] by an AI. The backend writes it when
-/// somebody opens the page for the first time, and keeps it for everyone.
-/// Takes no place when there is nothing to tell.
+import 'research_desk.dart';
+
+/// Cached architect biography, or an explicit authenticated request. Merely
+/// opening or returning to a page never asks an AI to write it.
 class ArchitectBiography extends StatefulWidget {
   const ArchitectBiography({
     super.key,
@@ -43,16 +44,14 @@ class _ArchitectBiographyState extends State<ArchitectBiography>
   static const _attempts = 80;
 
   Timer? _timer;
-  int _asked = 0;
-
-  /// Null until the first answer.
+  int _asked = 0, _generation = 0, _readRevision = -1;
   BiographyStatus? _status;
   Biography? _biography;
+  bool _requesting = false, _submitting = false, _pollPaused = false;
+  String get _attemptKey => 'biography:${widget.architect.trim()}';
 
-  /// Scrolling back must not ask again.
   @override
   bool get wantKeepAlive => true;
-
   @override
   void initState() {
     super.initState();
@@ -60,50 +59,98 @@ class _ArchitectBiographyState extends State<ArchitectBiography>
   }
 
   @override
+  void didUpdateWidget(ArchitectBiography old) {
+    super.didUpdateWidget(old);
+    if (old.architect == widget.architect) return;
+    _generation++;
+    _timer?.cancel();
+    _status = null;
+    _biography = null;
+    _asked = 0;
+    _readRevision = -1;
+    _requesting = _submitting = _pollPaused = false;
+    _ask();
+  }
+
+  @override
   void dispose() {
+    _generation++;
     _timer?.cancel();
     super.dispose();
   }
 
-  Future<void> _ask() async {
-    _asked++;
+  Future<void> _ask({String? explicitSession}) async {
+    if (_requesting || !mounted) return;
+    final generation = _generation;
+    final account = context.read<AccountCubit>();
+    final readRevision = account.legacySearchRevision(_attemptKey);
+    _requesting = true;
+    if (explicitSession == null) _asked++;
     (BiographyStatus, Biography?) answer;
+    final repository = BiographyRepository();
     try {
-      answer = await BiographyRepository().look(widget.architect);
-      if (answer.$1 == BiographyStatus.absent && mounted) {
-        final account = context.read<AccountCubit>();
-        answer = await BiographyRepository().start(
-          widget.architect,
-          session: account.state.session,
-        );
+      answer = explicitSession == null
+          ? await repository.look(widget.architect)
+          : await repository.start(widget.architect, session: explicitSession);
+      if (explicitSession != null &&
+          mounted &&
+          generation == _generation &&
+          account.state.session == explicitSession &&
+          const [
+            BiographyStatus.signIn,
+            BiographyStatus.limited,
+            BiographyStatus.paused,
+            BiographyStatus.intentRequired,
+          ].contains(answer.$1)) {
+        account.releaseLegacySearch(_attemptKey);
         if (answer.$1 == BiographyStatus.signIn) await account.expired();
       }
     } catch (_) {
-      // The phone may have lost the network for a moment while waiting.
-      answer = _status == BiographyStatus.writing
-          ? (BiographyStatus.writing, null)
-          : (BiographyStatus.failed, null);
+      // Unknown outcomes are read-only recoverable, never resubmitted.
+      answer = (BiographyStatus.failed, null);
     }
-    if (!mounted) return;
-    var (status, biography) = answer;
-    if (status == BiographyStatus.writing) {
-      if (_asked < _attempts) {
-        _timer = Timer(_pause, _ask);
-      } else {
-        status = BiographyStatus.failed;
-      }
-    }
-    if (status != _status) {
-      setState(() {
-        _status = status;
-        _biography = biography;
-      });
-    }
+    if (!mounted || generation != _generation) return;
+    final (status, biography) = answer;
+    if (status == BiographyStatus.writing)
+      account.rememberLegacySearch(_attemptKey);
+    setState(() {
+      _status = status;
+      if (explicitSession == null) _readRevision = readRevision;
+      _biography = biography ?? _biography;
+      _requesting = _submitting = false;
+      _pollPaused = status == BiographyStatus.writing && _asked >= _attempts;
+    });
+    _timer?.cancel();
+    if (status == BiographyStatus.writing && !_pollPaused)
+      _timer = Timer(_pause, _ask);
   }
 
-  void _retry() {
-    setState(() => _status = null);
-    _asked = 0;
+  void _start() {
+    final account = context.read<AccountCubit>();
+    final session = account.state.session;
+    if (_requesting || _status != BiographyStatus.absent || session == null)
+      return;
+    if (_readRevision != account.legacySearchRevision(_attemptKey)) {
+      _check(); // a stale absent view needs a new GET
+      return;
+    }
+    if (!account.claimLegacySearch(_attemptKey, revision: _readRevision))
+      return;
+    setState(() {
+      _submitting = true;
+      _pollPaused = false;
+      _asked = 0;
+    });
+    _ask(explicitSession: session);
+  }
+
+  void _check() {
+    if (_requesting) return;
+    _timer?.cancel();
+    setState(() {
+      _asked = 0;
+      _pollPaused = false;
+    });
     _ask();
   }
 
@@ -111,15 +158,17 @@ class _ArchitectBiographyState extends State<ArchitectBiography>
   Widget build(BuildContext context) {
     super.build(context);
     final content = _content(context);
+    final child = content == null
+        ? const SizedBox(width: double.infinity)
+        : widget.frame(content);
+    // A zero-duration AnimatedSize can dirty itself during layout when the
+    // real async response changes height. Reduced Motion needs no animation.
+    if (MediaQuery.disableAnimationsOf(context)) return child;
     return AnimatedSize(
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 300),
+      duration: const Duration(milliseconds: 300),
       curve: Curves.easeOutCubic,
       alignment: Alignment.topCenter,
-      child: content == null
-          ? const SizedBox(width: double.infinity)
-          : widget.frame(content),
+      child: child,
     );
   }
 
@@ -132,24 +181,85 @@ class _ArchitectBiographyState extends State<ArchitectBiography>
         Expanded(child: Text(text, style: note)),
       ],
     );
+    final account = context.watch<AccountCubit>();
+    final attempted = account.hasLegacySearchAttempt(_attemptKey);
+    Widget button(String title, VoidCallback callback) => TextButton(
+      onPressed: callback,
+      style: TextButton.styleFrom(
+        foregroundColor: widget.accent,
+        minimumSize: const Size(44, 44),
+      ),
+      child: Text(title),
+    );
+    Widget noteWithCheck(String text) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(text, style: note),
+        if (!_requesting) button('Проверить состояние', _check),
+      ],
+    );
+    if (_submitting || _status == BiographyStatus.writing)
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ResearchDesk(
+            stage: '',
+            label: _submitting
+                ? 'Отправляю запрос…'
+                : 'Ищу сведения об архитекторе',
+            active: !_pollPaused,
+            awaitingStart: _submitting,
+          ),
+          if (_pollPaused)
+            noteWithCheck(
+              'Биография ещё готовится или её состояние неизвестно.',
+            ),
+        ],
+      );
     return switch (_status) {
       null => waiting('Загружаем биографию'),
-      BiographyStatus.writing => waiting(
-        'ИИ ищет сведения и пишет биографию. Обычно это занимает до минуты.',
-      ),
-      BiographyStatus.ready => _Text(_biography!, widget),
-      BiographyStatus.unknown => null,
-      BiographyStatus.signIn => _signIn(context, note),
-      BiographyStatus.limited => Text(
-        'Новые биографии появятся завтра',
+      BiographyStatus.writing => const SizedBox.shrink(),
+      BiographyStatus.ready =>
+        _biography != null
+            ? _Text(_biography!, widget)
+            : noteWithCheck('Биография пока недоступна.'),
+      BiographyStatus.unknown when attempted => Text(
+        'Биография для этого имени недоступна.',
         style: note,
       ),
-      BiographyStatus.absent || BiographyStatus.failed => InkWell(
-        onTap: _retry,
-        child: Text(
-          'Биография не загрузилась. Повторить',
-          style: note.copyWith(color: widget.accent),
+      BiographyStatus.unknown => null,
+      BiographyStatus.signIn => _signIn(context, note),
+      BiographyStatus.absent when !attempted && !account.state.signedIn =>
+        _signIn(context, note),
+      BiographyStatus.absent
+          when !attempted &&
+              _readRevision == account.legacySearchRevision(_attemptKey) =>
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Биографии пока нет. ИИ запускается только по вашему нажатию.',
+              style: note,
+            ),
+            button('Найти биографию', _start),
+          ],
         ),
+      BiographyStatus.absent => noteWithCheck(
+        attempted
+            ? 'Запуск уже запрошен или не подтверждён. Повторный поиск не запускается.'
+            : 'Состояние изменилось. Проверьте его перед новым поиском.',
+      ),
+      BiographyStatus.limited => noteWithCheck(
+        'Лимит поиска исчерпан. Повторный запрос не запускается.',
+      ),
+      BiographyStatus.paused => noteWithCheck(
+        'Поиск временно приостановлен. Повторные запросы не выполняются.',
+      ),
+      BiographyStatus.intentRequired => noteWithCheck(
+        'Сервер не подтвердил явный запуск. Обновите приложение.',
+      ),
+      BiographyStatus.failed => noteWithCheck(
+        'Не удалось подтвердить состояние биографии. Повторный поиск не запускается.',
       ),
     };
   }
@@ -163,7 +273,7 @@ class _ArchitectBiographyState extends State<ArchitectBiography>
         Text(
           providers.isEmpty
               ? 'Новые биографии пока недоступны'
-              : 'Биографии пока нет. Войдите, и ИИ её соберёт. '
+              : 'Биографии пока нет. Войдите, чтобы начать поиск вручную. '
                     'Имя и почту мы не сохраняем.',
           style: note,
         ),

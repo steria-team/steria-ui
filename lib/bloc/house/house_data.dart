@@ -516,6 +516,11 @@ enum PurposeStatus {
 
   /// Not known, and no use to ask now.
   unavailable,
+  signIn,
+  limited,
+  paused,
+  intentRequired,
+  failed,
 }
 
 /// The names in [HouseData.architect].
@@ -572,6 +577,12 @@ enum IllustrationStatus {
   /// No more new drawings today for this visitor.
   visitorLimited,
   displayOnly,
+
+  /// The server refused a write without fresh explicit intent.
+  intentRequired,
+
+  /// Ordinary generation is temporarily paused during the closed pilot.
+  nightPaused,
   failed,
 }
 

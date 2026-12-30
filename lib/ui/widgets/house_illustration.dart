@@ -25,8 +25,8 @@ import 'package:steriaf/ui/glass/glass_house_morph.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 
 /// The photo of a building with a switch to a drawing by an AI, or only the
-/// drawing when there is no photo. The backend makes the drawing when somebody
-/// wants to see it for the first time, which takes about a minute.
+/// drawing when there is no photo. Opening or switching views reads existing
+/// drawings; only a separate create action may start paid work.
 class HousePicture extends StatefulWidget {
   const HousePicture({
     super.key,
@@ -103,9 +103,9 @@ class _HousePictureState extends State<HousePicture> {
 
   final _drawn = <PictureChoice>{};
   final _explicitChoices = <PictureChoice>{};
-  // Drawings cost money: mount one only after it has been selected. The
-  // backend starts the pair together; GET/POST of the second variant is
-  // independent and is needed only once the visitor actually chooses it.
+  // Drawings cost money: mount one only after it has been selected. Both
+  // variants are read-only views; the server may start their pair after
+  // one explicit create action.
   late final Set<PictureChoice> _wanted = {_choice};
   bool _checkedBeta = false;
 
@@ -383,11 +383,11 @@ class _HousePictureState extends State<HousePicture> {
                   approximate: entry.key == PictureChoice.approximate,
                   approximateAvailable:
                       widget.house.illustrationApproximateAvailable,
-                  readOnly:
-                      entry.key == PictureChoice.approximate ||
-                      widget.house.cityId != 'spb' &&
-                          widget.drawingFirst &&
-                          !_explicitChoices.contains(entry.key),
+                  showChoiceSwitch: choices.length > 1,
+                  visible: _choice == entry.key,
+                  paired:
+                      paths.containsKey(PictureChoice.classic) &&
+                      paths.containsKey(PictureChoice.beta),
                   height: height,
                   topInset:
                       widget.topInset +
@@ -457,7 +457,9 @@ class _Illustration extends StatefulWidget {
     required this.beta,
     required this.approximate,
     required this.approximateAvailable,
-    required this.readOnly,
+    required this.showChoiceSwitch,
+    required this.visible,
+    required this.paired,
     required this.path,
     required this.height,
     required this.topInset,
@@ -469,7 +471,7 @@ class _Illustration extends StatefulWidget {
   final HouseData house;
   final String path;
   final bool beta, approximate, approximateAvailable;
-  final bool readOnly;
+  final bool showChoiceSwitch, visible, paired;
   final double height;
   final double topInset;
   final double bottomInset;
@@ -481,6 +483,23 @@ class _Illustration extends StatefulWidget {
   @override
   State<_Illustration> createState() => _IllustrationState();
 }
+
+// Keep ambiguous or active attempts across route/mode remounts in this app
+// session. Classic/Beta share a lease because the backend can start both;
+// text-only approximation has its own independent identity. The server
+// remains the durable source of truth across a full app restart.
+class _DrawingAttempt {
+  bool observedRunning = false;
+}
+
+// Incremented for every new claim and definitive release so a hidden
+// sibling's older GET 204 cannot authorize a new POST.
+class _DrawingSlot {
+  int revision = 0;
+  _DrawingAttempt? attempt;
+}
+
+final _drawingAttempts = Expando<Map<String, _DrawingSlot>>('drawing attempts');
 
 class _IllustrationState extends State<_Illustration> {
   static const _pause = Duration(seconds: 3);
@@ -497,7 +516,32 @@ class _IllustrationState extends State<_Illustration> {
   String? _problem;
   bool _signIn = false;
   bool _started = false;
-  bool _waiting = false, _canStartApproximate = false, _submitting = false;
+  bool _waiting = false,
+      _canStart = false,
+      _submitting = false,
+      _reading = false;
+
+  String get _attemptKey {
+    final path = Uri.tryParse(widget.path)?.path ?? widget.path;
+    return path.endsWith('/beta')
+        ? path.substring(0, path.length - '/beta'.length)
+        : path;
+  }
+
+  _DrawingSlot _slotFor(AccountCubit account) {
+    final slots = _drawingAttempts[account] ??= <String, _DrawingSlot>{};
+    return slots.putIfAbsent(_attemptKey, _DrawingSlot.new);
+  }
+
+  _DrawingSlot get _slot => _slotFor(context.read<AccountCubit>());
+  bool get _claimed => _slot.attempt != null;
+  int? _eligibleRevision;
+  bool get _freshRead => _eligibleRevision == _slot.revision;
+  bool get _needsFreshRead => _canStart && (_claimed || !_freshRead);
+
+  bool get _available => widget.approximate
+      ? widget.approximateAvailable
+      : widget.house.photo?.displayOnly != true;
 
   @override
   void initState() {
@@ -506,41 +550,37 @@ class _IllustrationState extends State<_Illustration> {
   }
 
   @override
+  void didUpdateWidget(_Illustration oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A previously mounted absent variant may have been created together
+    // with its sibling. Returning to that view can read the new status.
+    if (widget.visible &&
+        !oldWidget.visible &&
+        _picture == null &&
+        _stage == null &&
+        (_waiting || _needsFreshRead)) {
+      _ask();
+    }
+  }
+
+  @override
   void dispose() {
     _timer?.cancel();
     super.dispose();
   }
 
-  /// The only place that makes the backend draw.
-  Future<IllustrationAnswer> _start() async {
-    final account = context.read<AccountCubit>();
-    final answer = await HouseRepository().startIllustration(
-      widget.path,
-      session: account.state.session,
-    );
-    if (answer.status == IllustrationStatus.signIn) await account.expired();
-    return answer;
-  }
-
+  /// Every lifecycle read, mode switch and polling tick is a GET.
   Future<void> _ask() async {
+    if (_reading || _submitting || !mounted) return;
+    _reading = true;
     _asked++;
+    final revision = _slot.revision;
     IllustrationAnswer answer;
     try {
       answer = await HouseRepository().illustration(widget.path);
-      if (answer.status == IllustrationStatus.absent &&
-          mounted &&
-          !_started &&
-          !widget.readOnly) {
-        if (widget.house.cityId != 'spb' &&
-            !context.read<AccountCubit>().state.signedIn) {
-          answer = const IllustrationAnswer(IllustrationStatus.signIn);
-        } else {
-          _started = true;
-          answer = await _start();
-        }
-      }
     } catch (_) {
-      // The phone may have lost the network for a moment while waiting.
+      // A temporarily lost network cannot turn a confirmed running job
+      // into a new generation request.
       answer = switch (_stage) {
         final stage? => IllustrationAnswer(
           IllustrationStatus.drawing,
@@ -552,16 +592,37 @@ class _IllustrationState extends State<_Illustration> {
       };
     }
     if (!mounted) return;
+    _reading = false;
+    _apply(answer, readRevision: revision);
+  }
+
+  void _apply(
+    IllustrationAnswer answer, {
+    bool submitted = false,
+    int? readRevision,
+  }) {
+    if (!mounted) return;
+    _timer?.cancel();
     setState(() {
+      _submitting = false;
+      _canStart = false;
+      _eligibleRevision = null;
+      _signIn = false;
+      _waiting = false;
+      _problem = null;
       switch (answer.status) {
         case IllustrationStatus.ready:
           _started = true;
-          _waiting = false;
+          _stage = null;
           _picture = answer.picture;
         case IllustrationStatus.drawing:
-          // Another variant/device may already have started the generation.
-          // Seeing it running makes all later checks read-only.
           _started = true;
+          final slot = _slot;
+          if (slot.attempt == null) {
+            slot.revision++;
+            slot.attempt = _DrawingAttempt();
+          }
+          slot.attempt!.observedRunning = true;
           _stage = answer.stage;
           if (_asked < _attempts) {
             _timer = Timer(_pause, _ask);
@@ -569,89 +630,154 @@ class _IllustrationState extends State<_Illustration> {
             _waiting = true;
           }
         case IllustrationStatus.unknown:
-          _problem = 'Рисунка пока нет';
+          _stage = null;
+          _problem = widget.approximate && submitted
+              ? 'Недостаточно сведений для рисунка по описанию'
+              : 'Рисунка пока нет';
         case IllustrationStatus.displayOnly:
+          _stage = null;
           _problem = displayOnlyPhotoNotice;
         case IllustrationStatus.signIn:
+          _stage = null;
           _signIn = true;
         case IllustrationStatus.visitorLimited:
-          _problem = 'Ваши рисунки на сегодня закончились';
-        case IllustrationStatus.limited:
-          _problem = 'Новые рисунки появятся завтра';
-        case IllustrationStatus.absent when _started:
-          _waiting = true;
           _stage = null;
-        case IllustrationStatus.absent when widget.approximate:
-          _canStartApproximate = widget.approximateAvailable;
-          _problem = _canStartApproximate
-              ? null
-              : 'Недостаточно сведений для нового рисунка';
-        case IllustrationStatus.absent || IllustrationStatus.failed:
-          _problem = 'Рисунок не получился';
+          _problem = 'Ваши рисунки на сегодня закончились';
+          _waiting = true;
+        case IllustrationStatus.limited:
+          _stage = null;
+          _problem = widget.approximate
+              ? 'Лимит или бюджет генерации исчерпан'
+              : 'Новые рисунки появятся завтра';
+          _waiting = true;
+        case IllustrationStatus.nightPaused:
+          _stage = null;
+          _problem = 'Обычная генерация временно приостановлена. Проверьте состояние позже.';
+          _waiting = true;
+        case IllustrationStatus.intentRequired:
+          _stage = null;
+          _problem = 'Сервер не подтвердил явный запуск. Проверьте состояние.';
+          _waiting = true;
+        case IllustrationStatus.absent when _started || _claimed:
+          _stage = null;
+          _waiting = true;
+        case IllustrationStatus.absent:
+          _stage = null;
+          if (readRevision != _slot.revision) {
+            // A sibling changed admission while this old GET was pending.
+            _waiting = true;
+          } else {
+            _eligibleRevision = readRevision;
+            _canStart = _available;
+            if (!_canStart)
+              _problem = 'Недостаточно сведений для нового рисунка';
+          }
+        case IllustrationStatus.failed:
+          _stage = null;
+          if (submitted || _started || _claimed) {
+            _waiting = true;
+            _problem = 'Не удалось подтвердить запуск. Проверьте состояние.';
+          } else {
+            _problem = 'Рисунок не получился';
+          }
       }
     });
     if (_picture != null) widget.onDrawn();
   }
 
-  Future<void> _startApproximate() async {
-    if (!_canStartApproximate ||
+  /// The only entry point for an ordinary paid drawing: the create button.
+  Future<void> _startExplicitDrawing() async {
+    if (!_canStart ||
         _started ||
-        !widget.approximateAvailable ||
+        !_available ||
+        _reading ||
+        _submitting ||
         !mounted)
       return;
     final account = context.read<AccountCubit>();
-    if (!account.state.signedIn) {
+    final rawSession = account.state.session;
+    final session = rawSession?.trim().isNotEmpty == true ? rawSession : null;
+    // Legacy Petersburg drawings may allow a guest on an older server;
+    // even there the POST follows this explicit action, never a read.
+    if ((widget.approximate || widget.house.cityId != 'spb') &&
+        session == null) {
       setState(() => _signIn = true);
       return;
     }
+    final slot = _slotFor(account);
+    if (slot.attempt != null || !_freshRead) {
+      // The cached absence was invalidated by another variant or route.
+      // Even a tap on a stale widget must be a read, not a new submission.
+      setState(() {
+        _canStart = false;
+        _waiting = true;
+      });
+      _ask();
+      return;
+    }
+    final claim = _DrawingAttempt();
+    slot.revision++;
+    slot.attempt = claim;
     setState(() {
-      _canStartApproximate = false;
+      _canStart = false;
       _started = true;
       _submitting = true;
+      _asked = 0;
     });
     IllustrationAnswer answer;
     try {
-      answer = await _start();
+      answer = await HouseRepository().startIllustration(
+        widget.path,
+        session: session,
+      );
+      final definitiveRejection = switch (answer.status) {
+        IllustrationStatus.signIn ||
+        IllustrationStatus.intentRequired ||
+        IllustrationStatus.nightPaused ||
+        IllustrationStatus.limited ||
+        IllustrationStatus.visitorLimited => true,
+        _ => false,
+      };
+      // Only the still-current, definitively rejected claim can be released.
+      // A sibling may already have observed the pair running; never erase
+      // that evidence or an ambiguous submission. A later GET 204 and a
+      // separate deliberate create tap are still required.
+      if (definitiveRejection &&
+          account.state.session == rawSession &&
+          identical(slot.attempt, claim) &&
+          !claim.observedRunning) {
+        slot.attempt = null;
+        slot.revision++;
+        if (mounted) _started = false;
+      }
+      if (answer.status == IllustrationStatus.signIn &&
+          session != null &&
+          account.state.session == session) {
+        await account.expired();
+      }
     } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _submitting = false;
-        _waiting = true;
-      });
+      // Ambiguous response: keep the app-session attempt latched and allow
+      // status reads only, including after a route/mode remount.
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _waiting = true;
+        });
+      }
       return;
     }
     if (!mounted) return;
-    setState(() {
-      _submitting = false;
-      switch (answer.status) {
-        case IllustrationStatus.ready:
-          _picture = answer.picture;
-        case IllustrationStatus.drawing:
-          _stage = answer.stage;
-          _timer = Timer(_pause, _ask);
-        case IllustrationStatus.signIn:
-          _signIn = true;
-        case IllustrationStatus.visitorLimited:
-          _problem = 'Ваши рисунки на сегодня закончились';
-        case IllustrationStatus.limited:
-          _problem = 'Лимит или бюджет генерации исчерпан';
-        case IllustrationStatus.absent:
-          _waiting = true;
-        case IllustrationStatus.unknown:
-          _problem = 'Недостаточно сведений для рисунка по описанию';
-        default:
-          _problem = 'Рисунок не получился';
-      }
-    });
-    if (_picture != null) widget.onDrawn();
+    _apply(answer, submitted: true);
   }
 
   void _checkAgain() {
-    if (!_waiting) return;
+    if (!(_waiting || _needsFreshRead) || _reading || _submitting) return;
     setState(() {
       _waiting = false;
+      _canStart = false;
       _asked = 0;
-      _started = true; // This is a read-only check, not a new submission.
+      // A definitive denial may have released the claim. Only a fresh GET
+      // can offer another separate create action; this button never writes.
       _problem = null;
     });
     _ask();
@@ -745,82 +871,103 @@ class _IllustrationState extends State<_Illustration> {
                 ),
                 child: SignInPrompt(house: widget.house),
               )
-            : _waiting
+            : _waiting || _needsFreshRead
             ? Center(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
                     vertical: 12,
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _stage != null
-                            ? 'Рисунок ещё готовится'
-                            : 'Рисунок пока недоступен',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _problem ??
+                              (_stage != null
+                                  ? 'Рисунок ещё готовится'
+                                  : 'Рисунок пока недоступен'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      TextButton(
-                        onPressed: _checkAgain,
-                        style: TextButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: Colors.black87,
+                        const SizedBox(height: 8),
+                        TextButton(
+                          onPressed: _checkAgain,
+                          style: TextButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: Colors.black87,
+                          ),
+                          child: const Text('Проверить состояние'),
                         ),
-                        child: const Text('Проверить состояние'),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               )
             : _submitting
             ? ConstructionSite(
                 stage: IllustrationStage.queued,
-                approximate: true,
+                approximate: widget.approximate,
                 awaitingStart: true,
                 topInset: widget.topInset,
                 bottomInset: widget.bottomInset - 8,
               )
-            : _canStartApproximate && widget.approximateAvailable
+            : _canStart && _available
             ? Center(
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(
-                    14,
-                    widget.topInset + 48,
-                    14,
+                    12,
+                    widget.topInset + (widget.showChoiceSwitch ? 44 : 0),
+                    12,
                     widget.bottomInset,
                   ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
+                  child: SingleChildScrollView(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text(
-                          'ИИ по описанию',
-                          style: TextStyle(
+                        Text(
+                          widget.approximate
+                              ? 'ИИ по описанию'
+                              : 'Рисунка пока нет',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.w700,
-                            fontSize: 18,
+                            fontSize: 17,
                           ),
                         ),
-                        const Text(
-                          'Примерный вид, не фотография',
-                          style: TextStyle(color: Colors.white),
+                        if (widget.approximate)
+                          const Text(
+                            'Примерный вид, не фотография',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.white),
+                          ),
+                        Text(
+                          widget.paired && !widget.approximate
+                              ? 'Один запрос на недостающие варианты · использует лимит рисунков'
+                              : 'Использует лимит рисунков',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                          ),
                         ),
-                        const Text(
-                          'Использует лимит рисунков',
-                          style: TextStyle(color: Colors.white, fontSize: 12),
-                        ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 6),
                         FilledButton(
-                          onPressed: _startApproximate,
-                          child: const Text('Создать примерный рисунок'),
+                          key: const ValueKey('explicit-drawing-start'),
+                          onPressed: _startExplicitDrawing,
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(44, 44),
+                          ),
+                          child: Text(
+                            widget.approximate
+                                ? 'Создать примерный рисунок'
+                                : 'Создать рисунок',
+                          ),
                         ),
                       ],
                     ),
