@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/app_version.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
+import 'package:steriaf/ui/version/versions_builder.dart';
 
 import 'glass_surface.dart';
 import 'glass_theme.dart';
@@ -96,6 +97,8 @@ class GlassSettingsPage extends StatelessWidget {
                 icon: CupertinoIcons.sparkles,
                 title: 'Что нового?',
                 onTap: () => _showSheet(context, 'Версия $appVersion', const [
+                  'Версии приложения и сервера и время '
+                      'с последнего обновления в настройках.',
                   'Известные здания Петербурга с фотографиями '
                       'на главной странице.',
                   'Приложение меньше нагружает телефон, '
@@ -110,12 +113,17 @@ class GlassSettingsPage extends StatelessWidget {
             ],
           ),
         ),
-        Text(
-          'Версия $appVersion',
-          textAlign: TextAlign.center,
-          style: caption,
+        _Group(
+          title: 'Версии',
+          child: VersionsBuilder(
+            builder: (context, lines) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Column(
+                children: [for (final line in lines) _Version(line)],
+              ),
+            ),
+          ),
         ),
-        const SizedBox(height: 4),
         Text(
           dataCredit,
           textAlign: TextAlign.center,
@@ -211,6 +219,50 @@ class _Group extends StatelessWidget {
           ),
           GlassSurface(radius: 26, blur: false, child: child),
         ],
+      ),
+    );
+  }
+}
+
+class _Version extends StatelessWidget {
+  const _Version(this.line);
+
+  final VersionLine line;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = GlassColors.of(context);
+    return MergeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 7),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    line.title,
+                    style: TextStyle(color: colors.label, fontSize: 17),
+                  ),
+                  if (line.updated.isNotEmpty)
+                    Text(
+                      line.updated,
+                      style: TextStyle(
+                        color: colors.secondaryLabel,
+                        fontSize: 13,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (line.version case final version?)
+              Text(
+                version,
+                style: TextStyle(color: colors.secondaryLabel, fontSize: 17),
+              ),
+          ],
+        ),
       ),
     );
   }
