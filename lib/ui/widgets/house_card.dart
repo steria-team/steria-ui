@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 
-import 'package:flutter_bloc/flutter_bloc.dart';
-
-import 'package:steriaf/ui/pages/pages.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/ui/pages/house_page.dart';
+import 'package:steriaf/ui/widgets/house_image.dart';
 
 class HouseCard extends StatelessWidget {
-  const HouseCard({Key? key, required this.houseData, this.shape})
+  const HouseCard({Key? key, required this.houseData, required this.photo, this.shape})
       : super(key: key);
 
   static const height = 298.0;
   final HouseData houseData;
+  final HousePhoto photo;
   final ShapeBorder? shape;
 
   @override
@@ -29,13 +29,16 @@ class HouseCard extends StatelessWidget {
                 shape: shape,
                 child: InkWell(
                   onTap: () {
-                    BlocProvider.of<HouseBloc>(context)
-                        .add(ChangeActiveHouseEvent(houseData));
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => HousePage(houseData: houseData),
+                      ),
+                    );
                   },
                   splashColor:
                       Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.12),
                   highlightColor: Colors.transparent,
-                  child: HouseCardItem(houseData: houseData),
+                  child: HouseCardItem(houseData: houseData, photo: photo),
                 ),
               ),
             ),
@@ -50,9 +53,11 @@ class HouseCardItem extends StatelessWidget {
   const HouseCardItem({
     Key? key,
     required this.houseData,
+    required this.photo,
   }) : super(key: key);
 
   final HouseData houseData;
+  final HousePhoto photo;
 
   @override
   Widget build(BuildContext context) {
@@ -68,11 +73,7 @@ class HouseCardItem extends StatelessWidget {
           height: 184,
           child: Stack(children: [
             Positioned.fill(
-              child: Ink.image(
-                image: AssetImage(houseData.assetPath),
-                fit: BoxFit.cover,
-                child: Container(),
-              ),
+              child: HouseImage(photo: photo),
             ),
             Positioned(
               bottom: 0,
@@ -101,7 +102,7 @@ class HouseCardItem extends StatelessWidget {
             size: 60,
           ),
           title: Text(
-            houseData.distance,
+            houseData.year ?? '',
             style: theme.textTheme.titleLarge?.copyWith(
               color: Colors.black,
               fontSize: 20,

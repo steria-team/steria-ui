@@ -1,7 +1,9 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/ui/widgets/house_image.dart';
 
 import 'glass_surface.dart';
 import 'glass_theme.dart';
@@ -31,24 +33,19 @@ class GlassHousePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = GlassColors.of(context);
     final insets = MediaQuery.paddingOf(context);
-    final hasPhoto = house.assetPath.isNotEmpty;
+    final hasPhoto = house.photo != null;
     final photoHeight = MediaQuery.sizeOf(context).height * 0.42;
     final rows = [
-      (CupertinoIcons.map_pin_ellipse, 'Адрес', house.address),
+      (CupertinoIcons.map_pin_ellipse, 'Адрес', house.fullAddress),
       (CupertinoIcons.person_2, 'Архитекторы', house.architect ?? ''),
       (CupertinoIcons.calendar, 'Год постройки', house.year ?? ''),
       (CupertinoIcons.building_2_fill, 'Стиль', house.style ?? ''),
     ].where((row) => row.$3.isNotEmpty).toList();
 
-    Widget photo() {
+    Widget photo(HousePhoto photo) {
       final image = ClipRRect(
         borderRadius: const BorderRadius.vertical(bottom: Radius.circular(36)),
-        child: Image.asset(
-          house.assetPath,
-          fit: BoxFit.cover,
-          width: double.infinity,
-          height: photoHeight,
-        ),
+        child: HouseImage(photo: photo, height: photoHeight),
       );
       final tag = heroTag;
       return tag == null
@@ -66,7 +63,7 @@ class GlassHousePage extends StatelessWidget {
               children: [
                 Stack(
                   children: [
-                    if (hasPhoto) photo(),
+                    if (house.photo case final it?) photo(it),
                     Padding(
                       padding: EdgeInsets.fromLTRB(
                         16 + insets.left,
@@ -105,6 +102,18 @@ class GlassHousePage extends StatelessWidget {
                                       icon: row.$1,
                                       title: row.$2,
                                       value: row.$3,
+                                    ),
+                                  ),
+                                if (house.photo case final photo?)
+                                  Appear(
+                                    order: rows.length + 1,
+                                    child: Pressable(
+                                      onTap: () => launchUrl(photo.page),
+                                      child: _DetailRow(
+                                        icon: CupertinoIcons.camera,
+                                        title: 'Фото',
+                                        value: photo.credit,
+                                      ),
                                     ),
                                   ),
                               ],

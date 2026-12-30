@@ -12,13 +12,13 @@ import 'glass_surface.dart';
 class FrostedPhoto extends StatefulWidget {
   const FrostedPhoto({
     super.key,
-    required this.assetPath,
+    required this.image,
     required this.photoHeight,
     required this.inset,
     required this.minTint,
   });
 
-  final String assetPath;
+  final ImageProvider image;
   final double photoHeight;
 
   /// Distance from the pane to the left, right and bottom edges of the photo.
@@ -56,12 +56,12 @@ class _FrostedPhotoState extends State<FrostedPhoto> {
   @override
   void didUpdateWidget(FrostedPhoto old) {
     super.didUpdateWidget(old);
-    if (old.assetPath != widget.assetPath) _resolve();
+    if (old.image != widget.image) _resolve();
   }
 
   void _resolve() {
-    final stream = AssetImage(widget.assetPath)
-        .resolve(createLocalImageConfiguration(context));
+    final stream =
+        widget.image.resolve(createLocalImageConfiguration(context));
     if (stream.key == _stream?.key) return;
     _stream?.removeListener(_listener);
     _stream = stream..addListener(_listener);

@@ -27,8 +27,6 @@ class HouseRepository {
     final fullAddress = s(msg['r_adress']);
     return HouseData(
       name: name.isEmpty ? fullAddress : name,
-      assetPath: '',
-      distance: '',
       address: fullAddress,
       architect: s(msg['r_architect']),
       style: s(msg['r_style']),

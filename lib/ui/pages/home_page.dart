@@ -6,6 +6,7 @@ import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
 import 'package:steriaf/ui/widgets/house_card.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/data/featured_houses.dart';
 import 'package:steriaf/ui/pages/pages.dart';
 
 import 'package:steriaf/ui/style.dart' as style;
@@ -52,25 +53,17 @@ class HomePage extends StatelessWidget {
                               style.main_text_style.copyWith(color: Colors.red),
                         ),
                       ),
-                    SizedBox(height: 30),
-                    HouseCard(
-                      houseData: HouseData(
-                        name: 'Test',
-                        distance: '100',
-                        assetPath: 'lib/data/house_photo_empty.jpg',
-                        address: 'Москва, Красная площадь',
-                      ),
-                    ),
-                    HouseCard(
-                      houseData: HouseData(
-                        name: 'Test2',
-                        distance: '100500',
-                        assetPath: 'lib/data/house_photo_empty.jpg',
-                        address: 'Москва, Красная площадь',
-                      ),
-                    )
                   ]),
                 ),
+                SizedBox(height: 20),
+                Text('Здания Петербурга',
+                    textAlign: TextAlign.center,
+                    style: style.main_text_style.copyWith(fontSize: 18)),
+                for (final house in featuredHouses)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: HouseCard(houseData: house, photo: house.photo!),
+                  ),
               ],
             );
           },
