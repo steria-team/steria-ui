@@ -77,7 +77,7 @@ void main() {
     await launch(tester, width: 600);
     expect(find.byType(ClassicApp), findsOneWidget);
     expect(find.byType(TextField), findsOneWidget);
-    expect(find.text('Воспользуйся строкой поиска'), findsOneWidget);
+    expect(find.text('Воспользуйся строкой поиска внизу'), findsOneWidget);
 
     await tester.tap(find.text('Настройки'));
     await tester.pumpAndSettle();

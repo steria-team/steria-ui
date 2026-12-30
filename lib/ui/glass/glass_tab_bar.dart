@@ -24,6 +24,11 @@ class GlassTabBar extends StatefulWidget {
     required this.onChanged,
   });
 
+  static const height = 64.0;
+
+  /// Distance from the edges of the screen, where it has no safe area.
+  static const margin = EdgeInsets.fromLTRB(20, 0, 20, 14);
+
   final List<GlassTab> tabs;
   final int index;
   final ValueChanged<int> onChanged;
@@ -34,7 +39,7 @@ class GlassTabBar extends StatefulWidget {
 
 class _GlassTabBarState extends State<GlassTabBar>
     with SingleTickerProviderStateMixin {
-  static const _height = 64.0;
+  static const _height = GlassTabBar.height;
   static const _inset = 4.0;
 
   /// Position of the selection, measured in tabs.
