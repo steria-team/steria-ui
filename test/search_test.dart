@@ -89,7 +89,8 @@ void main() {
       expect(typed(tester), 'Невский проспект, ');
       expect(tester.widget<EditableText>(field).focusNode.hasFocus, isTrue);
 
-      await tester.tap(find.text('Невский проспект, 28'));
+      // The home page behind the suggestions has a card with this address too.
+      await tester.tap(find.text('Невский проспект, 28').last);
       await tester.pumpAndSettle();
       expect(backend.requests, contains('/v1/house $zinger'));
       expect(housePage, findsOneWidget);

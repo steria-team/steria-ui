@@ -97,6 +97,7 @@ class GlassSettingsPage extends StatelessWidget {
                 icon: CupertinoIcons.sparkles,
                 title: 'Что нового?',
                 onTap: () => _showSheet(context, 'Версия $appVersion', const [
+                  'Фотографии на карточках из поиска и соседних зданий.',
                   'Версии приложения и сервера и время '
                       'с последнего обновления в настройках.',
                   'Известные здания Петербурга с фотографиями '

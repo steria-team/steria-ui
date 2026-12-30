@@ -192,4 +192,25 @@ void main() {
     expect(nearbyTitle(item), 'Улица, 2');
     expect(nearbySubtitle(item), '12 м');
   });
+
+  test('Photos come with a building from the backend', () {
+    final house = HouseData.fromJson({
+      ..._json('Дом', 59.9, 30.3),
+      'photo': {
+        'url': '/v1/photo/0a1b',
+        'page': 'https://commons.wikimedia.org/wiki/File:A.jpg',
+        'author': 'Florstein',
+        'license': 'CC BY-SA 4.0',
+      },
+    });
+    expect(houseImage(house.photo!),
+        const NetworkImage('${HouseRepository.baseUrl}/v1/photo/0a1b'));
+    expect(house.photo!.credit, 'Florstein, CC BY-SA 4.0, Викисклад');
+    expect(HouseData.fromJson(_json('Дом', 59.9, 30.3)).photo, isNull);
+  });
+
+  testWidgets('A card without a photo says so', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: HouseImage(photo: null)));
+    expect(find.text('Фото пока нет'), findsOneWidget);
+  });
 }

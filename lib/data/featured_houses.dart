@@ -4,9 +4,9 @@ import 'package:steriaf/bloc/house/house_data.dart';
 /// St Petersburg, the city the backend can search in.
 ///
 /// Facts come from the "How old is this house" dataset (credited in
-/// the settings). Photos are 960 px wide copies from Wikimedia Commons, which
-/// refuses many requests from other apps; their licences require naming the
-/// author.
+/// the settings), those of the Kschessinska mansion from Wikidata. Photos are
+/// 960 px wide copies from Wikimedia Commons, kept in the app so that the home
+/// page does not wait for them; their licences require naming the author.
 const featuredHouses = [
   HouseData(
     name: 'Исаакиевский собор',
@@ -21,6 +21,22 @@ const featuredHouses = [
       asset: 'lib/data/photos/saint_isaac.jpg',
       file: 'Saint_Isaac%27s_Cathedral_in_SPB.jpeg',
       author: 'Florstein',
+      license: 'CC BY-SA 4.0',
+    ),
+  ),
+  HouseData(
+    name: 'Дом Зингера',
+    address: 'Невский проспект, 28',
+    city: 'Санкт-Петербург',
+    architect: 'Сюзор П. Ю.',
+    style: 'Модерн',
+    year: '1902–1904',
+    lat: 59.935859,
+    lon: 30.32587,
+    photo: HousePhoto(
+      asset: 'lib/data/photos/singer_house.jpg',
+      file: '%D0%A1%D0%B0%D0%BD%D0%BA%D1%82-%D0%9F%D0%B5%D1%82%D0%B5%D1%80%D0%B1%D1%83%D1%80%D0%B3%2C_%D0%9D%D0%B5%D0%B2%D1%81%D0%BA%D0%B8%D0%B9_28.jpg',
+      author: 'Nikolai Bulykin',
       license: 'CC BY-SA 4.0',
     ),
   ),
@@ -41,6 +57,22 @@ const featuredHouses = [
     ),
   ),
   HouseData(
+    name: 'Спас на Крови',
+    address: 'Набережная канала Грибоедова, 2б',
+    city: 'Санкт-Петербург',
+    architect: 'Парланд А. А., архимандрит Игнатий',
+    style: 'Псевдорусский',
+    year: '1883–1907',
+    lat: 59.940093,
+    lon: 30.328824,
+    photo: HousePhoto(
+      asset: 'lib/data/photos/savior_on_blood.jpg',
+      file: '%D0%A1%D0%BE%D0%B1%D0%BE%D1%80_%D0%92%D0%BE%D1%81%D0%BA%D1%80%D0%B5%D1%81%D0%B5%D0%BD%D0%B8%D1%8F_%D0%A5%D1%80%D0%B8%D1%81%D1%82%D0%BE%D0%B2%D0%B0_1.jpg',
+      author: 'AndreyWi',
+      license: 'CC BY-SA 3.0',
+    ),
+  ),
+  HouseData(
     name: 'Соборная мечеть',
     address: 'Кронверкский проспект, 7',
     city: 'Санкт-Петербург',
@@ -57,6 +89,22 @@ const featuredHouses = [
     ),
   ),
   HouseData(
+    name: 'Елисеевский магазин',
+    address: 'Невский проспект, 56',
+    city: 'Санкт-Петербург',
+    architect: 'Барановский Г. В.',
+    style: 'Модерн',
+    year: '1902–1903',
+    lat: 59.934406,
+    lon: 30.338045,
+    photo: HousePhoto(
+      asset: 'lib/data/photos/eliseevsky.jpg',
+      file: 'Eliseevsky_shop_in_Saint_Petersburg_%28May_2026%29.jpg',
+      author: 'Vyacheslav Bukharov',
+      license: 'CC BY-SA 4.0',
+    ),
+  ),
+  HouseData(
     name: 'Михайловский замок',
     address: 'Садовая улица, 2',
     city: 'Санкт-Петербург',
@@ -68,6 +116,22 @@ const featuredHouses = [
     photo: HousePhoto(
       asset: 'lib/data/photos/mikhailovsky_castle.jpg',
       file: 'Saint_Michael%27s_Castle_South.jpg',
+      author: 'Florstein',
+      license: 'CC BY-SA 4.0',
+    ),
+  ),
+  HouseData(
+    name: 'Особняк Кшесинской',
+    address: 'Улица Куйбышева, 2–4',
+    city: 'Санкт-Петербург',
+    architect: 'Гоген А. И. фон',
+    style: 'Модерн',
+    year: '1904',
+    lat: 59.95455,
+    lon: 30.32523,
+    photo: HousePhoto(
+      asset: 'lib/data/photos/kschessinska_mansion.jpg',
+      file: 'Mathilde_Kschessinskaya_Mansion.jpg',
       author: 'Florstein',
       license: 'CC BY-SA 4.0',
     ),
@@ -89,6 +153,22 @@ const featuredHouses = [
     ),
   ),
   HouseData(
+    name: 'Казанский собор',
+    address: 'Казанская площадь, 2',
+    city: 'Санкт-Петербург',
+    architect: 'Воронихин А. Н.',
+    style: 'Классицизм',
+    year: '1801–1811',
+    lat: 59.934464,
+    lon: 30.324787,
+    photo: HousePhoto(
+      asset: 'lib/data/photos/kazan_cathedral.jpg',
+      file: 'Spb_06-2012_Nevsky_various_02.jpg',
+      author: 'A.Savin',
+      license: 'CC BY-SA 3.0',
+    ),
+  ),
+  HouseData(
     name: 'Буддийский храм',
     address: 'Приморский проспект, 91',
     city: 'Санкт-Петербург',
@@ -105,6 +185,22 @@ const featuredHouses = [
     ),
   ),
   HouseData(
+    name: 'Дом Эсдерса и Схейфальса',
+    address: 'Набережная реки Мойки, 73',
+    city: 'Санкт-Петербург',
+    architect: 'Липский В. А., Рошефор К. Н. де',
+    style: 'Модерн',
+    year: '1906–1907',
+    lat: 59.933339,
+    lon: 30.314165,
+    photo: HousePhoto(
+      asset: 'lib/data/photos/au_pont_rouge.jpg',
+      file: 'Au_Pont_Rouge_House.jpg',
+      author: 'Florstein',
+      license: 'CC BY-SA 4.0',
+    ),
+  ),
+  HouseData(
     name: 'Мариинский театр',
     address: 'Театральная площадь, 1',
     city: 'Санкт-Петербург',
@@ -117,6 +213,22 @@ const featuredHouses = [
       asset: 'lib/data/photos/mariinsky_theatre.jpg',
       file: '%D0%A1%D0%B0%D0%BD%D0%BA%D1%82-%D0%9F%D0%B5%D1%82%D0%B5%D1%80%D0%B1%D1%83%D1%80%D0%B3%2C_%D0%9C%D0%B0%D1%80%D0%B8%D0%B8%D0%BD%D1%81%D0%BA%D0%B8%D0%B9_%D1%82%D0%B5%D0%B0%D1%82%D1%80%2C_%D1%84%D0%B0%D1%81%D0%B0%D0%B4_%28edited_version%29.jpg',
       author: 'Nikolai Bulykin',
+      license: 'CC BY-SA 4.0',
+    ),
+  ),
+  HouseData(
+    name: 'Дом Советов',
+    address: 'Московский проспект, 212',
+    city: 'Санкт-Петербург',
+    architect: 'Троцкий Н. А., Тверской Л. М., Свирский Я. О.',
+    style: 'Сталинский неоклассицизм',
+    year: '1936–1941',
+    lat: 59.852206,
+    lon: 30.32651,
+    photo: HousePhoto(
+      asset: 'lib/data/photos/house_of_soviets.jpg',
+      file: 'House_of_Soviets_SPB.jpg',
+      author: 'Florstein',
       license: 'CC BY-SA 4.0',
     ),
   ),

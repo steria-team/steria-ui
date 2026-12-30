@@ -24,6 +24,10 @@ class HouseData {
       year: text('r_years_string'),
       lat: (json['lat'] as num?)?.toDouble(),
       lon: (json['lon'] as num?)?.toDouble(),
+      photo: switch (json['photo']) {
+        final Map<String, dynamic> photo => HousePhoto.fromJson(photo),
+        _ => null,
+      },
     );
   }
 
@@ -74,24 +78,34 @@ class NearbyHouse {
   final int distance;
 }
 
-/// A photo from Wikimedia Commons, kept in the app.
+/// A photo from Wikimedia Commons.
 class HousePhoto {
+  /// A copy kept in the app; [file] is its percent-encoded name on Commons.
   const HousePhoto({
-    required this.asset,
-    required this.file,
+    required String this.asset,
+    required String file,
     required this.author,
     required this.license,
-  });
+  })  : url = null,
+        _page = 'https://commons.wikimedia.org/wiki/File:$file';
 
-  final String asset;
+  /// A photo that the backend loads from Commons.
+  HousePhoto.fromJson(Map<String, dynamic> json)
+      : asset = null,
+        url = json['url'] as String,
+        _page = json['page'] as String,
+        author = json['author'] as String,
+        license = json['license'] as String;
 
-  /// Name of the file on Wikimedia Commons, percent-encoded.
-  final String file;
+  /// Either this or [url] is set.
+  final String? asset;
+  final String? url;
+  final String _page;
   final String author;
   final String license;
 
   /// Describes the photo and links to the text of its licence.
-  Uri get page => Uri.parse('https://commons.wikimedia.org/wiki/File:$file');
+  Uri get page => Uri.parse(_page);
 
   String get credit => '$author, $license, Викисклад';
 }

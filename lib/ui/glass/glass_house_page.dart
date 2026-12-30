@@ -34,8 +34,9 @@ class GlassHousePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = GlassColors.of(context);
     final insets = MediaQuery.paddingOf(context);
-    final hasPhoto = house.photo != null;
-    final photoHeight = MediaQuery.sizeOf(context).height * 0.42;
+    // Without a photo there is less to look at.
+    final photoHeight = MediaQuery.sizeOf(context).height *
+        (house.photo == null ? 0.3 : 0.42);
     final rows = [
       (CupertinoIcons.map_pin_ellipse, 'Адрес', house.fullAddress),
       (CupertinoIcons.person_2, 'Архитекторы', house.architect ?? ''),
@@ -43,10 +44,10 @@ class GlassHousePage extends StatelessWidget {
       (CupertinoIcons.building_2_fill, 'Стиль', house.style ?? ''),
     ].where((row) => row.$3.isNotEmpty).toList();
 
-    Widget photo(HousePhoto photo) {
+    Widget photo() {
       final image = ClipRRect(
         borderRadius: const BorderRadius.vertical(bottom: Radius.circular(36)),
-        child: HouseImage(photo: photo, height: photoHeight),
+        child: HouseImage(photo: house.photo, height: photoHeight),
       );
       final tag = heroTag;
       return tag == null
@@ -64,12 +65,12 @@ class GlassHousePage extends StatelessWidget {
               children: [
                 Stack(
                   children: [
-                    if (house.photo case final it?) photo(it),
+                    photo(),
                     Padding(
                       padding: EdgeInsets.fromLTRB(
                         16 + insets.left,
                         // The panel overlaps the photo so the glass shows it.
-                        hasPhoto ? photoHeight - 64 : insets.top + 76,
+                        photoHeight - 64,
                         16 + insets.right,
                         0,
                       ),

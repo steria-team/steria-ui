@@ -42,8 +42,10 @@ class HousePage extends StatelessWidget {
       body: ListView(
         padding: EdgeInsets.all(20),
         children: [
-          if (houseData.photo case final photo?)
-            HouseImage(photo: photo, height: 260),
+          HouseImage(
+            photo: houseData.photo,
+            height: houseData.photo == null ? 160 : 260,
+          ),
           SizedBox(height: 10),
           Text(
             houseData.name,
