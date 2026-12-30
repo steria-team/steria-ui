@@ -15,6 +15,13 @@ For help getting started with Flutter, view our
 [online documentation](https://flutter.dev/docs), which offers tutorials,
 samples, guidance on mobile development, and a full API reference.
 
+## Releases
+
+Every release raises the version in `lib/app_version.dart` and `pubspec.yaml`,
+and adds an entry at the top of `lib/data/releases.dart`. The app shows these
+entries on the «Что нового» page. A release of the server alone gets an entry
+with only `server`.
+
 ## Performance
 
 `flutter test test/performance_test.dart` counts the work the glass design does:

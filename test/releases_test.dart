@@ -1,0 +1,79 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:steriaf/app_version.dart';
+import 'package:steriaf/data/releases.dart';
+import 'package:steriaf/ui/glass/glass_releases_page.dart';
+import 'package:steriaf/ui/pages/releases_page.dart';
+
+import 'launch.dart';
+
+/// Whether [versions] go from the newest to the oldest without repeats.
+bool newestFirst(List<String> versions) {
+  int number(String version) => version
+      .split('.')
+      .fold(0, (total, part) => total * 1000 + int.parse(part));
+  return [
+    for (var i = 1; i < versions.length; i++)
+      number(versions[i - 1]) > number(versions[i]),
+  ].every((ordered) => ordered);
+}
+
+void main() {
+  test('The current version is described in lib/data/releases.dart', () {
+    final described = releases.firstWhere((release) => release.app != null);
+    expect(described.app, appVersion,
+        reason: 'Add a Release for $appVersion at the top of releases');
+  });
+
+  test('The history goes from new to old and has no empty entries', () {
+    expect(newestFirst([for (final r in releases) ?r.app]), isTrue);
+    expect(newestFirst([for (final r in releases) ?r.server]), isTrue);
+    for (final release in releases) {
+      expect(release.notes, isNotEmpty, reason: release.title);
+    }
+    final dates = [for (final release in releases) release.date];
+    expect(dates, [...dates]..sort((a, b) => b.compareTo(a)));
+  });
+
+  test('Titles name the app, or the server if only it changed', () {
+    const both = Release(
+        app: '2.0.0', server: '1.0.0', date: '2027-01-05', notes: ['Да']);
+    expect(both.title, 'Версия 2.0.0');
+    expect(both.subtitle, '5 января 2027 · сервер 1.0.0');
+    const server = Release(server: '1.0.1', date: '2027-01-05', notes: ['Да']);
+    expect(server.title, 'Сервер 1.0.1');
+    expect(server.subtitle, '5 января 2027');
+  });
+
+  for (final design in ['glass', 'classic']) {
+    testWidgets('$design: the history opens from the settings and closes',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({'appearance.design': design});
+      await launch(tester, width: 600);
+      await tester.tap(find.text('Настройки').last);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Что нового?'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Что нового?'));
+      await tester.pumpAndSettle();
+      final page = design == 'glass'
+          ? find.byType(GlassReleasesPage)
+          : find.byType(ReleasesPage);
+      expect(page, findsOneWidget);
+      expect(find.text(releases.first.title), findsOneWidget);
+
+      await tester.scrollUntilVisible(find.text(releases.last.title), 400,
+          scrollable: find
+              .descendant(of: page, matching: find.byType(Scrollable))
+              .first);
+
+      await tester.tap(design == 'glass'
+          ? find.byIcon(CupertinoIcons.chevron_back)
+          : find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(page, findsNothing);
+    });
+  }
+}

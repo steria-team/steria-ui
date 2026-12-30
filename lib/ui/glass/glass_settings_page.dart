@@ -7,8 +7,11 @@ import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/ui/version/versions_builder.dart';
 import 'package:steriaf/ui/widgets/illustration_stats.dart';
+import 'package:steriaf/ui/widgets/my_drawings.dart';
 import 'package:steriaf/ui/widgets/reset_illustrations.dart';
 
+import 'glass_my_drawings_page.dart';
+import 'glass_releases_page.dart';
 import 'glass_surface.dart';
 import 'glass_theme.dart';
 import 'glass_widgets.dart';
@@ -88,7 +91,15 @@ class GlassSettingsPage extends StatelessWidget {
             child: IllustrationStatsBuilder(
               builder: (context, lines, notes) => Column(
                 children: [
-                  const SizedBox(height: 8),
+                  if (context.watch<AccountCubit>().state.signedIn)
+                    _Item(
+                      icon: CupertinoIcons.paintbrush,
+                      title: myDrawingsTitle,
+                      subtitle: 'Что рисуется сейчас и что готово',
+                      onTap: () => GlassMyDrawingsPage.open(context),
+                    )
+                  else
+                    const SizedBox(height: 8),
                   for (final line in lines) _Version(line),
                   if (notes != null)
                     _Item(
@@ -127,27 +138,7 @@ class GlassSettingsPage extends StatelessWidget {
                 _Item(
                   icon: CupertinoIcons.sparkles,
                   title: 'Что нового?',
-                  onTap: () => _showSheet(context, 'Версия $appVersion', const [
-                    'Статистика рисунков ИИ в настройках.',
-                    'Кнопка «Обновить» в настройках, '
-                        'когда выходит новая версия.',
-                    'Вход, чтобы ИИ рисовал новые здания.',
-                    'ИИ рисует здания по фотографиям из интернета, '
-                        'а карточка показывает ход работы и промпт.',
-                    'Переключатель между фотографией и рисунком ИИ.',
-                    'Фотографии на карточках из поиска и соседних зданий.',
-                    'Версии приложения и сервера и время '
-                        'с последнего обновления в настройках.',
-                    'Известные здания Петербурга с фотографиями '
-                        'на главной странице.',
-                    'Приложение меньше нагружает телефон, '
-                        'а прокрутка стала легче.',
-                    'Новый дизайн из стекла в стиле iOS 27.',
-                    'Плавные переходы между экранами.',
-                    'Светлая и тёмная темы.',
-                    'Настройка прозрачности стекла.',
-                    'Прошлый дизайн остался в настройках.',
-                  ]),
+                  onTap: () => GlassReleasesPage.open(context),
                 ),
               ],
             ),

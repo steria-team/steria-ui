@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
@@ -26,9 +27,15 @@ class HousePicture extends StatefulWidget {
     this.radius = BorderRadius.zero,
     this.topInset = 12,
     this.bottomInset = 12,
+    this.overlap = 0,
+    this.panel,
+    this.drawingFirst = false,
   });
 
   final HouseData house;
+
+  /// The height of the photo. A finished drawing takes more, because it is a
+  /// square and must be seen whole.
   final double height;
 
   /// Set when the photo flies in from a card.
@@ -39,6 +46,13 @@ class HousePicture extends StatefulWidget {
   final double topInset;
   final double bottomInset;
 
+  /// What follows the picture and hides [overlap] of its lower edge.
+  final Widget? panel;
+  final double overlap;
+
+  /// Starts with the drawing even if there is a photo.
+  final bool drawingFirst;
+
   /// Whether there is, or may soon be, something to look at.
   static bool offered(HouseData house) =>
       house.photo != null || house.illustration != null;
@@ -48,7 +62,10 @@ class HousePicture extends StatefulWidget {
 }
 
 class _HousePictureState extends State<HousePicture> {
-  late bool _showDrawing = widget.house.photo == null;
+  late bool _showDrawing =
+      widget.house.photo == null ||
+      (widget.drawingFirst && widget.house.illustration != null);
+  bool _drawn = false;
 
   /// A drawing costs money, so it starts only when somebody wants to see it.
   /// Then it stays, for quick switching.
@@ -60,12 +77,44 @@ class _HousePictureState extends State<HousePicture> {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      // The whole square, unless the screen is too low for it.
+      final whole = math.min(
+        constraints.maxWidth + widget.overlap,
+        MediaQuery.sizeOf(context).height * 0.62,
+      );
+      return TweenAnimationBuilder<double>(
+        tween: Tween(
+          end: _showDrawing && _drawn
+              ? math.max(whole, widget.height)
+              : widget.height,
+        ),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 400),
+        curve: Curves.easeInOut,
+        builder: (context, height, panel) => Stack(
+          children: [
+            SizedBox(height: height, child: _picture(context, height)),
+            if (panel != null)
+              Padding(
+                padding: EdgeInsets.only(top: height - widget.overlap),
+                child: panel,
+              ),
+          ],
+        ),
+        child: widget.panel,
+      );
+    },
+  );
+
+  Widget _picture(BuildContext context, double height) {
     final photo = widget.house.photo;
     final illustration = widget.house.illustration;
     final image = ClipRRect(
       borderRadius: widget.radius,
-      child: HouseImage(photo: photo, height: widget.height),
+      child: HouseImage(photo: photo, height: height),
     );
     return Stack(
       children: [
@@ -100,9 +149,11 @@ class _HousePictureState extends State<HousePicture> {
               child: _Illustration(
                 house: widget.house,
                 path: illustration,
-                height: widget.height,
+                height: height,
                 topInset: widget.topInset,
                 bottomInset: widget.bottomInset,
+                overlap: widget.overlap,
+                onDrawn: () => setState(() => _drawn = true),
               ),
             ),
           ),
@@ -179,6 +230,8 @@ class _Illustration extends StatefulWidget {
     required this.height,
     required this.topInset,
     required this.bottomInset,
+    required this.overlap,
+    required this.onDrawn,
   });
 
   final HouseData house;
@@ -186,6 +239,10 @@ class _Illustration extends StatefulWidget {
   final double height;
   final double topInset;
   final double bottomInset;
+  final double overlap;
+
+  /// Called when there is a drawing to look at.
+  final VoidCallback onDrawn;
 
   @override
   State<_Illustration> createState() => _IllustrationState();
@@ -193,7 +250,7 @@ class _Illustration extends StatefulWidget {
 
 class _IllustrationState extends State<_Illustration> {
   static const _pause = Duration(seconds: 3);
-  static const _attempts = 100;
+  static const _attempts = 200;
 
   Timer? _timer;
   int _asked = 0;
@@ -267,7 +324,10 @@ class _IllustrationState extends State<_Illustration> {
           _problem = 'Рисунок не получился';
       }
     });
+    if (_picture != null) widget.onDrawn();
   }
+
+  static const _paper = Color(0xFFF3EEE3);
 
   /// The label of a drawing and the way to its prompt.
   Widget _caption(BuildContext context) => Wrap(
@@ -303,11 +363,17 @@ class _IllustrationState extends State<_Illustration> {
             ? Stack(
                 fit: StackFit.expand,
                 children: [
-                  Image.memory(
-                    picture,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) =>
-                        const NoPicture('Рисунок не загрузился'),
+                  Container(
+                    color: _paper,
+                    padding: EdgeInsets.only(bottom: widget.overlap),
+                    child: Image.memory(
+                      picture,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => const ColoredBox(
+                        color: Color(0xFF8E9AA8),
+                        child: NoPicture('Рисунок не загрузился'),
+                      ),
+                    ),
                   ),
                   _OpenPicture(
                     image: MemoryImage(picture),
