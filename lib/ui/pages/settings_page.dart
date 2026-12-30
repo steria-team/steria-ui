@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/app_version.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
+import 'package:steriaf/ui/pages/releases_page.dart';
 import 'package:steriaf/ui/version/versions_builder.dart';
 import 'package:steriaf/ui/widgets/illustration_stats.dart';
 import 'package:steriaf/ui/widgets/reset_illustrations.dart';
@@ -190,7 +191,8 @@ class SettingsPage extends StatelessWidget {
             _account(context),
             Spacer(),
             _menuItem('Кто мы?', Icons.people, themeData),
-            _menuItem('Что нового?', Icons.web_rounded, themeData),
+            _menuItem('Что нового?', Icons.web_rounded, themeData,
+                onTap: () => ReleasesPage.open(context)),
             _menuItem(resetIllustrationsTitle, Icons.delete_outline, themeData,
                 onTap: () => resetIllustrations(context)),
             SizedBox(height: 10),
