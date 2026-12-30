@@ -66,7 +66,11 @@ class GlassSurroundings extends StatelessWidget {
                 ),
               ),
             if (nearby.isNotEmpty)
-              GlassNearbyList(nearby: nearby, onOpen: open),
+              GlassNearbyList(
+                nearby: nearby,
+                onOpen: open,
+                showDistanceNote: true,
+              ),
           ],
         );
       },
@@ -76,16 +80,34 @@ class GlassSurroundings extends StatelessWidget {
 
 /// Reuses the actual nearest-building rows in contexts with local data.
 class GlassNearbyList extends StatelessWidget {
-  const GlassNearbyList({super.key, required this.nearby, required this.onOpen, this.topSpace = 26});
+  const GlassNearbyList({
+    super.key,
+    required this.nearby,
+    required this.onOpen,
+    this.topSpace = 26,
+    this.showDistanceNote = false,
+  });
   final List<NearbyHouse> nearby;
   final ValueChanged<HouseData> onOpen;
   final double topSpace;
+  final bool showDistanceNote;
 
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       _Title('Рядом', topSpace: topSpace),
+      if (showDistanceNote)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+          child: Text(
+            'Расстояния по прямой',
+            style: TextStyle(
+              color: GlassColors.of(context).secondaryLabel,
+              fontSize: 12,
+            ),
+          ),
+        ),
       GlassSurface(
         radius: 28,
         blur: false,
@@ -93,7 +115,11 @@ class GlassNearbyList extends StatelessWidget {
         child: Column(
           children: [
             for (final (i, item) in nearby.indexed)
-              _NearbyRow(number: i + 1, item: item, onTap: () => onOpen(item.house)),
+              _NearbyRow(
+                number: i + 1,
+                item: item,
+                onTap: () => onOpen(item.house),
+              ),
           ],
         ),
       ),
@@ -109,19 +135,19 @@ class _Title extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: EdgeInsets.fromLTRB(4, topSpace, 4, 12),
-        child: Semantics(
-          header: true,
-          child: Text(
-            text,
-            style: TextStyle(
-              color: GlassColors.of(context).label,
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
+    padding: EdgeInsets.fromLTRB(4, topSpace, 4, 12),
+    child: Semantics(
+      header: true,
+      child: Text(
+        text,
+        style: TextStyle(
+          color: GlassColors.of(context).label,
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
         ),
-      );
+      ),
+    ),
+  );
 }
 
 class _NearbyRow extends StatelessWidget {
@@ -163,8 +189,10 @@ class _NearbyRow extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     nearbySubtitle(item),
-                    style:
-                        TextStyle(color: colors.secondaryLabel, fontSize: 14),
+                    style: TextStyle(
+                      color: colors.secondaryLabel,
+                      fontSize: 14,
+                    ),
                   ),
                 ],
               ),

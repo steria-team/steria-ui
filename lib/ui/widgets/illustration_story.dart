@@ -1,5 +1,8 @@
 import 'package:steriaf/ui/glass/adaptive_sheet.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'research_provenance.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
 
@@ -57,18 +60,52 @@ class _Story extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          story.photos == 0
+          story.approximate
+              ? 'ИИ по описанию · примерный вид, не фотография и не подтверждённый фасад. Фото не использовались.'
+              : story.photos == 0
               ? 'Фотографий здания не нашлось, поэтому ИИ опирался на описания.'
               : 'Фотографий, по которым ИИ изучал здание: ${story.photos}.',
           style: text,
         ),
         if (story.unique.isNotEmpty) ...[
           const SizedBox(height: 18),
-          const Text('Что делает здание узнаваемым', style: heading),
+          Text(
+            story.approximate
+                ? 'Основание примерного вида'
+                : 'Что делает здание узнаваемым',
+            style: heading,
+          ),
           const SizedBox(height: 6),
           Text(story.unique, style: text),
         ],
         const SizedBox(height: 18),
+        if (story.approximate && story.sourceFacts.isNotEmpty) ...[
+          const Text('Сведения для рисунка', style: heading),
+          for (final field in const {
+            'name': 'Название',
+            'address': 'Адрес',
+            'style': 'Стиль',
+            'purpose': 'Назначение',
+            'original_purpose': 'Первоначальное назначение',
+            'architect': 'Архитектор',
+            'years': 'Год постройки',
+          }.entries)
+            if (story.sourceFacts[field.key] case final fact?
+                when fact.value?.isNotEmpty == true) ...[
+              Text('${field.value}: ${fact.value}', style: text),
+              ResearchProvenance(fact: fact),
+            ],
+          const SizedBox(height: 18),
+        ],
+        if (story.approximate && story.sources.isNotEmpty) ...[
+          const Text('Источники описания', style: heading),
+          for (final link in story.sources)
+            TextButton(
+              onPressed: () => launchUrl(link),
+              child: Text(link.host),
+            ),
+          const SizedBox(height: 18),
+        ],
         const Text('Промпт', style: heading),
         const SizedBox(height: 6),
         SelectableText(story.prompt, style: text),

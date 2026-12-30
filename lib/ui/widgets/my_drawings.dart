@@ -124,13 +124,18 @@ class MyDrawingRow extends StatelessWidget {
     final house = drawing.house;
     final stage = drawing.stage ?? IllustrationStage.queued;
     final inProgress = drawing.status == IllustrationStatus.drawing;
-    final steps = IllustrationStage.values.length;
+    final steps = drawing.approximate ? 2 : IllustrationStage.values.length;
+    final current = drawing.approximate
+        ? (stage == IllustrationStage.painting ? 1 : 0)
+        : stage.index;
     return Row(
       children: [
         HouseThumbnail(
           photo: house.photo,
           drawing: drawing.status == IllustrationStatus.ready
-              ? house.illustration
+              ? (drawing.approximate
+                    ? house.illustrationApproximate
+                    : house.illustration)
               : null,
         ),
         const SizedBox(width: 14),
@@ -149,10 +154,12 @@ class MyDrawingRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 3),
+              if (drawing.approximate)
+                const Text('ИИ по описанию · примерный вид'),
               Text(switch (drawing.status) {
                 IllustrationStatus.drawing =>
-                  '${ConstructionSite.texts[stage]} · '
-                      'шаг ${stage.index + 1} из $steps',
+                  '${drawing.approximate && stage == IllustrationStage.painting ? 'Рисую по описанию' : ConstructionSite.texts[stage]} · '
+                      'шаг ${current + 1} из $steps',
                 IllustrationStatus.ready => 'Готов · ${timeAgo(drawing.at)}',
                 IllustrationStatus.unknown =>
                   'Об этом здании слишком мало известно, чтобы рисовать',
@@ -164,7 +171,7 @@ class MyDrawingRow extends StatelessWidget {
                 const SizedBox(height: 8),
                 ExcludeSemantics(
                   child: TweenAnimationBuilder<double>(
-                    tween: Tween(end: (stage.index + 0.5) / steps),
+                    tween: Tween(end: (current + 0.5) / steps),
                     duration: MediaQuery.disableAnimationsOf(context)
                         ? Duration.zero
                         : const Duration(milliseconds: 600),

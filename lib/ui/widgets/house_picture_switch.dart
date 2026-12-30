@@ -3,7 +3,7 @@ import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/glass/glass_widgets.dart';
 
-enum PictureChoice { photo, classic, beta }
+enum PictureChoice { photo, classic, beta, approximate }
 
 /// Chooses between the photo and the available drawing variants.
 class HousePictureSwitch extends StatelessWidget {
@@ -24,6 +24,7 @@ class HousePictureSwitch extends StatelessWidget {
     PictureChoice.photo => 'Фото',
     PictureChoice.classic => 'ИИ',
     PictureChoice.beta => 'ИИ Бета',
+    PictureChoice.approximate => 'ИИ по описанию',
   };
 
   Widget _segment(
@@ -42,7 +43,12 @@ class HousePictureSwitch extends StatelessWidget {
           ? Duration.zero
           : const Duration(milliseconds: 200),
       curve: glass ? GlassMotion.curve : Curves.linear,
-      constraints: BoxConstraints(minWidth: 52, minHeight: glass ? 44 : 38),
+      constraints: BoxConstraints(
+        minWidth: 52,
+        minHeight: glass || choices.contains(PictureChoice.approximate)
+            ? 44
+            : 38,
+      ),
       padding: EdgeInsets.symmetric(horizontal: glass ? 12 : 14),
       alignment: Alignment.center,
       decoration: BoxDecoration(
@@ -83,10 +89,13 @@ class HousePictureSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<GlassColors>();
-    final row = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [for (final value in choices) _segment(context, value, colors)],
-    );
+    final segments = [
+      for (final value in choices) _segment(context, value, colors),
+    ];
+    final Widget row =
+        choices.length > 2 && choices.contains(PictureChoice.approximate)
+        ? Wrap(alignment: WrapAlignment.end, children: segments)
+        : Row(mainAxisSize: MainAxisSize.min, children: segments);
     if (colors != null)
       return GlassSurface(
         radius: 25,

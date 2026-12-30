@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -118,57 +120,165 @@ class _HouseCard extends StatelessWidget {
   final HousePhoto? photo;
   final String? heroTag;
 
-  static const _height = 280.0;
+  static const _maxPhotoHeight = 320.0;
   static const _inset = 10.0;
   static const _minTint = 0.25;
+
+  // The current server is authoritative. Legacy dataset rows continue to
+  // display their stored year, but never synthesize one from a map label.
+  String get _year {
+    final year = house.year?.trim() ?? '';
+    if (year.isEmpty || !house.hasCanonicalFacts) return year;
+    final fact = house.accuracy('years')!;
+    return fact.value != null &&
+            const {
+              BuildingFactConfidence.verified,
+              BuildingFactConfidence.sourceReported,
+              BuildingFactConfidence.aiFound,
+            }.contains(fact.confidence)
+        ? year
+        : '';
+  }
+
+  Widget? _factStatus(BuildContext context) {
+    if (house.buildingFacts.values.any((fact) => fact.conflict)) {
+      return Text(
+        'Есть разночтения в сведениях',
+        style: TextStyle(
+          color: GlassColors.of(context).secondaryLabel,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+      );
+    }
+    if (house.hasAiFound) return const AiFoundBadge();
+    if (house.hasSourceReported) return const SourceReportedBadge();
+    return null;
+  }
+
+  Future<void> _open(BuildContext context) async {
+    final cities = context.read<CityCubit>();
+    await GlassHousePage.open(
+      context,
+      house,
+      heroTag: photo != null ? heroTag : null,
+    );
+    if (house.cityId != 'spb') cities.notifyFeedChanged();
+  }
+
+  Widget _metadata(BuildContext context, {required bool stacked}) {
+    final colors = GlassColors.of(context);
+    final title = GlassHouseMorphText(
+      identity: heroTag,
+      part: 'title',
+      text: house.name,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: colors.label,
+        fontSize: 19,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+    final date = GlassHouseMorphText(
+      identity: heroTag,
+      part: 'year',
+      text: _year,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: colors.label,
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+    final lines = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        title,
+        if (house.address.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          GlassHouseMorphReveal(
+            identity: heroTag,
+            source: true,
+            child: Text(
+              house.address,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: colors.label, fontSize: 15),
+            ),
+          ),
+        ],
+        if (stacked && _year.isNotEmpty) ...[const SizedBox(height: 4), date],
+      ],
+    );
+    return stacked
+        ? lines
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: lines),
+              if (_year.isNotEmpty) ...[
+                const SizedBox(width: 10),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 94),
+                  child: date,
+                ),
+              ],
+            ],
+          );
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = GlassColors.of(context);
-    if (house.metropolis && photo == null) {
+    final factStatus = _factStatus(context);
+    final semanticLabel = [
+      house.name,
+      if (house.address.isNotEmpty && house.address != house.name)
+        house.address,
+      if (_year.isNotEmpty) _year,
+      if (photo == null) 'Фото пока нет',
+    ].join(', ');
+    if (photo == null) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: Pressable(
-          onTap: () => GlassHousePage.open(context, house),
+          label: semanticLabel,
+          onTap: () => _open(context),
           child: GlassSurface(
             radius: 24,
-            minTint: .45,
+            minTint: .55,
             blur: false,
             padding: const EdgeInsets.all(16),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
-                  CupertinoIcons.building_2_fill,
-                  color: colors.accent,
-                  size: 30,
+                ExcludeSemantics(
+                  child: Icon(
+                    CupertinoIcons.building_2_fill,
+                    color: colors.accent,
+                    size: 30,
+                  ),
                 ),
-                const SizedBox(width: 14),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      _metadata(context, stacked: true),
+                      const SizedBox(height: 6),
                       Text(
-                        house.name,
+                        'Фото пока нет',
                         style: TextStyle(
-                          color: colors.label,
-                          fontSize: 19,
-                          fontWeight: FontWeight.w700,
+                          color: colors.secondaryLabel,
+                          fontSize: 12,
                         ),
                       ),
-                      if (house.address.isNotEmpty)
-                        Text(
-                          house.address,
-                          style: TextStyle(color: colors.secondaryLabel),
-                        ),
-                      if (house.year?.isNotEmpty == true)
-                        Text(
-                          house.year!,
-                          style: TextStyle(
-                            color: colors.label,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      const SourceReportedBadge(),
+                      if (factStatus != null) ...[
+                        const SizedBox(height: 4),
+                        factStatus,
+                      ],
                     ],
                   ),
                 ),
@@ -191,103 +301,75 @@ class _HouseCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 18),
       child: Pressable(
-        onTap: () async {
-          final cities = context.read<CityCubit>();
-          await GlassHousePage.open(
-            context,
-            house,
-            heroTag: photo != null ? heroTag : null,
-          );
-          if (house.cityId != 'spb') cities.notifyFeedChanged();
-        },
-        child: SizedBox(
-          height: _height,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (photo != null && morphIdentity != null)
-                GlassHousePhotoHero(
-                  identity: morphIdentity,
-                  photo: photo!,
-                  radius: BorderRadius.circular(32),
-                )
-              else
-                image,
-              Positioned(
-                left: _inset,
-                right: _inset,
-                bottom: _inset,
-                child: GlassHouseMorphPanel(
-                  identity: morphIdentity,
-                  radius: 24,
-                  shadow: false,
-                  minTint: _minTint,
-                  blur: false,
-                  backdrop: photo == null
-                      ? null
-                      : FrostedPhoto(
-                          image: houseImage(photo!),
-                          photoHeight: _height,
-                          inset: _inset,
-                          minTint: _minTint,
-                        ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 12,
-                  ),
-                  child: Row(
+        label: semanticLabel,
+        onTap: () => _open(context),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final photoHeight = math.min(
+              _maxPhotoHeight,
+              constraints.maxWidth * .75,
+            );
+            // With accessibility text scaling, do not cover the entire photo
+            // with four text lines. Keep the same sibling morph endpoints.
+            final separate = MediaQuery.textScalerOf(context).scale(19) > 25;
+            final photoView = morphIdentity != null
+                ? GlassHousePhotoHero(
+                    identity: morphIdentity,
+                    photo: photo!,
+                    radius: BorderRadius.circular(32),
+                  )
+                : image;
+            final panel = GlassHouseMorphPanel(
+              identity: morphIdentity,
+              radius: 24,
+              shadow: false,
+              minTint: separate ? .78 : _minTint,
+              blur: false,
+              backdrop: separate
+                  ? null
+                  : FrostedPhoto(
+                      image: houseImage(photo!),
+                      photoHeight: photoHeight,
+                      inset: _inset,
+                      minTint: _minTint,
+                    ),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              child: _metadata(context, stacked: separate),
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  key: const ValueKey('discover-card-photo'),
+                  height: photoHeight,
+                  child: Stack(
+                    fit: StackFit.expand,
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            GlassHouseMorphText(
-                              identity: morphIdentity,
-                              part: 'title',
-                              text: house.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: colors.label,
-                                fontSize: 19,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            GlassHouseMorphReveal(
-                              identity: morphIdentity,
-                              source: true,
-                              child: Text(
-                                house.address,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: colors.label,
-                                  fontSize: 15,
-                                ),
-                              ),
-                            ),
-                            if (house.hasAiFound) const AiFoundBadge(),
-                          ],
+                      photoView,
+                      if (!separate)
+                        Positioned(
+                          left: _inset,
+                          right: _inset,
+                          bottom: _inset,
+                          child: panel,
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      GlassHouseMorphText(
-                        identity: morphIdentity,
-                        part: 'year',
-                        text: house.year ?? '',
-                        style: TextStyle(
-                          color: colors.label,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
                     ],
                   ),
                 ),
-              ),
-            ],
-          ),
+                if (separate)
+                  Padding(padding: const EdgeInsets.only(top: 6), child: panel),
+                if (factStatus != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 5, 10, 0),
+                    child: GlassHouseMorphReveal(
+                      identity: morphIdentity,
+                      source: true,
+                      child: factStatus,
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );

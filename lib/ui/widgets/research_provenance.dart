@@ -40,7 +40,9 @@ class ResearchProvenance extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            data.sourceReported
+            data.searchSnippet
+                ? 'В выдаче Яндекса · не проверено'
+                : data.sourceReported
                 ? sourceReportedLabel
                 : data.verifiedPurpose
                 ? 'Подтверждено источником'

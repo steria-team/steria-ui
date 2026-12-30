@@ -53,8 +53,11 @@ class MyDrawingsPage extends StatelessWidget {
                     if (!context.mounted) return;
                     Navigator.of(context).push(
                       MaterialPageRoute(
-                        builder: (_) =>
-                            HousePage(houseData: house, drawingFirst: true),
+                        builder: (_) => HousePage(
+                          houseData: house,
+                          drawingFirst: true,
+                          approximateFirst: drawings[i - 1].approximate,
+                        ),
                       ),
                     );
                   },

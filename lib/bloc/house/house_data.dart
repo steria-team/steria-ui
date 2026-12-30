@@ -18,6 +18,9 @@ class HouseData {
     this.photo,
     this.illustration,
     this.illustrationBeta,
+    this.illustrationApproximate,
+    this.illustrationApproximateAvailable = false,
+    this.illustrationApproximateReason,
     this.purpose,
     this.purposeUrl,
     this.lat,
@@ -97,6 +100,50 @@ class HouseData {
       return raw;
     }
 
+    // Text-only mode is independent of photo licensing or the older variants.
+    String? approximatePath() {
+      final raw = json['illustration_approximate'];
+      if (raw is! String || !identityMatches) return null;
+      final uri = Uri.tryParse(raw);
+      if (uri == null ||
+          uri.hasScheme ||
+          uri.hasAuthority ||
+          uri.hasFragment ||
+          uri.queryParametersAll.values.any((v) => v.length != 1))
+        return null;
+      if (cityId == 'spb') {
+        final address = json['r_adress'];
+        if (address is! String || address.isEmpty) return null;
+        final lat = json['lat'], lon = json['lon'];
+        final identity = lat is num && lon is num
+            ? '$address|${lat.toStringAsFixed(6)}|${lon.toStringAsFixed(6)}'
+            : address;
+        final exactId = sha256
+            .convert(utf8.encode(identity))
+            .toString()
+            .substring(0, 16);
+        if (uri.path != '/v1/illustration/$exactId/approximate' ||
+            uri.queryParameters.keys.any((key) => key != 'v'))
+          return null;
+      } else {
+        if (!['samui', 'msk', 'bangkok'].contains(cityId) ||
+            featureId == null ||
+            !RegExp('^$cityId-osm-(way|relation)-[0-9]+\$').hasMatch(featureId))
+          return null;
+        final exactId =
+            '$cityId-${sha256.convert(utf8.encode('$cityId/$featureId')).toString().substring(0, 16)}';
+        if (uri.path != '/v1/illustration/$exactId/approximate' ||
+            uri.queryParameters['city'] != cityId ||
+            uri.queryParameters['feature_id'] != featureId ||
+            uri.queryParameters.keys.any(
+              (key) => !['city', 'feature_id', 'v'].contains(key),
+            ))
+          return null;
+      }
+      return raw;
+    }
+
+    final approximate = approximatePath();
     final legacyPurpose = switch (json['purpose']) {
       final Map<String, dynamic> purpose => HousePurpose.fromJson(
         metropolis ? {...purpose, 'ai': false} : purpose,
@@ -130,6 +177,18 @@ class HouseData {
       photo: photo,
       illustration: drawing('illustration'),
       illustrationBeta: drawing('illustration_beta', beta: true),
+      illustrationApproximate: approximate,
+      illustrationApproximateAvailable:
+          approximate != null &&
+          json['illustration_approximate_available'] == true,
+      illustrationApproximateReason:
+          switch (json['illustration_approximate_reason']) {
+            'description_required' => 'description_required',
+            'unidentified_building' => 'unidentified_building',
+            'ambiguous_building' => 'ambiguous_building',
+            'mode_disabled' => 'mode_disabled',
+            _ => null,
+          },
       purpose: purpose,
       buildingFacts: facts,
       hasCanonicalFacts: hasCanonical,
@@ -207,6 +266,19 @@ class HouseData {
 
   /// Optional experimental illustration; absent on older servers.
   final String? illustrationBeta;
+  final String? illustrationApproximate;
+  final bool illustrationApproximateAvailable;
+  final String? illustrationApproximateReason;
+  String? get approximateAvailabilityNotice =>
+      photo != null || illustrationApproximate != null
+      ? null
+      : switch (illustrationApproximateReason) {
+          'description_required' => 'Для рисунка по описанию нужны сведения об архитектуре или назначении здания.',
+          'unidentified_building' || 'ambiguous_building' =>
+            'Для рисунка по описанию нужно однозначно определить здание.',
+          'mode_disabled' => 'Рисунки по описанию пока недоступны.',
+          _ => null,
+        };
 
   /// Null when nothing is known about the use of the building.
   final HousePurpose? purpose;
@@ -271,6 +343,9 @@ class ResearchFact {
   final bool aiFound, sourceReported, verifiedPurpose;
   final String? value;
   bool get needsLabel => aiFound || sourceReported || verifiedPurpose;
+  bool get searchSnippet =>
+      sourceMatch == 'yandex_search_snippet' ||
+      ['search_snippet', 'search_snippet_title'].contains(precision);
   final Uri? source;
   final String? sourceTitle, sourceLicense, sourceMatch;
   final DateTime? sourceSnapshot;
@@ -313,9 +388,15 @@ class ResearchFact {
         continue;
       final data = entry.value as Map;
       final confidence = data['confidence'];
-      final sourceReported = confidence == 'source_reported';
+      final source = data['source'];
+      final snippet =
+          data['precision'] == 'search_snippet' ||
+          data['precision'] == 'search_snippet_title' ||
+          source is Map && source['match'] == 'yandex_search_snippet';
+      final sourceReported = confidence == 'source_reported' && !snippet;
       if (sourceReportedOnly &&
           !sourceReported &&
+          !(snippet && confidence == 'ai_found' && data['verified'] == false) &&
           !(const ['purpose', 'original_purpose'].contains(field) &&
               confidence == 'verified' &&
               data['verified'] == true))
@@ -325,8 +406,9 @@ class ResearchFact {
       // An explicit unrecognised confidence is not a verified claim.
       final uncertain =
           !sourceReported &&
-          (aiFound || (confidence is String && confidence != 'verified'));
-      final source = data['source'];
+          (snippet ||
+              aiFound ||
+              (confidence is String && confidence != 'verified'));
       final uri = source is Map
           ? Uri.tryParse(source['url']?.toString() ?? '')
           : null;
@@ -343,6 +425,7 @@ class ResearchFact {
             const ['purpose', 'original_purpose'].contains(field) &&
             confidence == 'verified' &&
             data['verified'] == true &&
+            !snippet &&
             valid,
         precision: data['precision'] is String
             ? data['precision'] as String
@@ -518,6 +601,9 @@ class IllustrationStory {
     required this.prompt,
     required this.unique,
     required this.photos,
+    this.approximate = false,
+    this.sources = const [],
+    this.sourceFacts = const {},
   });
 
   factory IllustrationStory.fromJson(Map<String, dynamic> json) =>
@@ -525,6 +611,19 @@ class IllustrationStory {
         prompt: json['prompt'] as String,
         unique: json['unique'] as String? ?? '',
         photos: json['photos'] as int? ?? 0,
+        approximate: json['approximate'] == true,
+        sourceFacts: json['approximate'] == true
+            ? ResearchFact.parseMap(json['source_facts'])
+            : const {},
+        sources: [
+          if (json['sources'] case final List entries)
+            for (final entry in entries.whereType<String>().take(20))
+              if (Uri.tryParse(entry) case final Uri uri
+                  when uri.scheme == 'https' &&
+                      uri.host.isNotEmpty &&
+                      uri.userInfo.isEmpty)
+                uri,
+        ],
       );
 
   final String prompt;
@@ -534,6 +633,9 @@ class IllustrationStory {
 
   /// Number of photos from the internet that the AI looked at.
   final int photos;
+  final bool approximate;
+  final List<Uri> sources;
+  final Map<String, ResearchFact> sourceFacts;
 }
 
 /// Why the drawings were not removed.

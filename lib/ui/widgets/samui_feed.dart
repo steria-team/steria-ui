@@ -3,10 +3,15 @@ import 'city_controls.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
+import 'package:steriaf/bloc/navigator/navigator.dart';
+import 'package:steriaf/ui/glass/glass_surface.dart';
+import 'package:steriaf/ui/glass/glass_theme.dart';
+import 'package:steriaf/ui/glass/glass_widgets.dart';
 
 import 'samui_examples.dart';
 
@@ -21,6 +26,35 @@ class SamuiFeed extends StatefulWidget {
   State<SamuiFeed> createState() => _SamuiFeedState();
 }
 
+enum _FeedFilter {
+  all('Все'),
+  photo('С фото'),
+  facts('Есть сведения');
+
+  const _FeedFilter(this.label);
+  final String label;
+}
+
+bool _hasDetails(HouseData house) {
+  const fields = ['years', 'purpose', 'original_purpose', 'architect', 'style'];
+  if (house.hasCanonicalFacts) {
+    return fields.any((field) {
+      final fact = house.accuracy(field);
+      return fact?.value?.trim().isNotEmpty == true &&
+          fact!.confidence != BuildingFactConfidence.unknown &&
+          fact.confidence != BuildingFactConfidence.conflict;
+    });
+  }
+  // Old server rows already contain stored fields. Never call this verified.
+  return [
+    house.year,
+    house.purpose?.now,
+    house.purpose?.was,
+    house.architect,
+    house.style,
+  ].any((it) => it?.trim().isNotEmpty == true);
+}
+
 class _SamuiFeedState extends State<SamuiFeed> {
   final _repository = CityFeatureRepository();
   late final StreamSubscription<void> _changes;
@@ -29,6 +63,7 @@ class _SamuiFeedState extends State<SamuiFeed> {
   bool _busy = true;
   int? _failedOffset;
   int _generation = 0;
+  _FeedFilter _filter = _FeedFilter.all;
   @override
   void initState() {
     super.initState();
@@ -93,6 +128,17 @@ class _SamuiFeedState extends State<SamuiFeed> {
   Widget build(BuildContext context) {
     final houses = _houses;
     final failedOffset = _failedOffset;
+    final visible =
+        houses
+            ?.where(
+              (house) => switch (_filter) {
+                _FeedFilter.all => true,
+                _FeedFilter.photo => house.photo != null,
+                _FeedFilter.facts => _hasDetails(house),
+              },
+            )
+            .toList() ??
+        const <HouseData>[];
     final city = context.watch<CityCubit>().state;
     if (city.id != widget.cityId) return const SizedBox.shrink();
     final metro = city.metropolis;
@@ -105,15 +151,51 @@ class _SamuiFeedState extends State<SamuiFeed> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (metro) CityAdditionalInformation(cities: [city], total: _total),
+        if (houses?.isNotEmpty != true &&
+            city.footprints &&
+            context.watch<CityCubit>().enabled)
+          Align(alignment: Alignment.centerLeft, child: _MapLink()),
         if (houses?.isNotEmpty == true) ...[
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-            child: Text(
-              heading,
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    heading,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                if (city.footprints && context.watch<CityCubit>().enabled)
+                  const _MapLink(),
+              ],
             ),
           ),
-          for (final house in houses!) widget.card(context, house),
+          // A one-item first page has nothing to compare. Keep the existing
+          // card visible on compact screens; reveal filters once they help,
+          // or retain them when a selected filter is active.
+          if (houses!.length > 1 || _filter != _FeedFilter.all)
+            _FeedFilters(
+              selected: _filter,
+              onChanged: (value) => setState(() => _filter = value),
+              shown: visible.length,
+              loaded: houses.length,
+            ),
+          if (visible.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text(
+                'На загруженных страницах пока нет подходящих объектов.',
+              ),
+            ),
+          for (final house in visible)
+            KeyedSubtree(
+              key: ValueKey('feed-house-${house.cityId}-${house.featureId}'),
+              child: widget.card(context, house),
+            ),
         ],
         if (_busy)
           const Padding(
@@ -152,6 +234,120 @@ class _SamuiFeedState extends State<SamuiFeed> {
             child: const Text('Показать ещё'),
           ),
       ],
+    );
+  }
+}
+
+class _MapLink extends StatelessWidget {
+  const _MapLink();
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+    key: const ValueKey('feed-open-map'),
+    onPressed: () => context.read<NavigatorBloc>().add(
+      const NavigatorChangePageByIndex(SteriaDestination.map),
+    ),
+    icon: const Icon(CupertinoIcons.map, size: 20),
+    label: const Text('На карте'),
+  );
+}
+
+/// A local filter over already loaded rows. Changing the filter does not
+/// refresh, alter pagination, or claim coverage outside the loaded list.
+class _FeedFilters extends StatelessWidget {
+  const _FeedFilters({
+    required this.selected,
+    required this.onChanged,
+    required this.shown,
+    required this.loaded,
+  });
+  final _FeedFilter selected;
+  final ValueChanged<_FeedFilter> onChanged;
+  final int shown, loaded;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<GlassColors>();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 0, 6, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final item in _FeedFilter.values) ...[
+                  if (item != _FeedFilter.all) const SizedBox(width: 6),
+                  if (colors == null)
+                    ChoiceChip(
+                      key: ValueKey('feed-filter-${item.name}'),
+                      label: Text(item.label),
+                      selected: selected == item,
+                      onSelected: (_) => onChanged(item),
+                    )
+                  else
+                    Semantics(
+                      selected: selected == item,
+                      child: Pressable(
+                        key: ValueKey('feed-filter-${item.name}'),
+                        onTap: () => onChanged(item),
+                        child: GlassSurface(
+                          radius: 22,
+                          blur: false,
+                          minTint: selected == item ? .88 : .55,
+                          shadow: false,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 12,
+                          ),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 20),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (selected == item) ...[
+                                  Icon(
+                                    CupertinoIcons.check_mark,
+                                    size: 15,
+                                    color: colors.accent,
+                                  ),
+                                  const SizedBox(width: 5),
+                                ],
+                                Text(
+                                  item.label,
+                                  style: TextStyle(
+                                    color: selected == item
+                                        ? colors.accent
+                                        : colors.label,
+                                    fontWeight: selected == item
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Показано $shown из $loaded загруженных',
+            key: const ValueKey('feed-filter-count'),
+            style: TextStyle(
+              color:
+                  colors?.secondaryLabel ??
+                  Theme.of(context).colorScheme.onSurfaceVariant,
+              fontSize: 12,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

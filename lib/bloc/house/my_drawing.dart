@@ -7,6 +7,7 @@ class MyDrawing {
     required this.status,
     required this.at,
     this.stage,
+    this.approximate = false,
   });
 
   factory MyDrawing.fromJson(Map<String, dynamic> json) => MyDrawing(
@@ -16,6 +17,7 @@ class MyDrawing {
         IllustrationStatus.failed,
     stage: IllustrationStage.values.asNameMap()[json['stage']],
     at: DateTime.parse(json['at'] as String),
+    approximate: json['variant'] == 'approximate',
   );
 
   static HouseData _house(Map<String, dynamic> data) {
@@ -33,6 +35,7 @@ class MyDrawing {
   }
 
   final HouseData house;
+  final bool approximate;
 
   /// Ready, drawing, unknown or failed.
   final IllustrationStatus status;

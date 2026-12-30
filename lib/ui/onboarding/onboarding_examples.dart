@@ -183,6 +183,7 @@ class _OnboardingExampleState extends State<OnboardingExample> {
               PictureChoice.photo => 'Фото · реальный снимок здания.',
               PictureChoice.classic => 'ИИ · основной вариант рисунка.',
               PictureChoice.beta => 'ИИ Бета · экспериментальный вариант.',
+              PictureChoice.approximate => 'ИИ по описанию · примерный вид, не фото.',
             }),
             note('Попробуйте переключить. В примере рисунок не создаётся.'),
           ],

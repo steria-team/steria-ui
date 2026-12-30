@@ -62,6 +62,7 @@ class GlassMyDrawingsPage extends StatelessWidget {
                             context,
                             drawing.house,
                             drawingFirst: true,
+                            approximateFirst: drawing.approximate,
                           );
                       },
                       child: GlassSurface(

@@ -7,6 +7,7 @@ import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/ui/widgets/architect_works.dart';
 import 'package:steriaf/ui/widgets/copy_address.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
+import 'package:steriaf/ui/widgets/house_section_scroll.dart';
 import 'package:steriaf/ui/widgets/photo_attribution.dart';
 import 'package:steriaf/ui/widgets/photo_lookup_scope.dart';
 import 'package:steriaf/ui/widgets/house_purpose.dart';
@@ -20,6 +21,7 @@ import 'glass_house_detail_row.dart';
 import 'glass_house_morph.dart';
 import 'glass_house_morph_route.dart';
 import 'glass_surroundings.dart';
+import 'glass_surface.dart';
 import 'glass_theme.dart';
 import 'glass_widgets.dart';
 import 'glass_route.dart';
@@ -30,6 +32,7 @@ class GlassHousePage extends StatelessWidget {
     required this.house,
     this.heroTag,
     this.drawingFirst = false,
+    this.approximateFirst = false,
   });
 
   final HouseData house;
@@ -38,7 +41,7 @@ class GlassHousePage extends StatelessWidget {
   final String? heroTag;
 
   /// Starts with the drawing even if there is a photo.
-  final bool drawingFirst;
+  final bool drawingFirst, approximateFirst;
 
   /// The panel overlaps the picture so the glass shows it.
   static const _overlap = 64.0;
@@ -50,6 +53,7 @@ class GlassHousePage extends StatelessWidget {
     HouseData house, {
     String? heroTag,
     bool drawingFirst = false,
+    bool approximateFirst = false,
   }) {
     final sharedPhoto =
         house.photo != null &&
@@ -61,6 +65,7 @@ class GlassHousePage extends StatelessWidget {
       house: house,
       heroTag: sharedPhoto ? heroTag : null,
       drawingFirst: drawingFirst,
+      approximateFirst: approximateFirst,
     );
     return Navigator.of(context).push(
       morph
@@ -96,7 +101,27 @@ class GlassHousePage extends StatelessWidget {
     HouseData house,
     Widget? research, [
     Widget? readStatus,
-  ]) {
+  ]) => HouseSectionScroll(
+    builder: (context, scroll, nearbyAnchor, jump) => _scrollContent(
+      context,
+      house,
+      research,
+      readStatus,
+      scroll,
+      nearbyAnchor,
+      jump,
+    ),
+  );
+
+  Widget _scrollContent(
+    BuildContext context,
+    HouseData house,
+    Widget? research,
+    Widget? readStatus,
+    ScrollController scroll,
+    GlobalKey nearbyAnchor,
+    VoidCallback jump,
+  ) {
     final colors = GlassColors.of(context);
     final insets = MediaQuery.paddingOf(context);
     final morphIdentity = houseMorphEndpointsMatch(this.house, house)
@@ -152,13 +177,17 @@ class GlassHousePage extends StatelessWidget {
       (CupertinoIcons.building_2_fill, 'Стиль', show(house.style), null),
     ].where((row) => row.$3.isNotEmpty).toList();
 
+    final hasNearby = house.cityId == 'spb' || house.featureId != null;
     return GlassBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         body: Stack(
           children: [
             ListView(
-              padding: EdgeInsets.only(bottom: insets.bottom + 32),
+              controller: scroll,
+              padding: EdgeInsets.only(
+                bottom: insets.bottom + (hasNearby ? 90 : 32),
+              ),
               children: [
                 HousePicture(
                   house: house,
@@ -173,6 +202,10 @@ class GlassHousePage extends StatelessWidget {
                   bottomInset: _overlap + 12,
                   overlap: _overlap,
                   drawingFirst: drawingFirst,
+                  approximateFirst: approximateFirst,
+                  allowApproximate:
+                      house.cityId == 'spb' ||
+                      context.watch<CityCubit>().state.id == house.cityId,
                   allowDrawings:
                       house.cityId == 'spb' ||
                       (context.watch<CityCubit>().state.id == house.cityId &&
@@ -231,6 +264,14 @@ class GlassHousePage extends StatelessWidget {
                               else if (house.fact('name')?.needsLabel == true)
                                 ResearchProvenance(fact: house.fact('name')),
                               readStatus ?? const SizedBox(height: 14),
+                              if (house.approximateAvailabilityNotice
+                                  case final String notice)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 6,
+                                  ),
+                                  child: Text(notice),
+                                ),
                               if (samui)
                                 GlassHouseDetailRow(
                                   icon: CupertinoIcons.info,
@@ -374,8 +415,9 @@ class GlassHousePage extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (house.cityId == 'spb' || house.featureId != null)
+                if (hasNearby)
                   Padding(
+                    key: nearbyAnchor,
                     padding: EdgeInsets.fromLTRB(
                       16 + insets.left,
                       0,
@@ -402,6 +444,43 @@ class GlassHousePage extends StatelessWidget {
                 onTap: () => Navigator.maybePop(context),
               ),
             ),
+            if (hasNearby)
+              Positioned(
+                bottom: insets.bottom + 12,
+                right: insets.right + 16,
+                child: Pressable(
+                  key: const ValueKey('house-jump-nearby'),
+                  label: 'На карте — перейти к карте и соседним зданиям',
+                  onTap: jump,
+                  child: GlassSurface(
+                    radius: 24,
+                    minTint: .90,
+                    blur: false,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          CupertinoIcons.map,
+                          size: 20,
+                          color: colors.accent,
+                        ),
+                        const SizedBox(width: 7),
+                        Text(
+                          'К карте',
+                          style: TextStyle(
+                            color: colors.label,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

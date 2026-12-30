@@ -128,6 +128,49 @@ class _CityMapPageState extends State<CityMapPage> {
     }
   }
 
+  Future<void> _openLoadedObjects() async {
+    if (_showing ||
+        !mounted ||
+        _status.value != _MapLoadStatus.ready ||
+        _features.isEmpty)
+      return;
+    final page = _page!;
+    // A local snapshot, not a new request or map-camera update. Named and
+    // addressed objects are more useful first; the stable ID breaks ties.
+    final items = List<CityFeature>.of(page.features);
+    int rank(CityFeature feature) => feature.name.trim().isNotEmpty
+        ? 0
+        : feature.address.trim().isNotEmpty
+        ? 1
+        : 2;
+    items.sort((a, b) {
+      final byRank = rank(a).compareTo(rank(b));
+      if (byRank != 0) return byRank;
+      final byName = (a.name.isNotEmpty ? a.name : a.address)
+          .toLowerCase()
+          .compareTo((b.name.isNotEmpty ? b.name : b.address).toLowerCase());
+      return byName != 0 ? byName : a.id.compareTo(b.id);
+    });
+    _showing = true;
+    String? selected;
+    try {
+      selected = await showSteriaSheet<String>(
+        context: context,
+        builder: (sheetContext) => BlocListener<CityCubit, City>(
+          listener: (context, current) {
+            if (!context.read<CityCubit>().enabled ||
+                current.id != widget.city.id)
+              Navigator.of(sheetContext).maybePop();
+          },
+          child: _LoadedMapObjects(features: items, truncated: page.truncated),
+        ),
+      );
+    } finally {
+      _showing = false;
+    }
+    if (selected != null && mounted) await _select(selected);
+  }
+
   /// Prefer the smallest containing outline, excluding holes.
   void _tapMap(LatLng point, {Set<String>? hitIds}) {
     if (_showing) return;
@@ -246,7 +289,10 @@ class _CityMapPageState extends State<CityMapPage> {
               ),
               children: [
                 if (glassColors != null && dark)
-                  const ColorFiltered(colorFilter: darkMapFilter, child: OsmTiles())
+                  const ColorFiltered(
+                    colorFilter: darkMapFilter,
+                    child: OsmTiles(),
+                  )
                 else
                   const OsmTiles(),
                 GestureDetector(
@@ -440,38 +486,61 @@ class _CityMapPageState extends State<CityMapPage> {
                   padding: const EdgeInsets.all(8),
                   child: ValueListenableBuilder<_MapLoadStatus>(
                     valueListenable: _status,
-                    builder: (context, status, _) => Row(
+                    builder: (context, status, _) => Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (status == _MapLoadStatus.loading)
-                          const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        if (status == _MapLoadStatus.loading)
-                          const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            status == _MapLoadStatus.failed
-                                ? (_page == null
-                                      ? 'Не удалось загрузить объекты.'
-                                      : 'Не удалось загрузить объекты. Последние данные сохранены.')
-                                : status == _MapLoadStatus.loading
-                                ? 'Загружаем объекты…'
-                                : _page?.truncated == true && _features.isEmpty
-                                ? 'Увеличьте масштаб, чтобы появились контуры.'
-                                : _page?.truncated == true
-                                ? 'Нажмите на контур. Увеличьте масштаб для остальных объектов.'
-                                : _page == null
-                                ? 'Приблизьте карту, чтобы увидеть объекты.'
-                                : _features.isEmpty
-                                ? 'Здесь нет контуров в базе. Попробуйте соседний район.'
-                                : 'Нажмите на выделенный контур здания или отметку.',
-                          ),
+                        Row(
+                          children: [
+                            if (status == _MapLoadStatus.loading)
+                              const SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                            if (status == _MapLoadStatus.loading)
+                              const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                status == _MapLoadStatus.failed
+                                    ? (_page == null
+                                          ? 'Не удалось загрузить объекты.'
+                                          : 'Не удалось загрузить объекты. Последние данные сохранены.')
+                                    : status == _MapLoadStatus.loading
+                                    ? 'Загружаем объекты…'
+                                    : _page?.truncated == true &&
+                                          _features.isEmpty
+                                    ? 'Увеличьте масштаб, чтобы появились контуры.'
+                                    : _page?.truncated == true
+                                    ? 'Нажмите на контур. Увеличьте масштаб для остальных объектов.'
+                                    : _page == null
+                                    ? 'Приблизьте карту, чтобы увидеть объекты.'
+                                    : _features.isEmpty
+                                    ? 'Здесь нет контуров в базе. Попробуйте соседний район.'
+                                    : 'Нажмите на выделенный контур здания или отметку.',
+                              ),
+                            ),
+                            if (status == _MapLoadStatus.failed)
+                              TextButton(
+                                onPressed: () => _load(retry: true),
+                                child: const Text('Повторить'),
+                              ),
+                          ],
                         ),
-                        if (status == _MapLoadStatus.failed)
-                          TextButton(
-                            onPressed: () => _load(retry: true),
-                            child: const Text('Повторить'),
+                        if (status == _MapLoadStatus.ready &&
+                            _features.isNotEmpty)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              key: const ValueKey('map-loaded-objects'),
+                              onPressed: _openLoadedObjects,
+                              icon: const Icon(
+                                CupertinoIcons.list_bullet,
+                                size: 18,
+                              ),
+                              label: const Text('Объекты в этой области'),
+                            ),
                           ),
                       ],
                     ),
@@ -507,6 +576,140 @@ class _CityMapPageState extends State<CityMapPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// List only the actual loaded snapshot. The server may truncate a viewport;
+/// never imply the count covers every building in the area.
+class _LoadedMapObjects extends StatefulWidget {
+  const _LoadedMapObjects({required this.features, required this.truncated});
+  final List<CityFeature> features;
+  final bool truncated;
+
+  @override
+  State<_LoadedMapObjects> createState() => _LoadedMapObjectsState();
+}
+
+class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
+  double _drag = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final features = widget.features;
+    final truncated = widget.truncated;
+    final glass = Theme.of(context).extension<GlassColors>();
+    final color = glass?.label ?? Theme.of(context).colorScheme.onSurface;
+    final secondary =
+        glass?.secondaryLabel ?? Theme.of(context).colorScheme.onSurfaceVariant;
+    // Flutter's no-animation bottom sheet may not advance its route's
+    // drag animation. Keep the exact downward-dismiss affordance functional
+    // under Reduce Motion without adding decorative movement.
+    Widget headerGesture(Widget child) =>
+        MediaQuery.disableAnimationsOf(context)
+        ? GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onVerticalDragStart: (_) => _drag = 0,
+            onVerticalDragUpdate: (event) => _drag += event.delta.dy,
+            onVerticalDragCancel: () => _drag = 0,
+            onVerticalDragEnd: (event) {
+              final dismiss =
+                  _drag > 84 ||
+                  (_drag > 20 &&
+                      event.primaryVelocity != null &&
+                      event.primaryVelocity! > 650);
+              _drag = 0;
+              if (dismiss && mounted) Navigator.of(context).maybePop();
+            },
+            child: child,
+          )
+        : child;
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * .66,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          headerGesture(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 8, 10, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        'Объекты в этой области',
+                        style: TextStyle(
+                          color: color,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (glass == null)
+                    IconButton(
+                      tooltip: 'Закрыть',
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.close),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+            child: Text(
+              truncated
+                  ? 'Загружено: ${features.length}. Список неполный — приблизьте карту.'
+                  : 'Загружено: ${features.length}. Только последняя загруженная область.',
+              style: TextStyle(color: secondary, fontSize: 13),
+            ),
+          ),
+          Flexible(
+            child: ListView.separated(
+              key: const ValueKey('map-loaded-objects-list'),
+              shrinkWrap: true,
+              padding: const EdgeInsets.only(bottom: 12),
+              itemCount: features.length,
+              separatorBuilder: (_, _) => const Divider(height: 1),
+              itemBuilder: (context, index) {
+                final feature = features[index];
+                final title = feature.name.trim().isNotEmpty
+                    ? feature.name
+                    : feature.address.trim().isNotEmpty
+                    ? feature.address
+                    : 'Здание без названия';
+                return ListTile(
+                  key: ValueKey('map-list-${feature.id}'),
+                  title: Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    [
+                      if (feature.address.isNotEmpty &&
+                          feature.address != title)
+                        feature.address,
+                      feature.hasInfo
+                          ? 'Есть сведения'
+                          : 'Сведения пока отсутствуют',
+                    ].join(' · '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: const Icon(CupertinoIcons.chevron_right, size: 18),
+                  onTap: () => Navigator.pop(context, feature.id),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
