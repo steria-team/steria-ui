@@ -465,7 +465,9 @@ class CityAdditionalInformation extends StatelessWidget {
                 'Снимок: ${snapshot.day}.${snapshot.month}.${snapshot.year}',
               ),
             Text(
-              city.photoSearchEnabled == true
+              city.id == 'msk' && city.researchEnabled == true
+                  ? 'История из открытых источников. Управляемый поиск включён для владельца.'
+                  : city.photoSearchEnabled == true
                   ? 'История из открытых источников; фотографии только с подтверждённой лицензией.'
                   : 'Сведения из открытых источников. Поиск ИИ и рисунки пока недоступны.',
             ),
