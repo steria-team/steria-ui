@@ -11,9 +11,16 @@ import 'package:steriaf/ui/widgets/house_surroundings.dart';
 import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
 
 class HousePage extends StatelessWidget {
-  const HousePage({Key? key, required this.houseData}) : super(key: key);
+  const HousePage({
+    Key? key,
+    required this.houseData,
+    this.drawingFirst = false,
+  }) : super(key: key);
 
   final HouseData houseData;
+
+  /// Starts with the drawing even if there is a photo.
+  final bool drawingFirst;
 
   Widget _row(String title, String? value, {Widget? content}) {
     if (value == null || value.isEmpty) return SizedBox.shrink();
@@ -49,6 +56,7 @@ class HousePage extends StatelessWidget {
           HousePicture(
             house: houseData,
             height: HousePicture.offered(houseData) ? 260 : 160,
+            drawingFirst: drawingFirst,
           ),
           SizedBox(height: 10),
           Text(
