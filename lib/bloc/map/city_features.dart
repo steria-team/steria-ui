@@ -81,6 +81,10 @@ class FeatureDetail {
   String get reason => json['reason'] as String? ?? '';
   String get stage => json['stage'] as String? ?? '';
   String get photoStatus => json['photo_status'] as String? ?? '';
+  bool? get researchRefreshAvailable =>
+      json['research_refresh_available'] is bool
+      ? json['research_refresh_available'] as bool
+      : null;
   HouseData? get house => switch (json['house']) {
     final Map<String, dynamic> data => HouseData.fromJson(
       data,
@@ -120,6 +124,11 @@ class FeatureDetail {
       ...validated,
       'city_id': city,
       'feature_id': id,
+      'research_info': {
+        if (validated['research_info'] is Map)
+          ...validated['research_info'] as Map,
+        if (json['info'] is Map) ...json['info'] as Map,
+      },
       'r_name': (validated['r_name']?.toString().trim().isNotEmpty == true
           ? validated['r_name']
           : name.isNotEmpty
@@ -136,6 +145,7 @@ class FeatureDetail {
       'r_style': validated['r_style'] ?? fact('style'),
       'r_years_string':
           validated['r_years_string'] ??
+          fact('years') ??
           fact('year') ??
           fact('construction_year'),
       'lat': validated['lat'] ?? json['lat'] ?? seed.lat,

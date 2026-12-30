@@ -536,10 +536,20 @@ void main() {
             ),
             findsOneWidget,
           );
+          await tester.scrollUntilVisible(
+            find.text('Подтверждённый архитектор'),
+            -180,
+            scrollable: find.byType(Scrollable).last,
+          );
           expect(find.text('Подтверждённый архитектор'), findsOneWidget);
+          await tester.scrollUntilVisible(
+            find.text('Архитектор · Источник факта'),
+            180,
+            scrollable: find.byType(Scrollable).last,
+          );
           expect(find.text('Архитектор · Источник факта'), findsOneWidget);
           expect(requests.where((r) => r.method == 'POST'), hasLength(1));
-          Navigator.of(tester.element(find.text('Подтверждённый архитектор')))
+          Navigator.of(tester.element(find.text('Архитектор · Источник факта')))
               .pop();
           await tester.pumpAndSettle();
           await tester.tap(find.byKey(const ValueKey('feature-poi-1')));

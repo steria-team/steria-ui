@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/ui/widgets/research_provenance.dart';
 
 /// A real row of the classic building details, reusable with local data.
 class ClassicHouseDetailRow extends StatelessWidget {
@@ -7,11 +9,13 @@ class ClassicHouseDetailRow extends StatelessWidget {
     required this.title,
     this.value,
     this.content,
+    this.provenance,
   });
 
   final String title;
   final String? value;
   final Widget? content;
+  final ResearchFact? provenance;
 
   @override
   Widget build(BuildContext context) {
@@ -31,9 +35,11 @@ class ClassicHouseDetailRow extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child:
-                content ??
-                Text(text, style: TextStyle(color: foreground, fontSize: 16)),
+            child: ResearchProvenance.wrap(
+              provenance,
+              content ??
+                  Text(text, style: TextStyle(color: foreground, fontSize: 16)),
+            ),
           ),
         ],
       ),

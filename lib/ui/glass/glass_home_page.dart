@@ -9,6 +9,7 @@ import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/ui/widgets/city_controls.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
 import 'package:steriaf/ui/widgets/samui_feed.dart';
+import 'package:steriaf/ui/widgets/research_provenance.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 
 import 'frosted_photo.dart';
@@ -204,6 +205,7 @@ class _HouseCard extends StatelessWidget {
                                 ),
                               ),
                             ),
+                            if (house.hasAiFound) const AiFoundBadge(),
                           ],
                         ),
                       ),

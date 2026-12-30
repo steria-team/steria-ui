@@ -1,6 +1,10 @@
 import 'dart:convert';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
+import 'package:steriaf/bloc/appearance/appearance.dart';
+import 'package:steriaf/bloc/navigator/navigator.dart';
+import 'package:steriaf/ui/glass/glass_theme.dart';
+import 'package:steriaf/ui/version/update_banner.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/onboarding/onboarding_cubit.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -95,6 +99,135 @@ void main() {
       }, () => client);
     },
   );
+
+  for (final design in ['glass', 'classic']) {
+    testWidgets(
+      '$design: floating update owns pointer and AX actions over reset control',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        tester.view.physicalSize = const Size(420, 780);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        SharedPreferences.setMockInitialValues({
+          'appearance.animations': false,
+        });
+        final appearance = await AppearanceCubit.load();
+        final navigator = NavigatorBloc();
+        final updater = FakeUpdater();
+        updater.fails = true;
+        AppUpdater.instance = updater;
+        addTearDown(() => AppUpdater.instance = const AppUpdater());
+        addTearDown(appearance.close);
+        addTearDown(navigator.close);
+        var accidentalReset = 0, otherTap = 0;
+        var available = true;
+        await http.runWithClient(
+          () async {
+            await tester.pumpWidget(
+              MultiBlocProvider(
+                providers: [
+                  BlocProvider.value(value: appearance),
+                  BlocProvider.value(value: navigator),
+                ],
+                child: GlobalAppUpdate(
+                  child: MaterialApp(
+                    theme: design == 'glass'
+                        ? glassThemeData(Brightness.light)
+                        : null,
+                    builder: (context, child) => AppUpdateBanner(child: child!),
+                    home: Scaffold(
+                      body: Stack(
+                        children: [
+                          Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            height: 144,
+                            child: TextButton(
+                              onPressed: () {
+                                accidentalReset++;
+                              },
+                              child: const Text('Сбросить рисунки ИИ'),
+                            ),
+                          ),
+                          Positioned(
+                            top: 220,
+                            left: 20,
+                            child: TextButton(
+                              onPressed: () {
+                                otherTap++;
+                              },
+                              child: const Text('Другое действие'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            final banner = find.byKey(const ValueKey('global-update-banner'));
+            final action = find.byKey(const ValueKey('global-update-action'));
+            final reset = find.text('Сбросить рисунки ИИ');
+            expect(banner, findsOneWidget);
+            // The dangerous underlying control physically overlaps the floating
+            // Update action. Never dispatch the gesture to the underlying route.
+            expect(
+              tester
+                  .getRect(
+                    find.ancestor(of: reset, matching: find.byType(TextButton)),
+                  )
+                  .contains(tester.getCenter(action)),
+              isTrue,
+            );
+            await tester.tapAt(tester.getCenter(action));
+            await tester.pumpAndSettle();
+            expect(updater.installed, hasLength(1));
+            expect(accidentalReset, 0);
+            // An accessibility action has its own independently actionable node,
+            // even though the underlying button is also in the semantics tree.
+            tester.semantics.tap(find.semantics.byLabel('Обновить'));
+            await tester.pumpAndSettle();
+            expect(updater.installed, hasLength(2));
+            expect(accidentalReset, 0);
+            // Nonbutton padding/title cannot click through either.
+            await tester.tapAt(
+              tester.getTopLeft(banner) + const Offset(15, 12),
+            );
+            await tester.pumpAndSettle();
+            expect(accidentalReset, 0);
+            await tester.tap(find.text('Другое действие'));
+            await tester.pumpAndSettle();
+            expect(otherTap, 1);
+            // The region vanishes cleanly after the update offer disappears.
+            available = false;
+            await tester.pump(const Duration(minutes: 2));
+            await tester.pumpAndSettle();
+            expect(banner, findsNothing);
+            expect(find.semantics.byLabel('Обновить').evaluate(), isEmpty);
+            await tester.tap(reset);
+            await tester.pumpAndSettle();
+            expect(accidentalReset, 1);
+            await tester.pumpWidget(const SizedBox.shrink());
+          },
+          () => MockClient(
+            (r) async => http.Response(
+              json.encode({
+                'version': '9.9.9',
+                'build_time': available
+                    ? '2026-12-30T12:05:00Z'
+                    : '2026-12-30T12:00:00Z',
+              }),
+              200,
+            ),
+          ),
+        );
+        handle.dispose();
+      },
+    );
+  }
 
   for (final design in ['glass', 'classic']) {
     testWidgets('$design: settings show both versions, asked at each opening', (
