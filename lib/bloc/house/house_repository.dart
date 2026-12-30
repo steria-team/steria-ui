@@ -6,7 +6,10 @@ import 'package:http/http.dart' as http;
 import 'house_data.dart';
 
 class HouseRepository {
-  static const String baseUrl = 'http://127.0.0.1:5000';
+  static const String baseUrl = String.fromEnvironment(
+    'STERIA_API_URL',
+    defaultValue: 'http://127.0.0.1:5000',
+  );
 
   Future<HouseData> search(String address) async {
     // Backend route: GET /v1/house?address=<address> (query param, not path).
