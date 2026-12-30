@@ -1,0 +1,622 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:steriaf/ui/glass/glass_surface.dart';
+import 'package:steriaf/ui/glass/glass_theme.dart';
+import 'package:steriaf/ui/glass/glass_widgets.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'package:steriaf/bloc/account/account.dart';
+import 'package:steriaf/bloc/city/city.dart';
+import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/map/city_features.dart';
+
+class CityMapPage extends StatefulWidget {
+  const CityMapPage({super.key, required this.city, required this.onOpen});
+  final City city;
+  final ValueChanged<HouseData> onOpen;
+
+  @override
+  State<CityMapPage> createState() => _CityMapPageState();
+}
+
+class _CityMapPageState extends State<CityMapPage> {
+  final _controller = MapController();
+  final _repository = CityFeatureRepository();
+  final LayerHitNotifier<String> _hits = ValueNotifier(null);
+  final _cache = <String, FeaturePage>{};
+  static final _viewports = <String, (LatLng, double)>{};
+  Timer? _debounce;
+  int _generation = 0;
+  String? _wanted;
+  FeaturePage? _page;
+  bool _loading = false;
+  bool _failed = false;
+  bool _showing = false;
+  List<CityFeature> get _features => _page?.features ?? const [];
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _hits.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _schedule() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 300), _load);
+  }
+
+  Future<void> _load({bool retry = false}) async {
+    if (!mounted) return;
+    final camera = _controller.camera;
+    final visible = camera.visibleBounds;
+    final city = widget.city;
+    _viewports[city.id] = (camera.center, camera.zoom);
+    final bounds = [
+      math.max(visible.west, city.bounds[0]),
+      math.max(visible.south, city.bounds[1]),
+      math.min(visible.east, city.bounds[2]),
+      math.min(visible.north, city.bounds[3]),
+    ];
+    final zoom = camera.zoom.floor();
+    if (bounds[0] >= bounds[2] || bounds[1] >= bounds[3] || zoom < 15) {
+      _generation++;
+      _wanted = null;
+      setState(() {
+        _page = null;
+        _loading = false;
+        _failed = false;
+      });
+      return;
+    }
+    final key =
+        '${city.id}|$zoom|${bounds.map((it) => it.toStringAsFixed(4)).join(',')}';
+    if (key == _wanted && !retry) return;
+    _wanted = key;
+    final generation = ++_generation;
+    final cached = _cache[key];
+    setState(() {
+      _failed = false;
+      _loading = cached == null;
+      if (cached != null) _page = cached;
+    });
+    if (cached != null && !retry) return;
+    try {
+      final page = await _repository.features(city.id, bounds, zoom);
+      if (!mounted || generation != _generation) return;
+      _cache[key] = page;
+      if (_cache.length > 20) _cache.remove(_cache.keys.first);
+      setState(() {
+        _page = page;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _failed = true;
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _select(String id) async {
+    if (_showing || !mounted) return;
+    final feature = _features.where((it) => it.id == id).firstOrNull;
+    if (feature == null) return;
+    _showing = true;
+    try {
+      await openCityFeature(context, widget.city, feature, widget.onOpen);
+    } finally {
+      _showing = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final city = widget.city;
+    final initial =
+        _viewports[city.id] ?? (LatLng(city.lat, city.lon), city.zoom);
+    final theme = Theme.of(context);
+    final glassColors = theme.extension<GlassColors>();
+    final accent = glassColors?.accent ?? theme.colorScheme.primary;
+    final top = MediaQuery.paddingOf(context).top;
+    return BlocListener<CityCubit, City>(
+      listener: (context, value) {
+        if (!context.read<CityCubit>().enabled || value.id != city.id) {
+          // Close map when disabled externally, not a different route.
+          final route = ModalRoute.of(context);
+          if (route != null) {
+            final navigator = Navigator.of(context);
+            navigator.popUntil(
+              (candidate) => identical(candidate, route) || candidate.isFirst,
+            );
+            if (route.isCurrent && !route.isFirst) navigator.pop();
+          }
+        }
+      },
+      child: Scaffold(
+        appBar: glassColors == null ? AppBar(title: Text(city.name)) : null,
+        body: Stack(
+          children: [
+            FlutterMap(
+              mapController: _controller,
+              options: MapOptions(
+                initialCenter: initial.$1,
+                initialZoom: initial.$2,
+                minZoom: 10,
+                maxZoom: 19,
+                cameraConstraint: CameraConstraint.containCenter(
+                  bounds: LatLngBounds(
+                    LatLng(city.bounds[1], city.bounds[0]),
+                    LatLng(city.bounds[3], city.bounds[2]),
+                  ),
+                ),
+                onMapReady: _schedule,
+                onPositionChanged: (_, _) => _schedule(),
+              ),
+              children: [
+                TileLayer(
+                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'io.github.steria-team.steria-ui',
+                  tileProvider: NetworkTileProvider(silenceExceptions: true),
+                  panBuffer: 0,
+                ),
+                GestureDetector(
+                  behavior: HitTestBehavior.deferToChild,
+                  onTap: () {
+                    final id = _hits.value?.hitValues.firstOrNull;
+                    if (id != null) _select(id);
+                  },
+                  child: PolygonLayer<String>(
+                    hitNotifier: _hits,
+                    polygons: [
+                      for (final feature in _features)
+                        for (final part in feature.rings)
+                          Polygon<String>(
+                            points: part.first,
+                            holePointsList: part.skip(1).toList(),
+                            color: accent.withValues(
+                              alpha: feature.hasInfo ? 0.42 : 0.20,
+                            ),
+                            borderColor: accent,
+                            borderStrokeWidth: 1,
+                            hitValue: feature.id,
+                          ),
+                    ],
+                  ),
+                ),
+                MarkerLayer(
+                  markers: [
+                    for (final feature in _features)
+                      if (feature.point case final point?)
+                        Marker(
+                          point: point,
+                          width: 42,
+                          height: 42,
+                          child: IconButton(
+                            key: ValueKey('feature-${feature.id}'),
+                            tooltip: feature.name.isEmpty
+                                ? 'Объект'
+                                : feature.name,
+                            icon: Icon(Icons.location_on, color: accent),
+                            onPressed: () => _select(feature.id),
+                          ),
+                        ),
+                  ],
+                ),
+              ],
+            ),
+            if (glassColors != null)
+              Positioned(
+                top: top + 10,
+                left: 12,
+                right: 12,
+                child: Row(
+                  children: [
+                    GlassIconButton(
+                      icon: CupertinoIcons.chevron_back,
+                      label: 'Назад',
+                      onTap: () => Navigator.of(context).pop(),
+                    ),
+                    const SizedBox(width: 10),
+                    GlassSurface(
+                      radius: 24,
+                      minTint: .75,
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 12,
+                        horizontal: 18,
+                      ),
+                      child: Text(
+                        city.name,
+                        style: TextStyle(
+                          color: glassColors.label,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (_loading ||
+                _failed ||
+                _page == null ||
+                _features.isEmpty ||
+                (_page?.truncated ?? false))
+              Positioned(
+                top: glassColors == null ? 12 : top + 66,
+                left: 12,
+                right: 12,
+                child: _MapPane(
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Row(
+                      children: [
+                        if (_loading)
+                          const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        if (_loading) const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _failed
+                                ? (_page == null
+                                      ? 'Не удалось загрузить объекты.'
+                                      : 'Не удалось загрузить объекты. Последние данные сохранены.')
+                                : _loading
+                                ? 'Загружаем объекты…'
+                                : _page?.truncated == true
+                                ? 'Показана часть объектов. Увеличьте масштаб.'
+                                : _page == null
+                                ? 'Увеличьте масштаб, чтобы увидеть объекты.'
+                                : 'В этой области пока нет объектов.',
+                          ),
+                        ),
+                        if (_failed)
+                          TextButton(
+                            onPressed: () => _load(retry: true),
+                            child: const Text('Повторить'),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            Positioned(
+              bottom: MediaQuery.paddingOf(context).bottom + 8,
+              right: 8,
+              child: _MapPane(
+                child: Wrap(
+                  children: [
+                    if (_features.any(
+                      (feature) =>
+                          feature.source.contains('how-old-is-this.house'),
+                    ))
+                      TextButton(
+                        onPressed: () => launchUrl(
+                          Uri.parse('https://how-old-is-this.house/'),
+                        ),
+                        child: const Text('© how-old-is-this.house · ODbL'),
+                      ),
+                    TextButton(
+                      onPressed: () => launchUrl(
+                        Uri.parse('https://www.openstreetmap.org/copyright'),
+                      ),
+                      child: const Text('© OpenStreetMap'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MapPane extends StatelessWidget {
+  const _MapPane({required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) =>
+      Theme.of(context).extension<GlassColors>() != null
+      ? GlassSurface(radius: 22, minTint: .78, child: child)
+      : Card(child: child);
+}
+
+Future<void> openCityFeature(
+  BuildContext context,
+  City city,
+  CityFeature feature,
+  ValueChanged<HouseData> onOpen,
+) async {
+  final glass = Theme.of(context).extension<GlassColors>() != null;
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: glass ? Colors.transparent : null,
+    builder: (sheetContext) {
+      final content = _FeatureSheet(
+        city: city,
+        feature: feature,
+        onOpen: (house) {
+          Navigator.of(sheetContext).pop();
+          onOpen(house);
+        },
+      );
+      final guarded = BlocListener<CityCubit, City>(
+        listener: (context, value) {
+          if (!context.read<CityCubit>().enabled || value.id != city.id) {
+            final route = ModalRoute.of(sheetContext);
+            if (route?.isCurrent == true) Navigator.of(sheetContext).pop();
+          }
+        },
+        child: content,
+      );
+      return glass
+          ? Padding(
+              padding: const EdgeInsets.all(10),
+              child: GlassSurface(radius: 32, minTint: .85, child: guarded),
+            )
+          : guarded;
+    },
+  );
+}
+
+Future<void> openCitySearchResult(
+  BuildContext context,
+  HouseData house,
+  ValueChanged<HouseData> onOpen,
+) async {
+  final cubit = context.read<CityCubit>();
+  if (!cubit.showControls ||
+      cubit.state.id != house.cityId ||
+      house.featureId == null)
+    return;
+  await openCityFeature(
+    context,
+    cubit.state,
+    CityFeature(
+      id: house.featureId!,
+      name: house.name,
+      address: house.address,
+      source: '',
+      hasInfo: false,
+      rings: const [],
+    ),
+    onOpen,
+  );
+}
+
+class _FeatureSheet extends StatefulWidget {
+  const _FeatureSheet({
+    required this.city,
+    required this.feature,
+    required this.onOpen,
+  });
+  final City city;
+  final CityFeature feature;
+  final ValueChanged<HouseData> onOpen;
+
+  @override
+  State<_FeatureSheet> createState() => _FeatureSheetState();
+}
+
+class _FeatureSheetState extends State<_FeatureSheet> {
+  final _repository = CityFeatureRepository();
+  FeatureDetail? _detail;
+  bool _busy = true, _failed = false;
+  Timer? _timer;
+  int _polls = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load({String? session}) async {
+    if (!mounted ||
+        !context.read<CityCubit>().enabled ||
+        context.read<CityCubit>().state.id != widget.city.id)
+      return;
+    if (session != null)
+      setState(() {
+        _busy = true;
+        _failed = false;
+      });
+    try {
+      final detail = await _repository.detail(
+        widget.city.id,
+        widget.feature.id,
+        session: session,
+      );
+      if (!mounted) return;
+      setState(() {
+        _detail = detail;
+        _busy = false;
+        _failed = false;
+      });
+      if (detail.status == 'researching') {
+        if (++_polls <= 40) {
+          _timer = Timer(const Duration(seconds: 3), _load);
+        } else {
+          setState(() => _failed = true);
+        }
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _failed = true;
+      });
+    }
+  }
+
+  static String _factLabel(dynamic key) => switch (key) {
+    'architect' => 'Архитектор',
+    'style' => 'Стиль',
+    'year' || 'years' || 'built' || 'construction_year' => 'Год постройки',
+    'purpose' || 'use' => 'Назначение',
+    'description' => 'Описание',
+    'history' => 'История',
+    'name' => 'Название',
+    'type' => 'Тип',
+    _ => 'Сведения',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final account = context.watch<AccountCubit>().state;
+    final detail = _detail;
+    final status = detail?.status;
+    final house = detail?.house;
+    final name = detail?.name.isNotEmpty == true
+        ? detail!.name
+        : widget.feature.name;
+    final address = detail?.address.isNotEmpty == true
+        ? detail!.address
+        : widget.feature.address;
+    final info = detail?.json['info'];
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (Theme.of(context).extension<GlassColors>() != null)
+            Center(
+              child: Container(
+                width: 36,
+                height: 5,
+                margin: const EdgeInsets.only(bottom: 16),
+                decoration: BoxDecoration(
+                  color: GlassColors.of(context).secondaryLabel
+                      .withValues(alpha: .5),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
+            ),
+          Text(
+            name.isNotEmpty ? name : 'Объект на карте',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          if (address.isNotEmpty) Text(address),
+          if (widget.feature.source.isNotEmpty)
+            Text('Источник: ${widget.feature.source}'),
+          if (_busy) const LinearProgressIndicator(),
+          if (_failed)
+            TextButton(
+              onPressed: () {
+                _polls = 0;
+                _load();
+              },
+              child: const Text('Не удалось загрузить. Повторить'),
+            ),
+          if (status == 'researching') const Text('Ищем сведения…'),
+          if (status == 'partial') const Text('Найдена часть сведений'),
+          if (status == 'metadata_only' || status == 'not_found')
+            const Text('Дополнительных сведений пока нет'),
+          if (status == 'failed') const Text('Не удалось найти сведения'),
+          if (detail?.reason.isNotEmpty == true) Text(detail!.reason),
+          if (info is Map)
+            for (final item in info.entries)
+              if (item.value case final Map fact)
+                if (fact['value'] case final String value when value.isNotEmpty)
+                  if (fact['source'] case final Map source)
+                    if (Uri.tryParse(source['url']?.toString() ?? '')
+                        case final url?
+                        when url.isScheme('https') || url.isScheme('http')) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        _factLabel(item.key),
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      Text(value),
+                      TextButton(
+                        onPressed: () => launchUrl(url),
+                        child: Text(source['title']?.toString() ?? url.host),
+                      ),
+                      if (fact['checked_at'] case final String checked)
+                        if (DateTime.tryParse(checked) case final date?)
+                          Text(
+                            'Проверено: ${date.toLocal().day}.${date.toLocal().month}.${date.toLocal().year}',
+                          ),
+                    ],
+          if (detail != null)
+            for (final source in detail.sources)
+              if (Uri.tryParse(source['url']?.toString() ?? '') case final url?
+                  when url.isScheme('https') || url.isScheme('http'))
+                TextButton(
+                  onPressed: () => launchUrl(url),
+                  child: Text(source['title']?.toString() ?? url.host),
+                ),
+          if (house != null && status == 'known')
+            _FeatureAction(
+              onPressed: () => widget.onOpen(house),
+              child: const Text('Подробнее'),
+            ),
+          if (!_busy &&
+              status != 'researching' &&
+              status != 'known' &&
+              detail != null)
+            if (account.signedIn)
+              _FeatureAction(
+                onPressed: () {
+                  _polls = 0;
+                  _load(session: account.session);
+                },
+                child: const Text('Найти сведения'),
+              )
+            else
+              const Text(
+                'Войдите в аккаунт в настройках, чтобы найти сведения.',
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FeatureAction extends StatelessWidget {
+  const _FeatureAction({required this.onPressed, required this.child});
+  final VoidCallback onPressed;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<GlassColors>();
+    if (colors == null) return FilledButton(onPressed: onPressed, child: child);
+    return Pressable(
+      onTap: onPressed,
+      child: GlassSurface(
+        radius: 22,
+        minTint: .85,
+        padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 18),
+        child: DefaultTextStyle.merge(
+          style: TextStyle(
+            color: colors.accent,
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+          ),
+          child: Center(child: child),
+        ),
+      ),
+    );
+  }
+}

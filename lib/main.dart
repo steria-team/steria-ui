@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -20,6 +21,7 @@ import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/bloc/theme/theme.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/city/city.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -30,6 +32,7 @@ Future<void> main() async {
   final onboarding = await OnboardingCubit.load(Uri.base);
   // An unfinished first-launch tour takes precedence over release notes.
   if (onboarding.state) await release.dismiss();
+  final cities = await CityCubit.load();
   final houses = HouseBloc();
   runApp(
     MultiBlocProvider(
@@ -44,12 +47,14 @@ Future<void> main() async {
             create: (context) => ThemeBloc(),
           ),
           BlocProvider.value(value: houses),
+          BlocProvider.value(value: cities),
           BlocProvider.value(value: account),
         ],
         child: SteriaApp()
     ),
   );
   // Back from the sign-in, the visitor sees the house they left.
+  if (cities.enabled) unawaited(cities.refresh());
   final house = await account.start(Uri.base);
   if (house != null) houses.add(SearchHouseEvent(house));
 }

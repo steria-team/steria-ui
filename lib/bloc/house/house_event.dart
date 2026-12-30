@@ -9,5 +9,10 @@ abstract class HouseEvent extends Equatable {
 
 class SearchHouseEvent extends HouseEvent {
   final String address;
-  SearchHouseEvent(this.address);
+  final String city;
+  SearchHouseEvent(this.address, {this.city = 'spb'});
+  @override
+  List<Object?> get props => [address, city];
 }
+
+class ResetHouseSearch extends HouseEvent { const ResetHouseSearch(); }

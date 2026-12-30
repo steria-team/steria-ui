@@ -4,6 +4,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/data/featured_houses.dart';
+import 'package:steriaf/bloc/city/city.dart';
+import 'package:steriaf/ui/widgets/city_controls.dart';
+import 'package:steriaf/ui/widgets/city_map_page.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 
 import 'frosted_photo.dart';
@@ -20,12 +23,8 @@ class GlassHomePage extends StatelessWidget {
   static const _onFirstScreen = 3;
 
   static Widget _card(int i, HouseData house) => RepaintBoundary(
-        child: _HouseCard(
-          house: house,
-          photo: house.photo!,
-          heroTag: 'house-$i',
-        ),
-      );
+    child: _HouseCard(house: house, photo: house.photo!, heroTag: 'house-$i'),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -33,7 +32,15 @@ class GlassHomePage extends StatelessWidget {
       listener: (context, state) {
         final house = state.houseData;
         if (state is SetHouseState && house != null) {
-          GlassHousePage.open(context, house);
+          if (house.cityId != 'spb') {
+            openCitySearchResult(
+              context,
+              house,
+              (value) => GlassHousePage.open(context, value),
+            );
+          } else {
+            GlassHousePage.open(context, house);
+          }
         }
       },
       child: Stack(
@@ -46,30 +53,35 @@ class GlassHomePage extends StatelessWidget {
   }
 
   Widget _houses(BuildContext context) => GlassPage(
-        title: 'Поиск',
-        bottomSpace: GlassSearchBar.height + GlassSearchBar.gap,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
-            child: Semantics(
-              header: true,
-              child: Text(
-                'Здания Петербурга',
-                style: TextStyle(
-                  color: GlassColors.of(context).label,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                ),
+    title: 'Поиск',
+    bottomSpace: GlassSearchBar.height + GlassSearchBar.gap,
+    children: [
+      CityControls(onOpen: (house) => GlassHousePage.open(context, house)),
+      if (context.watch<CityCubit>().state.id != 'spb')
+        const Text('Выберите объект на карте или воспользуйтесь поиском.')
+      else
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+          child: Semantics(
+            header: true,
+            child: Text(
+              'Здания Петербурга',
+              style: TextStyle(
+                color: GlassColors.of(context).label,
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
-          for (final (i, house) in featuredHouses.indexed)
-            if (i < _onFirstScreen)
-              Appear(order: i, child: _card(i, house))
-            else
-              _card(i, house),
-        ],
-      );
+        ),
+      if (context.watch<CityCubit>().state.id == 'spb')
+        for (final (i, house) in featuredHouses.indexed)
+          if (i < _onFirstScreen)
+            Appear(order: i, child: _card(i, house))
+          else
+            _card(i, house),
+    ],
+  );
 }
 
 class _HouseCard extends StatelessWidget {
@@ -146,8 +158,10 @@ class _HouseCard extends StatelessWidget {
                               house.address,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style:
-                                  TextStyle(color: colors.label, fontSize: 15),
+                              style: TextStyle(
+                                color: colors.label,
+                                fontSize: 15,
+                              ),
                             ),
                           ],
                         ),

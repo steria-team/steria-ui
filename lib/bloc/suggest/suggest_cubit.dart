@@ -32,6 +32,15 @@ class SuggestCubit extends Cubit<SuggestState> {
   final _cache = <String, List<Suggestion>>{};
   Timer? _timer;
   String _wanted = '';
+  String _city = 'spb';
+
+  void changeCity(String city) {
+    if (city == _city) return;
+    _city = city;
+    _timer?.cancel();
+    _wanted = '';
+    emit(const SuggestState());
+  }
 
   void type(String text) {
     if (text == _wanted) return;
@@ -41,25 +50,26 @@ class SuggestCubit extends Cubit<SuggestState> {
       emit(const SuggestState());
       return;
     }
-    if (_cache[text] case final items?) {
+    if (_cache['$_city|$text'] case final items?) {
       emit(SuggestState(text: text, items: items));
       return;
     }
     // The previous list stays until the new one comes, so nothing flickers.
     emit(SuggestState(text: state.text, items: state.items, loading: true));
-    _timer = Timer(pause, () => _load(text));
+    final city = _city;
+    _timer = Timer(pause, () => _load(text, city));
   }
 
-  Future<void> _load(String text) async {
+  Future<void> _load(String text, String city) async {
     var items = const <Suggestion>[];
     try {
-      items = await _repository.suggest(text);
-      _cache[text] = items;
+      items = await _repository.suggest(text, city: city);
+      _cache['$city|$text'] = items;
     } catch (_) {
       // Suggestions only help; the search itself reports its errors.
     }
     // An answer to an older text may come after a newer one.
-    if (!isClosed && text == _wanted) {
+    if (!isClosed && text == _wanted && city == _city) {
       emit(SuggestState(text: text, items: items));
     }
   }

@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/app_version.dart';
+import 'package:steriaf/ui/widgets/city_controls.dart';
+import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/onboarding/onboarding_cubit.dart';
@@ -152,6 +154,8 @@ class GlassSettingsPage extends StatelessWidget {
               ),
             ),
           ),
+          if (context.watch<CityCubit>().available || !context.watch<CityCubit>().enabled)
+            const _Group(title: 'Города и карта', child: CityModeSwitch()),
           Text(
             dataCredit,
             textAlign: TextAlign.center,

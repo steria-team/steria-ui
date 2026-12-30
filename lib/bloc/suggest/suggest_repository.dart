@@ -7,9 +7,9 @@ import 'package:steriaf/bloc/house/house_repository.dart';
 import 'suggestion.dart';
 
 class SuggestRepository {
-  Future<List<Suggestion>> suggest(String text) async {
+  Future<List<Suggestion>> suggest(String text, {String city = 'spb'}) async {
     final uri = Uri.parse(
-        '${HouseRepository.baseUrl}/v1/suggest?q=${Uri.encodeQueryComponent(text)}');
+        '${HouseRepository.baseUrl}/v1/suggest?q=${Uri.encodeQueryComponent(text)}${city == 'spb' ? '' : '&city=${Uri.encodeQueryComponent(city)}'}');
     final res = await http.get(uri).timeout(const Duration(seconds: 10));
     if (res.statusCode != 200) {
       throw Exception('no suggestions');

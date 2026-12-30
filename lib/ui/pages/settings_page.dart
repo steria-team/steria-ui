@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/app_version.dart';
+import 'package:steriaf/ui/widgets/city_controls.dart';
+import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/onboarding/onboarding_cubit.dart';
@@ -175,7 +177,7 @@ class SettingsPage extends StatelessWidget {
         child: Column(
           children: [
             // On short screens the versions and the update need this space.
-            SizedBox(height: MediaQuery.sizeOf(context).height < 750 ? 0 : 120),
+            SizedBox(height: MediaQuery.sizeOf(context).height < 750 || context.watch<CityCubit>().available || !context.watch<CityCubit>().enabled ? 0 : 120),
             _themeButtonSelecter(),
             SizedBox(height: 24),
             _designButtonSelecter(context),
@@ -196,6 +198,8 @@ class SettingsPage extends StatelessWidget {
             SizedBox(height: 10),
             Spacer(),
             _versionInfo(),
+            if (context.watch<CityCubit>().available || !context.watch<CityCubit>().enabled)
+              const CityModeSwitch(),
             Text(
               dataCredit,
               textAlign: TextAlign.center,

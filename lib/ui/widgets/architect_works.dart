@@ -14,19 +14,21 @@ class ArchitectNames extends StatelessWidget {
     required this.style,
     required this.accent,
     required this.onOpen,
+    this.interactive = true,
   });
 
   final String architects;
   final TextStyle style;
   final Color accent;
   final ValueChanged<String> onOpen;
+  final bool interactive;
 
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       for (final name in architectNames(architects))
-        if (hasWorks(name))
+        if (interactive && hasWorks(name))
           Semantics(
             button: true,
             child: InkWell(
