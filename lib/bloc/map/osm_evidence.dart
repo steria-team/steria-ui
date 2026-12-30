@@ -158,10 +158,14 @@ class OsmSearchMatch {
   final OsmEvidence identity;
 }
 
-Future<List<OsmSearchMatch>> readOsmSearch(String query) async {
+Future<List<OsmSearchMatch>> readOsmSearch(
+  String query, {
+  String city = 'samui',
+}) async {
+  if (!const ['samui', 'bangkok'].contains(city)) return const [];
   final url = Uri.parse(HouseRepository.baseUrl)
       .resolve('/v1/osm/search')
-      .replace(queryParameters: {'city': 'samui', 'q': query, 'limit': '6'});
+      .replace(queryParameters: {'city': city, 'q': query, 'limit': '6'});
   final response = await http.get(url).timeout(const Duration(seconds: 4));
   if (response.statusCode != 200) return const [];
   final body = json.decode(utf8.decode(response.bodyBytes));
@@ -174,7 +178,7 @@ Future<List<OsmSearchMatch>> readOsmSearch(String query) async {
         raw['identity'] is! Map<String, dynamic>)
       continue;
     final id = raw['feature_id'] as String;
-    if (!RegExp(r'^samui-osm-(way|relation)-[0-9]+$').hasMatch(id)) continue;
+    if (!RegExp('^$city-osm-(way|relation)-[0-9]+\$').hasMatch(id)) continue;
     try {
       final evidence = OsmEvidence.fromJson(
         raw['identity'] as Map<String, dynamic>,

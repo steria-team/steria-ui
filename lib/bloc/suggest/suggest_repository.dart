@@ -8,22 +8,38 @@ import 'package:steriaf/bloc/map/osm_evidence.dart';
 import 'suggestion.dart';
 
 class SuggestRepository {
-  Future<List<Suggestion>> suggestWithOsm(String text) async {
+  Future<List<Suggestion>> suggestWithOsm(
+    String text, {
+    String city = 'samui',
+  }) async {
     final existing = suggest(
       text,
-      city: 'samui',
+      city: city,
     ).catchError((_) => <Suggestion>[]);
-    final additional = readOsmSearch(text)
-        .catchError((_) => <OsmSearchMatch>[]);
+    final additional = readOsmSearch(
+      text,
+      city: city,
+    ).catchError((_) => <OsmSearchMatch>[]);
     final normal = await existing;
     final matches = await additional;
-    final seen = {for (final item in normal) item.featureId};
+    // Bangkok site results are separate accepted aliases: if the same
+    // building also matches by name, expose the site scope rather than a
+    // misleading duplicate card. Preserve Samui's old ordering.
+    final merged = city == 'bangkok'
+        ? normal
+              .where(
+                (item) =>
+                    !matches.any((match) => match.featureId == item.featureId),
+              )
+              .toList()
+        : normal;
+    final seen = {for (final item in merged) item.featureId};
     return [
-      ...normal,
+      ...merged,
       for (final match in matches)
         if (seen.add(match.featureId))
           Suggestion(
-            cityId: 'samui',
+            cityId: city,
             featureId: match.featureId,
             type: SuggestionType.house,
             title: match.identity.name,

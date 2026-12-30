@@ -9,6 +9,7 @@ import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/house_purpose.dart';
 import 'package:steriaf/ui/widgets/feature_house_loader.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
+import 'package:steriaf/ui/widgets/metropolis_house_loader.dart';
 
 import 'glass_architect_page.dart';
 import 'glass_house_detail_row.dart';
@@ -69,6 +70,12 @@ class GlassHousePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (house.metropolis && house.featureId != null) {
+      return MetropolisHouseLoader(
+        seed: house,
+        builder: (context, data, panel) => _content(context, data, panel),
+      );
+    }
     if (house.cityId == 'samui' && house.featureId != null) {
       return FeatureHouseLoader(
         seed: house,
@@ -94,10 +101,11 @@ class GlassHousePage extends StatelessWidget {
           )
         : Appear(order: order, child: child);
     // Without a photo there is less to look at.
-    final photoHeight =
-        MediaQuery.sizeOf(context).height *
-        (HousePicture.offered(house) ? 0.42 : 0.3);
-    final samui = house.cityId == 'samui';
+    final photoHeight = house.metropolis
+        ? 146.0
+        : MediaQuery.sizeOf(context).height *
+              (HousePicture.offered(house) ? 0.42 : 0.3);
+    final samui = house.cityId != 'spb';
     String show(String? value) => value?.isNotEmpty == true
         ? value!
         : samui
@@ -181,10 +189,17 @@ class GlassHousePage extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                              if (house.fact('name')?.aiFound == true)
+                              if (house.fact('name')?.needsLabel == true)
                                 ResearchProvenance(fact: house.fact('name')),
                               const SizedBox(height: 14),
-                              if (samui &&
+                              if (house.metropolis)
+                                GlassHouseDetailRow(
+                                  icon: CupertinoIcons.info,
+                                  title: 'Назначение',
+                                  value: show(house.purpose?.now),
+                                  provenance: house.fact('purpose'),
+                                )
+                              else if (samui &&
                                   (house.purpose == null ||
                                       (house.purpose!.now.isEmpty &&
                                           house.purpose!.was.isEmpty)))
@@ -215,6 +230,14 @@ class GlassHousePage extends StatelessWidget {
                                       content: content,
                                     ),
                                   ),
+                                ),
+                              if (house.metropolis &&
+                                  house.purpose?.was.isNotEmpty == true)
+                                GlassHouseDetailRow(
+                                  icon: CupertinoIcons.clock,
+                                  title: 'Первоначальное назначение',
+                                  value: house.purpose!.was,
+                                  provenance: house.fact('original_purpose'),
                                 ),
                               for (final (i, row) in rows.indexed)
                                 reveal(

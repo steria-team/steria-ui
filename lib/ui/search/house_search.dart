@@ -40,7 +40,10 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
     super.didChangeDependencies();
     final cubit = context.watch<CityCubit>();
     final city = cubit.state.id;
-    final osm = cubit.enabled && cubit.hiddenTreasures && city == 'samui';
+    final osm =
+        cubit.enabled &&
+        ((cubit.hiddenTreasures && city == 'samui') ||
+            (cubit.metropolises && city == 'bangkok'));
     if (city != _city || osm != _osm) {
       _osm = osm;
       _city = city;

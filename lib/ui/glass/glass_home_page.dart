@@ -17,6 +17,7 @@ import 'glass_house_page.dart';
 import 'glass_house_morph.dart';
 import 'glass_search_bar.dart';
 import 'glass_theme.dart';
+import 'glass_surface.dart';
 import 'glass_widgets.dart';
 
 class GlassHomePage extends StatelessWidget {
@@ -40,7 +41,8 @@ class GlassHomePage extends StatelessWidget {
         final house = state.houseData;
         if (context.read<NavigatorBloc>().state == SteriaDestination.search &&
             state is SetHouseState &&
-            house != null) {
+            house != null &&
+            context.read<CityCubit>().state.id == house.cityId) {
           if (house.cityId != 'spb') {
             openCitySearchResult(context, house, (value) async {
               final cities = context.read<CityCubit>();
@@ -83,8 +85,10 @@ class GlassHomePage extends StatelessWidget {
             ),
           ),
         ),
-      if (context.watch<CityCubit>().state.id == 'samui')
+      if (context.watch<CityCubit>().state.id != 'spb')
         SamuiFeed(
+          key: ValueKey('feed-${context.watch<CityCubit>().state.id}'),
+          cityId: context.watch<CityCubit>().state.id,
           card: (context, house) => _HouseCard(
             house: house,
             photo: house.photo,
@@ -121,6 +125,64 @@ class _HouseCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = GlassColors.of(context);
+    if (house.metropolis && photo == null) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Pressable(
+          onTap: () => GlassHousePage.open(context, house),
+          child: GlassSurface(
+            radius: 24,
+            minTint: .45,
+            blur: false,
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Icon(
+                  CupertinoIcons.building_2_fill,
+                  color: colors.accent,
+                  size: 30,
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        house.name,
+                        style: TextStyle(
+                          color: colors.label,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (house.address.isNotEmpty)
+                        Text(
+                          house.address,
+                          style: TextStyle(color: colors.secondaryLabel),
+                        ),
+                      if (house.year?.isNotEmpty == true)
+                        Text(
+                          house.year!,
+                          style: TextStyle(
+                            color: colors.label,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      const SourceReportedBadge(),
+                    ],
+                  ),
+                ),
+                Icon(
+                  CupertinoIcons.chevron_right,
+                  color: colors.secondaryLabel,
+                  size: 18,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final morphIdentity = heroTag;
     final image = ClipRRect(
       borderRadius: BorderRadius.circular(32),
@@ -136,7 +198,7 @@ class _HouseCard extends StatelessWidget {
             house,
             heroTag: photo != null ? heroTag : null,
           );
-          if (house.cityId == 'samui') cities.notifyFeedChanged();
+          if (house.cityId != 'spb') cities.notifyFeedChanged();
         },
         child: SizedBox(
           height: _height,

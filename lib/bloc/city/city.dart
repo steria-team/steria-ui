@@ -17,6 +17,12 @@ class City {
     required this.zoom,
     required this.bounds,
     this.footprints = false,
+    this.coverage,
+    this.coverageNote,
+    this.snapshot,
+    this.buildingCount,
+    this.researchEnabled,
+    this.illustrationEnabled,
   });
 
   factory City.fromJson(Map<String, dynamic> json) => City(
@@ -27,12 +33,42 @@ class City {
     zoom: (json['zoom'] as num).toDouble(),
     bounds: (json['bounds'] as List).map((v) => (v as num).toDouble()).toList(),
     footprints: json['footprints'] == true,
+    coverage: json['coverage'] is String ? json['coverage'] as String : null,
+    coverageNote: json['coverage_note'] is String
+        ? json['coverage_note'] as String
+        : null,
+    snapshot: json['snapshot'] is String
+        ? DateTime.tryParse(json['snapshot'] as String)
+        : null,
+    buildingCount:
+        json['building_count'] is int && (json['building_count'] as int) >= 0
+        ? json['building_count'] as int
+        : null,
+    researchEnabled: json['research_enabled'] is bool
+        ? json['research_enabled'] as bool
+        : null,
+    illustrationEnabled: json['illustration_enabled'] is bool
+        ? json['illustration_enabled'] as bool
+        : null,
   );
 
   final String id, name;
   final double lat, lon, zoom;
   final List<double> bounds;
   final bool footprints;
+  final String? coverage, coverageNote;
+  final DateTime? snapshot;
+  final int? buildingCount;
+  final bool? researchEnabled, illustrationEnabled;
+  bool get metropolis => isMetropolis(id);
+  static bool isMetropolis(String id) => id == 'msk' || id == 'bangkok';
+
+  /// Localized known coverage, not global claims about all buildings.
+  String get coverageLabel => switch (id) {
+    'msk' => 'Москва в административных границах, включая ТиНАО и Зеленоград',
+    'bangkok' => 'Пять исторических районов у реки, не весь Бангкок',
+    _ => coverage ?? '',
+  };
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -42,6 +78,13 @@ class City {
     'zoom': zoom,
     'bounds': bounds,
     'footprints': footprints,
+    if (coverage != null) 'coverage': coverage,
+    if (coverageNote != null) 'coverage_note': coverageNote,
+    if (snapshot != null) 'snapshot': snapshot!.toIso8601String(),
+    if (buildingCount != null) 'building_count': buildingCount,
+    if (researchEnabled != null) 'research_enabled': researchEnabled,
+    if (illustrationEnabled != null)
+      'illustration_enabled': illustrationEnabled,
   };
 
   static const spb = City(
@@ -73,6 +116,9 @@ class CityCubit extends Cubit<City> {
   CityCubit([this._prefs]) : super(City.spb) {
     try {
       _enabled = _prefs?.getBool(_enabledKey) ?? true;
+      _metropolises = _prefs?.getBool(_metroKey) ?? true;
+      _lastCore = _prefs?.getString(_coreKey) ?? 'spb';
+      if (City.isMetropolis(_lastCore)) _lastCore = 'spb';
       _hiddenTreasures = _prefs?.getBool(_treasuresKey) ?? false;
       _accuracy =
           ResearchAccuracy.values.asNameMap()[_prefs?.getString(
@@ -80,26 +126,44 @@ class CityCubit extends Cubit<City> {
           )] ??
           ResearchAccuracy.balanced;
       _remembered = _prefs?.getString(_cityKey) ?? 'spb';
+      if (_prefs?.getString(_coreKey) == null &&
+          !City.isMetropolis(_remembered))
+        _lastCore = _remembered;
       final raw = _prefs?.getString(_catalogKey);
       if (raw != null) {
         _cities = _parse(json.decode(raw));
         _available = _cities.any((city) => city.id != 'spb' || city.footprints);
       }
-      final selected = _cities.where((it) => it.id == _remembered).firstOrNull;
-      if (_enabled && selected != null) emit(selected);
+      if (_enabled) emit(_selectedCity());
     } catch (_) {
       _cities = const [City.spb];
       _available = false;
     }
   }
   static const _cityKey = 'location.city';
+  static const _metroKey = 'location.metropolises';
+  static const _coreKey = 'location.core_city';
   static const _catalogKey = 'location.cities';
   static const _enabledKey = 'location.enabled';
   static const _treasuresKey = 'location.hidden_treasures_beta';
   static const _accuracyKey = 'location.research_accuracy';
   final SharedPreferences? _prefs;
   List<City> _cities = const [City.spb];
-  List<City> get cities => List.unmodifiable(_cities);
+  List<City> get cities => List.unmodifiable(
+    _cities.where((city) => _metropolises || !city.metropolis),
+  );
+  bool _metropolises = true;
+  bool get metropolises => _metropolises;
+  bool get metropolitanAvailable => _cities.any((city) => city.metropolis);
+  String _lastCore = 'spb';
+  City _selectedCity() {
+    final visible = cities;
+    return visible.where((it) => it.id == _remembered).firstOrNull ??
+        visible.where((it) => it.id == _lastCore).firstOrNull ??
+        visible.where((it) => it.id == 'spb').firstOrNull ??
+        City.spb;
+  }
+
   bool _available = false;
   bool _enabled = true;
   bool _hiddenTreasures = false;
@@ -108,15 +172,28 @@ class CityCubit extends Cubit<City> {
   ResearchAccuracy get accuracy => _accuracy;
   String _remembered = 'spb';
   bool get enabled => _enabled;
-  bool get showControls => _enabled && _available;
+  bool get showControls =>
+      _enabled &&
+      _available &&
+      cities.any((city) => city.id != 'spb' || city.footprints);
   bool get available => _available;
   Future<List<City>>? _refreshing;
 
   List<HouseData>? samuiFeedCache;
+  final _cityFeedCache = <String, List<HouseData>>{};
+  List<HouseData>? feedCache(String city) =>
+      city == 'samui' ? samuiFeedCache : _cityFeedCache[city];
+  void storeFeed(String city, List<HouseData> houses) {
+    if (city == 'samui')
+      samuiFeedCache = List.unmodifiable(houses);
+    else
+      _cityFeedCache[city] = List.unmodifiable(houses);
+  }
+
   final _feedChanges = StreamController<void>.broadcast();
   Stream<void> get feedChanges => _feedChanges.stream;
   void notifyFeedChanged() {
-    if (!isClosed && _enabled && state.id == 'samui') _feedChanges.add(null);
+    if (!isClosed && _enabled && state.id != 'spb') _feedChanges.add(null);
   }
 
   @override
@@ -134,10 +211,20 @@ class CityCubit extends Cubit<City> {
   }
 
   static List<City> _parse(dynamic body) {
-    final cities = [
-      for (final item in body['cities'] as List)
-        City.fromJson(item as Map<String, dynamic>),
-    ];
+    final cities = <City>[];
+    for (final item in body['cities'] as List) {
+      try {
+        final city = City.fromJson(item as Map<String, dynamic>);
+        if (!['spb', 'samui', 'msk', 'bangkok'].contains(city.id) ||
+            cities.any((c) => c.id == city.id))
+          continue;
+        if (city.metropolis && (!city.footprints || city.buildingCount == 0))
+          continue;
+        cities.add(city);
+      } catch (_) {
+        // A malformed optional city must not break the old catalog.
+      }
+    }
     return cities
         .where(
           (city) =>
@@ -178,14 +265,14 @@ class CityCubit extends Cubit<City> {
         if (found.isNotEmpty) {
           _available = true;
           _cities = found;
+        } else {
+          _available = false;
+          _cities = const [City.spb];
         }
       } else {
         return cities;
       }
-      final next =
-          _cities.where((it) => it.id == _remembered).firstOrNull ??
-          _cities.where((it) => it.id == 'spb').firstOrNull ??
-          _cities.first;
+      final next = _selectedCity();
       if (!isClosed) emit(City.fromJson((_enabled ? next : City.spb).toJson()));
       try {
         await _prefs?.setString(
@@ -202,13 +289,22 @@ class CityCubit extends Cubit<City> {
   Future<void> setEnabled(bool enabled) async {
     if (_enabled == enabled || isClosed) return;
     _enabled = enabled;
-    final selected =
-        _cities.where((it) => it.id == _remembered).firstOrNull ?? City.spb;
+    final selected = _selectedCity();
     emit(City.fromJson((enabled ? selected : City.spb).toJson()));
     try {
       await _prefs?.setBool(_enabledKey, enabled);
     } catch (_) {}
     if (enabled) await refresh();
+  }
+
+  Future<void> setMetropolises(bool enabled) async {
+    if (_metropolises == enabled || isClosed) return;
+    _metropolises = enabled;
+    emit(City.fromJson((_enabled ? _selectedCity() : City.spb).toJson()));
+    try {
+      await _prefs?.setBool(_metroKey, enabled);
+    } catch (_) {}
+    if (enabled && _enabled) await refresh();
   }
 
   Future<void> setHiddenTreasures(bool enabled) async {
@@ -232,11 +328,15 @@ class CityCubit extends Cubit<City> {
   }
 
   Future<void> choose(City city) async {
-    if (!_enabled || !_cities.any((it) => it.id == city.id) || isClosed) return;
-    _remembered = city.id;
-    emit(city);
+    final selected = cities.where((it) => it.id == city.id).firstOrNull;
+    if (!_enabled || selected == null || isClosed) return;
+    if (!state.metropolis) _lastCore = state.id;
+    _remembered = selected.id;
+    if (!selected.metropolis) _lastCore = selected.id;
+    emit(selected);
     try {
-      await _prefs?.setString(_cityKey, city.id);
+      await _prefs?.setString(_cityKey, selected.id);
+      await _prefs?.setString(_coreKey, _lastCore);
     } catch (_) {}
   }
 }

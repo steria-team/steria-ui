@@ -26,6 +26,7 @@ class HouseData {
     String cityId = 'spb',
   }) {
     String text(String key) => json[key]?.toString() ?? '';
+    final metropolis = cityId == 'msk' || cityId == 'bangkok';
     final name = text('r_name');
     final address = text('r_adress');
     final featureId = json['feature_id'] as String?;
@@ -76,7 +77,9 @@ class HouseData {
     }
 
     return HouseData(
-      name: name.isEmpty ? address : name,
+      name: name.isEmpty
+          ? (address.isEmpty && metropolis ? 'Здание без названия' : address)
+          : name,
       address: address,
       cityId: cityId,
       featureId: featureId,
@@ -89,15 +92,20 @@ class HouseData {
       illustration: drawing('illustration'),
       illustrationBeta: drawing('illustration_beta', beta: true),
       purpose: switch (json['purpose']) {
-        final Map<String, dynamic> purpose => HousePurpose.fromJson(purpose),
+        final Map<String, dynamic> purpose => HousePurpose.fromJson(
+          metropolis ? {...purpose, 'ai': false} : purpose,
+        ),
         _ => null,
       },
       purposeUrl: cityId == 'spb' ? json['purpose_url'] as String? : null,
       researchFacts:
-          cityId == 'samui' &&
+          (cityId == 'samui' || metropolis) &&
               json['city_id'] == cityId &&
               featureId?.isNotEmpty == true
-          ? ResearchFact.parseMap(json['research_info'])
+          ? ResearchFact.parseMap(
+              json['research_info'],
+              sourceReportedOnly: metropolis,
+            )
           : const {},
     );
   }
@@ -114,6 +122,9 @@ class HouseData {
   final String? year;
   final Map<String, ResearchFact> researchFacts;
   bool get hasAiFound => researchFacts.values.any((fact) => fact.aiFound);
+  bool get hasSourceReported =>
+      researchFacts.values.any((fact) => fact.sourceReported);
+  bool get metropolis => cityId == 'msk' || cityId == 'bangkok';
   ResearchFact? fact(String field) =>
       researchFacts[ResearchFact.canonicalField(field)];
   final HousePhoto? photo;
@@ -171,15 +182,42 @@ class HouseData {
 /// supply facts found by AI that were not independently verified. Unknown or
 /// legacy provenance is never inferred from the value or purpose.ai flag.
 class ResearchFact {
-  const ResearchFact({required this.aiFound, this.source, this.sourceTitle});
-  final bool aiFound;
+  const ResearchFact({
+    required this.aiFound,
+    this.sourceReported = false,
+    this.source,
+    this.sourceTitle,
+    this.sourceLicense,
+    this.sourceMatch,
+    this.sourceSnapshot,
+    this.sourceLicenseUrl,
+    this.precision,
+  });
+  final bool aiFound, sourceReported;
+  bool get needsLabel => aiFound || sourceReported;
   final Uri? source;
-  final String? sourceTitle;
+  final String? sourceTitle, sourceLicense, sourceMatch;
+  final DateTime? sourceSnapshot;
+  final Uri? sourceLicenseUrl;
+  final String? precision;
+  static Uri? _safeLicense(Object? raw) {
+    final uri = raw is String ? Uri.tryParse(raw) : null;
+    return uri != null &&
+            uri.scheme == 'https' &&
+            uri.host.isNotEmpty &&
+            uri.userInfo.isEmpty
+        ? uri
+        : null;
+  }
+
   static String canonicalField(String key) => switch (key) {
     'year' || 'construction_year' => 'years',
     _ => key,
   };
-  static Map<String, ResearchFact> parseMap(dynamic raw) {
+  static Map<String, ResearchFact> parseMap(
+    dynamic raw, {
+    bool sourceReportedOnly = false,
+  }) {
     if (raw is! Map) return const {};
     final facts = <String, ResearchFact>{};
     for (final entry in raw.entries) {
@@ -189,17 +227,24 @@ class ResearchFact {
         'name',
         'address',
         'purpose',
+        'original_purpose',
         'architect',
         'years',
         'style',
+        'imported_name',
+        'imported_address',
       }.contains(field))
         continue;
       final data = entry.value as Map;
       final confidence = data['confidence'];
+      final sourceReported = confidence == 'source_reported';
+      if (sourceReportedOnly && !sourceReported) continue;
+      if (field.startsWith('imported_') && !sourceReported) continue;
       final aiFound = confidence == 'ai_found' || data['verified'] == false;
       // An explicit unrecognised confidence is not a verified claim.
       final uncertain =
-          aiFound || (confidence is String && confidence != 'verified');
+          !sourceReported &&
+          (aiFound || (confidence is String && confidence != 'verified'));
       final source = data['source'];
       final uri = source is Map
           ? Uri.tryParse(source['url']?.toString() ?? '')
@@ -207,12 +252,29 @@ class ResearchFact {
       final valid =
           uri != null &&
           (uri.scheme == 'https' || uri.scheme == 'http') &&
-          uri.host.isNotEmpty;
+          uri.host.isNotEmpty &&
+          uri.userInfo.isEmpty;
       facts[field] = ResearchFact(
         aiFound: uncertain,
+        sourceReported: sourceReported,
+        precision: data['precision'] is String
+            ? data['precision'] as String
+            : null,
+        sourceLicenseUrl: source is Map
+            ? _safeLicense(source['license_url'])
+            : null,
         source: valid ? uri : null,
         sourceTitle: source is Map && source['title'] is String
             ? source['title'] as String
+            : null,
+        sourceLicense: source is Map && source['license'] is String
+            ? source['license'] as String
+            : null,
+        sourceMatch: source is Map && source['match'] is String
+            ? source['match'] as String
+            : null,
+        sourceSnapshot: source is Map && source['snapshot'] is String
+            ? DateTime.tryParse(source['snapshot'] as String)
             : null,
       );
     }

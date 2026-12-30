@@ -179,7 +179,10 @@ class _CityMapPageState extends State<CityMapPage> {
         _viewports[city.id] ??
         (city.id == 'samui' && city.zoom < 15
             ? (const LatLng(9.46582, 100.04539), 16.8)
-            : (LatLng(city.lat, city.lon), city.zoom));
+            : (
+                LatLng(city.lat, city.lon),
+                city.metropolis && city.zoom < 15 ? 16.0 : city.zoom,
+              ));
     final theme = Theme.of(context);
     final glassColors = theme.extension<GlassColors>();
     final accent = glassColors?.accent ?? theme.colorScheme.primary;
@@ -382,6 +385,29 @@ class _CityMapPageState extends State<CityMapPage> {
                 ),
               ),
             ),
+            if (city.metropolis)
+              Positioned(
+                left: left + 12,
+                right: right + 68,
+                bottom: bottom + 48,
+                child: IgnorePointer(
+                  child: _MapPane(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      child: Text(
+                        city.coverageLabel,
+                        key: const ValueKey('map-city-coverage'),
+                        style: Theme.of(context).textTheme.bodySmall,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             if (city.id == 'samui')
               Positioned(
                 bottom: bottom + 58,
@@ -504,7 +530,7 @@ Future<void> openCityFeature(
   CityFeature feature,
   ValueChanged<HouseData> onOpen,
 ) async {
-  if (city.id == 'samui') {
+  if (city.id != 'spb') {
     var point = feature.point;
     if (point == null && feature.rings.isNotEmpty) {
       final points = feature.rings.first.first;
@@ -560,7 +586,7 @@ Future<void> openCitySearchResult(
       cubit.state.id != house.cityId ||
       house.featureId == null)
     return;
-  if (house.cityId == 'samui') {
+  if (house.cityId != 'spb') {
     onOpen(house);
     return;
   }

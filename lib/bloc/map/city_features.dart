@@ -203,7 +203,7 @@ class FeatureDetail {
       final source = (facts['purpose'] as Map)['source'] as Map;
       houseJson['purpose'] = {
         'now': purposeFact,
-        'ai': true,
+        'ai': seed.cityId == 'samui',
         'sources': [source['url']],
       };
     }
@@ -310,6 +310,12 @@ class CityFeatureRepository {
     String? accuracy,
     bool enrichment = false,
   }) async {
+    if (session != null && city != 'samui' && city != 'spb') {
+      throw const FeatureRequestFailure(
+        422,
+        reason: 'city_research_not_enabled',
+      );
+    }
     final path = '/v1/feature/${Uri.encodeComponent(id)}';
     final uri = _uri(session == null ? path : '$path/research', {
       'city': city,
