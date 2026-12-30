@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/city/city.dart';
+import 'package:steriaf/ui/widgets/city_map_page.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -341,6 +344,181 @@ void main() {
                   ),
                 ),
               );
+            }
+            return http.Response('', 404);
+          }),
+        );
+      },
+    );
+
+    testWidgets(
+      '$design loaded map list restores its offset only for the same snapshot',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'appearance.design': design,
+          'appearance.animations': false,
+          'location.cities': json.encode(fixture.catalog),
+          'location.city': 'samui',
+        });
+        final requests = <http.Request>[];
+        var replacement = false;
+        String id(int i) => 'samui-osm-way-${1000000000 + i}';
+        String name(int i) => 'Fixture ${i.toString().padLeft(2, '0')}';
+        int mapCalls() =>
+            requests.where((r) => r.url.path == '/v1/map/features').length;
+        final initial = design == 'glass'
+            ? const LatLng(9.461, 100.041)
+            : const LatLng(9.463, 100.043);
+        final shifted = design == 'glass'
+            ? const LatLng(9.503, 100.053)
+            : const LatLng(9.513, 100.063);
+        await http.runWithClient(
+          () async {
+            await launch(
+              tester,
+              width: design == 'glass' ? 320 : 390,
+              loadCities: true,
+            );
+            final bar = design == 'glass'
+                ? find.byType(GlassTabBar)
+                : find.byType(BottomNavigationBar);
+            await tester.tap(
+              find.descendant(of: bar, matching: find.text('Карта')),
+            );
+            await tester.pumpAndSettle();
+            MapController controller() => tester
+                .widget<FlutterMap>(find.byType(FlutterMap))
+                .mapController!;
+            controller().move(initial, 18);
+            await tester.pump(const Duration(milliseconds: 350));
+            await tester.pumpAndSettle();
+            final before = mapCalls();
+            final open = find.byKey(const ValueKey('map-loaded-objects'));
+            final list = find.byKey(const ValueKey('map-loaded-objects-list'));
+            ScrollController scroll() =>
+                tester.widget<ListView>(list).controller!;
+            Future<void> showList() async {
+              await tester.tap(open);
+              await tester.pumpAndSettle();
+              expect(list, findsOneWidget);
+            }
+
+            Future<void> closeList() async {
+              Navigator.of(tester.element(list)).pop();
+              await tester.pumpAndSettle();
+            }
+
+            await showList();
+            final target = find.byKey(ValueKey('map-list-${id(25)}'));
+            await tester.scrollUntilVisible(
+              target,
+              350,
+              scrollable: find.descendant(
+                of: list,
+                matching: find.byType(Scrollable),
+              ),
+            );
+            await tester.ensureVisible(target);
+            await tester.pumpAndSettle();
+            final offset = scroll().offset;
+            expect(offset, greaterThan(300));
+            // Real list selection -> exact preview -> actual building route -> Back.
+            await tester.tap(target);
+            await tester.pumpAndSettle();
+            expect(find.text(name(25)), findsOneWidget);
+            await tester.tap(find.text('Подробнее'));
+            await tester.pumpAndSettle();
+            final card = find.byType(
+              design == 'glass' ? GlassHousePage : HousePage,
+            );
+            expect(card, findsOneWidget);
+            Navigator.of(tester.element(card)).pop();
+            await tester.pumpAndSettle();
+            expect(controller().camera.center, initial);
+            await showList();
+            expect(scroll().offset, closeTo(offset, 1));
+            expect(mapCalls(), before);
+            await closeList();
+            replacement = true;
+            controller().move(shifted, 18);
+            await tester.pump(const Duration(milliseconds: 350));
+            await tester.pumpAndSettle();
+            expect(mapCalls(), before + 1);
+            await showList();
+            expect(scroll().offset, 0);
+            expect(find.text('Replacement 00'), findsOneWidget);
+            scroll().jumpTo(500);
+            await tester.pumpAndSettle();
+            expect(scroll().offset, greaterThan(0));
+            await closeList();
+            // City switch destroys the old view and must not restore its offset.
+            final cities = tester
+                .element(find.byType(CityMapPage))
+                .read<CityCubit>();
+            await cities.choose(City.spb);
+            await tester.pumpAndSettle();
+            expect(list, findsNothing);
+            await cities.choose(
+              cities.cities.firstWhere((city) => city.id == 'samui'),
+            );
+            await tester.pumpAndSettle();
+            // The new map's onMapReady schedules its initial read at mount.
+            // Let that first frame happen before advancing the debounce.
+            if (find.byType(CityMapPage).evaluate().isEmpty) {
+              await tester.tap(
+                find.descendant(of: bar, matching: find.text('Карта')),
+              );
+              await tester.pumpAndSettle();
+            }
+            expect(
+              tester.widget<CityMapPage>(find.byType(CityMapPage)).city.id,
+              'samui',
+            );
+            await tester.pump(const Duration(milliseconds: 350));
+            await tester.pumpAndSettle();
+            await showList();
+            expect(scroll().offset, 0);
+            expect(find.text('Replacement 00'), findsOneWidget);
+            expect(requests.where((r) => r.method == 'POST'), isEmpty);
+            expect(tester.takeException(), isNull);
+          },
+          () => MockClient((r) async {
+            requests.add(r);
+            final path = r.url.path;
+            if (path == '/v1/cities')
+              return fixture.jsonResponse(fixture.catalog);
+            if (path == '/v1/city/houses')
+              return fixture.jsonResponse({'houses': [], 'total': 0});
+            if (path == '/v1/map/features') {
+              final samui = r.url.queryParameters['city'] == 'samui';
+              final center = replacement ? shifted : initial;
+              return fixture.jsonResponse({
+                'type': 'FeatureCollection',
+                'features': [
+                  if (samui)
+                    for (var i = 0; i < 40; i++)
+                      mapPoint(
+                        id(i),
+                        replacement
+                            ? 'Replacement ${i.toString().padLeft(2, '0')}'
+                            : name(i),
+                        center.longitude,
+                        center.latitude,
+                      ),
+                ],
+                'truncated': false,
+              });
+            }
+            if (path == '/v1/feature/${id(25)}') {
+              return fixture.jsonResponse({
+                'id': id(25),
+                'city': 'samui',
+                'status': 'metadata_only',
+                'name': name(25),
+                'lat': initial.latitude,
+                'lon': initial.longitude,
+                'sources': [],
+              });
             }
             return http.Response('', 404);
           }),

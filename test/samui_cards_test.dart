@@ -1387,6 +1387,142 @@ void main() {
     }
   }
 
+  const operatorEvidence = {
+    'scope': 'site',
+    'relationship': 'reviewed_operator_site',
+    'name': 'Fixture Island Restaurant',
+    'category': 'restaurant',
+    'address': 'Fixture public address',
+    'source_url': 'https://restaurant.example/contact',
+    'publisher': 'Fixture Operator',
+    'corroborating_source_url': 'https://island-guide.example/restaurant',
+    'corroborating_publisher': 'Fixture Island Guide',
+    'address_source_url': 'https://restaurant.example/contact',
+    'license':
+        'public factual identifiers only; no content or image license asserted',
+    'checked_at': '2026-12-30',
+  };
+  test('Operator site evidence requires an independent HTTPS source, never changes building', () {
+    final evidence = OsmEvidence.fromJson({
+      ...osm,
+      'site_evidence': operatorEvidence,
+    });
+    expect(evidence.name, osm['name']);
+    expect(evidence.address, osm['address']);
+    expect(
+      evidence.siteEvidence!.corroboratingSource!.host,
+      'island-guide.example',
+    );
+    expect(evidence.siteEvidence!.unresolvedLabel, false);
+    for (final bad in [
+      {...operatorEvidence, 'scope': 'building'},
+      {...operatorEvidence, 'corroborating_publisher': ''},
+      {...operatorEvidence, 'corroborating_source_url': ''},
+      {
+        ...operatorEvidence,
+        'corroborating_source_url': 'http://island-guide.example/',
+      },
+      {
+        ...operatorEvidence,
+        'corroborating_source_url': 'https://restaurant.example/other',
+      },
+      {
+        ...operatorEvidence,
+        'corroborating_source_url': 'https://trusted.example@evil.example/',
+      },
+      {...operatorEvidence, 'mapped_name_status': 'former_site_name'},
+    ]) {
+      final parsed = OsmEvidence.fromJson({...osm, 'site_evidence': bad});
+      expect(parsed.siteEvidence, isNull);
+      expect(parsed.name, osm['name']);
+    }
+    expect(
+      OsmEvidence.fromJson({
+        ...osm,
+        'scope': 'building',
+        'site_evidence': operatorEvidence,
+      }).siteEvidence,
+      isNull,
+    );
+    expect(
+      OsmEvidence.fromJson({
+        ...osm,
+        'decision': 'rejected',
+        'site_evidence': operatorEvidence,
+      }).siteEvidence,
+      isNull,
+    );
+  });
+  for (final design in ['glass', 'classic']) {
+    for (final width in [320.0, 390.0]) {
+      testWidgets(
+        '$design $width: operator + independent site evidence remains distinct from building',
+        (tester) async {
+          SharedPreferences.setMockInitialValues({
+            'appearance.design': design,
+            'appearance.animations': false,
+            'appearance.themeMode': width == 320 ? 'dark' : 'light',
+            'location.hidden_treasures_beta': true,
+            'location.cities': json.encode(_catalog),
+            'location.city': 'samui',
+          });
+          final requests = <http.Request>[];
+          await http.runWithClient(
+            () async {
+              await launch(tester, width: width, loadCities: true);
+              await tester.tap(find.text('Fixture Research Hotel').first);
+              await tester.pumpAndSettle();
+              expect(find.text('Fixture Research Hotel'), findsWidgets);
+              expect(find.text('1950'), findsOneWidget);
+              expect(find.text('Гостиница'), findsOneWidget);
+              expect(find.text('Public Cafe Fixture'), findsOneWidget);
+              final evidence = find.byKey(
+                const ValueKey('reviewed-site-evidence'),
+              );
+              expect(evidence, findsOneWidget);
+              expect(
+                find.text('Оператор и независимый источник'),
+                findsOneWidget,
+              );
+              expect(find.text('Fixture Island Restaurant'), findsOneWidget);
+              expect(find.text('Категория места: Ресторан'), findsOneWidget);
+              expect(find.text('Официальный сайт'), findsOneWidget);
+              expect(
+                find.text('Независимый источник: Fixture Island Guide'),
+                findsOneWidget,
+              );
+              expect(find.text('Источник адреса'), findsOneWidget);
+              expect(
+                find.textContaining('не контур отдельного здания'),
+                findsOneWidget,
+              );
+              expect(find.text('Запись в реестре'), findsNothing);
+              expect(requests.where((r) => r.method == 'POST'), isEmpty);
+              expect(
+                requests.where((r) => r.url.path.endsWith('/osm')),
+                hasLength(1),
+              );
+              expect(tester.takeException(), isNull);
+            },
+            () => MockClient((r) async {
+              requests.add(r);
+              if (r.url.path == '/v1/cities') return _json(_catalog);
+              if (r.url.path == '/v1/city/houses')
+                return _json({
+                  'houses': [_house()],
+                  'total': 1,
+                });
+              if (r.url.path == '/v1/feature/$_id') return _json(_detail());
+              if (r.url.path == '/v1/feature/$_id/osm')
+                return _json({...osm, 'site_evidence': operatorEvidence});
+              return http.Response('', 404);
+            }),
+          );
+        },
+      );
+    }
+  }
+
   test(
     'temporal reviewed evidence cannot replace OSM identity or unlock search',
     () {
