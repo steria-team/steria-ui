@@ -48,6 +48,16 @@ class Release {
 /// A release of the server alone has an entry without `app`.
 const List<Release> releases = [
   Release(
+    app: '3.2.1',
+    date: '2026-12-30',
+    headline: 'Уведомление поверх интерфейса',
+    artwork: 'lib/data/release_art/3.2.1.webp',
+    notes: [
+      'Уведомление о доступной версии теперь парит над приложением: компактная закруглённая карточка вверху экрана.',
+      'Оно не сдвигает текущую страницу, остаётся доступным поверх шторок и учитывает отключение анимаций.',
+    ],
+  ),
+  Release(
     app: '3.2.0',
     server: '0.13.1',
     date: '2026-12-30',
