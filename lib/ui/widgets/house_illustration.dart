@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/house/house.dart';
@@ -11,6 +12,7 @@ import 'package:steriaf/ui/account/sign_in_prompt.dart';
 import 'package:steriaf/ui/widgets/construction_site.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 import 'package:steriaf/ui/widgets/illustration_story.dart';
+import 'package:steriaf/ui/widgets/picture_viewer.dart';
 
 /// The photo of a building with a switch to a drawing by an AI, or only the
 /// drawing when there is no photo. The backend makes the drawing when somebody
@@ -71,6 +73,24 @@ class _HousePictureState extends State<HousePicture> {
           Hero(tag: tag, transitionOnUserGestures: true, child: image)
         else
           image,
+        // Over the photo and not around it, so that the flight from a card
+        // stays as it was.
+        if (photo != null && !_showDrawing)
+          Positioned.fill(
+            child: _OpenPicture(
+              image: houseImage(photo),
+              label: 'Фото: ${widget.house.name}',
+              caption: (_) => Center(
+                child: GestureDetector(
+                  onTap: () => launchUrl(photo.page),
+                  child: Semantics(
+                    link: true,
+                    child: _Label('Фото: ${photo.credit}'),
+                  ),
+                ),
+              ),
+            ),
+          ),
         if (illustration != null && _wantDrawing)
           Visibility(
             visible: _showDrawing,
@@ -249,6 +269,22 @@ class _IllustrationState extends State<_Illustration> {
     });
   }
 
+  /// The label of a drawing and the way to its prompt.
+  Widget _caption(BuildContext context) => Wrap(
+    alignment: WrapAlignment.spaceBetween,
+    runSpacing: 6,
+    children: [
+      const _Label('Создано ИИ · примерный вид'),
+      GestureDetector(
+        onTap: () => showIllustrationStory(context, widget.path),
+        child: Semantics(
+          button: true,
+          child: const _Label('Промпт', icon: Icons.notes),
+        ),
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final picture = _picture;
@@ -273,25 +309,16 @@ class _IllustrationState extends State<_Illustration> {
                     errorBuilder: (_, _, _) =>
                         const NoPicture('Рисунок не загрузился'),
                   ),
+                  _OpenPicture(
+                    image: MemoryImage(picture),
+                    label: 'Рисунок ИИ: ${widget.house.name}',
+                    caption: _caption,
+                  ),
                   Positioned(
                     left: 16 + MediaQuery.paddingOf(context).left,
                     right: 16 + MediaQuery.paddingOf(context).right,
                     bottom: widget.bottomInset,
-                    child: Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      runSpacing: 6,
-                      children: [
-                        const _Label('Создано ИИ · примерный вид'),
-                        GestureDetector(
-                          onTap: () =>
-                              showIllustrationStory(context, widget.path),
-                          child: Semantics(
-                            button: true,
-                            child: const _Label('Промпт', icon: Icons.notes),
-                          ),
-                        ),
-                      ],
-                    ),
+                    child: _caption(context),
                   ),
                 ],
               )
@@ -321,6 +348,37 @@ class _IllustrationState extends State<_Illustration> {
       ),
     );
   }
+}
+
+/// Covers a picture and opens the whole of it on a tap.
+class _OpenPicture extends StatelessWidget {
+  const _OpenPicture({
+    required this.image,
+    required this.label,
+    required this.caption,
+  });
+
+  final ImageProvider image;
+  final String label;
+  final WidgetBuilder caption;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'Открыть целиком',
+    child: MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => showPicture(
+          context,
+          image: image,
+          label: label,
+          caption: caption,
+        ),
+      ),
+    ),
+  );
 }
 
 class _Label extends StatelessWidget {
