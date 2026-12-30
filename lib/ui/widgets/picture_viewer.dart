@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:steriaf/ui/widgets/house_image.dart';
+import 'package:steriaf/ui/glass/glass_theme.dart';
+import 'package:steriaf/ui/glass/glass_widgets.dart';
 
 /// Shows the whole [image] over the page. Two fingers, a double tap or the
 /// mouse wheel zoom it; a swipe up or down closes it. The [caption] stays in
@@ -225,26 +227,32 @@ class _PictureViewerState extends State<PictureViewer>
                 Positioned(
                   top: 12 + insets.top,
                   right: 16 + insets.right,
-                  child: Semantics(
-                    button: true,
-                    label: 'Закрыть',
-                    child: Material(
-                      color: Colors.black54,
-                      shape: const CircleBorder(),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: _close,
-                        child: const SizedBox.square(
-                          dimension: 46,
-                          child: Icon(
-                            CupertinoIcons.xmark,
-                            size: 20,
-                            color: Colors.white,
+                  child: Theme.of(context).extension<GlassColors>() != null
+                      ? GlassIconButton(
+                          icon: CupertinoIcons.xmark,
+                          label: 'Закрыть',
+                          onTap: _close,
+                        )
+                      : Semantics(
+                          button: true,
+                          label: 'Закрыть',
+                          child: Material(
+                            color: Colors.black54,
+                            shape: const CircleBorder(),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: _close,
+                              child: const SizedBox.square(
+                                dimension: 46,
+                                child: Icon(
+                                  CupertinoIcons.xmark,
+                                  size: 20,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                  ),
                 ),
               ],
             ),

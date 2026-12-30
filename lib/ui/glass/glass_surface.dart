@@ -42,11 +42,11 @@ class GlassSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = GlassColors.of(context);
-    final setting =
-        context.select((AppearanceCubit cubit) => cubit.state.glassTint);
-    final tint = MediaQuery.highContrastOf(context)
-        ? 1.0
-        : setting.clamp(minTint, 1.0);
+    final setting = context.select(
+      (AppearanceCubit cubit) => cubit.state.glassTint,
+    );
+    final highContrast = MediaQuery.highContrastOf(context);
+    final tint = highContrast ? 1.0 : setting.clamp(minTint, 1.0);
     final borderRadius = BorderRadius.circular(radius);
 
     Widget pane = DecoratedBox(
@@ -55,20 +55,26 @@ class GlassSurface extends StatelessWidget {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            colors.glass.withValues(alpha: lerpDouble(0.22, 0.94, tint)),
-            colors.glass.withValues(alpha: lerpDouble(0.10, 0.88, tint)),
+            colors.glass.withValues(
+              alpha: highContrast ? 1 : lerpDouble(0.22, 0.94, tint),
+            ),
+            colors.glass.withValues(
+              alpha: highContrast ? 1 : lerpDouble(0.10, 0.88, tint),
+            ),
           ],
         ),
       ),
       child: Padding(padding: padding, child: child),
     );
-    if (backdrop case final backdrop?) {
-      pane = Stack(children: [Positioned.fill(child: backdrop), pane]);
-    } else if (blur) {
-      pane = BackdropFilter(
-        filter: glassFilter(glassSigma(tint)),
-        child: pane,
+    if (!highContrast && backdrop != null) {
+      pane = Stack(
+        children: [
+          Positioned.fill(child: backdrop!),
+          pane,
+        ],
       );
+    } else if (blur && !highContrast) {
+      pane = BackdropFilter(filter: glassFilter(glassSigma(tint)), child: pane);
     }
 
     return CustomPaint(

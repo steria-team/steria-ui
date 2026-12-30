@@ -11,6 +11,7 @@ class AppearanceCubit extends Cubit<AppearanceState> {
   static const _designKey = 'appearance.design';
   static const _themeKey = 'appearance.themeMode';
   static const _tintKey = 'appearance.glassTint';
+  static const _motionKey = 'appearance.animations';
 
   /// Null when the storage is unavailable; the choice then lasts until exit.
   final SharedPreferences? _prefs;
@@ -30,11 +31,14 @@ class AppearanceCubit extends Cubit<AppearanceState> {
     final design = prefs.get(_designKey);
     final theme = prefs.get(_themeKey);
     final tint = prefs.get(_tintKey);
+    final animations = prefs.get(_motionKey);
     return AppearanceState(
       design: AppDesign.values.asNameMap()[design] ?? defaults.design,
+      animations: animations is bool ? animations : defaults.animations,
       themeMode: ThemeMode.values.asNameMap()[theme] ?? defaults.themeMode,
-      glassTint:
-          tint is num ? tint.toDouble().clamp(0.0, 1.0) : defaults.glassTint,
+      glassTint: tint is num
+          ? tint.toDouble().clamp(0.0, 1.0)
+          : defaults.glassTint,
     );
   }
 
@@ -46,6 +50,11 @@ class AppearanceCubit extends Cubit<AppearanceState> {
   void setThemeMode(ThemeMode mode) {
     emit(state.copyWith(themeMode: mode));
     _save((prefs) => prefs.setString(_themeKey, mode.name));
+  }
+
+  Future<void> setAnimations(bool enabled) async {
+    emit(state.copyWith(animations: enabled));
+    await _save((prefs) => prefs.setBool(_motionKey, enabled));
   }
 
   /// Applies the tint at once; call [saveGlassTint] when the drag ends.

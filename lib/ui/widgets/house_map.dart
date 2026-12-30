@@ -76,8 +76,10 @@ class _HouseMapState extends State<HouseMap> {
   void _onScale(ScaleUpdateDetails details) {
     if (details.pointerCount < 2) return;
     final camera = _map.camera;
-    final zoom = (_zoomAtStart + math.log(details.scale) / math.ln2)
-        .clamp(_minZoom, _maxZoom);
+    final zoom = (_zoomAtStart + math.log(details.scale) / math.ln2).clamp(
+      _minZoom,
+      _maxZoom,
+    );
     final center = camera.focusedZoomCenter(
       details.localFocalPoint - details.focalPointDelta,
       zoom,
@@ -111,11 +113,11 @@ class _HouseMapState extends State<HouseMap> {
           gestures: {
             _TwoFingerRecognizer:
                 GestureRecognizerFactoryWithHandlers<_TwoFingerRecognizer>(
-              _TwoFingerRecognizer.new,
-              (recognizer) => recognizer
-                ..onStart = ((_) => _zoomAtStart = _map.camera.zoom)
-                ..onUpdate = _onScale,
-            ),
+                  _TwoFingerRecognizer.new,
+                  (recognizer) => recognizer
+                    ..onStart = ((_) => _zoomAtStart = _map.camera.zoom)
+                    ..onUpdate = _onScale,
+                ),
           },
           child: LayoutBuilder(
             builder: (context, constraints) => FlutterMap(
@@ -123,21 +125,24 @@ class _HouseMapState extends State<HouseMap> {
               options: MapOptions(
                 initialCenter: _point(widget.house),
                 initialZoom: _zoomToFit(constraints.biggest),
-                backgroundColor:
-                    dark ? const Color(0xFF22252B) : const Color(0xFFE6E4DF),
+                backgroundColor: dark
+                    ? const Color(0xFF22252B)
+                    : const Color(0xFFE6E4DF),
                 backgroundGridOptions: null,
-                interactionOptions:
-                    const InteractionOptions(flags: InteractiveFlag.none),
+                interactionOptions: const InteractionOptions(
+                  flags: InteractiveFlag.none,
+                ),
               ),
               children: [
                 if (dark)
-                  ColorFiltered(colorFilter: _darkMap, child: tiles)
+                  ColorFiltered(colorFilter: darkMapFilter, child: tiles)
                 else
                   tiles,
                 MarkerLayer(
                   markers: [
                     // The nearest one is on top of the others.
-                    for (final (i, item) in widget.nearby.indexed.toList().reversed)
+                    for (final (i, item)
+                        in widget.nearby.indexed.toList().reversed)
                       Marker(
                         point: _point(item.house),
                         width: 40,
@@ -189,7 +194,7 @@ class _HouseMapState extends State<HouseMap> {
 }
 
 /// Inverts the light tiles and turns the hues back.
-const _darkMap = ColorFilter.matrix([
+const darkMapFilter = ColorFilter.matrix([
   0.51, -1.29, -0.13, 0, 235, //
   -0.38, -0.40, -0.13, 0, 235, //
   -0.38, -1.29, 0.76, 0, 235, //

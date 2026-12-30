@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
+import 'package:steriaf/ui/glass/adaptive_sheet.dart';
+import 'package:steriaf/ui/widgets/house_map.dart' show darkMapFilter;
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/glass/glass_widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -127,6 +129,13 @@ class _CityMapPageState extends State<CityMapPage> {
     final glassColors = theme.extension<GlassColors>();
     final accent = glassColors?.accent ?? theme.colorScheme.primary;
     final top = MediaQuery.paddingOf(context).top;
+    final dark = theme.brightness == Brightness.dark;
+    final tiles = TileLayer(
+      urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      userAgentPackageName: 'io.github.steria-team.steria-ui',
+      tileProvider: NetworkTileProvider(silenceExceptions: true),
+      panBuffer: 0,
+    );
     return BlocListener<CityCubit, City>(
       listener: (context, value) {
         if (!context.read<CityCubit>().enabled || value.id != city.id) {
@@ -162,12 +171,10 @@ class _CityMapPageState extends State<CityMapPage> {
                 onPositionChanged: (_, _) => _schedule(),
               ),
               children: [
-                TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'io.github.steria-team.steria-ui',
-                  tileProvider: NetworkTileProvider(silenceExceptions: true),
-                  panBuffer: 0,
-                ),
+                if (glassColors != null && dark)
+                  ColorFiltered(colorFilter: darkMapFilter, child: tiles)
+                else
+                  tiles,
                 GestureDetector(
                   behavior: HitTestBehavior.deferToChild,
                   onTap: () {
@@ -339,12 +346,8 @@ Future<void> openCityFeature(
   CityFeature feature,
   ValueChanged<HouseData> onOpen,
 ) async {
-  final glass = Theme.of(context).extension<GlassColors>() != null;
-  await showModalBottomSheet<void>(
+  await showSteriaSheet<void>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: glass ? Colors.transparent : null,
     builder: (sheetContext) {
       final content = _FeatureSheet(
         city: city,
@@ -363,12 +366,7 @@ Future<void> openCityFeature(
         },
         child: content,
       );
-      return glass
-          ? Padding(
-              padding: const EdgeInsets.all(10),
-              child: GlassSurface(radius: 32, minTint: .85, child: guarded),
-            )
-          : guarded;
+      return guarded;
     },
   );
 }
@@ -494,102 +492,100 @@ class _FeatureSheetState extends State<_FeatureSheet> {
         ? detail!.address
         : widget.feature.address;
     final info = detail?.json['info'];
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (Theme.of(context).extension<GlassColors>() != null)
-            Center(
-              child: Container(
-                width: 36,
-                height: 5,
-                margin: const EdgeInsets.only(bottom: 16),
-                decoration: BoxDecoration(
-                  color: GlassColors.of(context).secondaryLabel
-                      .withValues(alpha: .5),
-                  borderRadius: BorderRadius.circular(3),
-                ),
-              ),
-            ),
-          Text(
-            name.isNotEmpty ? name : 'Объект на карте',
-            style: Theme.of(context).textTheme.titleLarge,
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          name.isNotEmpty ? name : 'Объект на карте',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        if (address.isNotEmpty) Text(address),
+        if (widget.feature.source.isNotEmpty)
+          Text('Источник: ${widget.feature.source}'),
+        if (_busy) const LinearProgressIndicator(),
+        if (_failed)
+          TextButton(
+            onPressed: () {
+              _polls = 0;
+              _load();
+            },
+            child: const Text('Не удалось загрузить. Повторить'),
           ),
-          if (address.isNotEmpty) Text(address),
-          if (widget.feature.source.isNotEmpty)
-            Text('Источник: ${widget.feature.source}'),
-          if (_busy) const LinearProgressIndicator(),
-          if (_failed)
-            TextButton(
+        if (status == 'researching') const Text('Ищем сведения…'),
+        if (status == 'partial') const Text('Найдена часть сведений'),
+        if (status == 'metadata_only' || status == 'not_found')
+          const Text('Дополнительных сведений пока нет'),
+        if (status == 'failed') const Text('Не удалось найти сведения'),
+        if (detail?.reason.isNotEmpty == true) Text(detail!.reason),
+        if (info is Map)
+          for (final item in info.entries)
+            if (item.value case final Map fact)
+              if (fact['value'] case final String value when value.isNotEmpty)
+                if (fact['source'] case final Map source)
+                  if (Uri.tryParse(source['url']?.toString() ?? '')
+                      case final url?
+                      when url.isScheme('https') || url.isScheme('http')) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      _factLabel(item.key),
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    Text(value),
+                    TextButton(
+                      onPressed: () => launchUrl(url),
+                      child: Text(source['title']?.toString() ?? url.host),
+                    ),
+                    if (fact['checked_at'] case final String checked)
+                      if (DateTime.tryParse(checked) case final date?)
+                        Text(
+                          'Проверено: ${date.toLocal().day}.${date.toLocal().month}.${date.toLocal().year}',
+                        ),
+                  ],
+        if (detail != null)
+          for (final source in detail.sources)
+            if (Uri.tryParse(source['url']?.toString() ?? '') case final url?
+                when url.isScheme('https') || url.isScheme('http'))
+              TextButton(
+                onPressed: () => launchUrl(url),
+                child: Text(source['title']?.toString() ?? url.host),
+              ),
+        if (house != null && status == 'known')
+          _FeatureAction(
+            onPressed: () => widget.onOpen(house),
+            child: const Text('Подробнее'),
+          ),
+        if (!_busy &&
+            status != 'researching' &&
+            status != 'known' &&
+            detail != null)
+          if (account.signedIn)
+            _FeatureAction(
               onPressed: () {
                 _polls = 0;
-                _load();
+                _load(session: account.session);
               },
-              child: const Text('Не удалось загрузить. Повторить'),
-            ),
-          if (status == 'researching') const Text('Ищем сведения…'),
-          if (status == 'partial') const Text('Найдена часть сведений'),
-          if (status == 'metadata_only' || status == 'not_found')
-            const Text('Дополнительных сведений пока нет'),
-          if (status == 'failed') const Text('Не удалось найти сведения'),
-          if (detail?.reason.isNotEmpty == true) Text(detail!.reason),
-          if (info is Map)
-            for (final item in info.entries)
-              if (item.value case final Map fact)
-                if (fact['value'] case final String value when value.isNotEmpty)
-                  if (fact['source'] case final Map source)
-                    if (Uri.tryParse(source['url']?.toString() ?? '')
-                        case final url?
-                        when url.isScheme('https') || url.isScheme('http')) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        _factLabel(item.key),
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                      Text(value),
-                      TextButton(
-                        onPressed: () => launchUrl(url),
-                        child: Text(source['title']?.toString() ?? url.host),
-                      ),
-                      if (fact['checked_at'] case final String checked)
-                        if (DateTime.tryParse(checked) case final date?)
-                          Text(
-                            'Проверено: ${date.toLocal().day}.${date.toLocal().month}.${date.toLocal().year}',
-                          ),
-                    ],
-          if (detail != null)
-            for (final source in detail.sources)
-              if (Uri.tryParse(source['url']?.toString() ?? '') case final url?
-                  when url.isScheme('https') || url.isScheme('http'))
-                TextButton(
-                  onPressed: () => launchUrl(url),
-                  child: Text(source['title']?.toString() ?? url.host),
-                ),
-          if (house != null && status == 'known')
-            _FeatureAction(
-              onPressed: () => widget.onOpen(house),
-              child: const Text('Подробнее'),
-            ),
-          if (!_busy &&
-              status != 'researching' &&
-              status != 'known' &&
-              detail != null)
-            if (account.signedIn)
-              _FeatureAction(
-                onPressed: () {
-                  _polls = 0;
-                  _load(session: account.session);
-                },
-                child: const Text('Найти сведения'),
-              )
-            else
-              const Text(
-                'Войдите в аккаунт в настройках, чтобы найти сведения.',
-              ),
-        ],
-      ),
+              child: const Text('Найти сведения'),
+            )
+          else
+            const Text('Войдите в аккаунт в настройках, чтобы найти сведения.'),
+      ],
+    );
+    final animate =
+        Theme.of(context).extension<GlassColors>() != null &&
+        !MediaQuery.disableAnimationsOf(context);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: animate
+          ? TweenAnimationBuilder<double>(
+              key: ValueKey('feature-status-${status ?? 'loading'}'),
+              tween: Tween(begin: .7, end: 1),
+              duration: GlassMotion.of(context, 220),
+              builder: (_, opacity, child) =>
+                  Opacity(opacity: opacity, child: child),
+              child: content,
+            )
+          : content,
     );
   }
 }

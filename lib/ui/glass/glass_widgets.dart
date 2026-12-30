@@ -166,9 +166,11 @@ class _PressableState extends State<Pressable> {
           onTapCancel: () => _set(false),
           onTap: widget.onTap,
           child: AnimatedScale(
-            scale: _down ? widget.scale : 1,
-            duration: GlassMotion.of(context, _down ? 120 : 420),
-            curve: _down ? Curves.easeOut : Curves.easeOutBack,
+            scale: _down && !MediaQuery.disableAnimationsOf(context)
+                ? widget.scale
+                : 1,
+            duration: GlassMotion.of(context, _down ? 100 : 220),
+            curve: _down ? Curves.easeOut : GlassMotion.curve,
             child: widget.child,
           ),
         ),
@@ -196,16 +198,17 @@ class _AppearState extends State<Appear> with AutomaticKeepAliveClientMixin {
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
     final order = widget.order;
-    final total = 480 + 80 * order;
+    final total = 300 + 60 * order;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: GlassMotion.of(context, total),
-      curve: Interval(80 * order / total, 1, curve: GlassMotion.curve),
+      curve: Interval(60 * order / total, 1, curve: GlassMotion.curve),
       builder: (context, t, child) => Opacity(
         opacity: t,
         child: Transform.translate(
-          offset: Offset(0, 24 * (1 - t)),
+          offset: Offset(0, 12 * (1 - t)),
           child: child,
         ),
       ),
@@ -287,8 +290,9 @@ class _GlassPageState extends State<GlassPage> {
             ])
               Center(
                 child: ConstrainedBox(
-                  constraints:
-                      const BoxConstraints(maxWidth: glassContentWidth),
+                  constraints: const BoxConstraints(
+                    maxWidth: glassContentWidth,
+                  ),
                   child: SizedBox(width: double.infinity, child: child),
                 ),
               ),
@@ -358,8 +362,9 @@ class _TopBar extends StatelessWidget {
                 color: colors.background.withValues(alpha: 0.72 * t),
                 border: Border(
                   bottom: BorderSide(
-                    color: colors.separator
-                        .withValues(alpha: colors.separator.a * t),
+                    color: colors.separator.withValues(
+                      alpha: colors.separator.a * t,
+                    ),
                     width: 0.5,
                   ),
                 ),
@@ -445,8 +450,8 @@ class GlassSegments<T> extends StatelessWidget {
         children: [
           AnimatedAlign(
             alignment: Alignment(x, 0),
-            duration: GlassMotion.of(context, 420),
-            curve: Curves.easeOutBack,
+            duration: GlassMotion.of(context, 260),
+            curve: GlassMotion.curve,
             child: FractionallySizedBox(
               widthFactor: 1 / keys.length,
               heightFactor: 1,
@@ -466,8 +471,8 @@ class GlassSegments<T> extends StatelessWidget {
                   child: Semantics(
                     button: true,
                     selected: key == value,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
+                    child: Pressable(
+                      scale: .98,
                       onTap: () => onChanged(key),
                       child: Center(
                         child: FittedBox(

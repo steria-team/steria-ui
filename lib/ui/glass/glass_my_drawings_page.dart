@@ -7,14 +7,18 @@ import 'glass_house_page.dart';
 import 'glass_surface.dart';
 import 'glass_theme.dart';
 import 'glass_widgets.dart';
+import 'glass_route.dart';
 
 /// The drawings that the visitor has asked for, with their progress.
 class GlassMyDrawingsPage extends StatelessWidget {
   const GlassMyDrawingsPage({super.key});
 
   static Future<void> open(BuildContext context) => Navigator.of(context).push(
-        CupertinoPageRoute(builder: (_) => const GlassMyDrawingsPage()),
-      );
+    GlassRoute(
+      reduceMotion: MediaQuery.disableAnimationsOf(context),
+      builder: (_) => const GlassMyDrawingsPage(),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -32,8 +36,10 @@ class GlassMyDrawingsPage extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   child: Text(
                     myDrawingsNote(drawings),
-                    style:
-                        TextStyle(color: colors.secondaryLabel, fontSize: 15),
+                    style: TextStyle(
+                      color: colors.secondaryLabel,
+                      fontSize: 15,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 14),

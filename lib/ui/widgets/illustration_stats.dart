@@ -1,3 +1,4 @@
+import 'package:steriaf/ui/glass/adaptive_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -136,11 +137,8 @@ Future<void> showIllustrationNotes(
   List<IllustrationNote> notes,
 ) {
   final account = context.read<AccountCubit>();
-  return showModalBottomSheet<void>(
+  return showSteriaSheet<void>(
     context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    useSafeArea: true,
     builder: (_) =>
         BlocProvider.value(value: account, child: const _ProblemsSheet()),
   );

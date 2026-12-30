@@ -5,8 +5,12 @@ import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 
 class HouseCard extends StatelessWidget {
-  const HouseCard({Key? key, required this.houseData, required this.photo, this.shape})
-      : super(key: key);
+  const HouseCard({
+    Key? key,
+    required this.houseData,
+    required this.photo,
+    this.shape,
+  }) : super(key: key);
 
   static const height = 298.0;
   final HouseData houseData;
@@ -23,7 +27,7 @@ class HouseCard extends StatelessWidget {
         child: Column(
           children: [
             SizedBox(
-              height: height,
+              height: MediaQuery.sizeOf(context).width < 390 ? null : height,
               child: Card(
                 clipBehavior: Clip.antiAlias,
                 shape: shape,
@@ -35,8 +39,8 @@ class HouseCard extends StatelessWidget {
                       ),
                     );
                   },
-                  splashColor:
-                      Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.12),
+                  splashColor: Theme.of(context).colorScheme.onSurface
+                      .withValues(alpha: 0.12),
                   highlightColor: Colors.transparent,
                   child: HouseCardItem(houseData: houseData, photo: photo),
                 ),
@@ -50,11 +54,8 @@ class HouseCard extends StatelessWidget {
 }
 
 class HouseCardItem extends StatelessWidget {
-  const HouseCardItem({
-    Key? key,
-    required this.houseData,
-    required this.photo,
-  }) : super(key: key);
+  const HouseCardItem({Key? key, required this.houseData, required this.photo})
+    : super(key: key);
 
   final HouseData houseData;
   final HousePhoto photo;
@@ -71,36 +72,28 @@ class HouseCardItem extends StatelessWidget {
       children: [
         SizedBox(
           height: 184,
-          child: Stack(children: [
-            Positioned.fill(
-              child: HouseImage(photo: photo),
-            ),
-            Positioned(
-              bottom: 0,
-              left: 0,
-              right: 0,
-              child: Container(
-                height: 40,
-                decoration: BoxDecoration(
-                  color: Colors.black38,
-                ),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.center,
-                  child: Text(
-                    houseData.name,
-                    style: titleStyle,
+          child: Stack(
+            children: [
+              Positioned.fill(child: HouseImage(photo: photo)),
+              Positioned(
+                bottom: 0,
+                left: 0,
+                right: 0,
+                child: Container(
+                  height: 40,
+                  decoration: BoxDecoration(color: Colors.black38),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.center,
+                    child: Text(houseData.name, style: titleStyle),
                   ),
                 ),
               ),
-            )
-          ]),
+            ],
+          ),
         ),
         ListTile(
-          leading: Icon(
-            Icons.location_pin,
-            size: 60,
-          ),
+          leading: Icon(Icons.location_pin, size: 60),
           title: Text(
             houseData.year ?? '',
             style: theme.textTheme.titleLarge?.copyWith(
@@ -122,10 +115,7 @@ class HouseCardItem extends StatelessWidget {
 }
 
 class SectionTitle extends StatelessWidget {
-  const SectionTitle({
-    Key? key,
-    this.title,
-  }) : super(key: key);
+  const SectionTitle({Key? key, this.title}) : super(key: key);
 
   final String? title;
 

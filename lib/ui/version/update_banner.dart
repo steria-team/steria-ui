@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:steriaf/ui/glass/glass_surface.dart';
+import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/app_version.dart';
@@ -133,43 +136,93 @@ class AppUpdateBanner extends StatelessWidget {
     final state = context.dependOnInheritedWidgetOfExactType<_UpdateScope>();
     final update = state?.update;
     final colors = Theme.of(context).colorScheme;
-    return Column(
-      children: [
-        if (state != null && update != null)
-          Material(
-            key: const ValueKey('global-update-banner'),
-            color: colors.surfaceContainerHighest,
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 4,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        [
-                          update.version == appVersion
-                              ? 'Доступно обновление'
-                              : 'Доступна версия ${update.version}',
-                          if (state.installing) 'загружаем…',
-                          if (state.failed) 'не получилось, попробуйте ещё раз',
-                        ].join('\n'),
-                        style: TextStyle(color: colors.onSurface),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: state.installing ? null : state.onInstall,
-                      child: const Text('Обновить'),
-                    ),
-                  ],
+    final glass = Theme.of(context).extension<GlassColors>();
+    Widget banner = const SizedBox.shrink();
+    if (state != null && update != null) {
+      final title = [
+        update.version == appVersion
+            ? 'Доступно обновление'
+            : 'Доступна версия ${update.version}',
+        if (state.installing) 'загружаем…',
+        if (state.failed) 'не получилось, попробуйте ещё раз',
+      ].join('\n');
+      final content = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Row(
+          children: [
+            if (glass != null) ...[
+              Icon(
+                CupertinoIcons.arrow_down_circle,
+                color: glass.accent,
+                size: 22,
+              ),
+              const SizedBox(width: 10),
+            ],
+            Expanded(
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  title,
+                  style: TextStyle(color: glass?.label ?? colors.onSurface),
                 ),
               ),
             ),
-          ),
+            const SizedBox(width: 8),
+            if (glass == null)
+              FilledButton(
+                onPressed: state.installing ? null : state.onInstall,
+                child: const Text('Обновить'),
+              )
+            else
+              CupertinoButton(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                minimumSize: const Size(44, 44),
+                onPressed: state.installing ? null : state.onInstall,
+                child: Text(
+                  'Обновить',
+                  style: TextStyle(
+                    color: state.installing
+                        ? glass.secondaryLabel
+                        : glass.accent,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+      banner = glass == null
+          ? Material(
+              key: const ValueKey('global-update-banner'),
+              color: colors.surfaceContainerHighest,
+              child: SafeArea(bottom: false, child: content),
+            )
+          : SafeArea(
+              key: const ValueKey('global-update-banner'),
+              bottom: false,
+              minimum: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: GlassSurface(
+                radius: 23,
+                minTint: .8,
+                blur: false,
+                child: content,
+              ),
+            );
+    }
+    return Column(
+      children: [
+        if (glass != null && !MediaQuery.disableAnimationsOf(context))
+          AnimatedSize(
+            duration: GlassMotion.of(context, 240),
+            curve: GlassMotion.curve,
+            alignment: Alignment.topCenter,
+            child: banner,
+          )
+        else if (update != null)
+          banner,
         Expanded(
           key: const ValueKey('global-update-navigator'),
           child: MediaQuery.removePadding(
