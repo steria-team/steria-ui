@@ -55,26 +55,73 @@ class HousePicture extends StatefulWidget {
 
   /// Whether there is, or may soon be, something to look at.
   static bool offered(HouseData house) =>
-      house.photo != null || house.illustration != null;
+      house.photo != null ||
+      house.illustration != null ||
+      house.illustrationBeta != null;
 
   @override
   State<HousePicture> createState() => _HousePictureState();
 }
 
+enum _PictureChoice { photo, classic, beta }
+
 class _HousePictureState extends State<HousePicture> {
-  late bool _showDrawing =
-      widget.house.photo == null ||
-      (widget.drawingFirst && widget.house.illustration != null);
-  bool _drawn = false;
+  late String? _betaPath = widget.house.illustrationBeta;
+  late _PictureChoice _choice =
+      widget.house.photo != null && !widget.drawingFirst
+      ? _PictureChoice.photo
+      : widget.house.illustration != null
+      ? _PictureChoice.classic
+      : _betaPath != null
+      ? _PictureChoice.beta
+      : _PictureChoice.photo;
 
-  /// A drawing costs money, so it starts only when somebody wants to see it.
-  /// Then it stays, for quick switching.
-  late bool _wantDrawing = _showDrawing;
+  final _drawn = <_PictureChoice>{};
+  // Drawings cost money: mount one only after it has been selected. The
+  // backend starts the pair together; GET/POST of the second variant is
+  // independent and is needed only once the visitor actually chooses it.
+  late final Set<_PictureChoice> _wanted = {_choice};
+  bool _checkedBeta = false;
 
-  void _choose(bool drawing) => setState(() {
-    _showDrawing = drawing;
-    _wantDrawing |= drawing;
-  });
+  // The bundled home cards predate beta and have no live JSON metadata.
+  // Discover the optional path on the first selection of their drawing;
+  // old/offline servers simply continue to offer the classic variant.
+  Future<void> _discoverBeta() async {
+    if (_checkedBeta ||
+        _betaPath != null ||
+        widget.house.photo?.asset == null ||
+        widget.house.illustration == null) {
+      return;
+    }
+    _checkedBeta = true;
+    try {
+      final house = await HouseRepository().search(widget.house.fullAddress);
+      if (mounted &&
+          house.illustrationBeta != null &&
+          Uri.tryParse(house.illustration ?? '')?.path ==
+              Uri.tryParse(widget.house.illustration ?? '')?.path) {
+        setState(() => _betaPath = house.illustrationBeta);
+      }
+    } catch (_) {
+      // This optional capability must never break the existing drawing.
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (_choice == _PictureChoice.classic) _discoverBeta();
+  }
+
+  bool get _showDrawing => _choice != _PictureChoice.photo;
+
+  void _choose(_PictureChoice choice) {
+    setState(() {
+      _choice = choice;
+      _wanted.add(choice);
+    });
+    if (choice == _PictureChoice.classic) _discoverBeta();
+  }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -86,7 +133,7 @@ class _HousePictureState extends State<HousePicture> {
       );
       return TweenAnimationBuilder<double>(
         tween: Tween(
-          end: _showDrawing && _drawn
+          end: _showDrawing && _drawn.contains(_choice)
               ? math.max(whole, widget.height)
               : widget.height,
         ),
@@ -111,7 +158,12 @@ class _HousePictureState extends State<HousePicture> {
 
   Widget _picture(BuildContext context, double height) {
     final photo = widget.house.photo;
-    final illustration = widget.house.illustration;
+    final paths = <_PictureChoice, String>{
+      if (widget.house.illustration case final classic?)
+        _PictureChoice.classic: classic,
+      if (_betaPath case final beta?) _PictureChoice.beta: beta,
+    };
+    final choices = [if (photo != null) _PictureChoice.photo, ...paths.keys];
     final image = ClipRRect(
       borderRadius: widget.radius,
       child: HouseImage(photo: photo, height: height),
@@ -140,40 +192,66 @@ class _HousePictureState extends State<HousePicture> {
               ),
             ),
           ),
-        if (illustration != null && _wantDrawing)
-          Visibility(
-            visible: _showDrawing,
-            maintainState: true,
-            child: ClipRRect(
-              borderRadius: widget.radius,
-              child: _Illustration(
-                house: widget.house,
-                path: illustration,
-                height: height,
-                topInset: widget.topInset,
-                bottomInset: widget.bottomInset,
-                overlap: widget.overlap,
-                onDrawn: () => setState(() => _drawn = true),
+        for (final entry in paths.entries)
+          if (_wanted.contains(entry.key))
+            Visibility(
+              key: ValueKey(entry.key),
+              visible: _choice == entry.key,
+              maintainState: true,
+              child: ClipRRect(
+                borderRadius: widget.radius,
+                child: _Illustration(
+                  key: ValueKey(entry.value),
+                  house: widget.house,
+                  path: entry.value,
+                  beta: entry.key == _PictureChoice.beta,
+                  height: height,
+                  topInset: widget.topInset,
+                  bottomInset: widget.bottomInset,
+                  overlap: widget.overlap,
+                  onDrawn: () => setState(() => _drawn.add(entry.key)),
+                ),
               ),
             ),
-          ),
-        if (photo != null && illustration != null)
+        if (choices.length > 1)
           Positioned(
             top: widget.topInset,
+            left: 64 + MediaQuery.paddingOf(context).left,
             right: 16 + MediaQuery.paddingOf(context).right,
-            child: _Switch(drawing: _showDrawing, onChanged: _choose),
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: _Switch(
+                  choices: choices,
+                  selected: _choice,
+                  onChanged: _choose,
+                ),
+              ),
+            ),
           ),
       ],
     );
   }
 }
 
-/// Chooses between the photo and the drawing.
+/// Chooses between the photo and the available drawing variants.
 class _Switch extends StatelessWidget {
-  const _Switch({required this.drawing, required this.onChanged});
+  const _Switch({
+    required this.choices,
+    required this.selected,
+    required this.onChanged,
+  });
 
-  final bool drawing;
-  final ValueChanged<bool> onChanged;
+  final List<_PictureChoice> choices;
+  final _PictureChoice selected;
+  final ValueChanged<_PictureChoice> onChanged;
+
+  String _title(_PictureChoice value) => switch (value) {
+    _PictureChoice.photo => 'Фото',
+    _PictureChoice.classic => 'ИИ',
+    _PictureChoice.beta => 'ИИ Бета',
+  };
 
   @override
   Widget build(BuildContext context) => Material(
@@ -185,11 +263,12 @@ class _Switch extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (final (value, text) in const [(false, 'Фото'), (true, 'ИИ')])
+          for (final value in choices)
             Semantics(
               button: true,
-              selected: value == drawing,
+              selected: value == selected,
               child: InkWell(
+                key: ValueKey('picture-choice-${value.name}'),
                 onTap: () => onChanged(value),
                 borderRadius: BorderRadius.circular(19),
                 child: AnimatedContainer(
@@ -201,15 +280,15 @@ class _Switch extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: value == drawing
+                    color: value == selected
                         ? Colors.white
                         : Colors.white.withValues(alpha: 0),
                     borderRadius: BorderRadius.circular(19),
                   ),
                   child: Text(
-                    text,
+                    _title(value),
                     style: TextStyle(
-                      color: value == drawing ? Colors.black : Colors.white,
+                      color: value == selected ? Colors.black : Colors.white,
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
                     ),
@@ -225,7 +304,9 @@ class _Switch extends StatelessWidget {
 
 class _Illustration extends StatefulWidget {
   const _Illustration({
+    super.key,
     required this.house,
+    required this.beta,
     required this.path,
     required this.height,
     required this.topInset,
@@ -236,6 +317,7 @@ class _Illustration extends StatefulWidget {
 
   final HouseData house;
   final String path;
+  final bool beta;
   final double height;
   final double topInset;
   final double bottomInset;
@@ -260,6 +342,7 @@ class _IllustrationState extends State<_Illustration> {
   Uint8List? _picture;
   String? _problem;
   bool _signIn = false;
+  bool _started = false;
 
   @override
   void initState() {
@@ -289,7 +372,8 @@ class _IllustrationState extends State<_Illustration> {
     IllustrationAnswer answer;
     try {
       answer = await HouseRepository().illustration(widget.path);
-      if (answer.status == IllustrationStatus.absent && mounted) {
+      if (answer.status == IllustrationStatus.absent && mounted && !_started) {
+        _started = true;
         answer = await _start();
       }
     } catch (_) {
@@ -334,7 +418,11 @@ class _IllustrationState extends State<_Illustration> {
     alignment: WrapAlignment.spaceBetween,
     runSpacing: 6,
     children: [
-      const _Label('Создано ИИ · примерный вид'),
+      _Label(
+        widget.beta
+            ? 'Создано ИИ Бета · примерный вид'
+            : 'Создано ИИ · примерный вид',
+      ),
       GestureDetector(
         onTap: () => showIllustrationStory(context, widget.path),
         child: Semantics(
@@ -377,7 +465,8 @@ class _IllustrationState extends State<_Illustration> {
                   ),
                   _OpenPicture(
                     image: MemoryImage(picture),
-                    label: 'Рисунок ИИ: ${widget.house.name}',
+                    label:
+                        '${widget.beta ? 'Рисунок ИИ Бета' : 'Рисунок ИИ'}: ${widget.house.name}',
                     caption: _caption,
                   ),
                   Positioned(
@@ -436,12 +525,8 @@ class _OpenPicture extends StatelessWidget {
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => showPicture(
-          context,
-          image: image,
-          label: label,
-          caption: caption,
-        ),
+        onTap: () =>
+            showPicture(context, image: image, label: label, caption: caption),
       ),
     ),
   );

@@ -10,6 +10,7 @@ class HouseData {
     this.year,
     this.photo,
     this.illustration,
+    this.illustrationBeta,
     this.purpose,
     this.purposeUrl,
     this.lat,
@@ -34,6 +35,7 @@ class HouseData {
         _ => null,
       },
       illustration: json['illustration'] as String?,
+      illustrationBeta: json['illustration_beta'] as String?,
       purpose: switch (json['purpose']) {
         final Map<String, dynamic> purpose => HousePurpose.fromJson(purpose),
         _ => null,
@@ -54,6 +56,9 @@ class HouseData {
 
   /// Path of a drawing by an AI on the backend.
   final String? illustration;
+
+  /// Optional experimental illustration; absent on older servers.
+  final String? illustrationBeta;
 
   /// Null when nothing is known about the use of the building.
   final HousePurpose? purpose;

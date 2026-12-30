@@ -8,9 +8,12 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/data/featured_houses.dart';
 import 'package:steriaf/ui/widgets/construction_site.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/reset_illustrations.dart';
+
+import 'launch.dart';
 
 /// A PNG of one pixel.
 final _png = base64Decode(
@@ -217,6 +220,179 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(_label), findsOneWidget);
       expect(requests, [_get, _post, _get]);
+    });
+  });
+
+  for (final design in ['glass', 'classic']) {
+    testWidgets('$design: classic and beta stay independent while switching', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({'appearance.design': design});
+      const old = '/v1/illustration/46c21a0ced64be76';
+      const beta = '$old/beta';
+      final calls = <String>[];
+      var started = false;
+      var ready = false;
+      final client = MockClient((request) async {
+        final path = request.url.path;
+        if (path == '/v1/house') {
+          return http.Response.bytes(
+            utf8.encode(
+              json.encode({
+                'r_name': 'Исаакиевский собор',
+                'r_adress': 'Исаакиевская площадь, 4',
+                'illustration': '$old?v=2',
+                'illustration_beta': '$beta?v=beta1',
+              }),
+            ),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        if (path == '$old/story' || path == '$beta/story') {
+          calls.add('${request.method} $path');
+          return http.Response.bytes(
+            utf8.encode(
+              json.encode({
+                'prompt': path == '$beta/story'
+                    ? 'Новый промпт'
+                    : 'Старый промпт',
+                'unique': 'Особенность',
+                'photos': 1,
+              }),
+            ),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        if (path == old || path == beta) {
+          calls.add('${request.method} $path');
+          if (request.method == 'POST') started = true;
+          if (!started) return http.Response('', 204);
+          if (ready) return http.Response.bytes(_png, 200);
+          return http.Response('{"status":"drawing","stage":"painting"}', 202);
+        }
+        return http.Response('', 404);
+      });
+      await http.runWithClient(() async {
+        await launch(tester, width: design == 'glass' ? 390 : 600);
+        await tester.tap(find.text('Исаакиевский собор'));
+        await tester.pumpAndSettle();
+        expect(calls, isEmpty);
+        await tester.tap(find.text('ИИ'));
+        await tester.pump();
+        await tester.pump();
+        expect(calls, ['GET $old', 'POST $old']);
+        expect(find.text('ИИ Бета'), findsOneWidget);
+        await tester.tap(find.text('ИИ Бета'));
+        await tester.pump();
+        await tester.pump();
+        expect(calls, contains('GET $beta'));
+        ready = true;
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+        expect(find.text('Создано ИИ Бета · примерный вид'), findsOneWidget);
+        await tester.tap(find.text('Промпт'));
+        await tester.pumpAndSettle();
+        expect(find.text('Новый промпт'), findsOneWidget);
+        Navigator.of(tester.element(find.text('Новый промпт'))).pop();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('ИИ'));
+        await tester.pumpAndSettle();
+        expect(find.text(_label), findsOneWidget);
+        await tester.tap(find.text('Промпт'));
+        await tester.pumpAndSettle();
+        expect(find.text('Старый промпт'), findsOneWidget);
+        Navigator.of(tester.element(find.text('Старый промпт'))).pop();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('picture-choice-photo')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('ИИ Бета'));
+        await tester.pumpAndSettle();
+        expect(find.text('Создано ИИ Бета · примерный вид'), findsOneWidget);
+        expect(calls.where((call) => call.startsWith('POST')), ['POST $old']);
+      }, () => client);
+    });
+  }
+
+  testWidgets('An existing classic drawing is kept when beta fails', (
+    tester,
+  ) async {
+    final requests = <String>[];
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      requests.add('${request.method} $path');
+      if (path.endsWith('/beta')) {
+        return http.Response('', request.method == 'POST' ? 502 : 204);
+      }
+      return http.Response.bytes(_png, 200);
+    });
+    await http.runWithClient(() async {
+      await tester.pumpWidget(
+        BlocProvider(
+          create: (_) => AccountCubit(),
+          child: MaterialApp(
+            home: Scaffold(
+              body: HousePicture(
+                house: HouseData.fromJson({
+                  'r_name': 'Дом',
+                  'r_adress': 'Улица, дом 1',
+                  'illustration': '/v1/illustration/0a1b?v=2',
+                  'illustration_beta': '/v1/illustration/0a1b/beta?v=beta1',
+                }),
+                height: 260,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Фото'), findsNothing);
+      expect(find.text(_label), findsOneWidget);
+      await tester.tap(find.text('ИИ Бета'));
+      await tester.pumpAndSettle();
+      expect(find.text('Рисунок не получился'), findsOneWidget);
+      await tester.tap(find.text('ИИ'));
+      await tester.pumpAndSettle();
+      expect(find.text(_label), findsOneWidget);
+      await tester.tap(find.text('ИИ Бета'));
+      await tester.pumpAndSettle();
+      expect(find.text('Рисунок не получился'), findsOneWidget);
+      expect(requests, [
+        _get,
+        'GET /v1/illustration/0a1b/beta',
+        'POST /v1/illustration/0a1b/beta',
+      ]);
+    }, () => client);
+  });
+
+  test('Live beta path survives replacement by a featured photo', () {
+    final bundled = featuredHouses.first;
+    final house = withPhoto(
+      HouseData(
+        name: bundled.name,
+        address: bundled.address,
+        lat: bundled.lat,
+        lon: bundled.lon,
+        illustration: '/v1/illustration/house?v=2',
+        illustrationBeta: '/v1/illustration/house/beta?v=beta1',
+      ),
+    );
+    expect(house.photo?.asset, bundled.photo?.asset);
+    expect(house.illustrationBeta, '/v1/illustration/house/beta?v=beta1');
+  });
+
+  testWidgets('An older server offers just photo and classic drawing', (
+    tester,
+  ) async {
+    await _show(tester, [200], photo: true, (requests) async {
+      expect(find.text('Фото'), findsOneWidget);
+      expect(find.text('ИИ'), findsOneWidget);
+      expect(find.text('ИИ Бета'), findsNothing);
+      await tester.tap(find.text('ИИ'));
+      await tester.pumpAndSettle();
+      expect(find.text(_label), findsOneWidget);
+      expect(requests, [_get]);
     });
   });
 
