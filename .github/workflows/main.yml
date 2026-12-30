@@ -1,39 +1,63 @@
 name: ci
+
 on:
   push:
-    branches:
-      - master
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
 
-# Environment
 env:
-  CI: true
-  NODE_VERSION: 10.x
-          
+  FLUTTER_VERSION: 3.50.4
+
 jobs:
   build:
     runs-on: ubuntu-latest
-
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v2
-      - uses: actions/setup-java@v1
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
         with:
-          java-version: '12.x'
-      - uses: subosito/flutter-action@v1
-        with:
-          flutter-version: '1.20.1'
-      - run: flutter config --enable-web
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
       - run: flutter pub get
-      - run: flutter build web --release --dart-define=FLUTTER_WEB_USE_SKIA=true
-
-      - name: GH pages deploy
-        uses: Cecilapp/GitHub-Pages-deploy@3.1.0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: flutter analyze
+      - run: flutter test
+      # The base href must match the path the site is served from on GitHub Pages.
+      - run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
+      - uses: actions/upload-artifact@v7
         with:
-          # A verified email.
-          email: ${{ secrets.EMAILS }}
-          # Where static files are.
-          build_dir: build/web
-          # Which branch to push files.
-          branch: gh-pages
-          # The custom domain name.
+          name: web
+          path: build/web
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: gh-pages
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: gh-pages
+      - name: Remove the previous site
+        run: git rm -rq --ignore-unmatch .
+      - uses: actions/download-artifact@v8
+        with:
+          name: web
+          path: .
+      - name: Publish to gh-pages
+        run: |
+          # Serve the files as they are, without Jekyll.
+          touch .nojekyll
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && exit 0
+          git commit -qm "Deploy ${GITHUB_SHA}"
+          git push origin HEAD:gh-pages
