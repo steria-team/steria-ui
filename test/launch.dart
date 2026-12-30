@@ -6,6 +6,7 @@ import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/onboarding/onboarding_cubit.dart';
 import 'package:steriaf/bloc/release/release_cubit.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/bloc/theme/theme.dart';
 import 'package:steriaf/data/featured_houses.dart';
@@ -13,7 +14,7 @@ import 'package:steriaf/main.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 
 /// Starts the app the way a launch does.
-Future<void> launch(WidgetTester tester, {double width = 390, bool firstLaunch = false, bool releaseAnnouncements = false, Uri? address}) async {
+Future<void> launch(WidgetTester tester, {double width = 390, bool firstLaunch = false, bool releaseAnnouncements = false, Uri? address, bool loadCities = false}) async {
   tester.view.physicalSize = Size(width, 844);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -26,6 +27,8 @@ Future<void> launch(WidgetTester tester, {double width = 390, bool firstLaunch =
       ? await OnboardingCubit.load(address ?? Uri.parse('http://localhost/'))
       : OnboardingCubit(null, showOnLaunch: false);
   if (onboarding.state) await release.dismiss();
+  final cities = await CityCubit.load();
+  if (loadCities && cities.enabled) await cities.refresh();
   await account.start(Uri.parse('http://localhost/'));
   await tester.pumpWidget(
     MultiBlocProvider(
@@ -38,6 +41,7 @@ Future<void> launch(WidgetTester tester, {double width = 390, bool firstLaunch =
         BlocProvider.value(value: onboarding),
         BlocProvider.value(value: release),
         BlocProvider.value(value: account),
+        BlocProvider.value(value: cities),
       ],
       child: SteriaApp(),
     ),

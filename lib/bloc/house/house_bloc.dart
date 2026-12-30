@@ -7,14 +7,18 @@ import 'house_repository.dart';
 class HouseBloc extends Bloc<HouseEvent, HouseState> {
   final HouseRepository _repository = HouseRepository();
 
+  int _generation = 0;
+
   HouseBloc() : super(EmptyHouseState()) {
+    on<ResetHouseSearch>((event, emit) { _generation++; emit(EmptyHouseState()); });
     on<SearchHouseEvent>((event, emit) async {
+      final generation = ++_generation;
       emit(HouseSearchLoading());
       try {
-        final house = await _repository.search(event.address);
-        emit(SetHouseState(house));
+        final house = await _repository.search(event.address, city: event.city);
+        if (generation == _generation) emit(SetHouseState(house));
       } catch (_) {
-        emit(HouseSearchError());
+        if (generation == _generation) emit(HouseSearchError());
       }
     });
   }

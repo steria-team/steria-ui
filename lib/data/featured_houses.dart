@@ -383,6 +383,7 @@ const featuredHouses = [
 
 /// The same building with its photo, if it is one of [featuredHouses].
 HouseData withPhoto(HouseData house) {
+  if (house.cityId != 'spb') return house;
   final featured = featuredHouses
       .where((it) => it.lat == house.lat && it.lon == house.lon)
       .firstOrNull;

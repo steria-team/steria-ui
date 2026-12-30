@@ -5,6 +5,8 @@ class HouseData {
     required this.name,
     required this.address,
     this.city,
+    this.cityId = 'spb',
+    this.featureId,
     this.architect,
     this.style,
     this.year,
@@ -18,13 +20,18 @@ class HouseData {
   });
 
   /// Reads the answer of the backend, a flat object of dataset columns.
-  factory HouseData.fromJson(Map<String, dynamic> json) {
+  factory HouseData.fromJson(
+    Map<String, dynamic> json, {
+    String cityId = 'spb',
+  }) {
     String text(String key) => json[key]?.toString() ?? '';
     final name = text('r_name');
     final address = text('r_adress');
     return HouseData(
       name: name.isEmpty ? address : name,
       address: address,
+      cityId: cityId,
+      featureId: json['feature_id'] as String?,
       architect: text('r_architect'),
       style: text('r_style'),
       year: text('r_years_string'),
@@ -34,13 +41,15 @@ class HouseData {
         final Map<String, dynamic> photo => HousePhoto.fromJson(photo),
         _ => null,
       },
-      illustration: json['illustration'] as String?,
-      illustrationBeta: json['illustration_beta'] as String?,
+      illustration: cityId == 'spb' ? json['illustration'] as String? : null,
+      illustrationBeta: cityId == 'spb'
+          ? json['illustration_beta'] as String?
+          : null,
       purpose: switch (json['purpose']) {
         final Map<String, dynamic> purpose => HousePurpose.fromJson(purpose),
         _ => null,
       },
-      purposeUrl: json['purpose_url'] as String?,
+      purposeUrl: cityId == 'spb' ? json['purpose_url'] as String? : null,
     );
   }
 
@@ -49,6 +58,8 @@ class HouseData {
 
   /// Set when [address] leaves it out.
   final String? city;
+  final String cityId;
+  final String? featureId;
   final String? architect;
   final String? style;
   final String? year;

@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/suggest/suggest.dart';
 
 const searchHint = 'Название улицы и номер дома';
@@ -19,11 +20,29 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
 
   /// The text of the last search: its error goes away once the text changes.
   String? _searched;
+  String _city = 'spb';
 
   @override
   void initState() {
     super.initState();
     text.addListener(_onText);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final city = context.watch<CityCubit>().state.id;
+    if (city != _city) {
+      _city = city;
+      suggest.changeCity(city);
+      _searched = null;
+      // Clear text after the current build to avoid rebuilding listeners in it.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || city != _city) return;
+        text.clear();
+        focus.unfocus();
+      });
+    }
   }
 
   @override
@@ -44,7 +63,7 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
     text.text = shown;
     suggest.type('');
     focus.unfocus();
-    context.read<HouseBloc>().add(SearchHouseEvent(query));
+    context.read<HouseBloc>().add(SearchHouseEvent(query, city: _city));
   }
 
   void submit() {
@@ -55,7 +74,8 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
     }
     // Without a number it cannot be an address, but may be a name or a street.
     final state = suggest.state;
-    if (!typed.contains(RegExp('[0-9]')) &&
+    if (_city == 'spb' &&
+        !typed.contains(RegExp('[0-9]')) &&
         state.text == text.text &&
         state.items.isNotEmpty) {
       pick(state.items.first);
@@ -84,8 +104,11 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
   /// Rebuilds with the text, the focus, the suggestions and the search.
   Widget buildSearch(
     Widget Function(
-            BuildContext context, SearchPanel panel, List<Suggestion> items)
-        builder,
+      BuildContext context,
+      SearchPanel panel,
+      List<Suggestion> items,
+    )
+    builder,
   ) {
     return BlocBuilder<HouseBloc, HouseState>(
       builder: (context, house) => BlocBuilder<SuggestCubit, SuggestState>(

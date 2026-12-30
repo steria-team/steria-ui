@@ -14,17 +14,25 @@ class HouseRepository {
     defaultValue: 'https://steria-production.up.railway.app',
   );
 
-  Future<HouseData> search(String address) async {
+  Future<HouseData> search(String address, {String city = 'spb'}) async {
     // Backend route: GET /v1/house?address=<address> (query param, not path).
     final uri = Uri.parse(
-      '$baseUrl/v1/house?address=${Uri.encodeQueryComponent(address.trim())}',
+      '$baseUrl/v1/house?address=${Uri.encodeQueryComponent(address.trim())}${city == 'spb' ? '' : '&city=${Uri.encodeQueryComponent(city)}'}',
     );
     final res = await http.get(uri).timeout(const Duration(seconds: 10));
     if (res.statusCode != 200) {
       throw Exception('house not found');
     }
     // 200 response is a flat JSON object of columns (not wrapped in "message").
-    return HouseData.fromJson(json.decode(res.body) as Map<String, dynamic>);
+    final data =
+        json.decode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    if (city != 'spb' &&
+        (data['city_id'] != city ||
+            data['feature_id'] is! String ||
+            (data['feature_id'] as String).isEmpty)) {
+      throw const FormatException('unverified city result');
+    }
+    return HouseData.fromJson(data, cityId: city);
   }
 
   /// The drawing at [path], if there is one. Never starts a new one.
@@ -33,14 +41,16 @@ class HouseRepository {
 
   /// Asks to make the drawing at [path]. Each new drawing costs money, so the
   /// backend may want the [session] of a visitor who has signed in.
-  Future<IllustrationAnswer> startIllustration(String path, {String? session}) =>
-      _illustration(
-        path,
-        (uri) => http.post(
-          uri,
-          headers: {if (session != null) 'Authorization': 'Bearer $session'},
-        ),
-      );
+  Future<IllustrationAnswer> startIllustration(
+    String path, {
+    String? session,
+  }) => _illustration(
+    path,
+    (uri) => http.post(
+      uri,
+      headers: {if (session != null) 'Authorization': 'Bearer $session'},
+    ),
+  );
 
   Future<IllustrationAnswer> _illustration(
     String path,
@@ -75,17 +85,20 @@ class HouseRepository {
   /// The drawings that the visitor has asked for, the newest first. Null when
   /// the [session] has ended.
   Future<List<MyDrawing>?> myDrawings(String session) async {
-    final res = await http.get(
-      Uri.parse('$baseUrl/v1/illustrations/mine'),
-      headers: {'Authorization': 'Bearer $session'},
-    ).timeout(const Duration(seconds: 10));
+    final res = await http
+        .get(
+          Uri.parse('$baseUrl/v1/illustrations/mine'),
+          headers: {'Authorization': 'Bearer $session'},
+        )
+        .timeout(const Duration(seconds: 10));
     if (res.statusCode == 401) return null;
     if (res.statusCode != 200) {
       throw Exception('no drawings: ${res.statusCode}');
     }
     final body = json.decode(res.body) as Map<String, dynamic>;
     return [
-      for (final item in (body['drawings'] as List).cast<Map<String, dynamic>>())
+      for (final item
+          in (body['drawings'] as List).cast<Map<String, dynamic>>())
         MyDrawing.fromJson(item),
     ];
   }
@@ -112,10 +125,11 @@ class HouseRepository {
     String? session,
   }) async {
     final uri = Uri.parse(baseUrl).resolve(path);
-    final res = await (session == null
-            ? http.get(uri)
-            : http.post(uri, headers: {'Authorization': 'Bearer $session'}))
-        .timeout(const Duration(seconds: 10));
+    final res =
+        await (session == null
+                ? http.get(uri)
+                : http.post(uri, headers: {'Authorization': 'Bearer $session'}))
+            .timeout(const Duration(seconds: 10));
     return switch (res.statusCode) {
       200 => (
         PurposeStatus.ready,
@@ -152,9 +166,8 @@ class HouseRepository {
   /// The buildings of the architect, the oldest first. Empty when the backend
   /// knows none.
   Future<List<HouseData>> works(String architect) async {
-    final uri = Uri.parse(
-      '$baseUrl/v1/architect',
-    ).replace(queryParameters: {'name': architect});
+    final uri = Uri.parse('$baseUrl/v1/architect')
+        .replace(queryParameters: {'name': architect});
     final res = await http.get(uri).timeout(const Duration(seconds: 10));
     if (res.statusCode == 404) return const [];
     if (res.statusCode != 200) {
@@ -171,6 +184,7 @@ class HouseRepository {
     final uri = Uri.parse('$baseUrl/v1/house/nearby').replace(
       queryParameters: {
         'address': house.fullAddress,
+        if (house.cityId != 'spb') 'city': house.cityId,
         // Several buildings can share an address.
         if ((house.lat, house.lon) case (final lat?, final lon?)) ...{
           'lat': '$lat',
@@ -184,12 +198,15 @@ class HouseRepository {
     }
     final body = json.decode(res.body) as Map<String, dynamic>;
     return HouseSurroundings(
-      house: HouseData.fromJson(body['house'] as Map<String, dynamic>),
+      house: HouseData.fromJson(
+        body['house'] as Map<String, dynamic>,
+        cityId: house.cityId,
+      ),
       nearby: [
         for (final item
             in (body['nearby'] as List).cast<Map<String, dynamic>>())
           NearbyHouse(
-            house: HouseData.fromJson(item),
+            house: HouseData.fromJson(item, cityId: house.cityId),
             distance: item['distance_m'] as int,
           ),
       ],

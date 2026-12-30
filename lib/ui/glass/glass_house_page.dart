@@ -61,6 +61,7 @@ class GlassHousePage extends StatelessWidget {
         'Архитекторы',
         house.architect ?? '',
         ArchitectNames(
+          interactive: house.cityId == 'spb',
           architects: house.architect ?? '',
           style: TextStyle(color: colors.label, fontSize: 17),
           accent: colors.accent,
@@ -186,6 +187,7 @@ class GlassHousePage extends StatelessWidget {
                       ),
                     ),
                     ),
+                if (house.cityId == 'spb')
                 Padding(
                   padding: EdgeInsets.fromLTRB(
                       16 + insets.left, 0, 16 + insets.right, 0),

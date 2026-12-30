@@ -1,0 +1,499 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:steriaf/bloc/account/account.dart';
+import 'package:steriaf/bloc/city/city.dart';
+import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/map/city_features.dart';
+import 'package:steriaf/bloc/suggest/suggest.dart';
+import 'package:steriaf/ui/widgets/city_map_page.dart';
+
+import 'launch.dart';
+
+const _samui = {
+  'id': 'samui',
+  'name': 'Самуи',
+  'lat': 9.55,
+  'lon': 100.06,
+  'zoom': 17,
+  'bounds': [99.9, 9.4, 100.2, 9.7],
+  'footprints': true,
+};
+final _catalog = {
+  'cities': [City.spb.toJson(), _samui],
+};
+http.Response _json(Object body, [int code = 200]) => http.Response.bytes(
+  utf8.encode(json.encode(body)),
+  code,
+  headers: {'content-type': 'application/json; charset=utf-8'},
+);
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('City selection persists and disabling restores old Petersburg without losing selection', () async {
+    await http.runWithClient(() async {
+      final cubit = await CityCubit.load();
+      expect(cubit.state.id, 'spb');
+      expect(cubit.showControls, false);
+      await cubit.refresh();
+      expect(cubit.showControls, true);
+      await cubit.choose(cubit.cities.last);
+      expect(cubit.state.id, 'samui');
+      final again = await CityCubit.load();
+      expect(again.state.id, 'samui');
+      await again.setEnabled(false);
+      expect(again.state.id, 'spb');
+      expect(again.showControls, false);
+      final reloaded = await CityCubit.load();
+      expect(reloaded.enabled, false);
+      expect(reloaded.state.id, 'spb');
+      await reloaded.setEnabled(true);
+      expect(reloaded.state.id, 'samui');
+      expect(reloaded.showControls, true);
+      await cubit.close();
+      await again.close();
+      await reloaded.close();
+    }, () => MockClient((_) async => _json(_catalog)));
+  });
+
+  test('Old server has no map or city switch and defaults to spb', () async {
+    await http.runWithClient(() async {
+      final cubit = await CityCubit.load();
+      await cubit.refresh();
+      expect(cubit.cities.map((it) => it.id), ['spb']);
+      expect(cubit.showControls, false);
+      await cubit.close();
+    }, () => MockClient((_) async => http.Response('', 404)));
+  });
+
+  for (final design in ['glass', 'classic']) {
+    testWidgets('$design: choose city and hide SPb featured list', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({'appearance.design': design});
+      await http.runWithClient(
+        () async {
+          await launch(tester, width: 600, loadCities: true);
+          expect(find.byKey(const ValueKey('city-selector')), findsOneWidget);
+          expect(find.text('Здания Петербурга'), findsOneWidget);
+          await tester.tap(find.byKey(const ValueKey('city-selector')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Самуи').last);
+          await tester.pumpAndSettle();
+          expect(find.text('Здания Петербурга'), findsNothing);
+          expect(find.text('Самуи'), findsOneWidget);
+          expect(
+            find.text('Выберите объект на карте или воспользуйтесь поиском.'),
+            findsOneWidget,
+          );
+          await tester.tap(find.text('Настройки').last);
+          await tester.pumpAndSettle();
+          final toggle = find.text('Новый режим городов и карты');
+          await tester.scrollUntilVisible(
+            toggle,
+            250,
+            scrollable: find.byType(Scrollable).last,
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(toggle);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Поиск').last);
+          await tester.pumpAndSettle();
+          expect(find.byKey(const ValueKey('city-selector')), findsNothing);
+          expect(find.text('Здания Петербурга'), findsOneWidget);
+          await tester.tap(find.text('Настройки').last);
+          await tester.pumpAndSettle();
+          await tester.scrollUntilVisible(
+            toggle,
+            250,
+            scrollable: find.byType(Scrollable).last,
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(toggle);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Поиск').last);
+          await tester.pumpAndSettle();
+          expect(find.text('Самуи'), findsOneWidget);
+          expect(find.text('Здания Петербурга'), findsNothing);
+        },
+        () => MockClient(
+          (request) async => request.url.path == '/v1/cities'
+              ? _json(_catalog)
+              : http.Response('', 404),
+        ),
+      );
+    });
+  }
+
+  for (final design in ['glass', 'classic']) {
+    testWidgets(
+      '$design: Samui named lookup opens only the selected feature and rollback avoids city endpoints',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'appearance.design': design,
+          if (design == 'glass') 'appearance.themeMode': 'dark',
+          'location.cities': json.encode(_catalog),
+          'location.city': 'samui',
+        });
+        final requests = <http.Request>[];
+        const fixtures = {
+          'Bonny hotel': ('samui-osm-way-1144600396', 'Bonny hotel', ''),
+          'J&Ariya Hotel — 26/2, Bang Rak Beach': (
+            'samui-osm-way-1270650498',
+            'J&Ariya Hotel',
+            '26/2, Bang Rak Beach',
+          ),
+        };
+        await http.runWithClient(
+          () async {
+            await launch(tester, width: 600, loadCities: true);
+            for (final entry in fixtures.entries) {
+              final field = find.byType(EditableText);
+              await tester.enterText(field, entry.key);
+              await tester.pump(SuggestCubit.pause);
+              await tester.pumpAndSettle();
+              await tester.testTextInput.receiveAction(TextInputAction.search);
+              await tester.pumpAndSettle();
+              expect(
+                find.text('Дополнительных сведений пока нет'),
+                findsOneWidget,
+              );
+              expect(
+                requests
+                    .where((r) => r.url.path == '/v1/feature/${entry.value.$1}')
+                    .length,
+                1,
+              );
+              Navigator.of(
+                tester.element(find.text('Дополнительных сведений пока нет')),
+              ).pop();
+              await tester.pumpAndSettle();
+            }
+            expect(requests.where((r) => r.method == 'POST'), isEmpty);
+            final cityCubit = tester
+                .element(find.byType(EditableText))
+                .read<CityCubit>();
+            await cityCubit.setEnabled(false);
+            await tester.pumpAndSettle();
+            requests.clear();
+            await cityCubit.refresh();
+            await tester.enterText(find.byType(EditableText), 'Nevsky');
+            await tester.pump(SuggestCubit.pause);
+            await tester.pumpAndSettle();
+            expect(
+              requests.where(
+                (r) =>
+                    r.url.path.startsWith('/v1/map') ||
+                    r.url.path.startsWith('/v1/feature') ||
+                    r.url.path == '/v1/cities' ||
+                    r.url.queryParameters.containsKey('city'),
+              ),
+              isEmpty,
+            );
+          },
+          () => MockClient((r) async {
+            requests.add(r);
+            if (r.url.path == '/v1/cities') return _json(_catalog);
+            if (r.url.path == '/v1/suggest') return _json({'suggestions': []});
+            if (r.url.path == '/v1/house') {
+              expect(r.url.queryParameters['city'], 'samui');
+              final value = fixtures[r.url.queryParameters['address']];
+              if (value == null) return http.Response('', 404);
+              return _json({
+                'r_name': value.$2,
+                'r_adress': value.$3,
+                'city_id': 'samui',
+                'feature_id': value.$1,
+              });
+            }
+            if (r.url.path.startsWith('/v1/feature/')) {
+              expect(r.url.queryParameters['city'], 'samui');
+              final value = fixtures.values.singleWhere(
+                (value) => r.url.path.endsWith(value.$1),
+              );
+              return _json({
+                'id': value.$1,
+                'name': value.$2,
+                'address': value.$3,
+                'city': 'samui',
+                'status': 'metadata_only',
+                'sources': [],
+              });
+            }
+            return http.Response('', 404);
+          }),
+        );
+      },
+    );
+  }
+
+  test(
+    'Old search response is not emitted after a switch and a new search',
+    () async {
+      final old = Completer<http.Response>();
+      await http.runWithClient(
+        () async {
+          final bloc = HouseBloc();
+          bloc.add(SearchHouseEvent('Петербург'));
+          await Future<void>.delayed(Duration.zero);
+          bloc.add(const ResetHouseSearch());
+          bloc.add(SearchHouseEvent('Самуи', city: 'samui'));
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          old.complete(_json({'r_name': 'Петербург', 'r_adress': '1'}));
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          expect(bloc.state.houseData?.name, 'Самуи');
+          expect(bloc.state.houseData?.cityId, 'samui');
+          await bloc.close();
+        },
+        () => MockClient(
+          (r) async => r.url.queryParameters['city'] == 'samui'
+              ? _json({
+                  'r_name': 'Самуи',
+                  'r_adress': '2',
+                  'city_id': 'samui',
+                  'feature_id': 'samui-osm-n1',
+                })
+              : old.future,
+        ),
+      );
+    },
+  );
+
+  test('Suggestions are scoped by city and reject delayed results', () async {
+    final old = Completer<http.Response>();
+    final requests = <Uri>[];
+    await http.runWithClient(
+      () async {
+        final cubit = SuggestCubit();
+        cubit.type('house');
+        await Future<void>.delayed(const Duration(milliseconds: 210));
+        cubit.changeCity('samui');
+        cubit.type('house');
+        await Future<void>.delayed(const Duration(milliseconds: 210));
+        old.complete(
+          _json({
+            'suggestions': [
+              {'type': 'house', 'title': 'Old', 'subtitle': '', 'query': 'old'},
+            ],
+          }),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        expect(cubit.state.items.single.title, 'New');
+        expect(requests.length, 2);
+        expect(requests.last.queryParameters['city'], 'samui');
+        await cubit.close();
+      },
+      () => MockClient((request) async {
+        requests.add(request.url);
+        if (request.url.queryParameters['city'] != 'samui') return old.future;
+        return _json({
+          'suggestions': [
+            {'type': 'house', 'title': 'New', 'subtitle': '', 'query': 'new'},
+          ],
+        });
+      }),
+    );
+  });
+
+  test('Samui metadata cannot accidentally start legacy illustration or purpose generation', () {
+    final house = HouseData.fromJson({
+      'r_name': 'Object',
+      'r_adress': 'Samui',
+      'r_architect': 'Confirmed',
+      'illustration': '/v1/illustration/wrong',
+      'illustration_beta': '/v1/illustration/wrong/beta',
+      'purpose_url': '/v1/purpose/wrong',
+    }, cityId: 'samui');
+    expect(house.cityId, 'samui');
+    expect(house.architect, 'Confirmed');
+    expect(house.illustration, isNull);
+    expect(house.illustrationBeta, isNull);
+    expect(house.purposeUrl, isNull);
+  });
+
+  test(
+    'Polygon, multipolygon and point geometry decode into separate parts',
+    () {
+      const ring = [
+        [100.0, 9.5],
+        [100.1, 9.5],
+        [100.1, 9.6],
+        [100.0, 9.5],
+      ];
+      CityFeature read(String type, Object coords) => CityFeature.fromJson({
+        'id': 'test',
+        'geometry': {'type': type, 'coordinates': coords},
+        'properties': {'source': 'OSM', 'has_info': false},
+      });
+      expect(read('Polygon', [ring]).rings.single.single.length, 4);
+      expect(
+        read('MultiPolygon', [
+          [ring],
+          [ring],
+        ]).rings.length,
+        2,
+      );
+      expect(read('Point', [100.06, 9.55]).point!.latitude, 9.55);
+    },
+  );
+
+  testWidgets(
+    'Map polygon opens metadata and research needs an explicit signed-in action',
+    (tester) async {
+      final city = City.fromJson(_samui);
+      final requests = <http.Request>[];
+      SharedPreferences.setMockInitialValues({
+        'account.session': 'signed-in',
+        'location.cities': json.encode(_catalog),
+        'location.city': 'samui',
+      });
+      final account = await AccountCubit.load();
+      final cities = await CityCubit.load();
+      var researching = false;
+      var finished = false;
+      await http.runWithClient(
+        () async {
+          await tester.pumpWidget(
+            MultiBlocProvider(
+              providers: [
+                BlocProvider.value(value: account),
+                BlocProvider.value(value: cities),
+              ],
+              child: MaterialApp(
+                home: CityMapPage(city: city, onOpen: (_) {}),
+              ),
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pump();
+          await tester.pumpAndSettle();
+          expect(
+            tester
+                .widget<PolygonLayer<String>>(find.byType(PolygonLayer<String>))
+                .polygons,
+            isNotEmpty,
+          );
+          await tester.tapAt(tester.getCenter(find.byType(FlutterMap)));
+          await tester.pumpAndSettle();
+          expect(find.text('Test building'), findsOneWidget);
+          expect(find.text('Найти сведения'), findsOneWidget);
+          expect(requests.where((r) => r.method == 'POST'), isEmpty);
+          await tester.tap(find.text('Найти сведения'));
+          await tester.pumpAndSettle();
+          expect(find.text('Ищем сведения…'), findsOneWidget);
+          expect(
+            requests
+                .where((r) => r.method == 'POST')
+                .single
+                .headers['Authorization'],
+            'Bearer signed-in',
+          );
+          finished = true;
+          await tester.pump(const Duration(seconds: 3));
+          await tester.pumpAndSettle();
+          expect(find.text('Найдена часть сведений'), findsOneWidget);
+          expect(find.text('Подтверждённый архитектор'), findsOneWidget);
+          expect(find.text('Источник факта'), findsOneWidget);
+          expect(requests.where((r) => r.method == 'POST'), hasLength(1));
+          Navigator.of(tester.element(find.text('Подтверждённый архитектор')))
+              .pop();
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('feature-poi-1')));
+          await tester.pumpAndSettle();
+          expect(find.text('Test POI'), findsOneWidget);
+          expect(requests.where((r) => r.method == 'POST'), hasLength(1));
+          await tester.pumpWidget(const SizedBox());
+          await account.close();
+          await cities.close();
+        },
+        () => MockClient((request) async {
+          final path = request.url.path;
+          if (!path.startsWith('/v1')) return http.Response('', 404);
+          requests.add(request);
+          expect(request.url.queryParameters['city'], 'samui');
+          if (path == '/v1/map/features') {
+            return _json({
+              'type': 'FeatureCollection',
+              'truncated': false,
+              'features': [
+                {
+                  'type': 'Feature',
+                  'id': 'building-1',
+                  'geometry': {
+                    'type': 'Polygon',
+                    'coordinates': [
+                      [
+                        [100.059, 9.549],
+                        [100.061, 9.549],
+                        [100.061, 9.551],
+                        [100.059, 9.551],
+                        [100.059, 9.549],
+                      ],
+                    ],
+                  },
+                  'properties': {
+                    'name': 'Test building',
+                    'source': 'OSM',
+                    'has_info': false,
+                  },
+                },
+                {
+                  'type': 'Feature',
+                  'id': 'poi-1',
+                  'geometry': {
+                    'type': 'Point',
+                    'coordinates': [100.062, 9.551],
+                  },
+                  'properties': {
+                    'name': 'Test POI',
+                    'source': 'OSM',
+                    'has_info': false,
+                  },
+                },
+              ],
+            });
+          }
+          if (path.endsWith('/poi-1'))
+            return _json({
+              'id': 'poi-1',
+              'city': 'samui',
+              'name': 'Test POI',
+              'status': 'metadata_only',
+              'sources': [],
+            });
+          if (request.method == 'POST') researching = true;
+          return _json({
+            'id': 'building-1',
+            'city': 'samui',
+            'name': 'Test building',
+            'status': finished
+                ? 'partial'
+                : researching
+                ? 'researching'
+                : 'metadata_only',
+            'sources': [],
+            if (finished)
+              'info': {
+                'architect': {
+                  'value': 'Подтверждённый архитектор',
+                  'source': {
+                    'url': 'https://example.org/source',
+                    'title': 'Источник факта',
+                  },
+                  'checked_at': '2026-12-30T12:00:00Z',
+                },
+              },
+          }, researching && !finished ? 202 : 200);
+        }),
+      );
+    },
+  );
+}

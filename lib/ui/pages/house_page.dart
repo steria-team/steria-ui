@@ -95,6 +95,7 @@ class HousePage extends StatelessWidget {
             'Архитекторы:',
             houseData.architect,
             content: ArchitectNames(
+              interactive: houseData.cityId == 'spb',
               architects: houseData.architect ?? '',
               style: TextStyle(color: Colors.black, fontSize: 16),
               // The colours of the themes are hard to read on the grey page.
@@ -113,7 +114,7 @@ class HousePage extends StatelessWidget {
               onTap: () => launchUrl(photo.page),
               child: _row('Фото:', photo.credit),
             ),
-          _Surroundings(house: houseData),
+          if (houseData.cityId == 'spb') _Surroundings(house: houseData),
           SizedBox(height: 30),
           OutlinedButton(
             onPressed: () => Navigator.pop(context),
