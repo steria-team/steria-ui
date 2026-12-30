@@ -95,6 +95,22 @@ Map<String, dynamic> trace({
       'confidence': 'verified',
     },
     {
+      'field': 'name',
+      'value': 'Bonny Hotel',
+      'source_url': 'https://example.org/verified',
+      'decision': 'accepted',
+      'reason': 'normalized_lodging_name',
+      'confidence': 'ai_found',
+    },
+    {
+      'field': 'purpose',
+      'value': 'Гостиница',
+      'source_url': 'https://example.org/verified',
+      'decision': 'accepted',
+      'reason': 'normalized_lodging_purpose',
+      'confidence': 'ai_found',
+    },
+    {
       'field': 'architect',
       'value': 'Rejected candidate',
       'source_url': 'https://example.org/other',
@@ -365,6 +381,26 @@ void main() {
             findsOneWidget,
           );
           expect(find.text('Отклонено'), findsWidgets);
+          await visible(
+            tester,
+            find.textContaining(
+              'Название гостиницы приведено к совпадающему названию объекта',
+            ),
+          );
+          expect(
+            find.textContaining('normalized_lodging_name'),
+            findsOneWidget,
+          );
+          await visible(
+            tester,
+            find.textContaining(
+              'Описание проживания приведено к назначению «Гостиница»',
+            ),
+          );
+          expect(
+            find.textContaining('normalized_lodging_purpose'),
+            findsOneWidget,
+          );
           await visible(tester, find.textContaining('license_not_permissive'));
           expect(find.textContaining('license_not_permissive'), findsOneWidget);
           await visible(tester, find.textContaining('Construction evidence'));

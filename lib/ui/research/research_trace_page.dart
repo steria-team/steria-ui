@@ -869,6 +869,10 @@ class _ResearchTracePageState extends State<ResearchTracePage>
     const labels = {
       'accepted_verified': 'Факт подтверждён',
       'accepted_ai_found': 'Факт найден ИИ, требуется проверка',
+      'normalized_lodging_name':
+          'Название гостиницы приведено к совпадающему названию объекта',
+      'normalized_lodging_purpose':
+          'Описание проживания приведено к назначению «Гостиница»',
       'unsupported_field': 'Поле не поддерживается',
       'invalid_value': 'Некорректное значение',
       'uncited_source': 'Нет ссылки на источник',
