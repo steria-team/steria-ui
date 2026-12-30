@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoButton;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,7 @@ import 'package:steriaf/app_version.dart';
 import 'package:steriaf/bloc/release/release_cubit.dart';
 import 'package:steriaf/data/releases.dart';
 import 'package:steriaf/ui/version/release_sheet.dart';
+import 'package:steriaf/ui/glass/glass_surface.dart';
 
 import 'launch.dart';
 
@@ -141,6 +143,25 @@ void main() {
       );
       expect(sheet, findsOneWidget);
       expect(tour, findsNothing);
+      final surface = find.byKey(const ValueKey('release-glass-surface'));
+      if (design == 'glass') {
+        expect(surface, findsOneWidget);
+        expect(tester.widget<GlassSurface>(surface).blur, isTrue);
+        expect(
+          find.descendant(of: surface, matching: find.byType(BackdropFilter)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: surface, matching: find.byType(CupertinoButton)),
+          findsOneWidget,
+        );
+      } else {
+        expect(surface, findsNothing);
+        expect(
+          find.descendant(of: sheet, matching: find.byType(FilledButton)),
+          findsOneWidget,
+        );
+      }
       expect(find.byKey(const ValueKey('release-artwork')), findsOneWidget);
       expect(find.text('Что нового • $appVersion'), findsOneWidget);
       expect(find.text(releases.first.headline!), findsOneWidget);
@@ -161,4 +182,27 @@ void main() {
       expect(sheet, findsNothing);
     });
   }
+  testWidgets(
+    'Glass release is legible in dark mode and scrolls on small screens',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.design': 'glass',
+        'appearance.themeMode': 'dark',
+        'appearance.glassTint': 0.0,
+        ReleaseCubit.seenKey: '2.20.0',
+      });
+      await launch(tester, firstLaunch: true, releaseAnnouncements: true);
+      tester.view.physicalSize = const Size(320, 480);
+      await tester.pumpAndSettle();
+      final surface = find.byKey(const ValueKey('release-glass-surface'));
+      expect(surface, findsOneWidget);
+      expect(tester.widget<GlassSurface>(surface).minTint, greaterThan(0.7));
+      expect(find.byKey(const ValueKey('release-artwork')), findsOneWidget);
+      await tester.ensureVisible(find.text('Отлично'));
+      await tester.tap(find.text('Отлично'));
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

@@ -31,3 +31,4 @@ flutter:
   assets:
     - lib/data/photos/
     - lib/data/release_art/
+    - lib/data/onboarding/
