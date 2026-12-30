@@ -382,7 +382,26 @@ const featuredHouses = [
 ];
 
 /// The same building with its photo, if it is one of [featuredHouses].
-HouseData withPhoto(HouseData house) => featuredHouses.firstWhere(
-      (it) => it.lat == house.lat && it.lon == house.lon,
-      orElse: () => house,
-    );
+HouseData withPhoto(HouseData house) {
+  final featured = featuredHouses
+      .where((it) => it.lat == house.lat && it.lon == house.lon)
+      .firstOrNull;
+  if (featured == null) return house;
+  // Keep the curated name, address and bundled photo, but do not drop the
+  // optional beta route returned in a live house response.
+  return HouseData(
+    name: featured.name,
+    address: featured.address,
+    city: featured.city,
+    architect: featured.architect,
+    style: featured.style,
+    year: featured.year,
+    photo: featured.photo,
+    illustration: house.illustration ?? featured.illustration,
+    illustrationBeta: house.illustrationBeta,
+    purpose: house.purpose ?? featured.purpose,
+    purposeUrl: house.purposeUrl ?? featured.purposeUrl,
+    lat: featured.lat,
+    lon: featured.lon,
+  );
+}
