@@ -51,7 +51,6 @@ class _SteriaBottomAppBarState extends State<SteriaBottomAppBar> {
               currentIndex: state,
               items: [
                 getItem(iconData: Icons.search, label: 'Поиск'),
-                getItem(iconData: Icons.favorite_border, label: 'Избранное'),
                 getItem(iconData: Icons.settings, label: 'Настройки'),
               ],
             );
