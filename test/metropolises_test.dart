@@ -78,6 +78,7 @@ Map<String, dynamic> fact(String value) => {
     'url': 'https://how-old-is-this.house/fixture',
     'title': 'Dataset fixture',
     'license': 'ODbL-1.0',
+    'match': 'exact_address_geometry',
     'snapshot': '2026-12-29T21:22:51Z',
   },
 };
@@ -96,7 +97,7 @@ Map<String, dynamic> house(String city) => {
   'research_info': {
     'name': fact(title(city)),
     'address': fact('Fixture address $city'),
-    'years': {...fact('1920'), 'precision': 'approximate'},
+    'years': {...fact('1920'), 'precision': 'approximate_or_sentinel'},
     'architect': fact('Fixture architect'),
     'style': fact('Fixture style'),
     'purpose': fact('Fixture purpose'),
@@ -272,6 +273,7 @@ void main() {
       expect(data.hasSourceReported, isTrue);
       expect(data.fact('years')!.sourceReported, isTrue);
       expect(data.fact('years')!.sourceLicense, 'ODbL-1.0');
+      expect(data.fact('years')!.sourceMatch, 'exact_address_geometry');
       expect(data.illustration, isNull);
       expect(data.illustrationBeta, isNull);
       expect(data.purposeUrl, isNull);
@@ -340,8 +342,12 @@ void main() {
             expect(find.text('Fixture original use'), findsOneWidget);
             await reveal('1920');
             expect(find.text('1920'), findsWidgets);
-            await reveal('Точность даты: приблизительно');
-            expect(find.text('Точность даты: приблизительно'), findsOneWidget);
+            await reveal('Дата приблизительная или условная по источнику');
+            expect(
+              find.text('Дата приблизительная или условная по источнику'),
+              findsOneWidget,
+            );
+            expect(find.text('Сопоставление: адрес и контур'), findsWidgets);
             expect(find.text(sourceReportedLabel), findsWidgets);
             expect(find.text(aiFoundLabel), findsNothing);
             await reveal('Historic alternative name');

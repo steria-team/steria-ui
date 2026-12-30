@@ -50,6 +50,8 @@ class ResearchProvenance extends StatelessWidget {
           if (data.sourceReported && data.precision?.isNotEmpty == true)
             Text(switch (data.precision) {
               'approximate' => 'Точность даты: приблизительно',
+              'approximate_or_sentinel' =>
+                'Дата приблизительная или условная по источнику',
               'source_text' => 'Дата в формулировке источника',
               'exact' => 'Дата указана источником',
               _ => 'Точность даты определяется источником',
