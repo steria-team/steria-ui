@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/app_version.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
+import 'package:steriaf/bloc/onboarding/onboarding_cubit.dart';
 import 'package:steriaf/ui/version/versions_builder.dart';
 import 'package:steriaf/ui/widgets/illustration_stats.dart';
 import 'package:steriaf/ui/widgets/my_drawings.dart';
@@ -155,6 +156,14 @@ class GlassSettingsPage extends StatelessWidget {
             dataCredit,
             textAlign: TextAlign.center,
             style: caption,
+          ),
+          _Group(
+            title: 'Помощь',
+            child: _Item(
+              icon: CupertinoIcons.question_circle,
+              title: 'Как пользоваться',
+              onTap: () => context.read<OnboardingCubit>().open(),
+            ),
           ),
         ],
       ),

@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/app_version.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
+import 'package:steriaf/bloc/onboarding/onboarding_cubit.dart';
 import 'package:steriaf/ui/pages/my_drawings_page.dart';
 import 'package:steriaf/ui/pages/releases_page.dart';
 import 'package:steriaf/ui/version/versions_builder.dart';
@@ -181,6 +182,8 @@ class SettingsPage extends StatelessWidget {
             _account(context),
             Spacer(),
             _menuItem('Кто мы?', Icons.people, themeData),
+            _menuItem('Как пользоваться', Icons.help_outline, themeData,
+                onTap: () => context.read<OnboardingCubit>().open()),
             _menuItem('Что нового?', Icons.web_rounded, themeData,
                 onTap: () => ReleasesPage.open(context)),
             if (context.watch<AccountCubit>().state.signedIn)
