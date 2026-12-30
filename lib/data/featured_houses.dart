@@ -4,22 +4,10 @@ import 'package:steriaf/bloc/house/house_data.dart';
 /// St Petersburg, the city the backend can search in.
 ///
 /// Facts come from the "How old is this house" dataset (credited in
-/// the settings), those of the Kschessinska mansion from Wikidata. Photos come
-/// from Wikimedia Commons; their licences require naming the author.
+/// the settings). Photos are 960 px wide copies from Wikimedia Commons, which
+/// refuses many requests from other apps; their licences require naming the
+/// author.
 const featuredHouses = [
-  HouseData(
-    name: 'Дом Зингера',
-    address: 'Невский проспект, 28',
-    city: 'Санкт-Петербург',
-    architect: 'Сюзор П. Ю.',
-    style: 'Модерн',
-    year: '1902–1904',
-    photo: HousePhoto(
-      path: 'c/c3/%D0%A1%D0%B0%D0%BD%D0%BA%D1%82-%D0%9F%D0%B5%D1%82%D0%B5%D1%80%D0%B1%D1%83%D1%80%D0%B3%2C_%D0%9D%D0%B5%D0%B2%D1%81%D0%BA%D0%B8%D0%B9_28.jpg',
-      author: 'Nikolai Bulykin',
-      license: 'CC BY-SA 4.0',
-    ),
-  ),
   HouseData(
     name: 'Исаакиевский собор',
     address: 'Исаакиевская площадь, 4',
@@ -28,34 +16,9 @@ const featuredHouses = [
     style: 'Классицизм',
     year: '1818–1858',
     photo: HousePhoto(
-      path: '8/83/Saint_Isaac%27s_Cathedral_in_SPB.jpeg',
+      asset: 'lib/data/photos/saint_isaac.jpg',
+      file: 'Saint_Isaac%27s_Cathedral_in_SPB.jpeg',
       author: 'Florstein',
-      license: 'CC BY-SA 4.0',
-    ),
-  ),
-  HouseData(
-    name: 'Спас на Крови',
-    address: 'Набережная канала Грибоедова, 2б',
-    city: 'Санкт-Петербург',
-    architect: 'Парланд А. А., архимандрит Игнатий',
-    style: 'Псевдорусский',
-    year: '1883–1907',
-    photo: HousePhoto(
-      path: 'e/e1/%D0%A1%D0%BE%D0%B1%D0%BE%D1%80_%D0%92%D0%BE%D1%81%D0%BA%D1%80%D0%B5%D1%81%D0%B5%D0%BD%D0%B8%D1%8F_%D0%A5%D1%80%D0%B8%D1%81%D1%82%D0%BE%D0%B2%D0%B0_1.jpg',
-      author: 'AndreyWi',
-      license: 'CC BY-SA 3.0',
-    ),
-  ),
-  HouseData(
-    name: 'Елисеевский магазин',
-    address: 'Невский проспект, 56',
-    city: 'Санкт-Петербург',
-    architect: 'Барановский Г. В.',
-    style: 'Модерн',
-    year: '1902–1903',
-    photo: HousePhoto(
-      path: '0/03/Eliseevsky_shop_in_Saint_Petersburg_%28May_2026%29.jpg',
-      author: 'Vyacheslav Bukharov',
       license: 'CC BY-SA 4.0',
     ),
   ),
@@ -67,35 +30,10 @@ const featuredHouses = [
     style: 'Барокко',
     year: '1718–1734',
     photo: HousePhoto(
-      path: '1/1b/Kunstkamera_SPB.jpg',
+      asset: 'lib/data/photos/kunstkamera.jpg',
+      file: 'Kunstkamera_SPB.jpg',
       author: 'Florstein',
       license: 'CC BY-SA 4.0',
-    ),
-  ),
-  HouseData(
-    name: 'Особняк Кшесинской',
-    address: 'Улица Куйбышева, 2–4',
-    city: 'Санкт-Петербург',
-    architect: 'Гоген А. И. фон',
-    style: 'Модерн',
-    year: '1904',
-    photo: HousePhoto(
-      path: 'a/aa/Mathilde_Kschessinskaya_Mansion.jpg',
-      author: 'Florstein',
-      license: 'CC BY-SA 4.0',
-    ),
-  ),
-  HouseData(
-    name: 'Казанский собор',
-    address: 'Казанская площадь, 2',
-    city: 'Санкт-Петербург',
-    architect: 'Воронихин А. Н.',
-    style: 'Классицизм',
-    year: '1801–1811',
-    photo: HousePhoto(
-      path: 'c/c2/Spb_06-2012_Nevsky_various_02.jpg',
-      author: 'A.Savin',
-      license: 'CC BY-SA 3.0',
     ),
   ),
   HouseData(
@@ -106,7 +44,8 @@ const featuredHouses = [
     style: 'Модерн',
     year: '1909–1913',
     photo: HousePhoto(
-      path: 'f/f7/Mosque_SPB.jpg',
+      asset: 'lib/data/photos/mosque.jpg',
+      file: 'Mosque_SPB.jpg',
       author: 'Florstein',
       license: 'CC BY-SA 4.0',
     ),
@@ -119,20 +58,8 @@ const featuredHouses = [
     style: 'Классицизм',
     year: '1797–1801',
     photo: HousePhoto(
-      path: '7/71/Saint_Michael%27s_Castle_South.jpg',
-      author: 'Florstein',
-      license: 'CC BY-SA 4.0',
-    ),
-  ),
-  HouseData(
-    name: 'Дом Эсдерса и Схейфальса',
-    address: 'Набережная реки Мойки, 73',
-    city: 'Санкт-Петербург',
-    architect: 'Липский В. А., Рошефор К. Н. де',
-    style: 'Модерн',
-    year: '1906–1907',
-    photo: HousePhoto(
-      path: '3/35/Au_Pont_Rouge_House.jpg',
+      asset: 'lib/data/photos/mikhailovsky_castle.jpg',
+      file: 'Saint_Michael%27s_Castle_South.jpg',
       author: 'Florstein',
       license: 'CC BY-SA 4.0',
     ),
@@ -145,7 +72,8 @@ const featuredHouses = [
     style: 'Барокко',
     year: '1748–1835',
     photo: HousePhoto(
-      path: '0/0b/%D0%A1%D0%BC%D0%BE%D0%BB%D1%8C%D0%BD%D1%8B%D0%B9_%D1%81%D0%BE%D0%B1%D0%BE%D1%80_2.jpg',
+      asset: 'lib/data/photos/smolny_cathedral.jpg',
+      file: '%D0%A1%D0%BC%D0%BE%D0%BB%D1%8C%D0%BD%D1%8B%D0%B9_%D1%81%D0%BE%D0%B1%D0%BE%D1%80_2.jpg',
       author: 'George Shuklin',
       license: 'CC BY-SA 1.0',
     ),
@@ -158,7 +86,8 @@ const featuredHouses = [
     style: 'Модерн',
     year: '1909–1915',
     photo: HousePhoto(
-      path: 'c/c7/Buddhist_temple_Gunzechoinei01.jpg',
+      asset: 'lib/data/photos/buddhist_temple.jpg',
+      file: 'Buddhist_temple_Gunzechoinei01.jpg',
       author: 'Gogy Jan™',
       license: 'CC BY-SA 3.0',
     ),
@@ -171,7 +100,8 @@ const featuredHouses = [
     style: 'Эклектика',
     year: '1849–1860',
     photo: HousePhoto(
-      path: '4/44/%D0%A1%D0%B0%D0%BD%D0%BA%D1%82-%D0%9F%D0%B5%D1%82%D0%B5%D1%80%D0%B1%D1%83%D1%80%D0%B3%2C_%D0%9C%D0%B0%D1%80%D0%B8%D0%B8%D0%BD%D1%81%D0%BA%D0%B8%D0%B9_%D1%82%D0%B5%D0%B0%D1%82%D1%80%2C_%D1%84%D0%B0%D1%81%D0%B0%D0%B4_%28edited_version%29.jpg',
+      asset: 'lib/data/photos/mariinsky_theatre.jpg',
+      file: '%D0%A1%D0%B0%D0%BD%D0%BA%D1%82-%D0%9F%D0%B5%D1%82%D0%B5%D1%80%D0%B1%D1%83%D1%80%D0%B3%2C_%D0%9C%D0%B0%D1%80%D0%B8%D0%B8%D0%BD%D1%81%D0%BA%D0%B8%D0%B9_%D1%82%D0%B5%D0%B0%D1%82%D1%80%2C_%D1%84%D0%B0%D1%81%D0%B0%D0%B4_%28edited_version%29.jpg',
       author: 'Nikolai Bulykin',
       license: 'CC BY-SA 4.0',
     ),
@@ -184,7 +114,8 @@ const featuredHouses = [
     style: 'Псевдоготика',
     year: '1777–1780',
     photo: HousePhoto(
-      path: 'd/d7/Spb_06-2012_Chesme_Church.jpg',
+      asset: 'lib/data/photos/chesme_church.jpg',
+      file: 'Spb_06-2012_Chesme_Church.jpg',
       author: 'A.Savin',
       license: 'CC BY-SA 3.0',
     ),
@@ -197,20 +128,8 @@ const featuredHouses = [
     style: 'Модерн',
     year: '1911–1912',
     photo: HousePhoto(
-      path: '6/60/Astoria_Hotel_SPB.jpg',
-      author: 'Florstein',
-      license: 'CC BY-SA 4.0',
-    ),
-  ),
-  HouseData(
-    name: 'Дом Советов',
-    address: 'Московский проспект, 212',
-    city: 'Санкт-Петербург',
-    architect: 'Троцкий Н. А., Тверской Л. М., Свирский Я. О.',
-    style: 'Сталинский неоклассицизм',
-    year: '1936–1941',
-    photo: HousePhoto(
-      path: 'c/c2/House_of_Soviets_SPB.jpg',
+      asset: 'lib/data/photos/astoria.jpg',
+      file: 'Astoria_Hotel_SPB.jpg',
       author: 'Florstein',
       license: 'CC BY-SA 4.0',
     ),
@@ -223,9 +142,38 @@ const featuredHouses = [
     style: 'Необарокко',
     year: '1846–1848',
     photo: HousePhoto(
-      path: '5/56/%D0%9D%D0%B5%D0%B2%D1%81%D0%BA%D0%B8%D0%B9_41.jpg',
+      asset: 'lib/data/photos/beloselsky_palace.jpg',
+      file: '%D0%9D%D0%B5%D0%B2%D1%81%D0%BA%D0%B8%D0%B9_41.jpg',
       author: 'George Shuklin',
       license: 'CC BY-SA 1.0',
+    ),
+  ),
+  HouseData(
+    name: 'Биржа',
+    address: 'Биржевая площадь, 4',
+    city: 'Санкт-Петербург',
+    architect: 'Тома де Томон Ж.-Ф.',
+    style: 'Классицизм',
+    year: '1805–1816',
+    photo: HousePhoto(
+      asset: 'lib/data/photos/exchange.jpg',
+      file: 'Spb_06-2017_img04_Spit_of_Vasilievsky_Island.jpg',
+      author: 'A.Savin',
+      license: 'FAL',
+    ),
+  ),
+  HouseData(
+    name: 'Михайловский дворец',
+    address: 'Инженерная улица, 2–4',
+    city: 'Санкт-Петербург',
+    architect: 'Росси К. И.',
+    style: 'Классицизм',
+    year: '1819–1825',
+    photo: HousePhoto(
+      asset: 'lib/data/photos/mikhailovsky_palace.jpg',
+      file: 'Spb_06-2012_MichaelPalace.jpg',
+      author: 'A.Savin',
+      license: 'CC BY-SA 3.0',
     ),
   ),
   HouseData(
@@ -236,7 +184,8 @@ const featuredHouses = [
     style: 'Современный',
     year: '2012–2018',
     photo: HousePhoto(
-      path: '7/72/Lakhta_Center_%28img4%29.jpg',
+      asset: 'lib/data/photos/lakhta_center.jpg',
+      file: 'Lakhta_Center_%28img4%29.jpg',
       author: 'Florstein',
       license: 'CC BY-SA 4.0',
     ),

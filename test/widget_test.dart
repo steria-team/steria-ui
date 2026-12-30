@@ -11,6 +11,7 @@ import 'package:steriaf/ui/glass/glass_app.dart';
 import 'package:steriaf/ui/glass/glass_house_page.dart';
 import 'package:steriaf/ui/glass/glass_tab_bar.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
+import 'package:steriaf/ui/widgets/house_image.dart';
 
 import 'launch.dart';
 
@@ -47,7 +48,7 @@ void main() {
       (tester) async {
     await launch(tester);
 
-    await tester.tap(find.text('Дом Зингера'));
+    await tester.tap(find.text('Исаакиевский собор'));
     await tester.pumpAndSettle();
     expect(find.byType(GlassHousePage), findsOneWidget);
     expect(find.textContaining('CC BY-SA'), findsOneWidget);
@@ -113,7 +114,7 @@ void main() {
     SharedPreferences.setMockInitialValues({'appearance.design': 'classic'});
     await launch(tester, width: 600);
     for (var i = 0; i < 2; i++) {
-      await tester.tap(find.text('Дом Зингера'));
+      await tester.tap(find.text('Исаакиевский собор'));
       await tester.pumpAndSettle();
       expect(find.byType(HousePage), findsOneWidget);
       expect(find.textContaining('CC BY-SA'), findsOneWidget);
@@ -128,8 +129,19 @@ void main() {
       final photo = house.photo!;
       expect(photo.author, isNotEmpty, reason: house.name);
       expect(photo.license, isNotEmpty, reason: house.name);
-      expect(Uri.parse(photo.url).pathSegments, hasLength(7),
-          reason: house.name);
+      expect(File(photo.asset).existsSync(), isTrue, reason: house.name);
     }
+  });
+
+  testWidgets('A photo shows an indicator until it is loaded', (tester) async {
+    imageCache.clear();
+    final photo = featuredHouses.first.photo!;
+    await tester.pumpWidget(MaterialApp(home: HouseImage(photo: photo)));
+    expect(find.byType(CupertinoActivityIndicator), findsOneWidget);
+
+    await tester.runAsync(() => precacheImage(
+        houseImage(photo), tester.element(find.byType(HouseImage))));
+    await tester.pumpAndSettle();
+    expect(find.byType(CupertinoActivityIndicator), findsNothing);
   });
 }

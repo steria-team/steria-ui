@@ -22,27 +22,24 @@ class HouseData {
   String get fullAddress => city == null ? address : '$address, $city';
 }
 
-/// A photo from Wikimedia Commons.
+/// A photo from Wikimedia Commons, kept in the app.
 class HousePhoto {
   const HousePhoto({
-    required this.path,
+    required this.asset,
+    required this.file,
     required this.author,
     required this.license,
   });
 
-  /// Percent-encoded, with the two folders before the name: `1/1b/Name.jpg`.
-  final String path;
+  final String asset;
+
+  /// Name of the file on Wikimedia Commons, percent-encoded.
+  final String file;
   final String author;
   final String license;
 
-  String get _name => path.split('/').last;
-
-  /// Wikimedia only serves a few fixed widths; 960 suits a phone screen.
-  String get url => 'https://upload.wikimedia.org/wikipedia/commons/thumb/'
-      '$path/960px-$_name';
-
   /// Describes the photo and links to the text of its licence.
-  Uri get page => Uri.parse('https://commons.wikimedia.org/wiki/File:$_name');
+  Uri get page => Uri.parse('https://commons.wikimedia.org/wiki/File:$file');
 
   String get credit => '$author, $license, Викисклад';
 }

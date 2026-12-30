@@ -5,7 +5,9 @@ import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/bloc/theme/theme.dart';
+import 'package:steriaf/data/featured_houses.dart';
 import 'package:steriaf/main.dart';
+import 'package:steriaf/ui/widgets/house_image.dart';
 
 /// Starts the app the way a launch does.
 Future<void> launch(WidgetTester tester, {double width = 390}) async {
@@ -25,5 +27,13 @@ Future<void> launch(WidgetTester tester, {double width = 390}) async {
       child: SteriaApp(),
     ),
   );
+  // Tests decode images only on request, and the loading indicators never stop
+  // without them.
+  final context = tester.element(find.byType(SteriaApp));
+  await tester.runAsync(() async {
+    for (final house in featuredHouses) {
+      await precacheImage(houseImage(house.photo!), context);
+    }
+  });
   await tester.pumpAndSettle();
 }

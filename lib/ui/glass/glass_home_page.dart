@@ -141,14 +141,7 @@ class _SearchFieldState extends State<_SearchField>
               scale: 0.88,
               child: SizedBox.square(
                 dimension: 52,
-                child: BlocBuilder<HouseBloc, HouseState>(
-                  builder: (context, state) => AnimatedSwitcher(
-                    duration: GlassMotion.of(context, 250),
-                    child: state is HouseSearchLoading
-                        ? CupertinoActivityIndicator(color: colors.label)
-                        : Icon(CupertinoIcons.search, color: colors.accent),
-                  ),
-                ),
+                child: Icon(CupertinoIcons.search, color: colors.accent),
               ),
             ),
           ],
@@ -158,7 +151,7 @@ class _SearchFieldState extends State<_SearchField>
   }
 }
 
-/// Unfolds under the search field when nothing was found.
+/// Unfolds under the search field while searching and when nothing was found.
 class _SearchStatus extends StatelessWidget {
   const _SearchStatus();
 
@@ -170,7 +163,22 @@ class _SearchStatus extends StatelessWidget {
         duration: GlassMotion.of(context, 320),
         curve: GlassMotion.curve,
         alignment: Alignment.topCenter,
-        child: state is HouseSearchError
+        child: state is HouseSearchLoading
+            ? Padding(
+                padding: const EdgeInsets.fromLTRB(8, 18, 8, 0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    CupertinoActivityIndicator(color: colors.label),
+                    const SizedBox(width: 10),
+                    Text(
+                      'Ищем дом…',
+                      style: TextStyle(color: colors.label, fontSize: 15),
+                    ),
+                  ],
+                ),
+              )
+            : state is HouseSearchError
             ? Padding(
                 padding: const EdgeInsets.fromLTRB(8, 14, 8, 0),
                 child: Semantics(

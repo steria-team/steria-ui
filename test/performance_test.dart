@@ -8,23 +8,10 @@ import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/glass/glass_tab_bar.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 
-import 'fake_photos.dart';
 import 'launch.dart';
 
 // These tests count work instead of timing it, so they give the same answer on
 // every machine. For real timings see tool/perf/bench.js.
-
-/// Launches with the photos on the screen: tests decode images only on request.
-Future<void> launchWithPhotos(WidgetTester tester) async {
-  useFakePhotos();
-  await launch(tester);
-  await tester.runAsync(() async {
-    for (final photo in find.byType(Image).evaluate()) {
-      await precacheImage((photo.widget as Image).image, photo);
-    }
-  });
-  await tester.pumpAndSettle();
-}
 
 /// How many panes the GPU has to blur in the current frame.
 int blurs(WidgetTester tester) =>
@@ -40,7 +27,7 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   testWidgets('No frames are drawn while nothing happens', (tester) async {
-    await launchWithPhotos(tester);
+    await launch(tester);
     for (final tab in ['Поиск', 'Избранное', 'Настройки']) {
       await openTab(tester, tab);
       expect(tester.binding.hasScheduledFrame, isFalse, reason: tab);
@@ -49,7 +36,7 @@ void main() {
 
   testWidgets('A focused search field does not animate all the time',
       (tester) async {
-    await launchWithPhotos(tester);
+    await launch(tester);
     await tester.showKeyboard(find.byType(CupertinoTextField));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
@@ -64,7 +51,7 @@ void main() {
 
   testWidgets('Only the floating bars blur what is behind them',
       (tester) async {
-    await launchWithPhotos(tester);
+    await launch(tester);
     expect(blurs(tester), 1, reason: 'the tab bar');
 
     final gesture = await tester.startGesture(const Offset(195, 500));
@@ -81,7 +68,7 @@ void main() {
 
   testWidgets('Scrolling neither rebuilds nor redraws the panes',
       (tester) async {
-    await launchWithPhotos(tester);
+    await launch(tester);
     final shadows = GlassShadowPainter.renders;
     final photos = FrostedPhoto.renders;
     expect(shadows, greaterThan(0));
@@ -97,7 +84,7 @@ void main() {
       if (known.contains(element)) rebuilt++;
     };
     try {
-      await tester.timedDrag(find.text('Дом Зингера'), const Offset(0, -200),
+      await tester.timedDrag(find.text('Исаакиевский собор'), const Offset(0, -200),
           const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
     } finally {
@@ -114,9 +101,9 @@ void main() {
 
   testWidgets('Pressing a card and opening it reuse the ready pictures',
       (tester) async {
-    await launchWithPhotos(tester);
+    await launch(tester);
     final photos = FrostedPhoto.renders;
-    await tester.tap(find.text('Дом Зингера'));
+    await tester.tap(find.text('Исаакиевский собор'));
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(CupertinoIcons.chevron_back));
     await tester.pumpAndSettle();
@@ -125,7 +112,7 @@ void main() {
 
   testWidgets('A change of theme does not render the shadows again',
       (tester) async {
-    await launchWithPhotos(tester);
+    await launch(tester);
     await openTab(tester, 'Настройки');
     final shadows = GlassShadowPainter.renders;
     await tester.tap(find.text('Тёмная'));
@@ -134,7 +121,7 @@ void main() {
   });
 
   testWidgets('Photos below the screen are not loaded', (tester) async {
-    await launchWithPhotos(tester);
+    await launch(tester);
     expect(find.byType(HouseImage, skipOffstage: false).evaluate().length,
         lessThan(5));
   });

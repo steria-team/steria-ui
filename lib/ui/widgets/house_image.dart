@@ -1,10 +1,11 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
 
-ImageProvider houseImage(HousePhoto photo) => NetworkImage(photo.url);
+ImageProvider houseImage(HousePhoto photo) => AssetImage(photo.asset);
 
-/// Fades the photo in once it is loaded; without a connection shows an icon.
+/// Shows an indicator until the photo is loaded, or an icon when it cannot be.
 class HouseImage extends StatelessWidget {
   const HouseImage({super.key, required this.photo, this.height});
 
@@ -23,12 +24,22 @@ class HouseImage extends StatelessWidget {
         frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
             wasSynchronouslyLoaded
                 ? child
-                : AnimatedOpacity(
-                    opacity: frame == null ? 0 : 1,
+                : AnimatedSwitcher(
                     duration: MediaQuery.disableAnimationsOf(context)
                         ? Duration.zero
                         : const Duration(milliseconds: 300),
-                    child: child,
+                    layoutBuilder: (current, previous) => Stack(
+                      fit: StackFit.expand,
+                      children: [...previous, ?current],
+                    ),
+                    child: frame == null
+                        ? const Center(
+                            child: CupertinoActivityIndicator(
+                              radius: 16,
+                              color: Colors.white,
+                            ),
+                          )
+                        : child,
                   ),
         errorBuilder: (_, _, _) => const Center(
           child: Icon(Icons.apartment, size: 72, color: Colors.white70),
