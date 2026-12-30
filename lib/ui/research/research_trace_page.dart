@@ -552,6 +552,8 @@ class _ResearchTracePageState extends State<ResearchTracePage>
               ? 'Поиск на английском'
               : retrieval.language == 'th'
               ? 'Поиск на тайском'
+              : retrieval.language == 'ru'
+              ? 'Поиск на русском'
               : 'Поисковый запрос',
           children: [
             if (retrieval.query != null) SelectableText(retrieval.query!),
@@ -1046,6 +1048,7 @@ class _ResearchTracePageState extends State<ResearchTracePage>
 
   static String _field(String? value) => switch (value) {
     'purpose' => 'Назначение',
+    'original_purpose' => 'Первоначальное назначение',
     'year' || 'construction_year' => 'Год постройки',
     'architect' => 'Архитектор',
     'style' => 'Стиль',

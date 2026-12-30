@@ -17,6 +17,7 @@ import 'package:steriaf/ui/account/sign_in_prompt.dart';
 import 'package:steriaf/ui/widgets/construction_site.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 import 'package:steriaf/ui/widgets/house_picture_switch.dart';
+import 'package:steriaf/ui/widgets/photo_attribution.dart';
 import 'package:steriaf/ui/widgets/illustration_story.dart';
 import 'package:steriaf/ui/widgets/picture_viewer.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
@@ -77,8 +78,10 @@ class HousePicture extends StatefulWidget {
 
 class _HousePictureState extends State<HousePicture> {
   late String? _betaPath = widget.house.illustrationBeta;
-  late PictureChoice _choice =
-      widget.house.photo != null && !widget.drawingFirst
+  bool get _displayOnly => widget.house.photo?.displayOnly == true;
+  late PictureChoice _choice = !widget.allowDrawings || _displayOnly
+      ? PictureChoice.photo
+      : widget.house.photo != null && !widget.drawingFirst
       ? PictureChoice.photo
       : widget.house.illustration != null
       ? PictureChoice.classic
@@ -98,7 +101,8 @@ class _HousePictureState extends State<HousePicture> {
   // Discover the optional path on the first selection of their drawing;
   // old/offline servers simply continue to offer the classic variant.
   Future<void> _discoverBeta() async {
-    if (widget.house.cityId != 'spb' ||
+    if (_displayOnly ||
+        widget.house.cityId != 'spb' ||
         _checkedBeta ||
         _betaPath != null ||
         widget.house.photo?.asset == null ||
@@ -128,6 +132,14 @@ class _HousePictureState extends State<HousePicture> {
   @override
   void didUpdateWidget(HousePicture old) {
     super.didUpdateWidget(old);
+    if (_displayOnly) {
+      _betaPath = null;
+      _wanted.clear();
+      _wanted.add(PictureChoice.photo);
+      _choice = PictureChoice.photo;
+      _drawn.clear();
+      return;
+    }
     if (widget.house.cityId == 'spb') return;
     if (!widget.allowDrawings) {
       _wanted.clear();
@@ -151,9 +163,10 @@ class _HousePictureState extends State<HousePicture> {
     }
   }
 
-  bool get _showDrawing => _choice != PictureChoice.photo;
+  bool get _showDrawing => !_displayOnly && _choice != PictureChoice.photo;
 
   void _choose(PictureChoice choice) {
+    if (_displayOnly && choice != PictureChoice.photo) return;
     setState(() {
       _choice = choice;
       _explicitChoices.add(choice);
@@ -202,13 +215,20 @@ class _HousePictureState extends State<HousePicture> {
   Widget _picture(BuildContext context, double height) {
     final photo = widget.house.photo;
     final paths = <PictureChoice, String>{
-      if (widget.allowDrawings)
+      if (widget.allowDrawings && !_displayOnly)
         if (widget.house.illustration case final classic?)
           PictureChoice.classic: classic,
-      if (widget.allowDrawings)
+      if (widget.allowDrawings && !_displayOnly)
         if (_betaPath case final beta?) PictureChoice.beta: beta,
     };
-    final choices = [if (photo != null) PictureChoice.photo, ...paths.keys];
+    final choices = [
+      if (photo != null) PictureChoice.photo,
+      if (_displayOnly) ...[
+        PictureChoice.classic,
+        PictureChoice.beta,
+      ] else
+        ...paths.keys,
+    ];
     final image = ClipRRect(
       borderRadius: widget.radius,
       child: HouseImage(photo: photo, height: height),
@@ -274,12 +294,29 @@ class _HousePictureState extends State<HousePicture> {
                 image: houseImage(photo),
                 label: 'Фото: ${widget.house.name}',
                 caption: (_) => Center(
-                  child: GestureDetector(
-                    onTap: () => launchUrl(photo.page),
-                    child: Semantics(
-                      link: true,
-                      child: _Label('Фото: ${photo.credit}'),
-                    ),
+                  child: Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 6,
+                    runSpacing: 5,
+                    children: [
+                      GestureDetector(
+                        onTap: () => launchUrl(photo.page),
+                        child: Semantics(
+                          link: true,
+                          child: _Label('Фото: ${photo.credit}'),
+                        ),
+                      ),
+                      if (photo.licenseUrl case final link?)
+                        GestureDetector(
+                          onTap: () => launchUrl(link),
+                          child: Semantics(
+                            link: true,
+                            child: _Label('Условия лицензии'),
+                          ),
+                        ),
+                      if (photo.displayOnly)
+                        const _Label(displayOnlyPhotoNotice),
+                    ],
                   ),
                 ),
               ),
@@ -310,6 +347,15 @@ class _HousePictureState extends State<HousePicture> {
                 ),
               ),
             ),
+        if (_displayOnly)
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom: widget.bottomInset,
+            child: const IgnorePointer(
+              child: Center(child: _Label(displayOnlyPhotoNotice)),
+            ),
+          ),
         if (choices.length > 1)
           Positioned(
             top: widget.topInset,
@@ -324,7 +370,10 @@ class _HousePictureState extends State<HousePicture> {
                   revealStart: .82,
                   child: HousePictureSwitch(
                     choices: choices,
-                    selected: _choice,
+                    selected: _displayOnly ? PictureChoice.photo : _choice,
+                    disabledChoices: _displayOnly
+                        ? const {PictureChoice.classic, PictureChoice.beta}
+                        : const {},
                     onChanged: _choose,
                   ),
                 ),
@@ -454,6 +503,8 @@ class _IllustrationState extends State<_Illustration> {
           }
         case IllustrationStatus.unknown:
           _problem = 'Рисунка пока нет';
+        case IllustrationStatus.displayOnly:
+          _problem = displayOnlyPhotoNotice;
         case IllustrationStatus.signIn:
           _signIn = true;
         case IllustrationStatus.visitorLimited:

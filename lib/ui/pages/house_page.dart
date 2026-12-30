@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -10,6 +9,7 @@ import 'package:steriaf/ui/widgets/copy_address.dart';
 import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
 import 'package:steriaf/ui/widgets/classic_nearby_list.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
+import 'package:steriaf/ui/widgets/photo_attribution.dart';
 import 'package:steriaf/ui/widgets/photo_lookup_scope.dart';
 import 'package:steriaf/ui/widgets/house_map.dart';
 import 'package:steriaf/ui/widgets/house_purpose.dart';
@@ -228,9 +228,10 @@ class HousePage extends StatelessWidget {
             accuracy: houseData.accuracy('style'),
           ),
           if (houseData.photo case final photo?)
-            InkWell(
-              onTap: () => launchUrl(photo.page),
-              child: ClassicHouseDetailRow(title: 'Фото:', value: photo.credit),
+            ClassicHouseDetailRow(
+              title: 'Фото:',
+              value: photo.credit,
+              content: PhotoAttribution(photo: photo),
             ),
           if (research != null) research,
           if (houseData.cityId == 'spb' || houseData.featureId != null)

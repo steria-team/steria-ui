@@ -93,11 +93,18 @@ class FeatureDetail {
   bool get photoLookupRunning =>
       photoStatus == 'searching' && ['photos', 'saving'].contains(photoStage);
   bool get photoSearchAvailable => json['photo_search_available'] == true;
+  bool get yandexPhotoSearchAvailable =>
+      json['city'] == 'msk' && json['yandex_photo_search_available'] == true;
   bool get autoPhotoAvailable => json['auto_photo_available'] == true;
   DateTime? get photoRetryAt => json['photo_retry_at'] is String
       ? DateTime.tryParse(json['photo_retry_at'] as String)
       : null;
   ResearchQuota? get quota => ResearchQuota.tryParse(json['quota']);
+  bool get moscowResearchRunning =>
+      json['city'] == 'msk' &&
+      status == 'researching' &&
+      researchScope == 'building' &&
+      researchAlgorithm == 'managed';
   bool get managedRefreshAvailable => json['managed_refresh_available'] == true;
   bool get managedSiteAvailable => json['managed_site_available'] == true;
   String? get siteStatus =>
@@ -345,6 +352,8 @@ class CityFeatureRepository {
     bool enrichment = false,
     bool photoOnly = false,
     bool purposeOnly = false,
+    bool moscowManaged = false,
+    bool yandexPhotoDiscovery = false,
     String? autoPhotoSession,
   }) async {
     // A distinct read-only authorization parameter prevents accidentally
@@ -353,12 +362,33 @@ class CityFeatureRepository {
         (session != null ||
             photoOnly ||
             purposeOnly ||
+            moscowManaged ||
+            yandexPhotoDiscovery ||
             accuracy != null ||
             !['samui', 'msk', 'bangkok'].contains(city))) {
       throw const FormatException(
         'auto photo is an initial city detail GET only',
       );
     }
+    if (yandexPhotoDiscovery &&
+        (city != 'msk' ||
+            session == null ||
+            !photoOnly ||
+            purposeOnly ||
+            moscowManaged ||
+            accuracy != null))
+      throw const FormatException(
+        'Yandex photo discovery requires an explicit owner photo request',
+      );
+    if (moscowManaged &&
+        (city != 'msk' ||
+            session == null ||
+            photoOnly ||
+            purposeOnly ||
+            accuracy != null))
+      throw const FormatException(
+        'Moscow managed research requires an explicit owner request',
+      );
     if (photoOnly && purposeOnly)
       throw const FormatException('one operation only');
     if (purposeOnly &&
@@ -370,6 +400,7 @@ class CityFeatureRepository {
     }
     if (!photoOnly &&
         !purposeOnly &&
+        !moscowManaged &&
         session != null &&
         city != 'samui' &&
         city != 'spb') {
@@ -391,6 +422,8 @@ class CityFeatureRepository {
         'city': city,
         if (autoPhotoSession != null) 'auto_photo': '1',
         if (session == null && enrichment && city == 'samui') 'enrichment': '1',
+        if (moscowManaged) ...{'algorithm': 'managed', 'accuracy': 'strict'},
+        if (yandexPhotoDiscovery) 'discovery': 'yandex',
         if (session != null &&
             !photoOnly &&
             !purposeOnly &&
@@ -438,6 +471,9 @@ class CityFeatureRepository {
               'storage_failed',
               'managed_pilot_limit',
               'managed_pilot_already_used',
+              'moscow_pilot_limit',
+              'moscow_pilot_already_used',
+              'city_research_not_enabled',
               'busy',
               'managed_retrieval_disabled',
               'managed_retrieval_owner_only',
@@ -476,10 +512,21 @@ class ResearchQuota {
     this.globalRemaining,
     this.managedRetrievalAvailable = false,
     this.pilotRemaining,
+    this.moscowManagedRetrievalAvailable = false,
+    this.moscowPilotRemaining,
+    this.moscowPilotReservedMilliRub,
   });
 
-  final bool enabled, unlimited, busy, managedRetrievalAvailable;
-  final int? personalRemaining, globalRemaining, pilotRemaining;
+  final bool enabled,
+      unlimited,
+      busy,
+      managedRetrievalAvailable,
+      moscowManagedRetrievalAvailable;
+  final int? personalRemaining,
+      globalRemaining,
+      pilotRemaining,
+      moscowPilotRemaining,
+      moscowPilotReservedMilliRub;
   final DateTime resetAt;
 
   static ResearchQuota? tryParse(Object? raw) {
@@ -494,6 +541,8 @@ class ResearchQuota {
     final personal = raw['personal_remaining'];
     final global = raw['global_remaining'];
     final pilot = raw['pilot_remaining'];
+    final moscowPilot = raw['moscow_pilot_remaining'];
+    final moscowReserved = raw['moscow_pilot_reserved_milli_rub'];
     final enabled = raw['enabled'] as bool;
     final unlimited = raw['unlimited'] as bool;
     if (enabled &&
@@ -506,6 +555,33 @@ class ResearchQuota {
       unlimited: unlimited,
       managedRetrievalAvailable:
           unlimited && enabled && raw['managed_retrieval_available'] == true,
+      moscowManagedRetrievalAvailable:
+          enabled &&
+          unlimited &&
+          raw['moscow_managed_retrieval_available'] == true &&
+          moscowPilot is int &&
+          moscowPilot >= 0 &&
+          moscowPilot <= 10 &&
+          (moscowReserved == null ||
+              (moscowReserved is int &&
+                  moscowReserved >= 0 &&
+                  moscowReserved <= 40000)),
+      moscowPilotRemaining:
+          enabled &&
+              unlimited &&
+              moscowPilot is int &&
+              moscowPilot >= 0 &&
+              moscowPilot <= 10
+          ? moscowPilot
+          : null,
+      moscowPilotReservedMilliRub:
+          enabled &&
+              unlimited &&
+              moscowReserved is int &&
+              moscowReserved >= 0 &&
+              moscowReserved <= 40000
+          ? moscowReserved
+          : null,
       busy: raw['busy'] as bool,
       pilotRemaining: unlimited && pilot is int && pilot >= 0 ? pilot : null,
       resetAt: reset.toUtc(),

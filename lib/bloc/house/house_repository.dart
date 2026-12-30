@@ -71,7 +71,11 @@ class HouseRepository {
             IllustrationStage.queued,
       ),
       204 => const IllustrationAnswer(IllustrationStatus.absent),
-      404 => const IllustrationAnswer(IllustrationStatus.unknown),
+      404 => IllustrationAnswer(
+        _photoDisplayOnly(res)
+            ? IllustrationStatus.displayOnly
+            : IllustrationStatus.unknown,
+      ),
       401 => const IllustrationAnswer(IllustrationStatus.signIn),
       429 => IllustrationAnswer(
         res.body.contains('"limit":"visitor"')
@@ -80,6 +84,15 @@ class HouseRepository {
       ),
       _ => const IllustrationAnswer(IllustrationStatus.failed),
     };
+  }
+
+  bool _photoDisplayOnly(http.Response response) {
+    try {
+      final body = json.decode(utf8.decode(response.bodyBytes));
+      return body is Map && body['reason'] == 'photo_display_only';
+    } catch (_) {
+      return false;
+    }
   }
 
   /// The drawings that the visitor has asked for, the newest first. Null when

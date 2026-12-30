@@ -172,7 +172,7 @@ class ResearchTraceRetrievalResult {
 
 class ResearchTraceRetrieval {
   ResearchTraceRetrieval.fromJson(Map<String, dynamic> json)
-    : language = _choice(json['language'], const ['en', 'th']),
+    : language = _choice(json['language'], const ['en', 'th', 'ru']),
       query = _boundedQuery(json['query']),
       durationMs = _integer(json['duration_ms']),
       status = _choice(json['status'], const ['completed', 'failed']),

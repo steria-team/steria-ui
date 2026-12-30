@@ -1,6 +1,5 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -8,6 +7,7 @@ import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/ui/widgets/architect_works.dart';
 import 'package:steriaf/ui/widgets/copy_address.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
+import 'package:steriaf/ui/widgets/photo_attribution.dart';
 import 'package:steriaf/ui/widgets/photo_lookup_scope.dart';
 import 'package:steriaf/ui/widgets/house_purpose.dart';
 import 'package:steriaf/ui/widgets/feature_house_loader.dart';
@@ -353,12 +353,16 @@ class GlassHousePage extends StatelessWidget {
                               if (house.photo case final photo?)
                                 reveal(
                                   rows.length + 1,
-                                  Pressable(
-                                    onTap: () => launchUrl(photo.page),
-                                    child: GlassHouseDetailRow(
-                                      icon: CupertinoIcons.camera,
-                                      title: 'Фото',
-                                      value: photo.credit,
+                                  GlassHouseDetailRow(
+                                    icon: CupertinoIcons.camera,
+                                    title: 'Фото',
+                                    value: photo.credit,
+                                    content: PhotoAttribution(
+                                      photo: photo,
+                                      style: TextStyle(
+                                        color: colors.label,
+                                        fontSize: 17,
+                                      ),
                                     ),
                                   ),
                                 ),
