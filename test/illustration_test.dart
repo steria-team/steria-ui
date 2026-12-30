@@ -1,12 +1,13 @@
 import 'dart:convert';
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/ui/widgets/construction_site.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
+import 'package:steriaf/ui/widgets/reset_illustrations.dart';
 
 /// A PNG of one pixel.
 final _png = base64Decode(
@@ -14,78 +15,193 @@ final _png = base64Decode(
 
 const _label = 'Создано ИИ · примерный вид';
 
-final _house = HouseData.fromJson(const {
-  'r_name': 'Дом',
-  'r_adress': 'Улица, дом 1',
-  'illustration': '/v1/illustration/0a1b',
-});
+const _photo = {
+  'url': '/v1/photo/1',
+  'page': 'https://commons.wikimedia.org/wiki/File:A.jpg',
+  'author': 'Автор',
+  'license': 'CC BY-SA 4.0',
+};
 
-/// Shows [_house] with a backend that gives the [answers] one after another
-/// and repeats the last. Null means no connection.
+HouseData _house({bool photo = false}) => HouseData.fromJson({
+      'r_name': 'Дом',
+      'r_adress': 'Улица, дом 1',
+      'illustration': '/v1/illustration/0a1b?v=2',
+      if (photo) 'photo': _photo,
+    });
+
+/// One answer of the backend: a status, or a stage of a drawing in progress.
+/// Null means no connection.
+typedef _Answer = Object?;
+
+/// Shows a house with a backend that gives the [answers] one after another and
+/// repeats the last.
 Future<void> _show(
   WidgetTester tester,
-  List<int?> answers,
-  Future<void> Function(List<Uri> requests) body,
-) {
-  final requests = <Uri>[];
+  List<_Answer> answers,
+  Future<void> Function(List<String> requests) body, {
+  bool photo = false,
+}) {
+  final requests = <String>[];
   final client = MockClient((request) async {
-    final status = answers[requests.length.clamp(0, answers.length - 1)];
-    requests.add(request.url);
-    if (status == null) throw http.ClientException('offline');
-    return http.Response.bytes(status == 200 ? _png : const [], status);
+    if (request.url.path.endsWith('/story')) {
+      return http.Response.bytes(
+        utf8.encode(json.encode({
+          'prompt': 'Дом с башней',
+          'unique': ['Башня на углу'],
+          'photos': 3,
+        })),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    }
+    final answer = answers[requests.length.clamp(0, answers.length - 1)];
+    requests.add('${request.method} ${request.url.path}');
+    return switch (answer) {
+      final String stage => http.Response(
+          json.encode({'status': 'drawing', 'stage': stage}), 202),
+      200 => http.Response.bytes(_png, 200),
+      final int status => http.Response('', status),
+      _ => throw http.ClientException('offline'),
+    };
   });
   return http.runWithClient(() async {
-    await tester.pumpWidget(
-        MaterialApp(home: HousePicture(house: _house, height: 260)));
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: HousePicture(house: _house(photo: photo), height: 260))));
+    await tester.pump();
     await tester.pump();
     await body(requests);
   }, () => client);
 }
 
+const _get = 'GET /v1/illustration/0a1b';
+const _post = 'POST /v1/illustration/0a1b';
+
 void main() {
-  testWidgets('Waits for a drawing and says that an AI made it',
+  testWidgets('Starts a drawing, tells the stages and shows the prompt',
       (tester) async {
     // Losing the network while waiting is not the end.
-    await _show(tester, [202, null, 202, 200], (requests) async {
-      expect(find.textContaining('ИИ рисует здание'), findsOneWidget);
-      expect(find.byType(CupertinoActivityIndicator), findsOneWidget);
-      expect(find.text(_label), findsNothing);
-      for (var i = 0; i < 3; i++) {
+    await _show(tester, [204, 'queued', 'searching', null, 'painting', 200],
+        (requests) async {
+      expect(requests, [_get, _post]);
+      Future<void> next(String text) async {
         await tester.pump(const Duration(seconds: 3));
-        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 10));
+        expect(find.text(text), findsOneWidget);
       }
+
+      expect(find.text('Готовлю стройплощадку'), findsOneWidget);
+      await next('Ищу фотографии здания');
+      await next('Ищу фотографии здания');
+      await next('Рисую здание');
+      expect(find.text(_label), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
       expect(find.text(_label), findsOneWidget);
-      expect(find.byType(CupertinoActivityIndicator), findsNothing);
+      expect(find.byType(ConstructionSite), findsNothing);
+
+      await tester.tap(find.text('Промпт'));
+      await tester.pumpAndSettle();
+      expect(find.text('Дом с башней'), findsOneWidget);
+      expect(find.text('• Башня на углу'), findsOneWidget);
+      expect(find.textContaining('изучал здание: 3'), findsOneWidget);
       await tester.pump(const Duration(minutes: 1));
-      expect(requests, hasLength(4));
-      expect(requests.toSet().single.toString(),
-          '${HouseRepository.baseUrl}/v1/illustration/0a1b');
+      expect(requests, [_get, _post, _get, _get, _get, _get]);
     });
   });
 
-  for (final (status, text) in [
-    (404, 'Фото пока нет'),
-    (429, 'Новые рисунки появятся завтра'),
-    (502, 'Рисунок не получился'),
-    (null, 'Рисунок не получился'),
+  for (final (answers, text) in [
+    ([404], 'Рисунка пока нет'),
+    ([204, 429], 'Новые рисунки появятся завтра'),
+    ([502], 'Рисунок не получился'),
+    ([null], 'Рисунок не получился'),
+    ([204, null], 'Рисунок не получился'),
   ]) {
-    testWidgets('Says why there is no drawing: $status', (tester) async {
-      await _show(tester, [status], (requests) async {
+    testWidgets('Says why there is no drawing: $answers', (tester) async {
+      await _show(tester, answers, (requests) async {
         await tester.pumpAndSettle();
         expect(find.text(text), findsOneWidget);
         expect(find.text(_label), findsNothing);
         await tester.pump(const Duration(minutes: 1));
-        expect(requests, hasLength(1));
+        expect(requests, hasLength(answers.length));
       });
     });
   }
 
   testWidgets('Closing the page stops the questions', (tester) async {
-    await _show(tester, [202], (requests) async {
+    await _show(tester, ['queued'], (requests) async {
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(minutes: 1));
       expect(requests, hasLength(1));
     });
+  });
+
+  testWidgets('A house with a photo is drawn once and only when asked',
+      (tester) async {
+    await _show(tester, [204, 'queued', 200], photo: true, (requests) async {
+      await tester.pump(const Duration(minutes: 1));
+      expect(requests, isEmpty);
+      await tester.tap(find.text('ИИ'));
+      await tester.pump();
+      await tester.pump();
+      expect(requests, [_get, _post]);
+      // Going back to the photo does not stop the work.
+      await tester.tap(find.text('Фото'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.text(_label), findsNothing);
+      await tester.tap(find.text('ИИ'));
+      await tester.pumpAndSettle();
+      expect(find.text(_label), findsOneWidget);
+      expect(requests, [_get, _post, _get]);
+    });
+  });
+
+  testWidgets('The scene stands still when motion is reduced', (tester) async {
+    await tester.pumpWidget(const MediaQuery(
+      data: MediaQueryData(disableAnimations: true),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: ConstructionSite(stage: IllustrationStage.reviewing),
+      ),
+    ));
+    expect(tester.hasRunningAnimations, isFalse);
+    expect(find.text('Проверяю, видна ли уникальность'), findsOneWidget);
+  });
+
+  testWidgets('Removes all drawings with the right code', (tester) async {
+    final codes = <Object?>[];
+    final client = MockClient((request) async {
+      expect('${request.method} ${request.url.path}',
+          'POST /v1/illustrations/reset');
+      final code = (json.decode(request.body) as Map)['code'];
+      codes.add(code);
+      return http.Response('{}', code == 'верный' ? 200 : 403);
+    });
+    await http.runWithClient(() async {
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => resetIllustrations(context),
+            child: const Text('Сброс'),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('Сброс'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Удалить'));
+      await tester.pumpAndSettle();
+      expect(codes, isEmpty);
+      await tester.enterText(find.byType(TextField), 'не тот');
+      await tester.tap(find.text('Удалить'));
+      await tester.pumpAndSettle();
+      expect(find.text('Неверный код'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'верный');
+      await tester.tap(find.text('Удалить'));
+      await tester.pumpAndSettle();
+      expect(find.text('Рисунки удалены'), findsOneWidget);
+      expect(codes, ['не тот', 'верный']);
+    }, () => client);
   });
 }

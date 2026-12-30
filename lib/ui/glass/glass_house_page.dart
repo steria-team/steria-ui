@@ -18,6 +18,9 @@ class GlassHousePage extends StatelessWidget {
   /// Set when the photo flies in from a card.
   final String? heroTag;
 
+  /// The panel overlaps the picture so the glass shows it.
+  static const _overlap = 64.0;
+
   static Future<void> open(
     BuildContext context,
     HouseData house, {
@@ -44,22 +47,6 @@ class GlassHousePage extends StatelessWidget {
       (CupertinoIcons.building_2_fill, 'Стиль', house.style ?? ''),
     ].where((row) => row.$3.isNotEmpty).toList();
 
-    Widget photo() {
-      final image = ClipRRect(
-        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(36)),
-        child: HousePicture(
-          house: house,
-          height: photoHeight,
-          // In line with the button on the left.
-          labelTop: insets.top + 22,
-        ),
-      );
-      final tag = heroTag;
-      return tag == null
-          ? image
-          : Hero(tag: tag, transitionOnUserGestures: true, child: image);
-    }
-
     return GlassBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
@@ -70,12 +57,20 @@ class GlassHousePage extends StatelessWidget {
               children: [
                 Stack(
                   children: [
-                    photo(),
+                    HousePicture(
+                      house: house,
+                      height: photoHeight,
+                      heroTag: heroTag,
+                      radius: const BorderRadius.vertical(
+                          bottom: Radius.circular(36)),
+                      // In line with the button on the left.
+                      topInset: insets.top + 15,
+                      bottomInset: _overlap + 12,
+                    ),
                     Padding(
                       padding: EdgeInsets.fromLTRB(
                         16 + insets.left,
-                        // The panel overlaps the photo so the glass shows it.
-                        photoHeight - 64,
+                        photoHeight - _overlap,
                         16 + insets.right,
                         0,
                       ),
