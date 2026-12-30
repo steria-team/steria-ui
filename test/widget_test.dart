@@ -31,17 +31,21 @@ void main() {
     final bar = find.byType(GlassTabBar);
     int index() => tester.widget<GlassTabBar>(bar).index;
 
-    await tester.tap(find.descendant(of: bar, matching: find.text('Избранное')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(tester.hasRunningAnimations, isTrue);
+    expect(find.descendant(of: bar, matching: find.text('Избранное')),
+        findsNothing);
+
+    await tester.tap(find.descendant(of: bar, matching: find.text('Настройки')));
     await tester.pumpAndSettle();
     expect(index(), 1);
+
+    await tester.tap(find.descendant(of: bar, matching: find.text('Поиск')));
+    await tester.pumpAndSettle();
+    expect(index(), 0);
 
     await tester.timedDrag(
         bar, const Offset(150, 0), const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
-    expect(index(), 2);
+    expect(index(), 1);
   });
 
   testWidgets('A card opens the house and the button closes it',
@@ -77,6 +81,7 @@ void main() {
     await launch(tester, width: 600);
     expect(find.byType(ClassicApp), findsOneWidget);
     expect(find.byType(TextField), findsOneWidget);
+    expect(find.text('Избранное'), findsNothing);
     expect(find.text('Воспользуйся строкой поиска внизу'), findsOneWidget);
 
     await tester.tap(find.text('Настройки'));
@@ -95,7 +100,7 @@ void main() {
         tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     await launch(tester);
 
-    await tester.tap(find.text('Избранное').last);
+    await tester.tap(find.text('Настройки').last);
     await tester.pump();
     await tester.pump();
     expect(tester.widget<GlassTabBar>(find.byType(GlassTabBar)).index, 1);

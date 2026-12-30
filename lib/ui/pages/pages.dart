@@ -16,8 +16,6 @@ String pageNameByIndex(int index){
   if (index == 0){
     page = pages.home;
   }else if(index == 1){
-    page = pages.favorites;
-  }else if(index == 2){
     page = pages.settings;
   }
 

@@ -28,7 +28,7 @@ void main() {
 
   testWidgets('No frames are drawn while nothing happens', (tester) async {
     await launch(tester);
-    for (final tab in ['Поиск', 'Избранное', 'Настройки']) {
+    for (final tab in ['Поиск', 'Настройки']) {
       await openTab(tester, tab);
       expect(tester.binding.hasScheduledFrame, isFalse, reason: tab);
     }
