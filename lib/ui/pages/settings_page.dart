@@ -1,0 +1,105 @@
+import 'package:flutter/material.dart';
+
+import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
+
+import 'package:steriaf/ui/style.dart' as style;
+
+class SettingsPage extends StatelessWidget {
+  TextStyle _textStyle = TextStyle(fontSize: 30);
+
+  Widget _themeButtonSelecter(){
+    return Container(
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+              'Тема',
+            style: _textStyle.copyWith()
+          ),
+          Container(
+            child: OutlinedButton(
+              onPressed: () {},
+              child: SizedBox(
+                  width: 200,
+                  height: 40,
+                  child: Center(
+                      child: Text('Светлая', style: _textStyle.copyWith(color: Colors.white, fontSize: 25))
+                  )
+              ),
+            ),
+          )
+        ]
+      )
+    );
+  }
+
+  Widget _menuItem(String text, IconData iconData, ThemeData theme){
+    return Container(
+      decoration: BoxDecoration(
+        border: Border.symmetric(horizontal: BorderSide(
+          color: Colors.black,
+          width: 2,
+        ))
+      ),
+      child: SizedBox(
+        height: 70,
+        child: InkWell(
+          onTap: () {
+            print('Tap on menu item');
+          },
+          splashColor: theme.colorScheme.onSurface.withOpacity(0.12),
+          highlightColor: Colors.transparent,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(text,
+              style: _textStyle.copyWith()),
+              Icon(iconData, size: 50),
+            ]
+          ),
+        ),
+      )
+    );
+  }
+
+
+  Widget _versionInfo(){
+    return Container(
+      child: Center(
+          child: Text(
+              'Версия 0.2',
+              style: _textStyle.copyWith(fontSize: 15),
+          )
+      )
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ThemeData themeData = Theme.of(context);
+    return Scaffold(
+      body: Container(
+        margin: EdgeInsets.symmetric(
+          vertical: 40,
+          horizontal: 20
+        ),
+        child: Column(
+          children: [
+            SizedBox(height: 200),
+            _themeButtonSelecter(),
+            Spacer(),
+            _menuItem('Кто мы?', Icons.people, themeData),
+            _menuItem('Что нового?', Icons.web_rounded, themeData),
+            Spacer(),
+            _versionInfo()
+          ]
+        ),
+      ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
+      bottomNavigationBar: SteriaBottomAppBar(
+        fabLocation: FloatingActionButtonLocation.miniCenterFloat,
+        shape: CircularNotchedRectangle(),
+      ),
+    );
+  }
+}
