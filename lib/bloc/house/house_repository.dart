@@ -104,6 +104,30 @@ class HouseRepository {
     );
   }
 
+  /// What the backend knows about the use of the building at [path], or null.
+  /// With the [session] of a visitor an AI searches for it if nobody has asked
+  /// before, which costs money.
+  Future<(PurposeStatus, HousePurpose?)> purpose(
+    String path, {
+    String? session,
+  }) async {
+    final uri = Uri.parse(baseUrl).resolve(path);
+    final res = await (session == null
+            ? http.get(uri)
+            : http.post(uri, headers: {'Authorization': 'Bearer $session'}))
+        .timeout(const Duration(seconds: 10));
+    return switch (res.statusCode) {
+      200 => (
+        PurposeStatus.ready,
+        HousePurpose.fromJson(json.decode(res.body) as Map<String, dynamic>),
+      ),
+      202 => (PurposeStatus.searching, null),
+      // 401: the session is no longer valid.
+      204 || 401 => (PurposeStatus.absent, null),
+      _ => (PurposeStatus.unavailable, null),
+    };
+  }
+
   /// Removes all drawings on the backend. Null means that they are gone.
   Future<ResetProblem?> resetIllustrations(String code) async {
     try {

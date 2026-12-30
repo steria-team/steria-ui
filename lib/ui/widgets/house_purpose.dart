@@ -1,0 +1,146 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'package:steriaf/bloc/account/account.dart';
+import 'package:steriaf/bloc/house/house.dart';
+
+/// What a building is used for and what it was built for. When that is unknown
+/// and a visitor has signed in, an AI searches the web, and the backend keeps
+/// the answer for everyone. Takes no place when there is nothing to say.
+class HousePurposeView extends StatefulWidget {
+  const HousePurposeView({
+    super.key,
+    required this.house,
+    required this.style,
+    required this.noteStyle,
+    required this.accent,
+    required this.row,
+  });
+
+  final HouseData house;
+  final TextStyle style;
+  final TextStyle noteStyle;
+
+  /// Colour of the links to the sources.
+  final Color accent;
+
+  /// Puts the text into a row of the page.
+  final Widget Function(Widget content) row;
+
+  @override
+  State<HousePurposeView> createState() => _HousePurposeViewState();
+}
+
+class _HousePurposeViewState extends State<HousePurposeView> {
+  static const _pause = Duration(seconds: 3);
+  static const _attempts = 60;
+
+  late HousePurpose? _purpose = widget.house.purpose;
+  Timer? _timer;
+  int _asked = 0;
+  bool _searching = false;
+
+  /// The AI would search if the visitor signed in.
+  bool _signIn = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.house.purposeUrl case final path?) _ask(path);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _ask(String path) async {
+    _asked++;
+    final repository = HouseRepository();
+    final session = context.read<AccountCubit>().state.session;
+    PurposeStatus status;
+    HousePurpose? found;
+    try {
+      (status, found) = await repository.purpose(path);
+      if (status == PurposeStatus.absent && session != null && mounted) {
+        (status, found) = await repository.purpose(path, session: session);
+      }
+    } catch (_) {
+      // The phone may have lost the network for a moment while waiting.
+      status = _searching ? PurposeStatus.searching : PurposeStatus.unavailable;
+    }
+    if (!mounted) return;
+    setState(() {
+      _purpose = found ?? _purpose;
+      _searching = status == PurposeStatus.searching && _asked < _attempts;
+      _signIn = status == PurposeStatus.absent;
+      if (_searching) _timer = Timer(_pause, () => _ask(path));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = _purpose?.now ?? '';
+    final was = _purpose?.was ?? '';
+    final sources = _purpose?.sources ?? const <Uri>[];
+    final canSignIn = context.select(
+      (AccountCubit account) => account.state.providers.isNotEmpty,
+    );
+    final notes = [
+      if (now.isNotEmpty && was.isNotEmpty) 'Изначально: ${_inside(was)}',
+      if (now.isEmpty && was.isNotEmpty) 'Это первоначальное назначение',
+      if (_searching)
+        'ИИ ищет в интернете…'
+      else if (_signIn && canSignIn)
+        'Войдите, и ИИ поищет нынешнее назначение',
+    ];
+    final title = [now, was, if (notes.isNotEmpty) 'Пока неизвестно']
+        .firstWhere((text) => text.isNotEmpty, orElse: () => '');
+    if (title.isEmpty) return const SizedBox.shrink();
+    return widget.row(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: widget.style),
+          for (final note in notes)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(note, style: widget.noteStyle),
+            ),
+          if (_purpose?.ai ?? false)
+            Wrap(
+              spacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text('Собрано ИИ', style: widget.noteStyle),
+                for (final page in sources)
+                  Semantics(
+                    link: true,
+                    child: InkWell(
+                      onTap: () => launchUrl(page),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Text(
+                          page.host.replaceFirst('www.', ''),
+                          style: widget.noteStyle.copyWith(
+                            color: widget.accent,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// For the middle of a sentence.
+  static String _inside(String text) =>
+      text.substring(0, 1).toLowerCase() + text.substring(1);
+}

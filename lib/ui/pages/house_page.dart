@@ -7,6 +7,7 @@ import 'package:steriaf/ui/widgets/architect_works.dart';
 import 'package:steriaf/ui/widgets/copy_address.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/house_map.dart';
+import 'package:steriaf/ui/widgets/house_purpose.dart';
 import 'package:steriaf/ui/widgets/house_surroundings.dart';
 import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
 
@@ -64,6 +65,13 @@ class HousePage extends StatelessWidget {
             style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
           ),
           SizedBox(height: 20),
+          HousePurposeView(
+            house: houseData,
+            style: TextStyle(color: Colors.black, fontSize: 16),
+            noteStyle: TextStyle(color: Colors.black54, fontSize: 14),
+            accent: Colors.black,
+            row: (content) => _row('Назначение:', '-', content: content),
+          ),
           if (houseData.fullAddress case final address when address.isNotEmpty)
             InkWell(
               onTap: () => copyAddress(context, address),

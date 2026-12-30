@@ -10,6 +10,8 @@ class HouseData {
     this.year,
     this.photo,
     this.illustration,
+    this.purpose,
+    this.purposeUrl,
     this.lat,
     this.lon,
   });
@@ -32,6 +34,11 @@ class HouseData {
         _ => null,
       },
       illustration: json['illustration'] as String?,
+      purpose: switch (json['purpose']) {
+        final Map<String, dynamic> purpose => HousePurpose.fromJson(purpose),
+        _ => null,
+      },
+      purposeUrl: json['purpose_url'] as String?,
     );
   }
 
@@ -47,6 +54,13 @@ class HouseData {
 
   /// Path of a drawing by an AI on the backend.
   final String? illustration;
+
+  /// Null when nothing is known about the use of the building.
+  final HousePurpose? purpose;
+
+  /// Path on the backend to find out more about [purpose] with an AI. Null when
+  /// there is nothing to ask.
+  final String? purposeUrl;
 
   /// Centre of the building, when known.
   final double? lat;
@@ -66,6 +80,51 @@ class HouseData {
         RegExp(r'([а-яё]{3})(\d)'),
         (match) => '${match[1]}, ${match[2]}',
       );
+}
+
+/// What a building is used for.
+class HousePurpose {
+  const HousePurpose({
+    this.now = '',
+    this.was = '',
+    this.ai = false,
+    this.sources = const [],
+  });
+
+  factory HousePurpose.fromJson(Map<String, dynamic> json) => HousePurpose(
+    now: json['now'] as String? ?? '',
+    was: json['was'] as String? ?? '',
+    ai: json['ai'] as bool? ?? false,
+    sources: [
+      for (final source in json['sources'] as List? ?? const [])
+        if (Uri.tryParse(source as String) case final page?
+            when page.isScheme('https') || page.isScheme('http'))
+          page,
+    ],
+  );
+
+  /// The present use, or the latest known one. May be empty.
+  final String now;
+
+  /// The original use, if it is known and differs. May be empty.
+  final String was;
+
+  /// Whether an AI found it on the pages in [sources].
+  final bool ai;
+  final List<Uri> sources;
+}
+
+enum PurposeStatus {
+  ready,
+
+  /// The AI is searching: ask again in a few seconds.
+  searching,
+
+  /// Nobody has asked the AI yet.
+  absent,
+
+  /// Not known, and no use to ask now.
+  unavailable,
 }
 
 /// The names in [HouseData.architect].
