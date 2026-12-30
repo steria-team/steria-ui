@@ -6,6 +6,7 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/widgets/architect_works.dart';
 import 'package:steriaf/ui/widgets/copy_address.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
+import 'package:steriaf/ui/widgets/house_purpose.dart';
 
 import 'glass_architect_page.dart';
 import 'glass_surface.dart';
@@ -112,6 +113,27 @@ class GlassHousePage extends StatelessWidget {
                                   ),
                                 ),
                                 const SizedBox(height: 14),
+                                HousePurposeView(
+                                  house: house,
+                                  style: TextStyle(
+                                    color: colors.label,
+                                    fontSize: 17,
+                                  ),
+                                  noteStyle: TextStyle(
+                                    color: colors.secondaryLabel,
+                                    fontSize: 14,
+                                  ),
+                                  accent: colors.accent,
+                                  row: (content) => Appear(
+                                    order: 1,
+                                    child: _DetailRow(
+                                      icon: CupertinoIcons.info,
+                                      title: 'Назначение',
+                                      value: '',
+                                      content: content,
+                                    ),
+                                  ),
+                                ),
                                 for (final (i, row) in rows.indexed)
                                   Appear(
                                     order: i + 1,
