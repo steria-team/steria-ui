@@ -7,25 +7,39 @@ on:
     branches: [master]
   workflow_dispatch:
 
+# A new push to a pull request stops the run for the previous one.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 env:
   FLUTTER_VERSION: 3.50.4
 
+# The checks and the build run at the same time; the site is published only
+# when both succeed.
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/flutter
+        with:
+          version: ${{ env.FLUTTER_VERSION }}
+      # Only errors fail the build; warnings and deprecations are still printed.
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test
+
   build:
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
+      - uses: ./.github/actions/flutter
         with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-      - run: flutter pub get
-      # Only errors fail the build; warnings and deprecations are still printed.
-      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
-      - run: flutter test
+          version: ${{ env.FLUTTER_VERSION }}
       # The base href must match the path the site is served from on GitHub Pages.
       # The STERIA_API_URL repository variable, if set, replaces the default backend address from the code.
       - name: Build
@@ -33,7 +47,8 @@ jobs:
           BASE_HREF: /${{ github.event.repository.name }}/
           STERIA_API_URL: ${{ vars.STERIA_API_URL }}
         run: |
-          args=(--release --base-href "$BASE_HREF")
+          # The dry run for WebAssembly only prints advice and takes several seconds.
+          args=(--release --no-wasm-dry-run --base-href "$BASE_HREF")
           # The settings show how long ago the site was updated.
           args+=("--dart-define=STERIA_BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)")
           if [ -n "$STERIA_API_URL" ]; then
@@ -47,7 +62,7 @@ jobs:
           if-no-files-found: error
 
   deploy:
-    needs: build
+    needs: [test, build]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:

@@ -1,0 +1,23 @@
+name: Set up Flutter
+description: Installs Flutter without the parts CI does not use, and the packages
+inputs:
+  version:
+    description: Flutter version
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: subosito/flutter-action@v2
+      id: flutter
+      with:
+        channel: stable
+        flutter-version: ${{ inputs.version }}
+        cache: true
+        # "trimmed-1" is the version of tool/trim_flutter_sdk.sh.
+        cache-key: "flutter-trimmed-1-:os:-:channel:-:version:-:arch:-:hash:"
+    # The SDK is saved to the cache at the end of the job, so already trimmed.
+    - if: steps.flutter.outputs.CACHE-HIT != 'true'
+      shell: bash
+      run: tool/trim_flutter_sdk.sh "$FLUTTER_ROOT"
+    - shell: bash
+      run: flutter pub get
