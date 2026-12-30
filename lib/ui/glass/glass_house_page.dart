@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/widgets/architect_works.dart';
+import 'package:steriaf/ui/widgets/copy_address.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
 
 import 'glass_architect_page.dart';
@@ -22,6 +23,8 @@ class GlassHousePage extends StatelessWidget {
 
   /// The panel overlaps the picture so the glass shows it.
   static const _overlap = 64.0;
+
+  static const _addressIcon = CupertinoIcons.map_pin_ellipse;
 
   static Future<void> open(
     BuildContext context,
@@ -43,7 +46,7 @@ class GlassHousePage extends StatelessWidget {
     final photoHeight = MediaQuery.sizeOf(context).height *
         (HousePicture.offered(house) ? 0.42 : 0.3);
     final rows = [
-      (CupertinoIcons.map_pin_ellipse, 'Адрес', house.fullAddress, null),
+      (_addressIcon, 'Адрес', house.fullAddress, null),
       (
         CupertinoIcons.person_2,
         'Архитекторы',
@@ -112,12 +115,24 @@ class GlassHousePage extends StatelessWidget {
                                 for (final (i, row) in rows.indexed)
                                   Appear(
                                     order: i + 1,
-                                    child: _DetailRow(
-                                      icon: row.$1,
-                                      title: row.$2,
-                                      value: row.$3,
-                                      content: row.$4,
-                                    ),
+                                    child: row.$1 == _addressIcon
+                                        ? Pressable(
+                                            onTap: () =>
+                                                copyAddress(context, row.$3),
+                                            child: _DetailRow(
+                                              icon: row.$1,
+                                              title: row.$2,
+                                              value: row.$3,
+                                              trailing: CupertinoIcons
+                                                  .doc_on_doc,
+                                            ),
+                                          )
+                                        : _DetailRow(
+                                            icon: row.$1,
+                                            title: row.$2,
+                                            value: row.$3,
+                                            content: row.$4,
+                                          ),
                                   ),
                                 if (house.photo case final photo?)
                                   Appear(
@@ -174,6 +189,7 @@ class _DetailRow extends StatelessWidget {
     required this.title,
     required this.value,
     this.content,
+    this.trailing,
   });
 
   final IconData icon;
@@ -182,6 +198,9 @@ class _DetailRow extends StatelessWidget {
 
   /// Shown instead of [value] when it has parts to tap.
   final Widget? content;
+
+  /// Tells what a tap on the row does.
+  final IconData? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -211,6 +230,10 @@ class _DetailRow extends StatelessWidget {
               ],
             ),
           ),
+          if (trailing case final trailing?) ...[
+            const SizedBox(width: 12),
+            Icon(trailing, size: 18, color: colors.secondaryLabel),
+          ],
         ],
       ),
     );
