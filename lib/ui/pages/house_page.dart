@@ -10,10 +10,12 @@ import 'package:steriaf/ui/widgets/copy_address.dart';
 import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
 import 'package:steriaf/ui/widgets/classic_nearby_list.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
+import 'package:steriaf/ui/widgets/photo_lookup_scope.dart';
 import 'package:steriaf/ui/widgets/house_map.dart';
 import 'package:steriaf/ui/widgets/house_purpose.dart';
 import 'package:steriaf/ui/widgets/feature_house_loader.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
+import 'package:steriaf/ui/widgets/fact_accuracy_badge.dart';
 import 'package:steriaf/ui/widgets/metropolis_house_loader.dart';
 import 'package:steriaf/ui/widgets/house_surroundings.dart';
 import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
@@ -50,9 +52,12 @@ class HousePage extends StatelessWidget {
   Widget _content(BuildContext context, HouseData houseData, Widget? research) {
     final samui = houseData.cityId != 'spb';
     final metroColor = Theme.of(context).colorScheme.onSurface;
+    final photoLookup =
+        PhotoLookupScope.of(context)?.showHeader == true &&
+        houseData.photo == null;
     String? show(String? value) => value?.isNotEmpty == true
         ? value
-        : samui
+        : samui || houseData.hasCanonicalFacts
         ? 'Пока неизвестно'
         : value;
     return Scaffold(
@@ -61,7 +66,9 @@ class HousePage extends StatelessWidget {
       body: ListView(
         padding: EdgeInsets.all(20),
         children: [
-          if (houseData.metropolis && !HousePicture.offered(houseData))
+          if (houseData.metropolis &&
+              !HousePicture.offered(houseData) &&
+              !photoLookup)
             const Padding(
               padding: EdgeInsets.all(12),
               child: Text('Фото с подтверждённой лицензией пока нет.'),
@@ -69,7 +76,9 @@ class HousePage extends StatelessWidget {
           else
             HousePicture(
               house: houseData,
-              height: HousePicture.offered(houseData) ? 260 : 160,
+              height: HousePicture.offered(houseData) || photoLookup
+                  ? 260
+                  : 160,
               drawingFirst: drawingFirst,
               allowDrawings:
                   houseData.cityId == 'spb' ||
@@ -91,7 +100,12 @@ class HousePage extends StatelessWidget {
             houseData.name,
             style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
           ),
-          if (houseData.fact('name')?.needsLabel == true)
+          if (houseData.accuracy('name') case final accuracy?)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FactAccuracyBadge(field: 'Название', fact: accuracy),
+            )
+          else if (houseData.fact('name')?.needsLabel == true)
             ResearchProvenance(fact: houseData.fact('name')),
           SizedBox(height: 20),
           if (samui)
@@ -99,6 +113,7 @@ class HousePage extends StatelessWidget {
               title: 'Назначение:',
               value: show(houseData.purpose?.now),
               provenance: houseData.fact('purpose'),
+              accuracy: houseData.accuracy('purpose'),
             )
           else
             HousePurposeView(
@@ -109,21 +124,32 @@ class HousePage extends StatelessWidget {
               ),
               noteStyle: TextStyle(color: Colors.black54, fontSize: 14),
               accent: houseData.metropolis ? metroColor : Colors.black,
+              canonicalRow: (field, content, accuracy) => ClassicHouseDetailRow(
+                title: field == 'purpose'
+                    ? 'Назначение:'
+                    : 'Первоначальное назначение:',
+                value: accuracy.value ?? 'Пока неизвестно',
+                content: content,
+                accuracy: accuracy,
+              ),
               row: (content) => ClassicHouseDetailRow(
                 title: 'Назначение:',
                 value: '-',
                 provenance: houseData.fact('purpose'),
+                accuracy: houseData.accuracy('purpose'),
                 content: content,
               ),
             ),
           if (samui &&
-              (houseData.purpose?.was.isNotEmpty == true ||
+              (houseData.hasCanonicalFacts ||
+                  houseData.purpose?.was.isNotEmpty == true ||
                   context.watch<CityCubit>().state.purposeSearchEnabled ==
                       true))
             ClassicHouseDetailRow(
               title: 'Первоначальное назначение:',
               value: show(houseData.purpose?.was),
               provenance: houseData.fact('original_purpose'),
+              accuracy: houseData.accuracy('original_purpose'),
             ),
           if (houseData.fullAddress case final address when address.isNotEmpty)
             InkWell(
@@ -132,6 +158,7 @@ class HousePage extends StatelessWidget {
                 title: 'Адрес:',
                 value: address,
                 provenance: houseData.fact('address'),
+                accuracy: houseData.accuracy('address'),
                 content: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -152,15 +179,18 @@ class HousePage extends StatelessWidget {
                 ),
               ),
             ),
-          if (samui && houseData.fullAddress.isEmpty)
-            const ClassicHouseDetailRow(
+          if ((samui || houseData.hasCanonicalFacts) &&
+              houseData.fullAddress.isEmpty)
+            ClassicHouseDetailRow(
               title: 'Адрес:',
               value: 'Пока неизвестно',
+              accuracy: houseData.accuracy('address'),
             ),
           ClassicHouseDetailRow(
             title: 'Архитекторы:',
             value: show(houseData.architect),
             provenance: houseData.fact('architect'),
+            accuracy: houseData.accuracy('architect'),
             content: houseData.architect?.isNotEmpty != true
                 ? null
                 : ArchitectNames(
@@ -187,11 +217,13 @@ class HousePage extends StatelessWidget {
             title: 'Год постройки:',
             value: show(houseData.year),
             provenance: houseData.fact('years'),
+            accuracy: houseData.accuracy('years'),
           ),
           ClassicHouseDetailRow(
             title: 'Стиль:',
             value: show(houseData.style),
             provenance: houseData.fact('style'),
+            accuracy: houseData.accuracy('style'),
           ),
           if (houseData.photo case final photo?)
             InkWell(

@@ -93,6 +93,10 @@ class FeatureDetail {
   bool get photoLookupRunning =>
       photoStatus == 'searching' && ['photos', 'saving'].contains(photoStage);
   bool get photoSearchAvailable => json['photo_search_available'] == true;
+  bool get autoPhotoAvailable => json['auto_photo_available'] == true;
+  DateTime? get photoRetryAt => json['photo_retry_at'] is String
+      ? DateTime.tryParse(json['photo_retry_at'] as String)
+      : null;
   ResearchQuota? get quota => ResearchQuota.tryParse(json['quota']);
   bool get managedRefreshAvailable => json['managed_refresh_available'] == true;
   bool get managedSiteAvailable => json['managed_site_available'] == true;
@@ -143,13 +147,23 @@ class FeatureDetail {
       json['research_refresh_available'] is bool
       ? json['research_refresh_available'] as bool
       : null;
-  HouseData? get house => switch (json['house']) {
-    final Map<String, dynamic> data => HouseData.fromJson(
-      data,
-      cityId: json['city'] as String? ?? 'spb',
-    ),
-    _ => null,
-  };
+  HouseData? get house {
+    final raw = json['house'];
+    if (raw is! Map<String, dynamic>) return null;
+    final city = json['city'] as String? ?? 'spb';
+    final id = json['id'];
+    if ((raw['city_id'] != null && raw['city_id'] != city) ||
+        (raw['feature_id'] != null && id != null && raw['feature_id'] != id) ||
+        (city != 'spb' &&
+            (raw['city_id'] != city || raw['feature_id'] != id))) {
+      return null;
+    }
+    return HouseData.fromJson({
+      ...raw,
+      if (json['building_facts'] is Map)
+        'building_facts': json['building_facts'],
+    }, cityId: city);
+  }
 
   /// Keep the selected identity even when the previous server has no
   /// enriched house envelope. Only house data matching both city and feature
@@ -182,6 +196,8 @@ class FeatureDetail {
       ...validated,
       'city_id': city,
       'feature_id': id,
+      if (json['building_facts'] is Map)
+        'building_facts': json['building_facts'],
       'research_info': {
         if (validated['research_info'] is Map)
           ...validated['research_info'] as Map,
@@ -329,7 +345,20 @@ class CityFeatureRepository {
     bool enrichment = false,
     bool photoOnly = false,
     bool purposeOnly = false,
+    String? autoPhotoSession,
   }) async {
+    // A distinct read-only authorization parameter prevents accidentally
+    // entering the explicit research/illustration POST path.
+    if (autoPhotoSession != null &&
+        (session != null ||
+            photoOnly ||
+            purposeOnly ||
+            accuracy != null ||
+            !['samui', 'msk', 'bangkok'].contains(city))) {
+      throw const FormatException(
+        'auto photo is an initial city detail GET only',
+      );
+    }
     if (photoOnly && purposeOnly)
       throw const FormatException('one operation only');
     if (purposeOnly &&
@@ -360,6 +389,7 @@ class CityFeatureRepository {
           : '$path/research',
       {
         'city': city,
+        if (autoPhotoSession != null) 'auto_photo': '1',
         if (session == null && enrichment && city == 'samui') 'enrichment': '1',
         if (session != null &&
             !photoOnly &&
@@ -373,7 +403,13 @@ class CityFeatureRepository {
     );
     final response =
         await (session == null
-                ? http.get(uri)
+                ? http.get(
+                    uri,
+                    headers: {
+                      if (autoPhotoSession != null)
+                        'Authorization': 'Bearer $autoPhotoSession',
+                    },
+                  )
                 : http.post(uri, headers: {'Authorization': 'Bearer $session'}))
             .timeout(const Duration(seconds: 15));
     if (![200, 202, 404].contains(response.statusCode)) {

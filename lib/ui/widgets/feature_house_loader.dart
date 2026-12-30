@@ -14,6 +14,7 @@ import 'package:steriaf/ui/glass/glass_widgets.dart';
 
 import 'research_desk.dart';
 import 'feature_photo_panel.dart';
+import 'photo_lookup_scope.dart';
 import 'osm_evidence_panel.dart';
 
 import 'package:steriaf/ui/research/owner_research_trace_button.dart';
@@ -49,6 +50,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   FeatureDetail? _detail;
   FeatureDetail? _cardDetail;
   bool _busy = true;
+  bool _autoPhotoPending = false;
   bool _photoBusy = false, _purposeBusy = false;
   bool _submitting = false;
   bool _awaitingStatus = false;
@@ -163,7 +165,16 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     } else {
       _initialLoadStarted = true;
     }
-    _load();
+    final cities = context.read<CityCubit>();
+    final session = context.read<AccountCubit>().state.session;
+    final autoSession =
+        session != null &&
+            widget.seed.photo == null &&
+            cities.claimAutoPhotoOpen(widget.seed.cityId, widget.seed.featureId)
+        ? session
+        : null;
+    if (autoSession != null) setState(() => _autoPhotoPending = true);
+    _load(autoPhotoSession: autoSession);
     _refreshQuota();
   }
 
@@ -189,7 +200,11 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     super.dispose();
   }
 
-  Future<void> _load({String? session, String? accuracy}) async {
+  Future<void> _load({
+    String? session,
+    String? accuracy,
+    String? autoPhotoSession,
+  }) async {
     if (!mounted) return;
     final city = context.read<CityCubit>();
     if (!city.enabled ||
@@ -213,6 +228,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         widget.seed.cityId,
         widget.seed.featureId!,
         session: session,
+        autoPhotoSession: autoPhotoSession,
         accuracy: accuracy,
         enrichment: city.enabled && city.hiddenTreasures,
       );
@@ -242,6 +258,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           _house = detail.displayHouse(widget.seed);
           _cardDetail = detail;
         }
+        _autoPhotoPending = false;
         _photoBusy = detail.photoLookupRunning;
         _purposeBusy = detail.purposeLookupRunning;
         _busy = false;
@@ -280,11 +297,22 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     } on FeatureRequestFailure catch (failure) {
       if (!await _stableForUpdate() || !mounted || generation != _generation)
         return;
+      if (failure.code == 401 && autoPhotoSession != null) {
+        // A guest can still read the shared cached photo and facts.
+        if (context.read<AccountCubit>().state.session == autoPhotoSession) {
+          await context.read<AccountCubit>().expired();
+        }
+        if (!mounted || generation != _generation) return;
+        setState(() => _autoPhotoPending = false);
+        await _load();
+        return;
+      }
       if (failure.code == 401 && session != null)
         await context.read<AccountCubit>().expired();
       if (!mounted || generation != _generation) return;
       setState(() {
         _busy = false;
+        _autoPhotoPending = false;
         _submitting = false;
         _pollPaused = _researching;
         _awaitingStatus =
@@ -332,6 +360,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         return;
       setState(() {
         _busy = false;
+        _autoPhotoPending = false;
         _submitting = false;
         _pollPaused = _researching;
         _awaitingStatus = session != null || _awaitingStatus;
@@ -571,7 +600,9 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
             !_awaitingStatus &&
             status == 'partial')
           Text(
-            _house.hasAiFound
+            _house.hasCanonicalFacts
+                ? 'Найдена часть сведений. Точность указана рядом с каждым полем.'
+                : _house.hasAiFound
                 ? 'Найдены сведения. Данные с пометкой ИИ требуют проверки.'
                 : 'Найдены подтверждённые сведения. Остальное пока неизвестно.',
           )
@@ -696,31 +727,57 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           ),
           button('Управляемый поиск · Бета', () => _research(managed: true)),
         ],
-        if (info is Map || sources.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          const Text(
-            'Источники',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-          ),
+        if (_house.hasCanonicalFacts) ...[
+          if (sources.isNotEmpty ||
+              (info is Map &&
+                  info.keys.any(
+                    (key) => !BuildingFact.fields.contains(
+                      BuildingFact.canonicalField(key.toString()),
+                    ),
+                  )))
+            ExpansionTile(
+              title: const Text('Другие источники'),
+              children: [
+                if (info is Map)
+                  for (final entry in info.entries)
+                    if (!BuildingFact.fields.contains(
+                          BuildingFact.canonicalField(entry.key.toString()),
+                        ) &&
+                        entry.value is Map)
+                      if ((entry.value as Map)['source'] case final Map source)
+                        _SourceLink(source: source),
+                for (final source in sources) _SourceLink(source: source),
+              ],
+            ),
+        ] else ...[
+          if (info is Map || sources.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Text(
+              'Источники',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+          ],
+          if (info is Map)
+            for (final entry in info.entries)
+              if (entry.value is Map)
+                if ((entry.value as Map)['source'] case final Map source)
+                  _SourceLink(
+                    source: source,
+                    label: switch (entry.key) {
+                      'purpose' => 'Назначение',
+                      'original_purpose' => 'Первоначальное назначение',
+                      'year' ||
+                      'years' ||
+                      'construction_year' => 'Год постройки',
+                      'name' => 'Название',
+                      'address' => 'Адрес',
+                      'architect' => 'Архитектор',
+                      'style' => 'Стиль',
+                      _ => 'Сведения',
+                    },
+                  ),
+          for (final source in sources) _SourceLink(source: source),
         ],
-        if (info is Map)
-          for (final entry in info.entries)
-            if (entry.value is Map)
-              if ((entry.value as Map)['source'] case final Map source)
-                _SourceLink(
-                  source: source,
-                  label: switch (entry.key) {
-                    'purpose' => 'Назначение',
-                    'original_purpose' => 'Первоначальное назначение',
-                    'year' || 'years' || 'construction_year' => 'Год постройки',
-                    'name' => 'Название',
-                    'address' => 'Адрес',
-                    'architect' => 'Архитектор',
-                    'style' => 'Стиль',
-                    _ => 'Сведения',
-                  },
-                ),
-        for (final source in sources) _SourceLink(source: source),
         if (_house.lat != null && _house.lon != null)
           Padding(
             padding: const EdgeInsets.only(top: 6),
@@ -751,7 +808,16 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
               Navigator.maybePop(context);
           }
         },
-        child: widget.builder(context, _house, panel),
+        child: PhotoLookupScope(
+          enabled: city.state.autoPhotoEnabled == true && _house.photo == null,
+          pending: _autoPhotoPending,
+          running: _detail?.photoLookupRunning == true,
+          paused: _pollPaused || _error != null,
+          stage: _detail?.photoStage ?? '',
+          child: Builder(
+            builder: (context) => widget.builder(context, _house, panel),
+          ),
+        ),
       ),
     );
   }

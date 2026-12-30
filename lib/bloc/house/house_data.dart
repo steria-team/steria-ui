@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
+import 'building_fact.dart';
+
 class HouseData {
   const HouseData({
     required this.name,
@@ -21,6 +23,8 @@ class HouseData {
     this.lat,
     this.lon,
     this.researchFacts = const {},
+    this.buildingFacts = const {},
+    this.hasCanonicalFacts = false,
   });
 
   /// Reads the answer of the backend, a flat object of dataset columns.
@@ -30,9 +34,22 @@ class HouseData {
   }) {
     String text(String key) => json[key]?.toString() ?? '';
     final metropolis = cityId == 'msk' || cityId == 'bangkok';
-    final name = text('r_name');
-    final address = text('r_adress');
-    final featureId = json['feature_id'] as String?;
+    final featureId = json['feature_id'] is String
+        ? json['feature_id'] as String
+        : null;
+    final identityMatches = cityId == 'spb'
+        ? json['city_id'] == null || json['city_id'] == cityId
+        : json['city_id'] == cityId && featureId?.isNotEmpty == true;
+    final hasCanonical = identityMatches && json['building_facts'] is Map;
+    final facts = hasCanonical
+        ? BuildingFact.parseMap(json['building_facts'])
+        : const <String, BuildingFact>{};
+    // An explicit canonical envelope is authoritative, including unknown and
+    // tied conflicts. Never resurrect lossy legacy title or a site-only name.
+    String value(String field, String legacy) =>
+        hasCanonical ? facts[field]?.value ?? '' : text(legacy);
+    final name = value('name', 'r_name');
+    final address = value('address', 'r_adress');
     // A newly supported city must never reuse a legacy SPB drawing or
     // external unlicensed photo. City features supply backend-proxied Commons
     // photo with a matching, city-prefixed drawing identity.
@@ -80,27 +97,42 @@ class HouseData {
       return raw;
     }
 
+    final legacyPurpose = switch (json['purpose']) {
+      final Map<String, dynamic> purpose => HousePurpose.fromJson(
+        metropolis ? {...purpose, 'ai': false} : purpose,
+      ),
+      _ => null,
+    };
+    final purpose = hasCanonical
+        ? HousePurpose(
+            now: facts['purpose']?.value ?? '',
+            was: facts['original_purpose']?.value ?? '',
+            buildingFacts: facts,
+            hasCanonicalFacts: true,
+          )
+        : legacyPurpose;
     return HouseData(
       name: name.isEmpty
-          ? (address.isEmpty && metropolis ? 'Здание без названия' : address)
+          ? (address.isEmpty && hasCanonical
+                ? 'Здание'
+                : address.isEmpty && metropolis
+                ? 'Здание без названия'
+                : address)
           : name,
       address: address,
       cityId: cityId,
       featureId: featureId,
-      architect: text('r_architect'),
-      style: text('r_style'),
-      year: text('r_years_string'),
+      architect: value('architect', 'r_architect'),
+      style: value('style', 'r_style'),
+      year: value('years', 'r_years_string'),
       lat: (json['lat'] as num?)?.toDouble(),
       lon: (json['lon'] as num?)?.toDouble(),
       photo: photo,
       illustration: drawing('illustration'),
       illustrationBeta: drawing('illustration_beta', beta: true),
-      purpose: switch (json['purpose']) {
-        final Map<String, dynamic> purpose => HousePurpose.fromJson(
-          metropolis ? {...purpose, 'ai': false} : purpose,
-        ),
-        _ => null,
-      },
+      purpose: purpose,
+      buildingFacts: facts,
+      hasCanonicalFacts: hasCanonical,
       purposeUrl: cityId == 'spb' ? json['purpose_url'] as String? : null,
       researchFacts:
           (cityId == 'samui' || metropolis) &&
@@ -125,14 +157,46 @@ class HouseData {
   final String? style;
   final String? year;
   final Map<String, ResearchFact> researchFacts;
-  bool get hasAiFound => researchFacts.values.any((fact) => fact.aiFound);
-  bool get hasSourceReported =>
-      researchFacts.values.any((fact) => fact.sourceReported);
-  bool get sourcedArchitectCredit =>
-      architect?.trim().isNotEmpty == true &&
-      fact('architect')?.source?.scheme == 'https' &&
-      fact('architect')?.aiFound == false &&
-      fact('architect')?.value?.trim() == architect?.trim();
+  final Map<String, BuildingFact> buildingFacts;
+  final bool hasCanonicalFacts;
+  BuildingFact? accuracy(String field) => hasCanonicalFacts
+      ? buildingFacts[BuildingFact.canonicalField(field)] ??
+            const BuildingFact()
+      : null;
+  bool get hasAiFound => hasCanonicalFacts
+      ? buildingFacts.values.any(
+          (fact) =>
+              fact.value != null &&
+              fact.confidence == BuildingFactConfidence.aiFound,
+        )
+      : researchFacts.values.any((fact) => fact.aiFound);
+  bool get hasSourceReported => hasCanonicalFacts
+      ? buildingFacts.values.any(
+          (fact) =>
+              fact.value != null &&
+              fact.confidence == BuildingFactConfidence.sourceReported,
+        )
+      : researchFacts.values.any((fact) => fact.sourceReported);
+  bool get sourcedArchitectCredit {
+    if (architect?.trim().isNotEmpty != true) return false;
+    if (hasCanonicalFacts) {
+      final credit = accuracy('architect')!;
+      return !credit.conflict &&
+          {
+            BuildingFactConfidence.verified,
+            BuildingFactConfidence.sourceReported,
+          }.contains(credit.confidence) &&
+          credit.sources.any(
+            (source) =>
+                source.url?.scheme == 'https' &&
+                source.value?.trim() == architect?.trim(),
+          );
+    }
+    return fact('architect')?.source?.scheme == 'https' &&
+        fact('architect')?.aiFound == false &&
+        fact('architect')?.value?.trim() == architect?.trim();
+  }
+
   bool get metropolis => cityId == 'msk' || cityId == 'bangkok';
   ResearchFact? fact(String field) =>
       researchFacts[ResearchFact.canonicalField(field)];
@@ -312,19 +376,40 @@ class HousePurpose {
     this.was = '',
     this.ai = false,
     this.sources = const [],
+    this.buildingFacts = const {},
+    this.hasCanonicalFacts = false,
   });
 
-  factory HousePurpose.fromJson(Map<String, dynamic> json) => HousePurpose(
-    now: json['now'] as String? ?? '',
-    was: json['was'] as String? ?? '',
-    ai: json['ai'] as bool? ?? false,
-    sources: [
-      for (final source in json['sources'] as List? ?? const [])
-        if (Uri.tryParse(source as String) case final page?
-            when page.isScheme('https') || page.isScheme('http'))
-          page,
-    ],
-  );
+  factory HousePurpose.fromJson(Map<String, dynamic> json) {
+    final hasCanonical = json['building_facts'] is Map;
+    final facts = BuildingFact.parseMap(json['building_facts']);
+    return HousePurpose(
+      buildingFacts: facts,
+      hasCanonicalFacts: hasCanonical,
+      now: hasCanonical
+          ? facts['purpose']?.value ?? ''
+          : json['now'] as String? ?? '',
+      was: hasCanonical
+          ? facts['original_purpose']?.value ?? ''
+          : json['was'] as String? ?? '',
+      ai: json['ai'] as bool? ?? false,
+      sources: [
+        for (final source in json['sources'] as List? ?? const [])
+          if (source is String)
+            if (Uri.tryParse(source) case final page?
+                when (page.isScheme('https') || page.isScheme('http')) &&
+                    page.host.isNotEmpty &&
+                    page.userInfo.isEmpty)
+              page,
+      ],
+    );
+  }
+  final Map<String, BuildingFact> buildingFacts;
+  final bool hasCanonicalFacts;
+  BuildingFact? accuracy(String field) => hasCanonicalFacts
+      ? buildingFacts[BuildingFact.canonicalField(field)] ??
+            const BuildingFact()
+      : null;
 
   /// The present use, or the latest known one. May be empty.
   final String now;

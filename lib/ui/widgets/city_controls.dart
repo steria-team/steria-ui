@@ -406,13 +406,15 @@ class _CityButton extends StatelessWidget {
           children: [
             Icon(icon, color: colors.accent, size: 20),
             const SizedBox(width: 8),
-            DefaultTextStyle.merge(
-              style: TextStyle(
-                color: colors.label,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
+            Flexible(
+              child: DefaultTextStyle.merge(
+                style: TextStyle(
+                  color: colors.label,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+                child: label,
               ),
-              child: label,
             ),
           ],
         ),
