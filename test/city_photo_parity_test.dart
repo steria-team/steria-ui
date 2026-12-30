@@ -11,6 +11,8 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/main.dart' show restoreFeatureSignInTarget;
 import 'package:steriaf/ui/widgets/house_picture_switch.dart';
+import 'package:steriaf/ui/widgets/house_illustration.dart';
+import 'package:steriaf/ui/widgets/picture_viewer.dart';
 import 'package:steriaf/ui/widgets/feature_photo_panel.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/ui/widgets/house_map.dart';
@@ -284,7 +286,7 @@ void main() {
           var photoStatus = 'not_tried';
           var posted = 0, draws = 0;
           final png = base64Decode(
-            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXj0AAAAASUVORK5CYII=',
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
           );
           Map<String, dynamic> detail() => {
             ...fixture.detail(city),
@@ -355,6 +357,33 @@ void main() {
               );
               await tester.pumpAndSettle();
               expect(draws, 1);
+              final photoCredit = find.textContaining(
+                'Фото карточки: Fixture author',
+              );
+              expect(photoCredit, findsOneWidget);
+              final picture = find.byType(HousePicture);
+              await tester.tapAt(
+                tester.getTopLeft(picture) +
+                    Offset(tester.getSize(picture).width / 2, 110),
+              );
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 300));
+              final viewer = find.byType(PictureViewer);
+              expect(viewer, findsOneWidget);
+              expect(
+                find.descendant(of: viewer, matching: photoCredit),
+                findsOneWidget,
+              );
+              expect(
+                find.descendant(
+                  of: viewer,
+                  matching: find.text('Создано ИИ Бета · примерный вид'),
+                ),
+                findsOneWidget,
+              );
+              Navigator.of(tester.element(viewer)).pop();
+              await tester.pumpAndSettle();
+
               expect(
                 calls.where(
                   (r) =>

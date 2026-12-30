@@ -177,13 +177,45 @@ class ResearchTraceRetrieval {
       durationMs = _integer(json['duration_ms']),
       status = _choice(json['status'], const ['completed', 'failed']),
       reason = _text(json['reason']),
+      httpStatus = _boundedInteger(json['http_status'], 100, 599),
+      searchXmlCode = json['http_status'] == 200
+          ? _boundedInteger(json['search_xml_code'], 1, 99999)
+          : null,
+      providerCode = _choice(json['provider_code'], const [
+        'invalid_argument',
+        'invalid_request_error',
+        'invalid_prompt',
+        'permission_denied',
+        'unauthenticated',
+        'resource_exhausted',
+        'rate_limit_exceeded',
+        'insufficient_quota',
+        'content_filter',
+        'content_policy_violation',
+        'image_content_policy_violation',
+        'cancelled',
+        'unknown',
+        'deadline_exceeded',
+        'not_found',
+        'already_exists',
+        'failed_precondition',
+        'aborted',
+        'out_of_range',
+        'unimplemented',
+        'internal',
+        'unavailable',
+        'data_loss',
+        'server_error',
+      ]),
       results = [
         for (final item in _objects(json['results']).take(20))
           ResearchTraceRetrievalResult.fromJson(item),
       ];
 
-  final String? language, query, status, reason;
-  final int? durationMs;
+  final String? language, query, status, reason, providerCode;
+  final int? durationMs, httpStatus, searchXmlCode;
+  static int? _boundedInteger(Object? value, int min, int max) =>
+      value is int && value >= min && value <= max ? value : null;
   final List<ResearchTraceRetrievalResult> results;
 
   static String? _boundedQuery(Object? raw) {

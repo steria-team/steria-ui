@@ -15,19 +15,21 @@ class ArchitectNames extends StatelessWidget {
     required this.accent,
     required this.onOpen,
     this.interactive = true,
+    this.exactCredit = false,
   });
 
   final String architects;
   final TextStyle style;
   final Color accent;
   final ValueChanged<String> onOpen;
-  final bool interactive;
+  final bool interactive, exactCredit;
 
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      for (final name in architectNames(architects))
+      for (final name
+          in exactCredit ? [architects.trim()] : architectNames(architects))
         if (interactive && hasWorks(name))
           Semantics(
             button: true,
@@ -73,9 +75,11 @@ class ArchitectWorksLoader extends StatefulWidget {
     super.key,
     required this.architect,
     required this.builder,
+    this.city = 'spb',
   });
 
   final String architect;
+  final String city;
   final WorksBuilder builder;
 
   @override
@@ -86,7 +90,10 @@ class _ArchitectWorksLoaderState extends State<ArchitectWorksLoader> {
   late Future<List<HouseData>> _future = _load();
 
   Future<List<HouseData>> _load() async => [
-    for (final house in await HouseRepository().works(widget.architect))
+    for (final house in await HouseRepository().works(
+      widget.architect,
+      city: widget.city,
+    ))
       withPhoto(house),
   ];
 
@@ -160,3 +167,6 @@ class HouseThumbnail extends StatelessWidget {
     );
   }
 }
+
+const sourceArchitectWarning =
+    'Здания с таким указанием архитектора в источниках. Личность и биография не подтверждены; совпадения фамилий не объединяются в одну биографию.';

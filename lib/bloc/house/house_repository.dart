@@ -169,18 +169,36 @@ class HouseRepository {
 
   /// The buildings of the architect, the oldest first. Empty when the backend
   /// knows none.
-  Future<List<HouseData>> works(String architect) async {
-    final uri = Uri.parse('$baseUrl/v1/architect')
-        .replace(queryParameters: {'name': architect});
+  Future<List<HouseData>> works(String architect, {String city = 'spb'}) async {
+    if (!['spb', 'samui', 'msk', 'bangkok'].contains(city))
+      throw const FormatException('unsupported architect city');
+    final uri = Uri.parse('$baseUrl/v1/architect').replace(
+      queryParameters: {'name': architect, if (city != 'spb') 'city': city},
+    );
     final res = await http.get(uri).timeout(const Duration(seconds: 10));
-    if (res.statusCode == 404) return const [];
-    if (res.statusCode != 200) {
-      throw Exception('no works: ${res.statusCode}');
+    if (res.statusCode == 404 && city == 'spb') return const [];
+    if (res.statusCode != 200) throw Exception('no works: ${res.statusCode}');
+    final body =
+        json.decode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    if (city != 'spb' &&
+        (body['identity_status'] != 'unresolved_source_label' ||
+            body['biography_status'] != 'unavailable' ||
+            body['attribution'] != 'source_reported_labels')) {
+      throw const FormatException('unverified credit response');
     }
-    final body = json.decode(res.body) as Map<String, dynamic>;
+    String exactCredit(String value) =>
+        value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
     return [
       for (final item in (body['works'] as List).cast<Map<String, dynamic>>())
-        HouseData.fromJson(item),
+        if (city == 'spb' ||
+            (item['city_id'] == city &&
+                item['feature_id'] is String &&
+                RegExp('^$city-osm-(way|relation)-[0-9]+\$')
+                    .hasMatch(item['feature_id'] as String) &&
+                item['r_architect'] is String &&
+                exactCredit(item['r_architect'] as String) ==
+                    exactCredit(architect)))
+          HouseData.fromJson(item, cityId: city),
     ];
   }
 

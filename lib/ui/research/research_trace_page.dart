@@ -559,6 +559,16 @@ class _ResearchTracePageState extends State<ResearchTracePage>
             _line(context, 'Длительность', _duration(retrieval.durationMs)),
             if (retrieval.reason != null)
               _line(context, 'Причина', _retrievalReason(retrieval.reason)),
+            if (retrieval.httpStatus != null)
+              _line(context, 'HTTP', retrieval.httpStatus.toString()),
+            if (retrieval.searchXmlCode != null)
+              _line(
+                context,
+                'Код ответа поиска (XML)',
+                retrieval.searchXmlCode.toString(),
+              ),
+            if (retrieval.providerCode != null)
+              _line(context, 'Код сервиса', retrieval.providerCode!),
             for (final result in retrieval.results) ...[
               const Divider(),
               _line(context, 'Решение', switch (result.decision) {
@@ -591,6 +601,16 @@ class _ResearchTracePageState extends State<ResearchTracePage>
     'source_identity_mismatch' => 'Источник описывает другой объект',
     'identity_mismatch' => 'Не совпадает объект',
     'invalid_source_url' => 'Некорректный адрес источника',
+    'provider_auth' => 'Сервис не разрешил доступ',
+    'rate_limited' => 'Лимит сервиса исчерпан',
+    'refused' => 'Сервис отказал в обработке',
+    'invalid_prompt' => 'Запрос не принят сервисом',
+    'provider_request' => 'Ошибка запроса или конфигурации сервиса',
+    'provider_unavailable' => 'Сервис недоступен',
+    'network' => 'Ошибка соединения',
+    'timeout' => 'Истекло время ожидания',
+    'cancelled' => 'Запрос отменён',
+    'invalid_response' => 'Некорректный ответ сервиса',
     null => 'Не указана',
     _ => 'Другой код решения',
   };

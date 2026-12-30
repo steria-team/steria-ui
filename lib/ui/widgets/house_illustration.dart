@@ -461,6 +461,14 @@ class _IllustrationState extends State<_Illustration> {
             ? 'Создано ИИ Бета · примерный вид'
             : 'Создано ИИ · примерный вид',
       ),
+      if (widget.house.photo case final photo?)
+        GestureDetector(
+          onTap: () => launchUrl(photo.page),
+          child: Semantics(
+            link: true,
+            child: _Label('Фото карточки: ${photo.credit}'),
+          ),
+        ),
       GestureDetector(
         onTap: () => showIllustrationStory(context, widget.path),
         child: Semantics(
