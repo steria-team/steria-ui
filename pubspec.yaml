@@ -1,7 +1,7 @@
 name: steriaf
 description: Steria UI application.
 publish_to: 'none'
-version: 2.7.0
+version: 2.8.0
 
 environment:
   sdk: ^3.14.4
@@ -19,6 +19,7 @@ dependencies:
   url_launcher: ^6.3.3
   flutter_map: ^8.4.0
   latlong2: ^0.10.1
+  web: ^1.1.1
 
 dev_dependencies:
   flutter_test:

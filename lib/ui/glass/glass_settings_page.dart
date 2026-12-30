@@ -21,129 +21,132 @@ class GlassSettingsPage extends StatelessWidget {
     final appearance = context.watch<AppearanceCubit>().state;
     final caption = TextStyle(color: colors.secondaryLabel, fontSize: 13);
 
-    return GlassPage(
-      title: 'Настройки',
-      children: [
-        _Group(
-          title: 'Тема',
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: GlassSegments<ThemeMode>(
-              options: const {
-                ThemeMode.system: 'Авто',
-                ThemeMode.light: 'Светлая',
-                ThemeMode.dark: 'Тёмная',
-              },
-              value: appearance.themeMode,
-              onChanged: cubit.setThemeMode,
+    return VersionsBuilder(
+      builder: (context, lines, update) => GlassPage(
+        title: 'Настройки',
+        children: [
+          if (update != null) _Update(update),
+          _Group(
+            title: 'Тема',
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: GlassSegments<ThemeMode>(
+                options: const {
+                  ThemeMode.system: 'Авто',
+                  ThemeMode.light: 'Светлая',
+                  ThemeMode.dark: 'Тёмная',
+                },
+                value: appearance.themeMode,
+                onChanged: cubit.setThemeMode,
+              ),
             ),
           ),
-        ),
-        _Group(
-          title: 'Стекло',
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Semantics(
-                  label: 'Плотность стекла',
-                  child: CupertinoSlider(
-                    value: appearance.glassTint,
-                    activeColor: colors.accent,
-                    onChanged: cubit.setGlassTint,
-                    onChangeEnd: (_) => cubit.saveGlassTint(),
+          _Group(
+            title: 'Стекло',
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Semantics(
+                    label: 'Плотность стекла',
+                    child: CupertinoSlider(
+                      value: appearance.glassTint,
+                      activeColor: colors.accent,
+                      onChanged: cubit.setGlassTint,
+                      onChangeEnd: (_) => cubit.saveGlassTint(),
+                    ),
                   ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('Прозрачнее', style: caption),
+                        Text('Плотнее', style: caption),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          _Group(
+            title: 'Дизайн',
+            child: _Item(
+              icon: CupertinoIcons.arrow_uturn_left,
+              title: 'Вернуть прошлый дизайн',
+              subtitle: 'Новый можно снова включить в настройках',
+              onTap: () => cubit.setDesign(AppDesign.classic),
+            ),
+          ),
+          _Group(
+            title: 'Рисунки ИИ',
+            child: _Item(
+              icon: CupertinoIcons.trash,
+              title: resetIllustrationsTitle,
+              subtitle: 'Для владельца, нужен код',
+              onTap: () => resetIllustrations(context),
+            ),
+          ),
+          _Group(
+            title: 'О приложении',
+            child: Column(
+              children: [
+                _Item(
+                  icon: CupertinoIcons.person_2,
+                  title: 'Кто мы?',
+                  onTap: () => _showSheet(context, 'Кто мы?', const [
+                    'Steria рассказывает о домах: введите адрес и узнайте '
+                        'архитектора, год постройки и стиль здания.',
+                  ]),
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text('Прозрачнее', style: caption),
-                      Text('Плотнее', style: caption),
-                    ],
-                  ),
+                  padding: const EdgeInsets.only(left: 54),
+                  child: Container(height: 0.5, color: colors.separator),
+                ),
+                _Item(
+                  icon: CupertinoIcons.sparkles,
+                  title: 'Что нового?',
+                  onTap: () => _showSheet(context, 'Версия $appVersion', const [
+                    'Кнопка «Обновить» в настройках, '
+                        'когда выходит новая версия.',
+                    'ИИ рисует здания по фотографиям из интернета, '
+                        'а карточка показывает ход работы и промпт.',
+                    'Переключатель между фотографией и рисунком ИИ.',
+                    'Фотографии на карточках из поиска и соседних зданий.',
+                    'Версии приложения и сервера и время '
+                        'с последнего обновления в настройках.',
+                    'Известные здания Петербурга с фотографиями '
+                        'на главной странице.',
+                    'Приложение меньше нагружает телефон, '
+                        'а прокрутка стала легче.',
+                    'Новый дизайн из стекла в стиле iOS 27.',
+                    'Плавные переходы между экранами.',
+                    'Светлая и тёмная темы.',
+                    'Настройка прозрачности стекла.',
+                    'Прошлый дизайн остался в настройках.',
+                  ]),
                 ),
               ],
             ),
           ),
-        ),
-        _Group(
-          title: 'Дизайн',
-          child: _Item(
-            icon: CupertinoIcons.arrow_uturn_left,
-            title: 'Вернуть прошлый дизайн',
-            subtitle: 'Новый можно снова включить в настройках',
-            onTap: () => cubit.setDesign(AppDesign.classic),
-          ),
-        ),
-        _Group(
-          title: 'Рисунки ИИ',
-          child: _Item(
-            icon: CupertinoIcons.trash,
-            title: resetIllustrationsTitle,
-            subtitle: 'Для владельца, нужен код',
-            onTap: () => resetIllustrations(context),
-          ),
-        ),
-        _Group(
-          title: 'О приложении',
-          child: Column(
-            children: [
-              _Item(
-                icon: CupertinoIcons.person_2,
-                title: 'Кто мы?',
-                onTap: () => _showSheet(context, 'Кто мы?', const [
-                  'Steria рассказывает о домах: введите адрес и узнайте '
-                      'архитектора, год постройки и стиль здания.',
-                ]),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(left: 54),
-                child: Container(height: 0.5, color: colors.separator),
-              ),
-              _Item(
-                icon: CupertinoIcons.sparkles,
-                title: 'Что нового?',
-                onTap: () => _showSheet(context, 'Версия $appVersion', const [
-                  'ИИ рисует здания по фотографиям из интернета, '
-                      'а карточка показывает ход работы и промпт.',
-                  'Переключатель между фотографией и рисунком ИИ.',
-                  'Фотографии на карточках из поиска и соседних зданий.',
-                  'Версии приложения и сервера и время '
-                      'с последнего обновления в настройках.',
-                  'Известные здания Петербурга с фотографиями '
-                      'на главной странице.',
-                  'Приложение меньше нагружает телефон, '
-                      'а прокрутка стала легче.',
-                  'Новый дизайн из стекла в стиле iOS 27.',
-                  'Плавные переходы между экранами.',
-                  'Светлая и тёмная темы.',
-                  'Настройка прозрачности стекла.',
-                  'Прошлый дизайн остался в настройках.',
-                ]),
-              ),
-            ],
-          ),
-        ),
-        _Group(
-          title: 'Версии',
-          child: VersionsBuilder(
-            builder: (context, lines) => Padding(
+          _Group(
+            title: 'Версии',
+            child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Column(
                 children: [for (final line in lines) _Version(line)],
               ),
             ),
           ),
-        ),
-        Text(
-          dataCredit,
-          textAlign: TextAlign.center,
-          style: caption,
-        ),
-      ],
+          Text(
+            dataCredit,
+            textAlign: TextAlign.center,
+            style: caption,
+          ),
+        ],
+      ),
     );
   }
 
@@ -233,6 +236,64 @@ class _Group extends StatelessWidget {
           ),
           GlassSurface(radius: 26, blur: false, child: child),
         ],
+      ),
+    );
+  }
+}
+
+class _Update extends StatelessWidget {
+  const _Update(this.update);
+
+  final UpdateOffer update;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = GlassColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 22),
+      child: GlassSurface(
+        radius: 26,
+        blur: false,
+        padding: const EdgeInsets.fromLTRB(18, 12, 12, 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    update.title,
+                    style: TextStyle(color: colors.label, fontSize: 17),
+                  ),
+                  if (update.status case final status?)
+                    Text(
+                      status,
+                      style: TextStyle(
+                        color: colors.secondaryLabel,
+                        fontSize: 13,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            CupertinoButton(
+              color: colors.accent,
+              disabledColor: colors.separator,
+              borderRadius: BorderRadius.circular(22),
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              onPressed: update.onUpdate,
+              child: const Text(
+                'Обновить',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
