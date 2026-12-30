@@ -198,31 +198,17 @@ class HousePage extends StatelessWidget {
               accuracy: houseData.accuracy('original_purpose'),
             ),
           if (houseData.fullAddress case final address when address.isNotEmpty)
-            InkWell(
-              onTap: () => copyAddress(context, address),
-              child: ClassicHouseDetailRow(
-                title: 'Адрес:',
-                value: address,
-                provenance: houseData.fact('address'),
-                accuracy: houseData.accuracy('address'),
-                content: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        address,
-                        style: TextStyle(
-                          color: houseData.metropolis
-                              ? metroColor
-                              : Colors.black,
-                          fontSize: 16,
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: 8),
-                    Icon(Icons.copy, size: 18, color: Colors.black54),
-                  ],
-                ),
+            ClassicHouseDetailRow(
+              title: 'Адрес:',
+              value: address,
+              stacked: true,
+              provenance: houseData.fact('address'),
+              accuracy: houseData.accuracy('address'),
+              content: CopyAddressValue(
+                address: address,
+                style: TextStyle(color: metroColor, fontSize: 16),
+                icon: Icons.copy,
+                iconColor: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             ),
           if ((samui || houseData.hasCanonicalFacts) &&

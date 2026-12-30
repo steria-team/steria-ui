@@ -15,6 +15,9 @@ import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/widgets/fact_accuracy_badge.dart';
 import 'package:steriaf/ui/widgets/house_purpose.dart';
 import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
+import 'package:steriaf/ui/glass/glass_house_detail_row.dart';
+import 'package:steriaf/ui/widgets/copy_address.dart';
+import 'package:steriaf/ui/widgets/building_data_disclosure.dart';
 import 'package:steriaf/ui/widgets/research_desk.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -193,11 +196,11 @@ void main() {
             'location.cities': json.encode(photo.catalog()),
           });
           final calls = <http.Request>[];
-          Future<void> reveal(Finder target) async {
+          Future<void> reveal(Finder target, {double delta = 150}) async {
             if (target.evaluate().isEmpty) {
               await tester.scrollUntilVisible(
                 target,
-                150,
+                delta,
                 scrollable: find.byType(Scrollable).first,
                 maxScrolls: 60,
               );
@@ -281,6 +284,73 @@ void main() {
               await reveal(year);
               expect(tester.widget<FactAccuracyBadge>(year).fact.value, isNull);
               expect(find.text('1890'), findsNothing);
+              final copied = <Object?>[];
+              tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+                SystemChannels.platform,
+                (call) async {
+                  if (call.method == 'Clipboard.setData') {
+                    copied.add((call.arguments as Map)['text']);
+                  }
+                  return null;
+                },
+              );
+              addTearDown(
+                () => tester.binding.defaultBinaryMessenger
+                    .setMockMethodCallHandler(SystemChannels.platform, null),
+              );
+              final addressEvidence = find.byWidgetPredicate(
+                (w) => w is FactAccuracyBadge && w.field == 'Адрес',
+              );
+              await reveal(addressEvidence, delta: -150);
+              await tester.tap(addressEvidence);
+              await tester.pumpAndSettle();
+              expect(
+                find.text('Область: здание, не организация внутри него.'),
+                findsOneWidget,
+              );
+              expect(copied, isEmpty);
+              Navigator.of(
+                tester.element(
+                  find.text('Область: здание, не организация внутри него.'),
+                ),
+              ).pop();
+              await tester.pumpAndSettle();
+              final copy = find.byKey(const ValueKey('house-copy-address'));
+              await reveal(copy);
+              expect(tester.getSize(copy).height, greaterThanOrEqualTo(44));
+              await tester.tap(copy);
+              await tester.pumpAndSettle();
+              expect(copied, ['Новая улица, 1']);
+              if (city != 'spb') {
+                final disclosure = find.byKey(
+                  const ValueKey('building-data-disclosure'),
+                );
+                await reveal(disclosure);
+                expect(find.text('Additional archive link'), findsNothing);
+                expect(find.textContaining('Координаты:'), findsNothing);
+                final detailCalls = calls
+                    .where(
+                      (r) => r.url.path == '/v1/feature/${fixture.id(city)}',
+                    )
+                    .length;
+                await tester.tap(find.text('Об источниках и данных'));
+                await tester.pumpAndSettle();
+                expect(find.text('Additional archive link'), findsOneWidget);
+                expect(find.textContaining('Координаты:'), findsOneWidget);
+                expect(
+                  calls
+                      .where(
+                        (r) => r.url.path == '/v1/feature/${fixture.id(city)}',
+                      )
+                      .length,
+                  detailCalls,
+                );
+                await reveal(disclosure);
+                await tester.tap(find.text('Об источниках и данных'));
+                await tester.pumpAndSettle();
+                expect(find.text('Additional archive link'), findsNothing);
+                expect(find.textContaining('Координаты:'), findsNothing);
+              }
               expect(calls.where((r) => r.method == 'POST'), isEmpty);
               expect(tester.takeException(), isNull);
             },
@@ -299,11 +369,187 @@ void main() {
                   ...fixture.detail(city),
                   'house': raw(city),
                   'building_facts': facts(city),
+                  'sources': [
+                    {
+                      'url': 'https://archive.example/extra',
+                      'title': 'Additional archive link',
+                    },
+                  ],
                   'site_info': {'name': fact('Чужой отель', 'verified')},
                 });
               return http.Response('', 404);
             }),
           );
+        },
+      );
+    }
+  }
+  for (final design in ['glass', 'classic']) {
+    for (final width in [320.0, 390.0]) {
+      testWidgets(
+        '$design ${width.toInt()}px scale2: address evidence and copy are separate keyboard controls',
+        (tester) async {
+          tester.view.physicalSize = Size(width, 844);
+          tester.view.devicePixelRatio = 1;
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.view.reset);
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final semantics = tester.ensureSemantics();
+          final copied = <Object?>[];
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            (call) async {
+              if (call.method == 'Clipboard.setData') {
+                copied.add((call.arguments as Map)['text']);
+              }
+              return null;
+            },
+          );
+          addTearDown(
+            () => tester.binding.defaultBinaryMessenger
+                .setMockMethodCallHandler(SystemChannels.platform, null),
+          );
+          const address = 'Очень длинный исторический адрес, дом 17';
+          final evidence = BuildingFact.fromJson(
+            fact(address, 'source_reported'),
+          );
+          final glass = design == 'glass';
+          final value = CopyAddressValue(
+            address: address,
+            style: const TextStyle(color: Colors.white, fontSize: 17),
+            icon: Icons.copy,
+          );
+          await tester.pumpWidget(
+            BlocProvider(
+              create: (_) => AppearanceCubit(),
+              child: MaterialApp(
+                theme: glass
+                    ? glassThemeData(Brightness.dark)
+                    : ThemeData.dark(),
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(disableAnimations: true),
+                  child: child!,
+                ),
+                home: Scaffold(
+                  body: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: glass
+                        ? GlassHouseDetailRow(
+                            icon: Icons.location_on,
+                            title: 'Адрес',
+                            value: address,
+                            accuracy: evidence,
+                            content: value,
+                          )
+                        : ClassicHouseDetailRow(
+                            title: 'Адрес:',
+                            value: address,
+                            accuracy: evidence,
+                            content: value,
+                            stacked: true,
+                          ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          final copy = find.byKey(const ValueKey('house-copy-address'));
+          expect(tester.getSize(copy).height, greaterThanOrEqualTo(44));
+          expect(
+            find.bySemanticsLabel('Скопировать адрес: $address'),
+            findsOneWidget,
+          );
+          expect(
+            find.bySemanticsLabel(RegExp('Адрес: Источник · не проверено')),
+            findsOneWidget,
+          );
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          final sheet = find.text(
+            'Область: здание, не организация внутри него.',
+          );
+          expect(sheet, findsOneWidget);
+          expect(copied, isEmpty);
+          Navigator.of(tester.element(sheet)).pop();
+          await tester.pumpAndSettle();
+          // Re-established route history restores the evidence control's focus.
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(copied, [address]);
+          expect(sheet, findsNothing);
+          expect(tester.takeException(), isNull);
+          semantics.dispose();
+        },
+      );
+    }
+  }
+  for (final design in ['glass', 'classic']) {
+    for (final width in [320.0, 390.0]) {
+      testWidgets(
+        '$design ${width.toInt()}px scale2: source disclosure supports keyboard and preserves action',
+        (tester) async {
+          tester.view.physicalSize = Size(width, 844);
+          tester.view.devicePixelRatio = 1;
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.view.reset);
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          var opened = 0;
+          final glass = design == 'glass';
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: glass ? glassThemeData(Brightness.dark) : ThemeData.dark(),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(disableAnimations: true),
+                child: child!,
+              ),
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text('Поиск фото временно приостановлен'),
+                      BuildingDataDisclosure(
+                        children: [
+                          const Text('Полнота базы не подтверждена.'),
+                          TextButton(
+                            onPressed: () => opened++,
+                            child: const Text('Полный источник'),
+                          ),
+                          const Text('Координаты: 55.75000, 37.62000'),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          expect(find.text('Полный источник'), findsNothing);
+          expect(
+            find.text('Поиск фото временно приостановлен'),
+            findsOneWidget,
+          );
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(find.text('Полный источник'), findsOneWidget);
+          expect(find.text('Координаты: 55.75000, 37.62000'), findsOneWidget);
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(opened, 1);
+          await tester.tap(find.text('Об источниках и данных'));
+          await tester.pumpAndSettle();
+          expect(find.text('Полный источник'), findsNothing);
+          expect(
+            find.text('Поиск фото временно приостановлен'),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
         },
       );
     }

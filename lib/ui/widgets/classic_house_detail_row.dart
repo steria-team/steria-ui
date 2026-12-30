@@ -12,6 +12,7 @@ class ClassicHouseDetailRow extends StatelessWidget {
     this.content,
     this.provenance,
     this.accuracy,
+    this.stacked = false,
   });
 
   final String title;
@@ -19,6 +20,7 @@ class ClassicHouseDetailRow extends StatelessWidget {
   final Widget? content;
   final ResearchFact? provenance;
   final BuildingFact? accuracy;
+  final bool stacked;
 
   @override
   Widget build(BuildContext context) {
@@ -28,7 +30,7 @@ class ClassicHouseDetailRow extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final label = dark ? Colors.white70 : Colors.black54;
     final foreground = dark ? Colors.white : Colors.black;
-    if (accuracy case final evidence?) {
+    if (accuracy != null || stacked) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: Column(
@@ -40,14 +42,25 @@ class ClassicHouseDetailRow extends StatelessWidget {
               spacing: 6,
               children: [
                 Text(title, style: TextStyle(color: label, fontSize: 14)),
-                FactAccuracyBadge(
-                  field: title.replaceFirst(RegExp(r':$'), ''),
-                  fact: evidence,
-                ),
+                if (accuracy case final evidence?)
+                  FactAccuracyBadge(
+                    field: title.replaceFirst(RegExp(r':$'), ''),
+                    fact: evidence,
+                  ),
               ],
             ),
-            content ??
-                Text(text, style: TextStyle(color: foreground, fontSize: 16)),
+            if (accuracy == null)
+              ResearchProvenance.wrap(
+                provenance,
+                content ??
+                    Text(
+                      text,
+                      style: TextStyle(color: foreground, fontSize: 16),
+                    ),
+              )
+            else
+              content ??
+                  Text(text, style: TextStyle(color: foreground, fontSize: 16)),
           ],
         ),
       );

@@ -18,6 +18,7 @@ import 'package:steriaf/ui/glass/glass_widgets.dart';
 
 import 'research_desk.dart';
 import 'feature_photo_panel.dart';
+import 'building_data_disclosure.dart';
 import 'photo_lookup_scope.dart';
 import 'osm_evidence_panel.dart';
 
@@ -801,64 +802,44 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
             onStart: () => _research(managed: true, night: true),
             onRefresh: () => _refreshQuota(),
           ),
-        if (_house.hasCanonicalFacts) ...[
-          if (sources.isNotEmpty ||
-              (info is Map &&
-                  info.keys.any(
-                    (key) => !BuildingFact.fields.contains(
-                      BuildingFact.canonicalField(key.toString()),
-                    ),
-                  )))
-            ExpansionTile(
-              title: const Text('Другие источники'),
-              children: [
-                if (info is Map)
-                  for (final entry in info.entries)
-                    if (!BuildingFact.fields.contains(
-                          BuildingFact.canonicalField(entry.key.toString()),
-                        ) &&
-                        entry.value is Map)
-                      if ((entry.value as Map)['source'] case final Map source)
-                        _SourceLink(source: source),
-                for (final source in sources) _SourceLink(source: source),
-              ],
-            ),
-        ] else ...[
-          if (info is Map || sources.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            const Text(
-              'Источники',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-            ),
+        BuildingDataDisclosure(
+          children: [
+            if (info is Map)
+              for (final entry in info.entries)
+                if (!_house.hasCanonicalFacts ||
+                    !BuildingFact.fields.contains(
+                      BuildingFact.canonicalField(entry.key.toString()),
+                    ))
+                  if (entry.value is Map)
+                    if ((entry.value as Map)['source'] case final Map source)
+                      _SourceLink(
+                        source: source,
+                        label: _house.hasCanonicalFacts
+                            ? null
+                            : switch (entry.key) {
+                                'purpose' => 'Назначение',
+                                'original_purpose' =>
+                                  'Первоначальное назначение',
+                                'year' ||
+                                'years' ||
+                                'construction_year' => 'Год постройки',
+                                'name' => 'Название',
+                                'address' => 'Адрес',
+                                'architect' => 'Архитектор',
+                                'style' => 'Стиль',
+                                _ => 'Сведения',
+                              },
+                      ),
+            for (final source in sources) _SourceLink(source: source),
+            if (_house.lat != null && _house.lon != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Координаты: ${_house.lat!.toStringAsFixed(5)}, ${_house.lon!.toStringAsFixed(5)}',
+                ),
+              ),
           ],
-          if (info is Map)
-            for (final entry in info.entries)
-              if (entry.value is Map)
-                if ((entry.value as Map)['source'] case final Map source)
-                  _SourceLink(
-                    source: source,
-                    label: switch (entry.key) {
-                      'purpose' => 'Назначение',
-                      'original_purpose' => 'Первоначальное назначение',
-                      'year' ||
-                      'years' ||
-                      'construction_year' => 'Год постройки',
-                      'name' => 'Название',
-                      'address' => 'Адрес',
-                      'architect' => 'Архитектор',
-                      'style' => 'Стиль',
-                      _ => 'Сведения',
-                    },
-                  ),
-          for (final source in sources) _SourceLink(source: source),
-        ],
-        if (_house.lat != null && _house.lon != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              'Координаты: ${_house.lat!.toStringAsFixed(5)}, ${_house.lon!.toStringAsFixed(5)}',
-            ),
-          ),
+        ),
         const SizedBox(height: 12),
       ],
     );

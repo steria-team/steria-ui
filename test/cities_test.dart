@@ -652,6 +652,7 @@ void main() {
             scrollable: find.byType(Scrollable).last,
           );
           expect(find.text('Подтверждённый архитектор'), findsOneWidget);
+          await _openBuildingSources(tester);
           await tester.scrollUntilVisible(
             find.text('Архитектор · Источник факта'),
             180,
@@ -814,6 +815,7 @@ void main() {
               find.text('Дополнительных сведений пока нет.'),
               findsOneWidget,
             );
+            await _openBuildingSources(tester);
             await tester.scrollUntilVisible(
               find.text('OpenStreetMap'),
               180,
@@ -942,6 +944,7 @@ void main() {
               expect(find.text('Найти сведения'), findsNothing);
               expect(find.text('unidentified_building'), findsNothing);
             }
+            await _openBuildingSources(tester);
             await tester.scrollUntilVisible(
               find.text('OpenStreetMap'),
               180,
@@ -975,4 +978,22 @@ void main() {
       );
     },
   );
+}
+
+Future<void> _openBuildingSources(WidgetTester tester) async {
+  final disclosure = find.byKey(const ValueKey('building-data-disclosure'));
+  await tester.scrollUntilVisible(
+    disclosure,
+    180,
+    scrollable: find.byType(Scrollable).last,
+  );
+  await tester.ensureVisible(disclosure);
+  await tester.pumpAndSettle();
+  await tester.tap(
+    find.descendant(
+      of: disclosure,
+      matching: find.text('Об источниках и данных'),
+    ),
+  );
+  await tester.pumpAndSettle();
 }

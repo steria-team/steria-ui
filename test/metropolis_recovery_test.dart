@@ -167,9 +167,22 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Контур msk'), findsOneWidget);
         expect(find.text(fixture.title('msk')), findsNothing);
-        expect(find.text('Источники'), findsNothing);
         expect(find.text(_error), findsOneWidget);
+        final disclosure = find.byKey(
+          const ValueKey('building-data-disclosure'),
+        );
+        await tester.ensureVisible(disclosure);
+        await tester.tap(find.text('Об источниках и данных'));
+        await tester.pumpAndSettle();
+        expect(
+          find.widgetWithText(TextButton, 'Dataset fixture'),
+          findsNothing,
+        );
+        expect(launcher.urls, isEmpty);
+        await tester.tap(find.text('Об источниках и данных'));
+        await tester.pumpAndSettle();
 
+        await tester.ensureVisible(find.text(_retry));
         await tester.tap(find.text(_retry));
         await tester.pump();
         reads.replies.last.complete(
@@ -187,6 +200,10 @@ void main() {
         expect(find.text('Контур msk'), findsNothing);
         expect(find.text(_error), findsNothing);
         final source = find.widgetWithText(TextButton, 'archive.example');
+        expect(source, findsNothing);
+        await tester.ensureVisible(disclosure);
+        await tester.tap(find.text('Об источниках и данных'));
+        await tester.pumpAndSettle();
         expect(source, findsOneWidget);
         expect(find.text('HTTP'), findsNothing);
         expect(find.text('User info'), findsNothing);
