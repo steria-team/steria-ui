@@ -24,7 +24,9 @@ void main() {
 
   Future<void> openPicture(WidgetTester tester) async {
     await openHouse(tester);
-    await tester.tapAt(tester.getCenter(find.byType(HousePicture)));
+    // The lower part of it is the panel with the text.
+    await tester.tapAt(
+        tester.getTopLeft(find.byType(HousePicture)) + const Offset(195, 180));
     await tester.pumpAndSettle();
     expect(viewer, findsOneWidget);
   }

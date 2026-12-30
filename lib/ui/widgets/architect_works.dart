@@ -108,31 +108,40 @@ String workSubtitle(HouseData house) => [
   if (house.year case final year? when year.isNotEmpty) year,
 ].join(' · ');
 
-/// A small photo of a building, or an icon. It never asks for a drawing, since
-/// a list would start many of them.
+/// A small photo of a building, or an icon. A drawing is shown only if it is
+/// known to be ready, since a list must not start new ones.
 class HouseThumbnail extends StatelessWidget {
-  const HouseThumbnail({super.key, required this.photo});
+  const HouseThumbnail({super.key, required this.photo, this.drawing});
 
   static const size = 68.0;
 
   final HousePhoto? photo;
 
+  /// The path of a finished drawing, shown instead of the photo.
+  final String? drawing;
+
   @override
   Widget build(BuildContext context) {
     const icon = Icon(Icons.apartment, size: 32, color: Colors.white70);
-    final photo = this.photo;
+    final image = switch ((drawing, photo)) {
+      (final path?, _) => NetworkImage(
+        Uri.parse(HouseRepository.baseUrl).resolve(path).toString(),
+      ),
+      (_, final photo?) => houseImage(photo),
+      _ => null,
+    };
     return ClipRRect(
       borderRadius: BorderRadius.circular(16),
       child: Container(
         width: size,
         height: size,
         color: const Color(0xFF8E9AA8),
-        child: photo == null
+        child: image == null
             ? icon
             : Image(
                 // A long list of photos in full size would fill the memory.
                 image: ResizeImage(
-                  houseImage(photo),
+                  image,
                   width: (size * 1.5 * MediaQuery.devicePixelRatioOf(context))
                       .round(),
                 ),
