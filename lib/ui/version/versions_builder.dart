@@ -36,7 +36,7 @@ class UpdateOffer {
   final VoidCallback? onUpdate;
 }
 
-/// Gives both designs the versions of the app and the server, and an offer if
+/// Gives both designs the versions of the app or of the server, and an offer if
 /// there is a newer build. Asks each time the settings open or the app comes
 /// back to them, because the glass design never closes them.
 class VersionsBuilder extends StatefulWidget {
@@ -51,7 +51,7 @@ class VersionsBuilder extends StatefulWidget {
 }
 
 class _VersionsBuilderState extends State<VersionsBuilder> {
-  static const _settingsTab = 2;
+  static const _settingsTab = 1;
 
   ServerVersion? _server;
   bool _loading = false;

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'house_data.dart';
+import 'my_drawing.dart';
 
 class HouseRepository {
   /// For a local backend, run with
@@ -69,6 +70,24 @@ class HouseRepository {
       ),
       _ => const IllustrationAnswer(IllustrationStatus.failed),
     };
+  }
+
+  /// The drawings that the visitor has asked for, the newest first. Null when
+  /// the [session] has ended.
+  Future<List<MyDrawing>?> myDrawings(String session) async {
+    final res = await http.get(
+      Uri.parse('$baseUrl/v1/illustrations/mine'),
+      headers: {'Authorization': 'Bearer $session'},
+    ).timeout(const Duration(seconds: 10));
+    if (res.statusCode == 401) return null;
+    if (res.statusCode != 200) {
+      throw Exception('no drawings: ${res.statusCode}');
+    }
+    final body = json.decode(res.body) as Map<String, dynamic>;
+    return [
+      for (final item in (body['drawings'] as List).cast<Map<String, dynamic>>())
+        MyDrawing.fromJson(item),
+    ];
   }
 
   /// How the finished drawing at [path] was made.

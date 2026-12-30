@@ -6,7 +6,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 
-import 'glass_favorites_page.dart';
 import 'glass_home_page.dart';
 import 'glass_settings_page.dart';
 import 'glass_tab_bar.dart';
@@ -51,12 +50,10 @@ class _GlassShell extends StatelessWidget {
 
   static const _tabs = [
     GlassTab(CupertinoIcons.search, CupertinoIcons.search, 'Поиск'),
-    GlassTab(CupertinoIcons.heart, CupertinoIcons.heart_fill, 'Избранное'),
     GlassTab(CupertinoIcons.gear, CupertinoIcons.gear_solid, 'Настройки'),
   ];
   static const _pages = [
     GlassHomePage(),
-    GlassFavoritesPage(),
     GlassSettingsPage(),
   ];
 

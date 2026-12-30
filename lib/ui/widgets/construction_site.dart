@@ -21,7 +21,7 @@ class ConstructionSite extends StatefulWidget {
   final double topInset;
   final double bottomInset;
 
-  static const _texts = {
+  static const texts = {
     IllustrationStage.queued: 'Готовлю стройплощадку',
     IllustrationStage.searching: 'Ищу фотографии здания',
     IllustrationStage.studying: 'Изучаю детали и выбираю ракурс',
@@ -113,7 +113,7 @@ class _ConstructionSiteState extends State<ConstructionSite>
                 Semantics(
                   liveRegion: true,
                   child: Text(
-                    ConstructionSite._texts[stage]!,
+                    ConstructionSite.texts[stage]!,
                     style: const TextStyle(
                       color: color,
                       fontSize: 16,
@@ -123,7 +123,7 @@ class _ConstructionSiteState extends State<ConstructionSite>
                 ),
                 const SizedBox(height: 2),
                 const Text(
-                  'ИИ рисует здание, обычно это около минуты',
+                  'Займёт пару минут, карточку можно закрыть',
                   style: TextStyle(color: color, fontSize: 13),
                 ),
                 const SizedBox(height: 8),

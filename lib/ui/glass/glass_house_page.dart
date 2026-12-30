@@ -15,12 +15,15 @@ import 'glass_theme.dart';
 import 'glass_widgets.dart';
 
 class GlassHousePage extends StatelessWidget {
-  const GlassHousePage({super.key, required this.house, this.heroTag});
+  const GlassHousePage({super.key, required this.house, this.heroTag, this.drawingFirst = false});
 
   final HouseData house;
 
   /// Set when the photo flies in from a card.
   final String? heroTag;
+
+  /// Starts with the drawing even if there is a photo.
+  final bool drawingFirst;
 
   /// The panel overlaps the picture so the glass shows it.
   static const _overlap = 64.0;
@@ -31,10 +34,15 @@ class GlassHousePage extends StatelessWidget {
     BuildContext context,
     HouseData house, {
     String? heroTag,
+    bool drawingFirst = false,
   }) {
     return Navigator.of(context).push(
       CupertinoPageRoute(
-        builder: (_) => GlassHousePage(house: house, heroTag: heroTag),
+        builder: (_) => GlassHousePage(
+          house: house,
+          heroTag: heroTag,
+          drawingFirst: drawingFirst,
+        ),
       ),
     );
   }
@@ -56,7 +64,11 @@ class GlassHousePage extends StatelessWidget {
           architects: house.architect ?? '',
           style: TextStyle(color: colors.label, fontSize: 17),
           accent: colors.accent,
-          onOpen: (name) => GlassArchitectPage.open(context, name),
+          onOpen: (name) => GlassArchitectPage.open(
+            context,
+            name,
+            house: house.fullAddress,
+          ),
         ),
       ),
       (CupertinoIcons.calendar, 'Год постройки', house.year ?? '', null),
@@ -71,8 +83,6 @@ class GlassHousePage extends StatelessWidget {
             ListView(
               padding: EdgeInsets.only(bottom: insets.bottom + 32),
               children: [
-                Stack(
-                  children: [
                     HousePicture(
                       house: house,
                       height: photoHeight,
@@ -82,11 +92,12 @@ class GlassHousePage extends StatelessWidget {
                       // In line with the button on the left.
                       topInset: insets.top + 15,
                       bottomInset: _overlap + 12,
-                    ),
-                    Padding(
+                      overlap: _overlap,
+                      drawingFirst: drawingFirst,
+                      panel: Padding(
                       padding: EdgeInsets.fromLTRB(
                         16 + insets.left,
-                        photoHeight - _overlap,
+                        0,
                         16 + insets.right,
                         0,
                       ),
@@ -174,8 +185,7 @@ class GlassHousePage extends StatelessWidget {
                         ),
                       ),
                     ),
-                  ],
-                ),
+                    ),
                 Padding(
                   padding: EdgeInsets.fromLTRB(
                       16 + insets.left, 0, 16 + insets.right, 0),

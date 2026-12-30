@@ -29,7 +29,7 @@ class IllustrationStatsBuilder extends StatefulWidget {
 }
 
 class _IllustrationStatsBuilderState extends State<IllustrationStatsBuilder> {
-  static const _settingsTab = 2;
+  static const _settingsTab = 1;
 
   IllustrationStats? _stats;
   bool _failed = false;

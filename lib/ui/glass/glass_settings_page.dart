@@ -7,8 +7,10 @@ import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/ui/version/versions_builder.dart';
 import 'package:steriaf/ui/widgets/illustration_stats.dart';
+import 'package:steriaf/ui/widgets/my_drawings.dart';
 import 'package:steriaf/ui/widgets/reset_illustrations.dart';
 
+import 'glass_my_drawings_page.dart';
 import 'glass_releases_page.dart';
 import 'glass_surface.dart';
 import 'glass_theme.dart';
@@ -89,7 +91,15 @@ class GlassSettingsPage extends StatelessWidget {
             child: IllustrationStatsBuilder(
               builder: (context, lines, notes) => Column(
                 children: [
-                  const SizedBox(height: 8),
+                  if (context.watch<AccountCubit>().state.signedIn)
+                    _Item(
+                      icon: CupertinoIcons.paintbrush,
+                      title: myDrawingsTitle,
+                      subtitle: 'Что рисуется сейчас и что готово',
+                      onTap: () => GlassMyDrawingsPage.open(context),
+                    )
+                  else
+                    const SizedBox(height: 8),
                   for (final line in lines) _Version(line),
                   if (notes != null)
                     _Item(

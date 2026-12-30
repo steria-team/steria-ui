@@ -94,6 +94,25 @@ const _post = 'POST /v1/illustration/0a1b';
 void main() {
   setUp(sessions.clear);
 
+  testWidgets('A finished drawing is seen whole, a photo keeps its height',
+      (tester) async {
+    await _show(tester, [200], photo: true, (requests) async {
+      final size = tester.getSize(find.byType(HousePicture));
+      expect(size.height, 260);
+      await tester.tap(find.text('ИИ'));
+      await tester.pumpAndSettle();
+      final whole = tester.getSize(find.byType(HousePicture)).height;
+      expect(whole, greaterThan(300));
+      final picture = tester.widget<Image>(find.descendant(
+          of: find.byType(HousePicture), matching: find.byWidgetPredicate(
+              (widget) => widget is Image && widget.image is MemoryImage)));
+      expect(picture.fit, BoxFit.contain);
+      await tester.tap(find.text('Фото'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(HousePicture)).height, 260);
+    });
+  });
+
   testWidgets('Offers to sign in when the backend wants it', (tester) async {
     SharedPreferences.setMockInitialValues({'account.session': 'old'});
     final left = <Uri>[];
