@@ -12,11 +12,13 @@ class HousePictureSwitch extends StatelessWidget {
     required this.choices,
     required this.selected,
     required this.onChanged,
+    this.disabledChoices = const {},
   });
 
   final List<PictureChoice> choices;
   final PictureChoice selected;
   final ValueChanged<PictureChoice> onChanged;
+  final Set<PictureChoice> disabledChoices;
 
   String _title(PictureChoice value) => switch (value) {
     PictureChoice.photo => 'Фото',
@@ -24,98 +26,79 @@ class HousePictureSwitch extends StatelessWidget {
     PictureChoice.beta => 'ИИ Бета',
   };
 
+  Widget _segment(
+    BuildContext context,
+    PictureChoice value,
+    GlassColors? colors,
+  ) {
+    final disabled = disabledChoices.contains(value);
+    final active = value == selected;
+    final glass = colors != null;
+    final key = ValueKey('picture-choice-${value.name}');
+    final content = AnimatedContainer(
+      duration: glass
+          ? GlassMotion.of(context, 220)
+          : MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 200),
+      curve: glass ? GlassMotion.curve : Curves.linear,
+      constraints: BoxConstraints(minWidth: 52, minHeight: glass ? 44 : 38),
+      padding: EdgeInsets.symmetric(horizontal: glass ? 12 : 14),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: active ? colors?.fill ?? Colors.white : Colors.transparent,
+        borderRadius: BorderRadius.circular(glass ? 22 : 19),
+      ),
+      child: Text(
+        _title(value),
+        style: TextStyle(
+          color: active
+              ? colors?.accent ?? Colors.black
+              : colors?.label ?? Colors.white,
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+    return Semantics(
+      selected: active,
+      button: true,
+      enabled: !disabled,
+      child: disabled
+          ? AbsorbPointer(
+              key: key,
+              child: Opacity(opacity: .45, child: content),
+            )
+          : glass
+          ? Pressable(key: key, onTap: () => onChanged(value), child: content)
+          : InkWell(
+              key: key,
+              onTap: () => onChanged(value),
+              borderRadius: BorderRadius.circular(19),
+              child: content,
+            ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<GlassColors>();
-    if (colors != null) {
+    final row = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [for (final value in choices) _segment(context, value, colors)],
+    );
+    if (colors != null)
       return GlassSurface(
         radius: 25,
         minTint: .75,
         padding: const EdgeInsets.all(3),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final value in choices)
-              Semantics(
-                selected: value == selected,
-                child: Pressable(
-                  key: ValueKey('picture-choice-${value.name}'),
-                  onTap: () => onChanged(value),
-                  child: AnimatedContainer(
-                    duration: GlassMotion.of(context, 220),
-                    curve: GlassMotion.curve,
-                    constraints: const BoxConstraints(
-                      minWidth: 52,
-                      minHeight: 44,
-                    ),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: value == selected
-                          ? colors.fill
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(22),
-                    ),
-                    child: Text(
-                      _title(value),
-                      style: TextStyle(
-                        color: value == selected ? colors.accent : colors.label,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
+        child: row,
       );
-    }
     return Material(
       color: Colors.black54,
       borderRadius: BorderRadius.circular(22),
       clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(3),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final value in choices)
-              Semantics(
-                button: true,
-                selected: value == selected,
-                child: InkWell(
-                  key: ValueKey('picture-choice-${value.name}'),
-                  onTap: () => onChanged(value),
-                  borderRadius: BorderRadius.circular(19),
-                  child: AnimatedContainer(
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 200),
-                    height: 38,
-                    constraints: const BoxConstraints(minWidth: 52),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: value == selected
-                          ? Colors.white
-                          : Colors.white.withValues(alpha: 0),
-                      borderRadius: BorderRadius.circular(19),
-                    ),
-                    child: Text(
-                      _title(value),
-                      style: TextStyle(
-                        color: value == selected ? Colors.black : Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
+      child: Padding(padding: const EdgeInsets.all(3), child: row),
     );
   }
 }

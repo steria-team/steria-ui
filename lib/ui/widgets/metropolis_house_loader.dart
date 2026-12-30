@@ -10,14 +10,18 @@ import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
 
 import 'feature_photo_panel.dart';
+import 'moscow_research_panel.dart';
+
+import 'package:steriaf/ui/research/owner_research_trace_button.dart';
+
 import 'photo_lookup_scope.dart';
 
 import 'package:steriaf/ui/glass/glass_house_morph_route.dart';
 
 import 'package:url_launcher/url_launcher.dart';
 
-/// The metropolises MVP is deliberately data-only. This loader can read one
-/// stable feature but cannot submit research, illustrations or paid requests.
+/// City-scoped detail and persistent status polling. Moscow managed search
+/// requires an explicit eligible owner action; opening a card never starts it.
 class MetropolisHouseLoader extends StatefulWidget {
   const MetropolisHouseLoader({
     super.key,
@@ -42,6 +46,130 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
   bool _photoBusy = false, _purposeBusy = false;
   bool _loading = true, _failed = false;
   bool _initialReadStarted = false, _autoPhotoPending = false;
+  bool _researchSubmitting = false, _researchUnknown = false;
+  String? _researchError;
+  ResearchQuota? _moscowQuota;
+  bool _quotaChecking = false;
+  int _quotaGeneration = 0;
+  final _researchDesk = GlobalKey();
+
+  bool get _moscowEnabled {
+    final cities = context.read<CityCubit>();
+    return cities.enabled &&
+        cities.metropolises &&
+        cities.state.id == 'msk' &&
+        widget.seed.cityId == 'msk' &&
+        cities.state.researchEnabled == true;
+  }
+
+  bool get _moscowQuotaNeeded {
+    final city = context.read<CityCubit>();
+    return city.enabled &&
+        city.metropolises &&
+        city.state.id == 'msk' &&
+        widget.seed.cityId == 'msk' &&
+        (_moscowEnabled || _detail?.yandexPhotoSearchAvailable == true);
+  }
+
+  bool get _canYandexDiscover =>
+      _moscowQuotaNeeded &&
+      !_loading &&
+      !_failed &&
+      !_researchActive &&
+      !_photoBusy &&
+      !_purposeBusy &&
+      !_autoPhotoPending &&
+      !_quotaChecking &&
+      _moscowQuota?.enabled == true &&
+      _moscowQuota?.unlimited == true &&
+      _moscowQuota?.busy == false &&
+      _moscowQuota?.moscowPilotReservedMilliRub != null &&
+      _moscowQuota!.moscowPilotReservedMilliRub! + 1000 <= 40000;
+
+  bool get _researchActive =>
+      _researchSubmitting ||
+      _researchUnknown ||
+      _detail?.moscowResearchRunning == true;
+
+  bool get _canResearch =>
+      _moscowEnabled &&
+      !_loading &&
+      !_failed &&
+      !_researchActive &&
+      !_photoBusy &&
+      !_purposeBusy &&
+      !_autoPhotoPending &&
+      !_quotaChecking &&
+      _researchError == null &&
+      context.read<AccountCubit>().state.signedIn &&
+      _moscowQuota?.moscowManagedRetrievalAvailable == true &&
+      (_moscowQuota?.moscowPilotRemaining ?? 0) > 0 &&
+      _moscowQuota?.moscowPilotReservedMilliRub != null &&
+      _moscowQuota!.moscowPilotReservedMilliRub! + 3000 <= 40000 &&
+      _moscowQuota?.busy == false &&
+      _detail?.managedRefreshAvailable == true &&
+      _detail?.researchRefreshAvailable == true;
+
+  Future<void> _refreshMoscowQuota() async {
+    if (!mounted || !_moscowQuotaNeeded) return;
+    final session = context.read<AccountCubit>().state.session;
+    final generation = ++_quotaGeneration;
+    if (session == null) {
+      setState(() {
+        _moscowQuota = null;
+        _quotaChecking = false;
+      });
+      return;
+    }
+    setState(() => _quotaChecking = true);
+    ResearchQuota? quota;
+    try {
+      quota = await CityFeatureRepository().researchQuota(session);
+    } catch (_) {}
+    if (!mounted ||
+        !_moscowQuotaNeeded ||
+        generation != _quotaGeneration ||
+        context.read<AccountCubit>().state.session != session)
+      return;
+    setState(() {
+      _moscowQuota = quota;
+      _quotaChecking = false;
+    });
+  }
+
+  void _startMoscowResearch() {
+    if (!_canResearch) return;
+    final session = context.read<AccountCubit>().state.session;
+    if (session == null) return;
+    _timer?.cancel();
+    _polls = 0;
+    setState(() {
+      _researchSubmitting = true;
+      _researchUnknown = false;
+      _researchError = null;
+    });
+    _load(researchSession: session);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_researchActive || _researchDesk.currentContext == null)
+        return;
+      Scrollable.ensureVisible(
+        _researchDesk.currentContext!,
+        alignment: .35,
+        duration: GlassMotion.of(context, 220),
+        curve: GlassMotion.curve,
+      );
+    });
+  }
+
+  void _checkMoscowResearch() {
+    _polls = 0;
+    setState(() {
+      _researchError = null;
+      _pollPaused = false;
+    });
+    _load(poll: true);
+    _refreshMoscowQuota();
+  }
 
   @override
   void initState() {
@@ -80,32 +208,49 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
         : null;
     if (autoSession != null) setState(() => _autoPhotoPending = true);
     _load(autoPhotoSession: autoSession);
+    _refreshMoscowQuota();
   }
 
   @override
   void dispose() {
     _generation++;
+    _quotaGeneration++;
     _timer?.cancel();
     super.dispose();
   }
 
   void _applyDetail(FeatureDetail detail) {
+    final moscowCompleted =
+        (_researchSubmitting ||
+            _researchUnknown ||
+            _detail?.moscowResearchRunning == true) &&
+        !detail.moscowResearchRunning;
     final ready =
+        (moscowCompleted && ['known', 'partial'].contains(detail.status)) ||
         (_detail?.photoLookupRunning == true &&
             detail.photoStatus == 'ready') ||
         (_detail?.purposeLookupRunning == true &&
             detail.purposeStatus == 'ready');
     _timer?.cancel();
     setState(() {
-      _house = detail.displayHouse(widget.seed);
+      if (detail.house != null ||
+          _detail == null ||
+          detail.json['building_facts'] is Map) {
+        _house = detail.displayHouse(_house);
+      }
       _detail = detail;
+      _researchSubmitting = false;
+      _researchUnknown = false;
+      _researchError = null;
       _autoPhotoPending = false;
       _photoBusy = detail.photoLookupRunning;
       _purposeBusy = detail.purposeLookupRunning;
       _loading = false;
       _failed = false;
       _pollPaused = false;
-      if (detail.photoLookupRunning || detail.purposeLookupRunning) {
+      if (detail.photoLookupRunning ||
+          detail.purposeLookupRunning ||
+          detail.moscowResearchRunning) {
         if (++_polls <= 100)
           _timer = Timer(const Duration(seconds: 3), () => _load(poll: true));
         else
@@ -113,9 +258,16 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
       }
     });
     if (ready) context.read<CityCubit>().notifyFeedChanged();
+    if (moscowCompleted ||
+        (_moscowQuotaNeeded && _moscowQuota == null && !_quotaChecking))
+      _refreshMoscowQuota();
   }
 
-  Future<void> _load({bool poll = false, String? autoPhotoSession}) async {
+  Future<void> _load({
+    bool poll = false,
+    String? autoPhotoSession,
+    String? researchSession,
+  }) async {
     final cities = context.read<CityCubit>();
     if (!mounted ||
         !cities.enabled ||
@@ -125,7 +277,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
       return;
     final generation = ++_generation;
     setState(() {
-      if (!poll) _loading = true;
+      if (!poll && researchSession == null) _loading = true;
       _failed = false;
     });
     try {
@@ -133,6 +285,8 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
         widget.seed.cityId,
         widget.seed.featureId!,
         autoPhotoSession: autoPhotoSession,
+        session: researchSession,
+        moscowManaged: researchSession != null,
       );
       if (!mounted ||
           generation != _generation ||
@@ -140,11 +294,41 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
           !cities.metropolises)
         return;
       _applyDetail(detail);
+      if (researchSession != null && detail.moscowResearchRunning)
+        _refreshMoscowQuota();
     } on FeatureRequestFailure catch (failure) {
       if (!mounted ||
           generation != _generation ||
           cities.state.id != widget.seed.cityId)
         return;
+      if (researchSession != null) {
+        if (failure.code == 401 &&
+            context.read<AccountCubit>().state.session == researchSession)
+          await context.read<AccountCubit>().expired();
+        if (!mounted || generation != _generation) return;
+        setState(() {
+          _loading = false;
+          _researchSubmitting = false;
+          _researchUnknown =
+              failure.code >= 500 &&
+              failure.reason != 'city_research_not_enabled';
+          _researchError = switch (failure.reason) {
+            'moscow_pilot_limit' => 'Лимит Московского пилота исчерпан.',
+            'busy' =>
+              'Сейчас выполняются другие исследования. Попробуйте позже.',
+            'managed_retrieval_owner_only' =>
+              'Поиск доступен только владельцу.',
+            'city_research_not_enabled' =>
+              'Поиск сведений выключен на сервере.',
+            _ =>
+              failure.code == 401
+                  ? 'Войдите снова для поиска.'
+                  : 'Не удалось подтвердить запуск. Проверьте состояние.',
+          };
+        });
+        _refreshMoscowQuota();
+        return;
+      }
       if (failure.code == 401 && autoPhotoSession != null) {
         if (context.read<AccountCubit>().state.session == autoPhotoSession) {
           await context.read<AccountCubit>().expired();
@@ -167,8 +351,16 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
       setState(() {
         _loading = false;
         _autoPhotoPending = false;
-        _failed = true;
+        if (researchSession != null) {
+          _researchSubmitting = false;
+          _researchUnknown = true;
+          _researchError =
+              'Не удалось подтвердить запуск. Проверьте состояние.';
+        } else {
+          _failed = true;
+        }
       });
+      if (researchSession != null) _refreshMoscowQuota();
     }
   }
 
@@ -200,7 +392,9 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
         if (metro?.coverageNote?.isNotEmpty == true)
           Text(metro!.coverageNote!, style: TextStyle(color: muted)),
         Text(
-          metro?.purposeSearchEnabled == true
+          _moscowEnabled
+              ? 'Исторические сведения из указанных источников. Для подходящих зданий доступен отдельный управляемый поиск.'
+              : metro?.purposeSearchEnabled == true
               ? 'Исторические сведения из указанных источников. Недостающее назначение можно поискать отдельно.'
               : metro?.photoSearchEnabled == true
               ? 'Исторические сведения из указанных источников, не независимая проверка. Поиск исторических сведений ИИ пока недоступен.'
@@ -209,7 +403,8 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
         if (metro?.photoSearchEnabled == true && detail != null)
           FeaturePhotoPanel(
             key: const ValueKey('city-photo-lookup'),
-            blocked: _purposeBusy,
+            allowYandexDiscovery: _canYandexDiscover,
+            blocked: _purposeBusy || _researchActive,
             onBusy: (value) {
               if (_photoBusy != value) setState(() => _photoBusy = value);
             },
@@ -219,6 +414,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
             onChanged: (value) {
               _polls = 0;
               _applyDetail(value);
+              if (_moscowQuotaNeeded) _refreshMoscowQuota();
             },
           ),
         if (metro?.purposeSearchEnabled == true && detail != null)
@@ -227,7 +423,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
             purpose: true,
             house: _house,
             detail: detail,
-            blocked: _photoBusy,
+            blocked: _photoBusy || _researchActive,
             pollPaused: _pollPaused || _failed,
             onBusy: (value) {
               if (_purposeBusy != value) setState(() => _purposeBusy = value);
@@ -236,6 +432,31 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
               _polls = 0;
               _applyDetail(value);
             },
+          ),
+        if (_moscowEnabled && detail != null)
+          MoscowResearchPanel(
+            house: _house,
+            detail: detail,
+            quota: _moscowQuota,
+            quotaChecking: _quotaChecking,
+            submitting: _researchSubmitting,
+            unknown: _researchUnknown,
+            paused: (_pollPaused || _failed) && _researchActive,
+            error: _researchError,
+            eligible: _canResearch,
+            deskKey: _researchDesk,
+            onStart: _startMoscowResearch,
+            onCheck: _checkMoscowResearch,
+            onQuota: _refreshMoscowQuota,
+          ),
+        if (_moscowEnabled &&
+            _moscowQuota?.moscowManagedRetrievalAvailable == true &&
+            widget.seed.featureId != null &&
+            (!widget.deferInitialLoad || _initialReadStarted))
+          OwnerResearchTraceButton(
+            city: widget.seed.cityId,
+            feature: widget.seed.featureId!,
+            title: _house.name,
           ),
         if (_loading)
           const Padding(
@@ -313,25 +534,47 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
           ),
       ],
     );
-    return BlocListener<CityCubit, City>(
-      listener: (context, city) {
-        if (!cities.enabled ||
-            !cities.metropolises ||
-            city.id != widget.seed.cityId) {
-          _generation++;
-          _timer?.cancel();
-          if (ModalRoute.of(context)?.isCurrent == true)
-            Navigator.maybePop(context);
-        }
+    return BlocListener<AccountCubit, AccountState>(
+      listenWhen: (old, next) => old.session != next.session,
+      listener: (_, __) {
+        _quotaGeneration++;
+        setState(() {
+          _moscowQuota = null;
+          _quotaChecking = false;
+        });
+        _refreshMoscowQuota();
       },
-      child: PhotoLookupScope(
-        enabled: metro?.autoPhotoEnabled == true && _house.photo == null,
-        pending: _autoPhotoPending,
-        running: detail?.photoLookupRunning == true,
-        paused: _pollPaused || _failed,
-        stage: detail?.photoStage ?? '',
-        child: Builder(
-          builder: (context) => widget.builder(context, _house, panel),
+      child: BlocListener<CityCubit, City>(
+        listener: (context, city) {
+          if (!cities.enabled ||
+              !cities.metropolises ||
+              city.id != widget.seed.cityId) {
+            _generation++;
+            _quotaGeneration++;
+            _timer?.cancel();
+            if (ModalRoute.of(context)?.isCurrent == true)
+              Navigator.maybePop(context);
+          } else if (city.id == 'msk' && !_moscowQuotaNeeded) {
+            _quotaGeneration++;
+            setState(() {
+              _moscowQuota = null;
+              _quotaChecking = false;
+            });
+          } else if (_moscowQuotaNeeded &&
+              _moscowQuota == null &&
+              !_quotaChecking) {
+            _refreshMoscowQuota();
+          }
+        },
+        child: PhotoLookupScope(
+          enabled: metro?.autoPhotoEnabled == true && _house.photo == null,
+          pending: _autoPhotoPending,
+          running: detail?.photoLookupRunning == true,
+          paused: _pollPaused || _failed,
+          stage: detail?.photoStage ?? '',
+          child: Builder(
+            builder: (context) => widget.builder(context, _house, panel),
+          ),
         ),
       ),
     );

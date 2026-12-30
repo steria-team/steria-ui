@@ -82,7 +82,7 @@ class HouseData {
     }
     String? drawing(String field, {bool beta = false}) {
       final raw = json[field];
-      if (raw is! String) return null;
+      if (raw is! String || photo?.displayOnly == true) return null;
       if (cityId == 'spb') return raw;
       if (imageId == null) return null;
       final uri = Uri.tryParse(raw);
@@ -488,6 +488,7 @@ enum IllustrationStatus {
 
   /// No more new drawings today for this visitor.
   visitorLimited,
+  displayOnly,
   failed,
 }
 
@@ -547,7 +548,9 @@ class HousePhoto {
     required this.author,
     required this.license,
   }) : url = null,
-       _page = 'https://commons.wikimedia.org/wiki/File:$file';
+       _page = 'https://commons.wikimedia.org/wiki/File:$file',
+       licenseUrl = null,
+       generationEligible = true;
 
   /// A photo that the backend loads from Commons.
   HousePhoto.fromJson(Map<String, dynamic> json)
@@ -555,7 +558,12 @@ class HousePhoto {
       url = json['url'] as String,
       _page = json['page'] as String,
       author = json['author'] as String,
-      license = json['license'] as String;
+      license = json['license'] as String,
+      licenseUrl = _safeLicenseUrl(json['license_url']),
+      generationEligible =
+          (!json.containsKey('generation_eligible') ||
+              json['generation_eligible'] == true) &&
+          (json['usage'] == null || json['usage'] == 'generation_eligible');
 
   /// Either this or [url] is set.
   final String? asset;
@@ -563,6 +571,29 @@ class HousePhoto {
   final String _page;
   final String author;
   final String license;
+  final Uri? licenseUrl;
+
+  /// Missing capability is legacy-compatible. An explicit display-only or
+  /// unknown new usage never authorizes derivative generation.
+  final bool generationEligible;
+  bool get displayOnly => !generationEligible;
+
+  static Uri? _safeLicenseUrl(Object? raw) {
+    final uri = raw is String ? Uri.tryParse(raw) : null;
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        ![
+          'creativecommons.org',
+          'www.creativecommons.org',
+        ].contains(uri.host) ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasPort ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        !['licenses', 'publicdomain'].contains(uri.pathSegments.firstOrNull))
+      return null;
+    return uri;
+  }
 
   /// Describes the photo and links to the text of its licence.
   Uri get page => Uri.parse(_page);

@@ -23,12 +23,13 @@ class FeaturePhotoPanel extends StatefulWidget {
     this.blocked = false,
     this.pollPaused = false,
     this.purpose = false,
+    this.allowYandexDiscovery = false,
   });
   final HouseData house;
   final FeatureDetail detail;
   final ValueChanged<FeatureDetail> onChanged;
   final ValueChanged<bool>? onBusy;
-  final bool blocked, pollPaused, purpose;
+  final bool blocked, pollPaused, purpose, allowYandexDiscovery;
 
   @override
   State<FeaturePhotoPanel> createState() => _FeaturePhotoPanelState();
@@ -49,6 +50,11 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
   bool get _available => _purpose
       ? widget.detail.purposeSearchAvailable
       : widget.detail.photoSearchAvailable;
+  bool get _yandexAvailable =>
+      !_purpose &&
+      widget.house.cityId == 'msk' &&
+      widget.allowYandexDiscovery &&
+      widget.detail.yandexPhotoSearchAvailable;
   String get _stage =>
       _purpose ? widget.detail.purposeStage : widget.detail.photoStage;
   String get _reason =>
@@ -57,7 +63,7 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
       _purpose ? widget.detail.purposeStatus : widget.detail.photoStatus;
   String get _subject => _purpose ? 'назначения' : 'фото';
 
-  Future<void> _read({String? session}) async {
+  Future<void> _read({String? session, bool yandex = false}) async {
     if (_request || !mounted) return;
     setState(() {
       _request = true;
@@ -73,6 +79,7 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
         widget.house.featureId!,
         session: session,
         photoOnly: session != null && !_purpose,
+        yandexPhotoDiscovery: session != null && yandex,
         purposeOnly: session != null && _purpose,
         enrichment: city.hiddenTreasures,
       );
@@ -107,6 +114,9 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
           'busy' => 'Поиск уже выполняется. Проверьте состояние.',
           'daily_limit' => 'Дневной лимит поиска исчерпан.',
           'catalog_limit' => 'Лимит поиска для этого каталога исчерпан.',
+          'moscow_pilot_limit' => 'Общий бюджет Московского пилота исчерпан.',
+          'managed_retrieval_owner_only' =>
+            'Этот режим поиска доступен только владельцу.',
           'purpose_search_disabled' => 'Поиск назначения выключен на сервере.',
           'photo_search_disabled' => 'Поиск фото выключен на сервере.',
           'unidentified_building' ||
@@ -136,12 +146,16 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
     return '${two(local.day)}.${two(local.month)} в ${two(local.hour)}:${two(local.minute)}';
   }
 
-  void _start() {
-    if (_request || _running || _unknown || widget.blocked || !_available)
+  void _start({bool yandex = false}) {
+    if (_request ||
+        _running ||
+        _unknown ||
+        widget.blocked ||
+        !(yandex ? _yandexAvailable : _available))
       return;
     final session = context.read<AccountCubit>().state.session;
     if (session == null) return;
-    _read(session: session);
+    _read(session: session, yandex: yandex);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _desk.currentContext == null) return;
       Scrollable.ensureVisible(
@@ -229,7 +243,8 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
         if (!active &&
             (_purpose
                 ? _available || status != 'ready'
-                : widget.house.photo == null)) ...[
+                : widget.house.photo == null ||
+                      widget.house.photo?.displayOnly == true)) ...[
           Text(
             _purpose
                 ? switch (status) {
@@ -240,6 +255,8 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
                           ? 'Можно поискать недостающее текущее или первоначальное назначение.'
                           : 'Поиск назначения для этого здания пока недоступен.',
                   }
+                : widget.house.photo?.displayOnly == true
+                ? 'Это оригинал для просмотра. Для рисунка ИИ нужно фото с подходящей лицензией.'
                 : switch (status) {
                     'not_found' => 'Не найдено подходящее лицензированное фото именно этого здания.',
                     'failed' => 'Не удалось завершить поиск фото. Повторная попытка доступна после ожидания.',
@@ -259,7 +276,14 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
               ),
           if (!widget.blocked && _available)
             if (account.state.signedIn)
-              action(_purpose ? 'Найти назначение' : 'Найти фото', _start)
+              action(
+                _purpose
+                    ? 'Найти назначение'
+                    : widget.house.photo?.displayOnly == true
+                    ? 'Найти фото для ИИ'
+                    : 'Найти фото',
+                _start,
+              )
             else ...[
               Text(
                 _purpose
@@ -275,6 +299,20 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
                   ),
                 ),
             ],
+        ],
+        if (!active &&
+            !_paused &&
+            !widget.pollPaused &&
+            _error == null &&
+            _status != 'failed' &&
+            !widget.blocked &&
+            _yandexAvailable &&
+            account.state.signedIn) ...[
+          const SizedBox(height: 8),
+          const Text(
+            'Пилот владельца: до 0,915 ₽ за запрос Яндекса (резерв 1 ₽). Сначала проверяется бесплатный источник.',
+          ),
+          action('Поиск Яндекса', () => _start(yandex: true)),
         ],
       ],
     );
