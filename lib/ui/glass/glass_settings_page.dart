@@ -6,6 +6,7 @@ import 'package:steriaf/app_version.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/ui/version/versions_builder.dart';
+import 'package:steriaf/ui/widgets/illustration_stats.dart';
 import 'package:steriaf/ui/widgets/reset_illustrations.dart';
 
 import 'glass_surface.dart';
@@ -84,11 +85,27 @@ class GlassSettingsPage extends StatelessWidget {
           const _Account(),
           _Group(
             title: 'Рисунки ИИ',
-            child: _Item(
-              icon: CupertinoIcons.trash,
-              title: resetIllustrationsTitle,
-              subtitle: 'Для владельца, нужен код',
-              onTap: () => resetIllustrations(context),
+            child: IllustrationStatsBuilder(
+              builder: (context, lines, notes) => Column(
+                children: [
+                  const SizedBox(height: 8),
+                  for (final line in lines) _Version(line),
+                  if (notes != null)
+                    _Item(
+                      icon: CupertinoIcons.exclamationmark_circle,
+                      title: illustrationNotesTitle,
+                      subtitle: 'Последние рисунки с ошибками: '
+                          '${notes.length}',
+                      onTap: () => showIllustrationNotes(context, notes),
+                    ),
+                  _Item(
+                    icon: CupertinoIcons.trash,
+                    title: resetIllustrationsTitle,
+                    subtitle: 'Для владельца, нужен код',
+                    onTap: () => resetIllustrations(context),
+                  ),
+                ],
+              ),
             ),
           ),
           _Group(
@@ -111,6 +128,7 @@ class GlassSettingsPage extends StatelessWidget {
                   icon: CupertinoIcons.sparkles,
                   title: 'Что нового?',
                   onTap: () => _showSheet(context, 'Версия $appVersion', const [
+                    'Статистика рисунков ИИ в настройках.',
                     'Кнопка «Обновить» в настройках, '
                         'когда выходит новая версия.',
                     'Вход, чтобы ИИ рисовал новые здания.',

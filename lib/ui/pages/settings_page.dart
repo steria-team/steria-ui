@@ -6,6 +6,7 @@ import 'package:steriaf/app_version.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/ui/version/versions_builder.dart';
+import 'package:steriaf/ui/widgets/illustration_stats.dart';
 import 'package:steriaf/ui/widgets/reset_illustrations.dart';
 import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
 
@@ -116,6 +117,30 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
+  Widget _illustrationStats(){
+    return IllustrationStatsBuilder(
+      builder: (context, lines, notes) => Column(
+        children: [
+          for (final line in lines)
+            Text(
+              [
+                [line.title, ?line.version].join(' '),
+                if (line.updated.isNotEmpty) line.updated,
+              ].join(', '),
+              textAlign: TextAlign.center,
+              style: _textStyle.copyWith(fontSize: 15),
+            ),
+          if (notes != null)
+            TextButton(
+              onPressed: () => showIllustrationNotes(context, notes),
+              child: Text(illustrationNotesTitle,
+                  style: _textStyle.copyWith(fontSize: 17)),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _versionInfo(){
     return VersionsBuilder(
       builder: (context, lines, update) => Column(
@@ -150,8 +175,8 @@ class SettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     ThemeData themeData = Theme.of(context);
     return Scaffold(
-      body: Container(
-        margin: EdgeInsets.symmetric(
+      body: _Scrolling(
+        padding: EdgeInsets.symmetric(
           vertical: 40,
           horizontal: 20
         ),
@@ -168,6 +193,9 @@ class SettingsPage extends StatelessWidget {
             _menuItem('Что нового?', Icons.web_rounded, themeData),
             _menuItem(resetIllustrationsTitle, Icons.delete_outline, themeData,
                 onTap: () => resetIllustrations(context)),
+            SizedBox(height: 10),
+            _illustrationStats(),
+            SizedBox(height: 10),
             Spacer(),
             _versionInfo(),
             Text(
@@ -185,4 +213,24 @@ class SettingsPage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Fills the screen, and scrolls when the screen is too short.
+class _Scrolling extends StatelessWidget {
+  const _Scrolling({required this.padding, required this.child});
+
+  final EdgeInsets padding;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            child: IntrinsicHeight(
+              child: Padding(padding: padding, child: child),
+            ),
+          ),
+        ),
+      );
 }
