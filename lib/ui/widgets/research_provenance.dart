@@ -40,7 +40,11 @@ class ResearchProvenance extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            data.sourceReported ? sourceReportedLabel : aiFoundLabel,
+            data.sourceReported
+                ? sourceReportedLabel
+                : data.verifiedPurpose
+                ? 'Подтверждено источником'
+                : aiFoundLabel,
             style: TextStyle(
               color: color,
               fontSize: 12,
@@ -67,12 +71,14 @@ class ResearchProvenance extends StatelessWidget {
               'exact_name_geometry' => 'Сопоставление: название и контур',
               _ => 'Сопоставление: публичный объект внутри контура',
             }, style: TextStyle(color: color, fontSize: 12)),
-          if (data.sourceReported && data.sourceLicense?.isNotEmpty == true)
+          if ((data.sourceReported || data.verifiedPurpose) &&
+              data.sourceLicense?.isNotEmpty == true)
             Text(
               'Лицензия: ${data.sourceLicense}',
               style: TextStyle(color: color, fontSize: 12),
             ),
-          if (data.sourceReported && data.sourceLicenseUrl != null)
+          if ((data.sourceReported || data.verifiedPurpose) &&
+              data.sourceLicenseUrl != null)
             TextButton(
               onPressed: () => launchUrl(data.sourceLicenseUrl!),
               child: const Text('Условия лицензии'),

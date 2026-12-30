@@ -48,7 +48,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   late HouseData _house = widget.seed;
   FeatureDetail? _detail;
   bool _busy = true;
-  bool _photoBusy = false;
+  bool _photoBusy = false, _purposeBusy = false;
   bool _submitting = false;
   bool _awaitingStatus = false;
   bool _pollPaused = false;
@@ -220,11 +220,15 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
       final data = detail.displayHouse(widget.seed);
       final completed = _researching || session != null;
       final photoCompleted =
-          _detail?.photoLookupRunning == true && detail.photoStatus == 'ready';
+          (_detail?.photoLookupRunning == true &&
+              detail.photoStatus == 'ready') ||
+          (_detail?.purposeLookupRunning == true &&
+              detail.purposeStatus == 'ready');
       setState(() {
         _detail = detail;
         _house = data;
         _photoBusy = detail.photoLookupRunning;
+        _purposeBusy = detail.purposeLookupRunning;
         _busy = false;
         _submitting = false;
         _awaitingStatus = false;
@@ -246,7 +250,9 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         context.read<CityCubit>().notifyFeedChanged();
       }
       if (photoCompleted) context.read<CityCubit>().notifyFeedChanged();
-      if (_researching || detail.photoLookupRunning) {
+      if (_researching ||
+          detail.photoLookupRunning ||
+          detail.purposeLookupRunning) {
         if (++_polls <= 100)
           _timer = Timer(const Duration(seconds: 3), _load);
         else
@@ -334,6 +340,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   void _research({bool managed = false}) {
     if (_busy ||
         _photoBusy ||
+        _purposeBusy ||
         _researching ||
         _awaitingStatus ||
         (!managed && _unidentified) ||
@@ -372,6 +379,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   bool get _managedEligible =>
       !_busy &&
       !_photoBusy &&
+      !_purposeBusy &&
       !_researching &&
       !_awaitingStatus &&
       _error == null &&
@@ -382,6 +390,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   bool get _managedSiteEligible =>
       !_busy &&
       !_photoBusy &&
+      !_purposeBusy &&
       !_researching &&
       !_awaitingStatus &&
       _error == null &&
@@ -405,6 +414,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     final canResearch =
         !_busy &&
         !_photoBusy &&
+        !_purposeBusy &&
         !_researching &&
         !_awaitingStatus &&
         (_error == null || _pilotLimitHit) &&
@@ -558,9 +568,10 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           ),
         if (photoEnabled && detail != null)
           FeaturePhotoPanel(
+            key: const ValueKey('city-photo-lookup'),
             house: _house,
             detail: detail,
-            blocked: _busy || _researching || _awaitingStatus,
+            blocked: _busy || _researching || _awaitingStatus || _purposeBusy,
             pollPaused:
                 _pollPaused || (_error != null && detail.photoLookupRunning),
             onBusy: (value) {
@@ -575,6 +586,30 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
               });
               _polls = 0;
               if (value.photoLookupRunning)
+                _timer = Timer(const Duration(seconds: 3), _load);
+            },
+          ),
+        if (city.state.purposeSearchEnabled == true && detail != null)
+          FeaturePhotoPanel(
+            key: const ValueKey('city-purpose-lookup'),
+            purpose: true,
+            house: _house,
+            detail: detail,
+            blocked: _busy || _researching || _awaitingStatus || _photoBusy,
+            pollPaused:
+                _pollPaused || (_error != null && detail.purposeLookupRunning),
+            onBusy: (value) {
+              if (_purposeBusy != value) setState(() => _purposeBusy = value);
+            },
+            onChanged: (value) {
+              _timer?.cancel();
+              setState(() {
+                _detail = value;
+                _house = value.displayHouse(widget.seed);
+                _purposeBusy = value.purposeLookupRunning;
+              });
+              _polls = 0;
+              if (value.purposeLookupRunning)
                 _timer = Timer(const Duration(seconds: 3), _load);
             },
           ),
@@ -653,6 +688,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
                   source: source,
                   label: switch (entry.key) {
                     'purpose' => 'Назначение',
+                    'original_purpose' => 'Первоначальное назначение',
                     'year' || 'years' || 'construction_year' => 'Год постройки',
                     'name' => 'Название',
                     'address' => 'Адрес',

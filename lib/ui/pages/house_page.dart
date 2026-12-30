@@ -94,19 +94,11 @@ class HousePage extends StatelessWidget {
           if (houseData.fact('name')?.needsLabel == true)
             ResearchProvenance(fact: houseData.fact('name')),
           SizedBox(height: 20),
-          if (houseData.metropolis)
+          if (samui)
             ClassicHouseDetailRow(
               title: 'Назначение:',
               value: show(houseData.purpose?.now),
               provenance: houseData.fact('purpose'),
-            )
-          else if (samui &&
-              (houseData.purpose == null ||
-                  (houseData.purpose!.now.isEmpty &&
-                      houseData.purpose!.was.isEmpty)))
-            const ClassicHouseDetailRow(
-              title: 'Назначение:',
-              value: 'Пока неизвестно',
             )
           else
             HousePurposeView(
@@ -124,10 +116,13 @@ class HousePage extends StatelessWidget {
                 content: content,
               ),
             ),
-          if (houseData.metropolis && houseData.purpose?.was.isNotEmpty == true)
+          if (samui &&
+              (houseData.purpose?.was.isNotEmpty == true ||
+                  context.watch<CityCubit>().state.purposeSearchEnabled ==
+                      true))
             ClassicHouseDetailRow(
               title: 'Первоначальное назначение:',
-              value: houseData.purpose!.was,
+              value: show(houseData.purpose?.was),
               provenance: houseData.fact('original_purpose'),
             ),
           if (houseData.fullAddress case final address when address.isNotEmpty)
@@ -169,7 +164,10 @@ class HousePage extends StatelessWidget {
             content: houseData.architect?.isNotEmpty != true
                 ? null
                 : ArchitectNames(
-                    interactive: houseData.cityId == 'spb',
+                    interactive:
+                        houseData.cityId == 'spb' ||
+                        houseData.sourcedArchitectCredit,
+                    exactCredit: houseData.cityId != 'spb',
                     architects: houseData.architect ?? '',
                     style: TextStyle(
                       color: houseData.metropolis ? metroColor : Colors.black,
@@ -181,6 +179,7 @@ class HousePage extends StatelessWidget {
                       context,
                       name,
                       house: houseData.fullAddress,
+                      city: houseData.cityId,
                     ),
                   ),
           ),

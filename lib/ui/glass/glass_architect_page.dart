@@ -13,9 +13,15 @@ import 'glass_route.dart';
 
 /// All buildings of one architect.
 class GlassArchitectPage extends StatelessWidget {
-  const GlassArchitectPage({super.key, required this.architect, this.house});
+  const GlassArchitectPage({
+    super.key,
+    required this.architect,
+    this.house,
+    this.city = 'spb',
+  });
 
   final String architect;
+  final String city;
 
   /// Address of the building that the page was opened from.
   final String? house;
@@ -24,10 +30,12 @@ class GlassArchitectPage extends StatelessWidget {
     BuildContext context,
     String architect, {
     String? house,
+    String city = 'spb',
   }) => Navigator.of(context).push(
     GlassRoute(
       reduceMotion: MediaQuery.disableAnimationsOf(context),
-      builder: (_) => GlassArchitectPage(architect: architect, house: house),
+      builder: (_) =>
+          GlassArchitectPage(architect: architect, house: house, city: city),
     ),
   );
 
@@ -47,6 +55,7 @@ class GlassArchitectPage extends StatelessWidget {
         backgroundColor: Colors.transparent,
         body: ArchitectWorksLoader(
           architect: architect,
+          city: city,
           builder: (context, snapshot, retry) {
             final loading = snapshot.connectionState != ConnectionState.done;
             final works = snapshot.data ?? const <HouseData>[];
@@ -54,23 +63,26 @@ class GlassArchitectPage extends StatelessWidget {
               title: architect,
               onBack: () => Navigator.maybePop(context),
               children: [
-                ArchitectBiography(
-                  architect: architect,
-                  house: house,
-                  color: colors.label,
-                  secondary: colors.secondaryLabel,
-                  accent: colors.accent,
-                  frame: (child) => Padding(
-                    padding: const EdgeInsets.only(bottom: 18),
-                    child: GlassSurface(
-                      radius: 26,
-                      blur: false,
-                      shadow: false,
-                      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
-                      child: SizedBox(width: double.infinity, child: child),
+                if (city != 'spb')
+                  note(sourceArchitectWarning)
+                else
+                  ArchitectBiography(
+                    architect: architect,
+                    house: house,
+                    color: colors.label,
+                    secondary: colors.secondaryLabel,
+                    accent: colors.accent,
+                    frame: (child) => Padding(
+                      padding: const EdgeInsets.only(bottom: 18),
+                      child: GlassSurface(
+                        radius: 26,
+                        blur: false,
+                        shadow: false,
+                        padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+                        child: SizedBox(width: double.infinity, child: child),
+                      ),
                     ),
                   ),
-                ),
                 if (loading)
                   Padding(
                     padding: const EdgeInsets.only(top: 80),
@@ -92,9 +104,17 @@ class GlassArchitectPage extends StatelessWidget {
                     ),
                   )
                 else if (works.isEmpty)
-                  note('Других работ в базе пока нет')
+                  note(
+                    city == 'spb'
+                        ? 'Других работ в базе пока нет'
+                        : 'Совпадений в источниках пока нет',
+                  )
                 else ...[
-                  note('Зданий в базе: ${works.length}'),
+                  note(
+                    city == 'spb'
+                        ? 'Зданий в базе: ${works.length}'
+                        : 'Зданий с таким указанием: ${works.length}',
+                  ),
                   const SizedBox(height: 14),
                   for (final house in works) _WorkRow(house: house),
                 ],

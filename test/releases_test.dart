@@ -222,6 +222,42 @@ void main() {
     }
   });
 
+  test(
+    'Architectural Links documents exact credits and verified purpose limits',
+    () {
+      final entry = releases.singleWhere((r) => r.app == '5.0.3');
+      expect(entry.server, '0.18.3');
+      expect(entry.headline, 'Архитектурные связи');
+      final notes = entry.notes.join(' ');
+      for (final phrase in [
+        'одна известная работа',
+        'не делится на отдельных людей',
+        'биография пока недоступна',
+        'Найти назначение',
+        'не перезаписываются',
+        'реальный этап',
+        'не более трёх разрешённых статей Wikipedia',
+        'не расширение управляемого пилота',
+        'Реальные платные проверки ещё не проводились',
+        'подтверждённое латинское название',
+        'HTTP, сервиса и XML',
+        'повторный платный запуск не проводился',
+        'полноэкранном просмотре',
+        'автора и лицензию',
+        'Манежа (Юрий Д.К.)',
+        'Главпочтамта Бангкока (Supanut Arunoprayote)',
+        'CC BY 4.0',
+        'показ фото в приложении и платная генерация по ним ещё не проверены',
+        'с 0/12 до 12/12 имён',
+        'с 0/13 до 13/13 назначений',
+        'не оценка точности модели',
+        'остаются бета',
+      ]) {
+        expect(notes, contains(phrase));
+      }
+    },
+  );
+
   test('The history goes from new to old and has no empty entries', () {
     expect(newestFirst([for (final r in releases) ?r.app]), isTrue);
     expect(newestFirst([for (final r in releases) ?r.server]), isTrue);

@@ -37,6 +37,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
   int _generation = 0, _polls = 0;
   Timer? _timer;
   bool _pollPaused = false;
+  bool _photoBusy = false, _purposeBusy = false;
   bool _loading = true, _failed = false;
 
   @override
@@ -72,15 +73,20 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
 
   void _applyDetail(FeatureDetail detail) {
     final ready =
-        _detail?.photoLookupRunning == true && detail.photoStatus == 'ready';
+        (_detail?.photoLookupRunning == true &&
+            detail.photoStatus == 'ready') ||
+        (_detail?.purposeLookupRunning == true &&
+            detail.purposeStatus == 'ready');
     _timer?.cancel();
     setState(() {
       _house = detail.displayHouse(widget.seed);
       _detail = detail;
+      _photoBusy = detail.photoLookupRunning;
+      _purposeBusy = detail.purposeLookupRunning;
       _loading = false;
       _failed = false;
       _pollPaused = false;
-      if (detail.photoLookupRunning) {
+      if (detail.photoLookupRunning || detail.purposeLookupRunning) {
         if (++_polls <= 100)
           _timer = Timer(const Duration(seconds: 3), () => _load(poll: true));
         else
@@ -154,15 +160,38 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
         if (metro?.coverageNote?.isNotEmpty == true)
           Text(metro!.coverageNote!, style: TextStyle(color: muted)),
         Text(
-          metro?.photoSearchEnabled == true
+          metro?.purposeSearchEnabled == true
+              ? 'Исторические сведения из указанных источников. Недостающее назначение можно поискать отдельно.'
+              : metro?.photoSearchEnabled == true
               ? 'Исторические сведения из указанных источников, не независимая проверка. Поиск исторических сведений ИИ пока недоступен.'
               : 'Данные из указанных источников, не независимая проверка. Поиск ИИ и создание рисунков пока недоступны.',
         ),
         if (metro?.photoSearchEnabled == true && detail != null)
           FeaturePhotoPanel(
+            key: const ValueKey('city-photo-lookup'),
+            blocked: _purposeBusy,
+            onBusy: (value) {
+              if (_photoBusy != value) setState(() => _photoBusy = value);
+            },
             house: _house,
             detail: detail,
             pollPaused: _pollPaused || _failed,
+            onChanged: (value) {
+              _polls = 0;
+              _applyDetail(value);
+            },
+          ),
+        if (metro?.purposeSearchEnabled == true && detail != null)
+          FeaturePhotoPanel(
+            key: const ValueKey('city-purpose-lookup'),
+            purpose: true,
+            house: _house,
+            detail: detail,
+            blocked: _photoBusy,
+            pollPaused: _pollPaused || _failed,
+            onBusy: (value) {
+              if (_purposeBusy != value) setState(() => _purposeBusy = value);
+            },
             onChanged: (value) {
               _polls = 0;
               _applyDetail(value);

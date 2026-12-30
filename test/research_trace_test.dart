@@ -128,7 +128,10 @@ Map<String, dynamic> trace({
       'language': 'th',
       'query': 'โรงแรม สมุย',
       'status': 'failed',
-      'reason': 'source_unavailable',
+      'reason': 'provider_auth',
+      'http_status': 200,
+      'search_xml_code': 42,
+      'provider_code': 'permission_denied',
     },
   ],
   'raw_status': rawStatus,
@@ -414,6 +417,13 @@ void main() {
           );
           expect(
             find.textContaining('Источник вне разрешённого списка'),
+            findsOneWidget,
+          );
+          await visible(tester, find.text('Код сервиса: permission_denied'));
+          expect(find.text('Код сервиса: permission_denied'), findsOneWidget);
+          expect(find.text('Код ответа поиска (XML): 42'), findsOneWidget);
+          expect(
+            find.text('Причина: Сервис не разрешил доступ'),
             findsOneWidget,
           );
           expect(find.textContaining('PRIVATE_TRACE_SECRET'), findsNothing);
