@@ -52,13 +52,38 @@ class CityControls extends StatelessWidget {
                               child: Row(
                                 children: [
                                   Expanded(
-                                    child: Text(
-                                      item.name,
-                                      style: TextStyle(
-                                        color: GlassColors.of(context).label,
-                                        fontSize: 17,
-                                        fontWeight: FontWeight.w500,
-                                      ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          item.name,
+                                          style: TextStyle(
+                                            color: GlassColors.of(context)
+                                                .label,
+                                            fontSize: 17,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                        if (item.metropolis) ...[
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            [
+                                              item.coverageLabel,
+                                              if (item
+                                                      .coverageNote
+                                                      ?.isNotEmpty ==
+                                                  true)
+                                                item.coverageNote!,
+                                            ].join('\n'),
+                                            style: TextStyle(
+                                              color: GlassColors.of(context)
+                                                  .secondaryLabel,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
                                     ),
                                   ),
                                   if (cubit.state.id == item.id)
@@ -74,6 +99,15 @@ class CityControls extends StatelessWidget {
                         else
                           ListTile(
                             title: Text(item.name),
+                            subtitle: item.metropolis
+                                ? Text(
+                                    [
+                                      item.coverageLabel,
+                                      if (item.coverageNote?.isNotEmpty == true)
+                                        item.coverageNote!,
+                                    ].join('\n'),
+                                  )
+                                : null,
                             trailing: cubit.state.id == item.id
                                 ? const Icon(Icons.check)
                                 : null,
@@ -158,6 +192,70 @@ class CityModeSwitch extends StatelessWidget {
       subtitle: const Text('Выключите, чтобы вернуться к прежнему Петербургу'),
       value: cubit.enabled,
       onChanged: change,
+    );
+  }
+}
+
+/// New city catalogue preference is independent of the old city/map and
+/// Samui beta switches. Server availability never implies user opt-in.
+class MetropolisesSwitch extends StatelessWidget {
+  const MetropolisesSwitch({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.watch<CityCubit>();
+    const title = 'Мегаполисы';
+    final description = !cubit.enabled
+        ? 'Доступно в новом режиме городов и карты.'
+        : !cubit.metropolitanAvailable
+        ? 'Москва и Бангкок появятся, когда сервер подключит данные.'
+        : 'Москва и Бангкок. Выключите, чтобы оставить только прежние города.';
+    void change(bool value) {
+      context.read<HouseBloc>().add(const ResetHouseSearch());
+      cubit.setMetropolises(value);
+    }
+
+    final colors = Theme.of(context).extension<GlassColors>();
+    if (colors != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(color: colors.label, fontSize: 17),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    description,
+                    style: TextStyle(
+                      color: colors.secondaryLabel,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            CupertinoSwitch(
+              key: const ValueKey('metropolises-switch'),
+              value: cubit.metropolises,
+              onChanged: cubit.enabled ? change : null,
+              activeTrackColor: colors.accent,
+            ),
+          ],
+        ),
+      );
+    }
+    return SwitchListTile(
+      key: const ValueKey('metropolises-switch'),
+      title: const Text(title),
+      subtitle: Text(description),
+      value: cubit.metropolises,
+      onChanged: cubit.enabled ? change : null,
     );
   }
 }

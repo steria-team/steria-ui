@@ -61,18 +61,22 @@ class HousePicture extends StatefulWidget {
 
   /// Whether there is, or may soon be, something to look at.
   static bool offered(HouseData house) =>
-      house.photo != null ||
-      house.illustration != null ||
-      house.illustrationBeta != null;
+      !house.metropolis &&
+      (house.photo != null ||
+          house.illustration != null ||
+          house.illustrationBeta != null);
 
   @override
   State<HousePicture> createState() => _HousePictureState();
 }
 
 class _HousePictureState extends State<HousePicture> {
-  late String? _betaPath = widget.house.illustrationBeta;
-  late PictureChoice _choice =
-      widget.house.photo != null && !widget.drawingFirst
+  late String? _betaPath = widget.house.metropolis
+      ? null
+      : widget.house.illustrationBeta;
+  late PictureChoice _choice = widget.house.metropolis
+      ? PictureChoice.photo
+      : widget.house.photo != null && !widget.drawingFirst
       ? PictureChoice.photo
       : widget.house.illustration != null
       ? PictureChoice.classic
@@ -122,6 +126,14 @@ class _HousePictureState extends State<HousePicture> {
   void didUpdateWidget(HousePicture old) {
     super.didUpdateWidget(old);
     if (widget.house.cityId == 'spb') return;
+    if (widget.house.metropolis) {
+      _betaPath = null;
+      _wanted.clear();
+      _wanted.add(PictureChoice.photo);
+      _drawn.clear();
+      _choice = PictureChoice.photo;
+      return;
+    }
     _betaPath = widget.house.illustrationBeta;
     if (old.house.illustration != widget.house.illustration) {
       _wanted.remove(PictureChoice.classic);
@@ -187,11 +199,13 @@ class _HousePictureState extends State<HousePicture> {
   );
 
   Widget _picture(BuildContext context, double height) {
-    final photo = widget.house.photo;
+    final photo = widget.house.metropolis ? null : widget.house.photo;
     final paths = <PictureChoice, String>{
-      if (widget.house.illustration case final classic?)
-        PictureChoice.classic: classic,
-      if (_betaPath case final beta?) PictureChoice.beta: beta,
+      if (!widget.house.metropolis)
+        if (widget.house.illustration case final classic?)
+          PictureChoice.classic: classic,
+      if (!widget.house.metropolis)
+        if (_betaPath case final beta?) PictureChoice.beta: beta,
     };
     final choices = [if (photo != null) PictureChoice.photo, ...paths.keys];
     final image = ClipRRect(
@@ -378,7 +392,9 @@ class _IllustrationState extends State<_Illustration> {
           IllustrationStatus.drawing,
           stage: stage,
         ),
-        null => IllustrationAnswer(_started ? IllustrationStatus.absent : IllustrationStatus.failed),
+        null => IllustrationAnswer(
+          _started ? IllustrationStatus.absent : IllustrationStatus.failed,
+        ),
       };
     }
     if (!mounted) return;

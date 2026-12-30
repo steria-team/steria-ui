@@ -142,6 +142,36 @@ void main() {
     },
   );
 
+  test('Metropolises release describes actual coverage, provenance and no paid use', () {
+    final entry = releases.singleWhere((r) => r.app == '5.0.0');
+    expect(entry.server, '0.18.0');
+    final notes = entry.notes.join(' ');
+    for (final feature in [
+      'Мегаполисы',
+      'ТиНАО и Зеленоград',
+      '290 204',
+      '41 248 карточек',
+      'пять исторических районов',
+      '20 803',
+      '523 сопоставленных',
+      'Wat Lamai',
+      'Wat Sila Ngu',
+      'одиночные буквы, цифры и обозначения секций',
+      'Контур и категория карты сохраняются',
+      'платный поиск не запускается',
+      '284 подходящих объекта OpenStreetMap вместо 287',
+      'сведения о месте не переносятся на здание целиком',
+      'трёх поисков и одного извлечения',
+      'не весь город',
+      'не проверено независимо',
+      'Первоначальное и текущее назначение',
+      'Исследование и рисунки ИИ не запускаются',
+      'Петербург и Самуи',
+    ]) {
+      expect(notes, contains(feature));
+    }
+  });
+
   test('The history goes from new to old and has no empty entries', () {
     expect(newestFirst([for (final r in releases) ?r.app]), isTrue);
     expect(newestFirst([for (final r in releases) ?r.server]), isTrue);

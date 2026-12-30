@@ -12,6 +12,7 @@ import 'package:steriaf/ui/widgets/house_map.dart';
 import 'package:steriaf/ui/widgets/house_purpose.dart';
 import 'package:steriaf/ui/widgets/feature_house_loader.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
+import 'package:steriaf/ui/widgets/metropolis_house_loader.dart';
 import 'package:steriaf/ui/widgets/house_surroundings.dart';
 import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
 
@@ -29,6 +30,12 @@ class HousePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (houseData.metropolis && houseData.featureId != null) {
+      return MetropolisHouseLoader(
+        seed: houseData,
+        builder: (context, data, panel) => _content(context, data, panel),
+      );
+    }
     if (houseData.cityId == 'samui' && houseData.featureId != null) {
       return FeatureHouseLoader(
         seed: houseData,
@@ -39,7 +46,8 @@ class HousePage extends StatelessWidget {
   }
 
   Widget _content(BuildContext context, HouseData houseData, Widget? research) {
-    final samui = houseData.cityId == 'samui';
+    final samui = houseData.cityId != 'spb';
+    final metroColor = Theme.of(context).colorScheme.onSurface;
     String? show(String? value) => value?.isNotEmpty == true
         ? value
         : samui
@@ -51,20 +59,32 @@ class HousePage extends StatelessWidget {
       body: ListView(
         padding: EdgeInsets.all(20),
         children: [
-          HousePicture(
-            house: houseData,
-            height: HousePicture.offered(houseData) ? 260 : 160,
-            drawingFirst: drawingFirst,
-          ),
+          if (houseData.metropolis)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text('Фото с подтверждённой лицензией пока нет.'),
+            )
+          else
+            HousePicture(
+              house: houseData,
+              height: HousePicture.offered(houseData) ? 260 : 160,
+              drawingFirst: drawingFirst,
+            ),
           SizedBox(height: 10),
           Text(
             houseData.name,
             style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
           ),
-          if (houseData.fact('name')?.aiFound == true)
+          if (houseData.fact('name')?.needsLabel == true)
             ResearchProvenance(fact: houseData.fact('name')),
           SizedBox(height: 20),
-          if (samui &&
+          if (houseData.metropolis)
+            ClassicHouseDetailRow(
+              title: 'Назначение:',
+              value: show(houseData.purpose?.now),
+              provenance: houseData.fact('purpose'),
+            )
+          else if (samui &&
               (houseData.purpose == null ||
                   (houseData.purpose!.now.isEmpty &&
                       houseData.purpose!.was.isEmpty)))
@@ -75,15 +95,24 @@ class HousePage extends StatelessWidget {
           else
             HousePurposeView(
               house: houseData,
-              style: TextStyle(color: Colors.black, fontSize: 16),
+              style: TextStyle(
+                color: houseData.metropolis ? metroColor : Colors.black,
+                fontSize: 16,
+              ),
               noteStyle: TextStyle(color: Colors.black54, fontSize: 14),
-              accent: Colors.black,
+              accent: houseData.metropolis ? metroColor : Colors.black,
               row: (content) => ClassicHouseDetailRow(
                 title: 'Назначение:',
                 value: '-',
                 provenance: houseData.fact('purpose'),
                 content: content,
               ),
+            ),
+          if (houseData.metropolis && houseData.purpose?.was.isNotEmpty == true)
+            ClassicHouseDetailRow(
+              title: 'Первоначальное назначение:',
+              value: houseData.purpose!.was,
+              provenance: houseData.fact('original_purpose'),
             ),
           if (houseData.fullAddress case final address when address.isNotEmpty)
             InkWell(
@@ -98,7 +127,12 @@ class HousePage extends StatelessWidget {
                     Expanded(
                       child: Text(
                         address,
-                        style: TextStyle(color: Colors.black, fontSize: 16),
+                        style: TextStyle(
+                          color: houseData.metropolis
+                              ? metroColor
+                              : Colors.black,
+                          fontSize: 16,
+                        ),
                       ),
                     ),
                     SizedBox(width: 8),
@@ -121,9 +155,12 @@ class HousePage extends StatelessWidget {
                 : ArchitectNames(
                     interactive: houseData.cityId == 'spb',
                     architects: houseData.architect ?? '',
-                    style: TextStyle(color: Colors.black, fontSize: 16),
+                    style: TextStyle(
+                      color: houseData.metropolis ? metroColor : Colors.black,
+                      fontSize: 16,
+                    ),
                     // The colours of the themes are hard to read on the grey page.
-                    accent: Colors.black,
+                    accent: houseData.metropolis ? metroColor : Colors.black,
                     onOpen: (name) => ArchitectPage.open(
                       context,
                       name,
