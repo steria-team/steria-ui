@@ -170,7 +170,8 @@ class _OsmEvidencePanelState extends State<OsmEvidencePanel> {
             else if (widget.siteStatus == 'researching')
               const Text('Идёт исследование публичного объекта.'),
 
-            if (widget.siteAction != null) ...[
+            if (widget.siteAction != null &&
+                data?.siteEvidence?.unresolvedLabel != true) ...[
               const SizedBox(height: 8),
               const Text(
                 'Исследование относится только к публичному объекту в здании.',
@@ -257,9 +258,14 @@ class _ReviewedSiteFacts extends StatelessWidget {
     );
     final sameAddress =
         evidence.relationship == 'official_name_at_same_address';
+    final former =
+        evidence.relationship == 'operator_confirmed_former_site_name';
+    final shrine = evidence.relationship == 'reviewed_public_shrine_site';
     final category = const {
       'religious_site': 'Религиозное место',
       'resort': 'Курорт',
+      'hotel': 'Гостиница',
+      'shrine': 'Святилище',
     }[evidence.category];
     final license = switch (evidence.license) {
       'Creative Commons Attributions (version unspecified in catalog)' =>
@@ -280,7 +286,11 @@ class _ReviewedSiteFacts extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Text(
-          sameAddress
+          former
+              ? 'Официальный сайт оператора указывает:'
+              : shrine
+              ? 'Местный источник описывает публичное святилище:'
+              : sameAddress
               ? 'По этому адресу официальный сайт указывает:'
               : 'Место в государственном реестре:',
         ),
@@ -288,11 +298,19 @@ class _ReviewedSiteFacts extends StatelessWidget {
           evidence.name,
           style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
         ),
+        if (evidence.mapLabelNotice case final String notice)
+          Text(notice, style: secondary),
+        if (evidence.historicalName.isNotEmpty)
+          Text('Прежнее название: ${evidence.historicalName}'),
         if (category != null) Text('Категория места: $category'),
         if (evidence.address.isNotEmpty) Text(evidence.address),
         const SizedBox(height: 5),
         Text(
-          sameAddress
+          former
+              ? 'Подтверждено прежнее название места, не история конкретного здания или юридическая преемственность.'
+              : shrine
+              ? 'Сопоставлено публичное святилище по местному источнику, не государственному реестру и не отдельному зданию.'
+              : sameAddress
               ? 'Совпадает адрес, но тождество конкретного здания или переименование не подтверждены.'
               : 'Сопоставлено публичное место, а не контур отдельного здания. Это не сведения о здании целиком.',
           style: secondary,
@@ -306,8 +324,33 @@ class _ReviewedSiteFacts extends StatelessWidget {
         Text('Лицензия: $license', style: secondary),
         TextButton(
           onPressed: () => launchUrl(evidence.source),
-          child: Text(sameAddress ? 'Официальный сайт' : 'Запись в реестре'),
+          child: Text(
+            former || sameAddress
+                ? 'Официальный сайт'
+                : shrine
+                ? 'Местный источник'
+                : 'Запись в реестре',
+          ),
         ),
+        if (evidence.unresolvedLabel)
+          const Text('Новый поиск по этой подписи карты недоступен.'),
+        if (evidence.historicalNameSource case final Uri source)
+          TextButton(
+            onPressed: () => launchUrl(source),
+            child: const Text('Источник прежнего названия'),
+          ),
+        if (evidence.addressSource case final Uri source)
+          TextButton(
+            onPressed: () => launchUrl(source),
+            child: const Text('Источник адреса'),
+          ),
+        if (evidence.locationEvidence case final Uri source)
+          TextButton(
+            onPressed: () => launchUrl(source),
+            child: const Text(
+              'Опубликованный указатель места (не точная привязка здания)',
+            ),
+          ),
         if (evidence.catalog case final Uri catalog)
           TextButton(
             onPressed: () => launchUrl(catalog),

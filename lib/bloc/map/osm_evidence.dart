@@ -156,11 +156,25 @@ class ReviewedSiteEvidence {
     required this.license,
     required this.checkedAt,
     this.catalog,
+    required this.mappedNameStatus,
+    required this.historicalName,
+    this.historicalNameSource,
+    this.addressSource,
+    this.locationEvidence,
   });
 
   final String relationship, name, address, category, publisher, license;
   final Uri source;
   final Uri? catalog;
+  final String mappedNameStatus, historicalName;
+  final Uri? historicalNameSource, addressSource, locationEvidence;
+  bool get unresolvedLabel => mappedNameStatus.isNotEmpty;
+  String? get mapLabelNotice => switch (mappedNameStatus) {
+    'former_site_name' => 'Прежнее название места',
+    'historical_site_label' => 'Историческая подпись на карте',
+    'generic_site_descriptor' => 'Общее обозначение места',
+    _ => null,
+  };
   final DateTime checkedAt;
 
   static ReviewedSiteEvidence? tryParse(Object? raw) {
@@ -184,12 +198,27 @@ class ReviewedSiteEvidence {
     if (!const [
           'reviewed_site_match',
           'official_name_at_same_address',
+          'operator_confirmed_former_site_name',
+          'reviewed_public_shrine_site',
         ].contains(relationship) ||
         text('name').isEmpty ||
         text('publisher').isEmpty ||
         text('license').isEmpty ||
         source == null ||
         checkedAt == null)
+      return null;
+    final mappedStatus = text('mapped_name_status');
+    if (mappedStatus.isNotEmpty &&
+        !(relationship == 'operator_confirmed_former_site_name' &&
+                mappedStatus == 'former_site_name' ||
+            relationship == 'official_name_at_same_address' &&
+                mappedStatus == 'historical_site_label' ||
+            relationship == 'reviewed_public_shrine_site' &&
+                mappedStatus == 'generic_site_descriptor'))
+      return null;
+    if ((relationship == 'operator_confirmed_former_site_name' ||
+            relationship == 'reviewed_public_shrine_site') &&
+        mappedStatus.isEmpty)
       return null;
     return ReviewedSiteEvidence._(
       relationship: relationship,
@@ -201,6 +230,14 @@ class ReviewedSiteEvidence {
       license: text('license'),
       checkedAt: checkedAt,
       catalog: publicLink(text('catalog_url')),
+      mappedNameStatus: mappedStatus,
+      historicalName: text('historical_name'),
+      historicalNameSource: publicLink(text('historical_name_source_url')),
+      addressSource: publicLink(text('address_source_url')),
+      locationEvidence:
+          text('location_evidence_kind') == 'published_plus_code_pointer'
+          ? publicLink(text('location_evidence_url'))
+          : null,
     );
   }
 }

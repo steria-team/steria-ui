@@ -390,6 +390,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         _researching ||
         _awaitingStatus ||
         (!managed && _unidentified) ||
+        _detail?.siteIdentityUnresolved == true ||
         _detail == null)
       return;
     final session = context.read<AccountCubit>().state.session;
@@ -426,6 +427,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
       _quota?.pilotRemaining != 0;
 
   bool get _managedEligible =>
+      _detail?.siteIdentityUnresolved != true &&
       !_busy &&
       !_photoBusy &&
       !_purposeBusy &&
@@ -437,6 +439,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
       ((!_unidentified && _detail!.buildingStatus == 'metadata_only') ||
           _detail!.managedRefreshAvailable);
   bool get _managedSiteEligible =>
+      _detail?.siteIdentityUnresolved != true &&
       !_busy &&
       !_photoBusy &&
       !_purposeBusy &&
@@ -469,6 +472,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         !_awaitingStatus &&
         (_error == null || _pilotLimitHit) &&
         !_unidentified &&
+        detail?.siteIdentityUnresolved != true &&
         detail != null &&
         (photoOnly ||
             status == 'metadata_only' ||
@@ -695,6 +699,10 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
               case final ResearchAccuracy mode)
             Text('Точность: ${mode.title}'),
         ],
+        if (detail?.siteIdentityUnresolved == true)
+          const Text(
+            'Название места на карте требует уточнения. Новый поиск по нему недоступен.',
+          ),
         if (canResearch) ...[
           const SizedBox(height: 10),
           if (account.state.signedIn)

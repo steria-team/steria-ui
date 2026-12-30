@@ -105,8 +105,17 @@ class FeatureDetail {
       status == 'researching' &&
       researchScope == 'building' &&
       researchAlgorithm == 'managed';
-  bool get managedRefreshAvailable => json['managed_refresh_available'] == true;
-  bool get managedSiteAvailable => json['managed_site_available'] == true;
+  String get researchBlockReason => json['research_block_reason'] is String
+      ? json['research_block_reason'] as String
+      : '';
+  bool get siteIdentityUnresolved =>
+      json['city'] == 'samui' &&
+      (researchBlockReason == 'site_identity_label_unresolved' ||
+          reason == 'site_identity_label_unresolved');
+  bool get managedRefreshAvailable =>
+      !siteIdentityUnresolved && json['managed_refresh_available'] == true;
+  bool get managedSiteAvailable =>
+      !siteIdentityUnresolved && json['managed_site_available'] == true;
   String? get siteStatus =>
       json['site_status'] is String ? json['site_status'] as String : null;
   String? get siteReason =>
