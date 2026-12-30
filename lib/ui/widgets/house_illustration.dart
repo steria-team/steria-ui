@@ -268,6 +268,7 @@ class _Switch extends StatelessWidget {
               button: true,
               selected: value == selected,
               child: InkWell(
+                key: ValueKey('picture-choice-${value.name}'),
                 onTap: () => onChanged(value),
                 borderRadius: BorderRadius.circular(19),
                 child: AnimatedContainer(

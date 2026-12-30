@@ -305,7 +305,7 @@ void main() {
         expect(find.text('Старый промпт'), findsOneWidget);
         Navigator.of(tester.element(find.text('Старый промпт'))).pop();
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Фото'));
+        await tester.tap(find.byKey(const ValueKey('picture-choice-photo')));
         await tester.pumpAndSettle();
         await tester.tap(find.text('ИИ Бета'));
         await tester.pumpAndSettle();
