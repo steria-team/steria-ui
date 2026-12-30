@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/pages/architect_page.dart';
 import 'package:steriaf/ui/widgets/architect_works.dart';
+import 'package:steriaf/ui/widgets/copy_address.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/house_map.dart';
 import 'package:steriaf/ui/widgets/house_surroundings.dart';
@@ -55,7 +56,25 @@ class HousePage extends StatelessWidget {
             style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
           ),
           SizedBox(height: 20),
-          _row('Адрес:', houseData.fullAddress),
+          if (houseData.fullAddress case final address when address.isNotEmpty)
+            InkWell(
+              onTap: () => copyAddress(context, address),
+              child: _row(
+                'Адрес:',
+                address,
+                content: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(address,
+                          style: TextStyle(color: Colors.black, fontSize: 16)),
+                    ),
+                    SizedBox(width: 8),
+                    Icon(Icons.copy, size: 18, color: Colors.black54),
+                  ],
+                ),
+              ),
+            ),
           _row(
             'Архитекторы:',
             houseData.architect,
