@@ -14,3 +14,15 @@ A few resources to get you started if this is your first Flutter project:
 For help getting started with Flutter, view our
 [online documentation](https://flutter.dev/docs), which offers tutorials,
 samples, guidance on mobile development, and a full API reference.
+
+## Performance
+
+`flutter test test/performance_test.dart` counts the work the glass design does:
+frames while nothing happens, blurred panes, rebuilds while scrolling. CI runs it
+with the other tests.
+
+`tool/perf/bench.js` measures a release web build in Chromium with the screen of
+an iPhone. Run it on two builds, on the same machine, to compare them:
+
+    flutter build web --release --no-web-resources-cdn
+    node tool/perf/bench.js build/web

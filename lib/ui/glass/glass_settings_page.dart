@@ -96,6 +96,8 @@ class GlassSettingsPage extends StatelessWidget {
                 icon: CupertinoIcons.sparkles,
                 title: 'Что нового?',
                 onTap: () => _showSheet(context, 'Версия $appVersion', const [
+                  'Приложение меньше нагружает телефон, '
+                      'а прокрутка стала легче.',
                   'Новый дизайн из стекла в стиле iOS 27.',
                   'Плавные переходы между экранами.',
                   'Светлая и тёмная темы.',

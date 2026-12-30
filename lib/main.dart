@@ -67,7 +67,7 @@ class ClassicApp extends StatelessWidget {
         pages.home: (context) => HomePage(),
         pages.settings: (context) => SettingsPage(),
         pages.favorites: (context) => NotFoundPage(),
-        pages.house: (context) => HousePage(houseData: BlocProvider.of<HouseBloc>(context).state.houseData ?? HouseData(name: '-', assetPath: 'lib/data/house_photo_empty.png', distance: '-', address: '-')),
+        pages.house: (context) => HousePage(houseData: BlocProvider.of<HouseBloc>(context).state.houseData ?? HouseData(name: '-', assetPath: 'lib/data/house_photo_empty.jpg', distance: '-', address: '-')),
       },
     );
   }
