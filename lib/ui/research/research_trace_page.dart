@@ -583,7 +583,15 @@ class _ResearchTracePageState extends State<ResearchTracePage>
               _line(context, 'Причина', _retrievalReason(result.reason)),
               if (result.durationMs != null)
                 _line(context, 'Длительность', _duration(result.durationMs)),
-              _source(context, result.url),
+              if (result.urlRedacted)
+                Text(
+                  result.sourceOriginHost == null
+                      ? 'Адрес скрыт'
+                      : 'Адрес скрыт; источник: ${result.sourceOriginHost}',
+                  style: _secondary(context),
+                )
+              else
+                _source(context, result.url),
             ],
           ],
         ),
@@ -631,6 +639,8 @@ class _ResearchTracePageState extends State<ResearchTracePage>
           Text(switch (run.rawStatus) {
             'malformed_hidden' => 'Ответ не отображается: формат нарушен, необработанный текст скрыт сервером для безопасности.',
             'empty' => 'Первичный ответ пуст.',
+            'provider_refusal_hidden' =>
+              'Ответ с отказом не отображается; текст поставщика скрыт.',
             _ => 'Безопасная копия первичного ответа не сохранена для этого запуска.',
           })
         else ...[
@@ -777,6 +787,27 @@ class _ResearchTracePageState extends State<ResearchTracePage>
           _stage(error.stage),
           children: [
             _line(context, 'Код', error.code ?? 'Не указан'),
+            if (error.code == 'refused')
+              _line(context, 'Причина отказа', switch (error.refusalCause) {
+                'message_refusal' => 'Модель явно вернула отказ в ответе',
+                'finish_reason_content_filter' =>
+                  'Ответ завершён фильтром содержания',
+                'provider_http_policy' =>
+                  'HTTP-запрос отклонён политикой содержимого',
+                _ => 'Сервис отказал в обработке; тип отказа не записан',
+              }),
+            if (error.httpStatus != null)
+              _line(context, 'HTTP', error.httpStatus.toString()),
+            if (error.providerCode != null)
+              _line(context, 'Код сервиса', error.providerCode!),
+            if (error.operation != null)
+              _line(context, 'Операция', switch (error.operation) {
+                'chat' => 'Анализ текста',
+                'research' => 'Исследование',
+                'paint' => 'Рисунок',
+                'photo_search' => 'Поиск фото',
+                _ => 'Не указана',
+              }),
             _line(context, 'Время', _date(error.at)),
           ],
         ),

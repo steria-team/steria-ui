@@ -5,6 +5,7 @@ import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/ui/glass/adaptive_sheet.dart';
 
 import 'night_batch_sheet.dart';
+import 'night_batch_details.dart';
 
 import 'package:steriaf/bloc/map/night_pilot.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
@@ -76,17 +77,21 @@ class NightPilotPanel extends StatelessWidget {
         const Text('Это резервы, не фактические расходы.'),
         Text('До $cutoff по местному времени'),
         if (quota.batch case final batch?)
-          Text(switch (batch.status) {
-            'running' =>
-              'Пакет: выполняется запрос ${(batch.current + 1).clamp(1, batch.count)} из ${batch.count}',
-            'completed' => 'Пакет завершён',
-            'stopped' => 'Пакет остановлен',
-            _ => 'Пакет прерван; исход последнего запроса неизвестен',
-          }),
+          NightBatchDetails(
+            batch: batch,
+            showReason: quota.stoppedReason == null,
+          ),
         if (!quota.enabled ||
             quota.stoppedReason != null ||
             !DateTime.now().isBefore(quota.deadline))
-          const Text('Пилот завершён или выключен.')
+          Text(
+            nightStopMessage(
+              quota.stoppedReason ??
+                  (!DateTime.now().isBefore(quota.deadline)
+                      ? 'night_deadline'
+                      : null),
+            ),
+          )
         else if (!quota.contains(city, feature))
           const Text('Объект не входит в выборку пилота.')
         else ...[
@@ -124,6 +129,21 @@ class NightPilotPanel extends StatelessWidget {
               if (context.mounted) onRefresh();
             },
           ),
+        if (quota.batch?.terminal == true)
+          action('Состояние завершённого пакета', () async {
+            final session = context.read<AccountCubit>().state.session;
+            if (session == null) return;
+            await showSteriaSheet<void>(
+              context: context,
+              builder: (_) => NightBatchSheet(
+                quota: quota,
+                mode: mode,
+                session: session,
+                readOnly: true,
+              ),
+            );
+            if (context.mounted) onRefresh();
+          }),
         action('Проверить резерв пилота', onRefresh),
       ],
     );

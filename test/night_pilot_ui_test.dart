@@ -433,4 +433,153 @@ void main() {
       );
     },
   );
+  test('night terminal reasons are explicit and untrusted payload is never exposed', () {
+    for (final (code, phrase) in [
+      ('provider_or_storage_failure', 'ошибки поставщика или сохранения'),
+      ('interrupted_unknown', 'исход последней попытки неизвестен'),
+      ('invalid_night_ledger', 'журнал резервов не прошёл проверку'),
+      ('night_deadline', 'Срок пилота закончился'),
+      ('storage_failure', 'ошибки сохранения'),
+    ]) {
+      final parsed = NightPilotQuota.tryParse({
+        ...quota('msk', enabled: false),
+        'stopped_reason': code,
+      })!;
+      expect(parsed.stoppedReason, code);
+      expect(nightStopMessage(parsed.stoppedReason), contains(phrase));
+      expect(parsed.canResearch('msk', fixture.id('msk'), 'expanded'), isFalse);
+    }
+    final bad = NightPilotQuota.tryParse({
+      ...quota('msk'),
+      'stopped_reason': 'private secret raw provider error',
+    })!;
+    expect(bad.stoppedReason, 'stopped');
+    expect(
+      nightStopMessage(bad.stoppedReason),
+      isNot(contains('private secret')),
+    );
+    expect(bad.canResearch('msk', fixture.id('msk'), 'expanded'), isFalse);
+  });
+  for (final (design, width) in [('glass', 320.0), ('classic', 390.0)]) {
+    testWidgets(
+      '$design: actual stopped pilot explains provider/storage failure and unstarted items, GET only',
+      (tester) async {
+        const city = 'samui';
+        final feature = fixture.id(city), second = 'samui-osm-way-43';
+        final terminal = {
+          ...quota(city, enabled: false, reserved: 10000),
+          'stopped_reason': 'provider_or_storage_failure',
+          'cohort': ['$city/$feature', '$city/$second'],
+          'batch': {
+            'status': 'stopped',
+            'reason': 'night_attempt_failed',
+            'current': 0,
+            'items': [
+              {
+                'city': city,
+                'feature_id': feature,
+                'kind': 'expanded',
+                'status': 'failed',
+                'reason': 'provider_or_storage_failure',
+              },
+              {
+                'city': city,
+                'feature_id': second,
+                'kind': 'balanced',
+                'status': 'pending',
+                'reason': 'private provider payload',
+              },
+            ],
+          },
+        };
+        SharedPreferences.setMockInitialValues({
+          'appearance.design': design,
+          'appearance.animations': false,
+          'location.city': city,
+          'location.cities': json.encode(catalog()),
+          'location.hidden_treasures_beta': true,
+          'account.session': 'owner',
+        });
+        final calls = <http.Request>[];
+        const explanation =
+            'Пилот остановлен после ошибки поставщика или сохранения; повторные запросы не выполняются.';
+        await http.runWithClient(
+          () async {
+            await launch(tester, width: width, loadCities: true);
+            await tester.tap(find.text('Parity $city').first);
+            await tester.pumpAndSettle();
+            final panel = find.byType(NightPilotPanel);
+            await tester.scrollUntilVisible(
+              panel,
+              180,
+              scrollable: find.byType(Scrollable).first,
+            );
+            await tester.pumpAndSettle();
+            expect(find.text(explanation), findsOneWidget);
+            expect(find.text('Пакет остановлен'), findsOneWidget);
+            expect(find.text('Не запущен'), findsOneWidget);
+            expect(
+              find.text('Ошибка поставщика или сохранения'),
+              findsOneWidget,
+            );
+            expect(
+              find.textContaining('private provider payload'),
+              findsNothing,
+            );
+            expect(find.text('Выбрать пакет до 5 объектов'), findsNothing);
+            expect(find.textContaining('Поиск Яндекса ·'), findsNothing);
+            final open = find.text('Состояние завершённого пакета');
+            await tester.ensureVisible(open);
+            await tester.pumpAndSettle();
+            await tester.tap(open);
+            await tester.pumpAndSettle();
+            final sheet = find.byType(NightBatchSheet);
+            expect(sheet, findsOneWidget);
+            expect(
+              find.descendant(of: sheet, matching: find.text(explanation)),
+              findsOneWidget,
+            );
+            expect(
+              find.descendant(of: sheet, matching: find.text('Не запущен')),
+              findsOneWidget,
+            );
+            expect(
+              find.byKey(const ValueKey('night-batch-start')),
+              findsNothing,
+            );
+            final check = find.descendant(
+              of: sheet,
+              matching: find.text('Проверить состояние'),
+            );
+            await tester.ensureVisible(check);
+            await tester.pumpAndSettle();
+            await tester.tap(check);
+            await tester.pumpAndSettle();
+            expect(calls.where((r) => r.method == 'POST'), isEmpty);
+            expect(tester.takeException(), isNull);
+          },
+          () => MockClient((r) async {
+            calls.add(r);
+            if (r.url.path == '/v1/cities')
+              return fixture.jsonResponse(catalog());
+            if (r.url.path == '/v1/city/houses')
+              return fixture.jsonResponse({
+                'houses': [photo.house(city)],
+                'total': 1,
+              });
+            if (r.url.path == '/v1/feature/$feature')
+              return fixture.jsonResponse({
+                ...fixture.detail(city),
+                'house': photo.house(city),
+              });
+            if (r.url.path == '/v1/research/quota')
+              return fixture.jsonResponse(ordinaryQuota());
+            if (r.url.path == '/v1/research/night')
+              return fixture.jsonResponse(terminal);
+            return http.Response('', 404);
+          }),
+        );
+      },
+    );
+  }
 }

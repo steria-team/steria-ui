@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -11,7 +9,7 @@ import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/ui/widgets/city_controls.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
 import 'package:steriaf/ui/widgets/samui_feed.dart';
-import 'package:steriaf/ui/widgets/research_provenance.dart';
+import 'package:steriaf/ui/widgets/discovery_metadata.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 
 import 'frosted_photo.dart';
@@ -120,41 +118,10 @@ class _HouseCard extends StatelessWidget {
   final HousePhoto? photo;
   final String? heroTag;
 
-  static const _maxPhotoHeight = 320.0;
   static const _inset = 10.0;
   static const _minTint = 0.25;
 
-  // The current server is authoritative. Legacy dataset rows continue to
-  // display their stored year, but never synthesize one from a map label.
-  String get _year {
-    final year = house.year?.trim() ?? '';
-    if (year.isEmpty || !house.hasCanonicalFacts) return year;
-    final fact = house.accuracy('years')!;
-    return fact.value != null &&
-            const {
-              BuildingFactConfidence.verified,
-              BuildingFactConfidence.sourceReported,
-              BuildingFactConfidence.aiFound,
-            }.contains(fact.confidence)
-        ? year
-        : '';
-  }
-
-  Widget? _factStatus(BuildContext context) {
-    if (house.buildingFacts.values.any((fact) => fact.conflict)) {
-      return Text(
-        'Есть разночтения в сведениях',
-        style: TextStyle(
-          color: GlassColors.of(context).secondaryLabel,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-        ),
-      );
-    }
-    if (house.hasAiFound) return const AiFoundBadge();
-    if (house.hasSourceReported) return const SourceReportedBadge();
-    return null;
-  }
+  String get _year => discoveryYear(house);
 
   Future<void> _open(BuildContext context) async {
     final cities = context.read<CityCubit>();
@@ -232,7 +199,7 @@ class _HouseCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = GlassColors.of(context);
-    final factStatus = _factStatus(context);
+    final factStatus = discoveryEvidence(context, house);
     final semanticLabel = [
       house.name,
       if (house.address.isNotEmpty && house.address != house.name)
@@ -305,10 +272,7 @@ class _HouseCard extends StatelessWidget {
         onTap: () => _open(context),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final photoHeight = math.min(
-              _maxPhotoHeight,
-              constraints.maxWidth * .75,
-            );
+            final photoHeight = discoveryPhotoHeight(constraints.maxWidth);
             // With accessibility text scaling, do not cover the entire photo
             // with four text lines. Keep the same sibling morph endpoints.
             final separate = MediaQuery.textScalerOf(context).scale(19) > 25;

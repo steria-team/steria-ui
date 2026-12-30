@@ -28,6 +28,32 @@ bool newestFirst(List<String> versions) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('5.3.1 records isolated canary limitations and discovery fixes', () {
+    final release = releases.singleWhere((r) => r.app == '5.3.1');
+    expect(release.server, '0.21.1');
+    expect(release.headline, 'Точный ракурс');
+    final notes = release.notes.join(' ');
+    for (final phrase in [
+      'только владельцу',
+      '110 ₽',
+      '16 минут',
+      'CC BY 4.0',
+      'двух запросов анализа Qwen и одного ART',
+      'без новой платной попытки',
+      'не фактические расходы',
+      'классическом дизайне',
+      'запоздалый ответ',
+      'Местоположение пока неизвестно',
+      'не считается заранее подтверждённой',
+      'причину (ошибка поставщика или сохранения',
+      'статус каждого элемента пакета',
+      'явный отказ модели',
+      'безопасный домен без ссылки',
+      'трассы Москвы и Бангкока доступны после перезапуска сервера',
+    ]) {
+      expect(notes, contains(phrase));
+    }
+  });
   test('The current version is described in lib/data/releases.dart', () {
     final described = releases.firstWhere((release) => release.app != null);
     expect(

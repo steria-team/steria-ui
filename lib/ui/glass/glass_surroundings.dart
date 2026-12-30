@@ -52,6 +52,17 @@ class GlassSurroundings extends StatelessWidget {
                         onOpen: open,
                       ),
               ),
+            ] else if (!snapshot.hasError) ...[
+              const _Title('На карте'),
+              GlassSurface(
+                radius: 24,
+                blur: false,
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  'Местоположение пока неизвестно.',
+                  style: TextStyle(color: colors.secondaryLabel, fontSize: 15),
+                ),
+              ),
             ],
             if (snapshot.hasError && !loading)
               Padding(

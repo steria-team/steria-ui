@@ -8,6 +8,7 @@ import 'package:steriaf/bloc/map/city_features.dart';
 import 'package:steriaf/bloc/map/night_pilot.dart';
 
 import 'research_desk.dart';
+import 'night_batch_details.dart';
 
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:steriaf/ui/glass/glass_theme.dart';
@@ -22,10 +23,12 @@ class NightBatchSheet extends StatefulWidget {
     required this.quota,
     required this.mode,
     required this.session,
+    this.readOnly = false,
   });
   final NightPilotQuota quota;
   final ResearchAccuracy mode;
   final String session;
+  final bool readOnly;
   @override
   State<NightBatchSheet> createState() => _NightBatchSheetState();
 }
@@ -44,6 +47,7 @@ class _NightBatchSheetState extends State<NightBatchSheet> {
   @override
   void initState() {
     super.initState();
+    if (widget.readOnly) _started = true;
     if (_quota.batch?.status == 'running') {
       _started = true;
       _schedule();
@@ -113,7 +117,8 @@ class _NightBatchSheetState extends State<NightBatchSheet> {
       setState(() {
         if (next != null) {
           _quota = next;
-          if (next.batch?.status == 'running') _started = true;
+          if (next.batch?.status == 'running' || next.stoppedReason != null)
+            _started = true;
           _selected.removeWhere((key) => !_eligible(key));
         } else {
           _message = 'Не удалось проверить состояние. Повторный запуск не выполняется.';
@@ -208,7 +213,11 @@ class _NightBatchSheetState extends State<NightBatchSheet> {
 
   @override
   Widget build(BuildContext context) {
-    if (_submitting || _running || _started || _unknown) {
+    if (_submitting ||
+        _running ||
+        _started ||
+        _unknown ||
+        _quota.stoppedReason != null) {
       final phase = _quota.batch;
       return SizedBox(
         height: MediaQuery.sizeOf(context).height * .68,
@@ -232,14 +241,13 @@ class _NightBatchSheetState extends State<NightBatchSheet> {
                       : 'Запрос ${(phase!.current + 1).clamp(1, phase.count)} из ${phase.count}',
                 ),
               if (_message != null) Text(_message!),
-              if (phase != null && !_running)
-                Text(switch (phase.status) {
-                  'completed' => 'Пакет завершён',
-                  'stopped' => 'Пакет остановлен',
-                  'interrupted_unknown' =>
-                    'Пакет прерван, исход последнего запроса неизвестен',
-                  _ => 'Пакет ожидает',
-                }),
+              if (phase != null)
+                NightBatchDetails(
+                  batch: phase,
+                  showReason: _quota.stoppedReason == null,
+                ),
+              if (_quota.stoppedReason != null)
+                Text(nightStopMessage(_quota.stoppedReason)),
               Text(
                 'Поиск: зарезервировано ${NightPilotQuota.rubles(_quota.searchReserved)} ₽',
               ),
@@ -279,13 +287,7 @@ class _NightBatchSheetState extends State<NightBatchSheet> {
             ),
             if (_message != null) Text(_message!),
             if (_quota.batch case final batch? when !_running)
-              Text(switch (batch.status) {
-                'completed' => 'Пакет завершён',
-                'stopped' => 'Пакет остановлен',
-                'interrupted_unknown' =>
-                  'Пакет прерван, исход последнего запроса неизвестен',
-                _ => 'Пакет ожидает',
-              }),
+              Text(batch.title),
             Expanded(
               child: ListView.builder(
                 itemCount: keys.length,

@@ -42,6 +42,163 @@ Uri? _retrievalLink(Object? value) {
   return uri.replace(query: '', fragment: '');
 }
 
+/// Redacted origin is a public host label, never a URI to open. Reject
+/// anything except a canonical bare HTTPS origin with ordinary DNS labels.
+String? _safeRedactedHost(Object? raw) {
+  if (raw is! String || raw.length > 261) return null;
+  final uri = Uri.tryParse(raw);
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.userInfo.isNotEmpty ||
+      uri.hasPort ||
+      uri.hasQuery ||
+      uri.hasFragment ||
+      uri.path.isNotEmpty ||
+      raw != 'https://${uri.host}')
+    return null;
+  final host = uri.host;
+  if (host.length > 253 ||
+      !host.contains('.') ||
+      RegExp(r'^\d+(\.\d+){3}$').hasMatch(host) ||
+      [
+        '.local',
+        '.internal',
+        '.localhost',
+        '.test',
+        '.invalid',
+        '.onion',
+      ].any(host.endsWith) ||
+      RegExp(
+        r'[a-z0-9-]{40,}|(?:aqvn|sk-|ghp-|github-pat-|ya29\.|xoxb-)[a-z0-9-]{12,}',
+        caseSensitive: false,
+      ).hasMatch(host) ||
+      RegExp(
+        r'authorization|api-?key|password|passwd|client-?secret|secret|access-?token|refresh-?token|session-?token|cookie|credentials|resident|passport|credit-?card|payment-?card',
+        caseSensitive: false,
+      ).hasMatch(host))
+    return null;
+  if (host
+      .split('.')
+      .any(
+        (label) =>
+            label.length > 63 ||
+            !RegExp(r'^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$').hasMatch(label),
+      ))
+    return null;
+  return host;
+}
+
+const _traceErrorCodes = [
+  'photo_lookup_failed',
+  'commons_maxlag',
+  'commons_rate_limited',
+  'commons_unavailable',
+  'commons_auth',
+  'commons_api_error',
+  'commons_http_error',
+  'commons_invalid_response',
+  'commons_redirect_denied',
+  'photo_timeout',
+  'photo_cancelled',
+  'photo_network',
+  'photo_search_other',
+  'photo_search_failed',
+  'provider_empty_answer',
+  'provider_truncated_answer',
+  'provider_unexpected_finish',
+  'invalid_schema',
+  'invalid_prompt',
+  'refused',
+  'invalid_response',
+  'network',
+  'timeout',
+  'cancelled',
+  'provider_auth',
+  'rate_limited',
+  'provider_unavailable',
+  'provider_request',
+  'invalid_image_input',
+  'storage',
+  'interrupted_unknown',
+  'research_failed',
+  'research_timeout',
+  'research_refresh_failed',
+  'storage_failed',
+  'other',
+];
+const _traceErrorStages = [
+  'queued',
+  'identification',
+  'research',
+  'searching_web',
+  'reading_sources',
+  'extracting',
+  'checking_sources',
+  'photos',
+  'saving',
+  'done',
+  'failed',
+];
+const _traceProviderCodes = [
+  'invalid_argument',
+  'invalid_request_error',
+  'invalid_prompt',
+  'permission_denied',
+  'unauthenticated',
+  'resource_exhausted',
+  'rate_limit_exceeded',
+  'insufficient_quota',
+  'content_filter',
+  'content_policy_violation',
+  'image_content_policy_violation',
+  'cancelled',
+  'unknown',
+  'deadline_exceeded',
+  'not_found',
+  'already_exists',
+  'failed_precondition',
+  'aborted',
+  'out_of_range',
+  'unimplemented',
+  'internal',
+  'unavailable',
+  'data_loss',
+  'server_error',
+];
+const _traceOperations = ['chat', 'research', 'paint', 'photo_search'];
+int? _safeHttp(Object? value) =>
+    value is int && value >= 100 && value <= 599 ? value : null;
+String? _safeRefusal(Map<String, dynamic> json) {
+  if (json['code'] != 'refused') return null;
+  final http = _safeHttp(json['http_status']),
+      op = _choice(json['operation'], _traceOperations),
+      code = _choice(json['provider_code'], _traceProviderCodes);
+  final cause = _choice(json['refusal_cause'], const [
+    'message_refusal',
+    'finish_reason_content_filter',
+    'provider_http_policy',
+  ]);
+  if (cause == 'message_refusal' || cause == 'finish_reason_content_filter') {
+    return http == 200 && op == 'chat' && code == 'content_filter'
+        ? cause
+        : null;
+  }
+  if (cause == 'provider_http_policy' &&
+      http != null &&
+      http >= 300 &&
+      op != null &&
+      [
+        'content_filter',
+        'content_policy_violation',
+        'image_content_policy_violation',
+      ].contains(code))
+    return cause;
+  return null;
+}
+
+bool _refusedTrace(Map<String, dynamic> json) =>
+    _objects(json['errors']).any((item) => item['code'] == 'refused');
+
 /// Only the explicitly documented safe fields of the owner endpoint are read.
 /// No generic dump of unknown response fields, request headers or credentials.
 class ResearchTraceSummary {
@@ -129,12 +286,19 @@ class ResearchTracePhoto {
 
 class ResearchTraceError {
   ResearchTraceError.fromJson(Map<String, dynamic> json)
-    : stage = _text(json['stage']),
-      code = _text(json['code']),
-      at = _date(json['at']);
+    : stage = _choice(json['stage'], _traceErrorStages),
+      code =
+          _choice(json['code'], _traceErrorCodes) ??
+          (json['code'] == null ? null : 'other'),
+      at = _date(json['at']),
+      httpStatus = _safeHttp(json['http_status']),
+      providerCode = _choice(json['provider_code'], _traceProviderCodes),
+      operation = _choice(json['operation'], _traceOperations),
+      refusalCause = _safeRefusal(json);
 
-  final String? stage, code;
+  final String? stage, code, providerCode, operation, refusalCause;
   final DateTime? at;
+  final int? httpStatus;
 }
 
 class ResearchTraceSavedFact {
@@ -156,7 +320,11 @@ class ResearchTraceSavedFact {
 
 class ResearchTraceRetrievalResult {
   ResearchTraceRetrievalResult.fromJson(Map<String, dynamic> json)
-    : url = _retrievalLink(json['url']),
+    : url = json['url_redacted'] == true ? null : _retrievalLink(json['url']),
+      urlRedacted = json['url_redacted'] == true,
+      sourceOriginHost = json['url_redacted'] == true
+          ? _safeRedactedHost(json['source_origin'])
+          : null,
       decision = _choice(json['decision'], const [
         'selected',
         'discovery_only',
@@ -166,7 +334,8 @@ class ResearchTraceRetrievalResult {
       durationMs = _integer(json['duration_ms']);
 
   final Uri? url;
-  final String? decision, reason;
+  final bool urlRedacted;
+  final String? sourceOriginHost, decision, reason;
   final int? durationMs;
 }
 
@@ -270,8 +439,11 @@ class ResearchTraceRun {
         for (final item in _objects(json['retrieval']).take(12))
           ResearchTraceRetrieval.fromJson(item),
       ],
-      rawStatus = _text(json['raw_status']),
-      rawAnswer = json['raw_status'] == 'sanitized_projection'
+      rawStatus = _refusedTrace(json)
+          ? 'provider_refusal_hidden'
+          : _text(json['raw_status']),
+      rawAnswer =
+          !_refusedTrace(json) && json['raw_status'] == 'sanitized_projection'
           ? _text(json['raw_ai_answer'])
           : null,
       rawTruncated = json['raw_truncated'] == true,

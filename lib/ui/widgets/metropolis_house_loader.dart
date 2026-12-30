@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/house/geometry_canary.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 import 'package:steriaf/bloc/map/night_pilot.dart';
 
@@ -14,6 +15,7 @@ import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
 
 import 'feature_photo_panel.dart';
+import 'geometry_canary_panel.dart';
 import 'moscow_research_panel.dart';
 
 import 'package:steriaf/ui/research/owner_research_trace_button.dart';
@@ -476,6 +478,18 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
               _applyDetail(value);
             },
           ),
+        if (detail != null &&
+            !_loading &&
+            GeometryCanaryRepository.isTarget(_house))
+          GeometryCanaryPanel(
+            house: _house,
+            blocked:
+                _photoBusy ||
+                _purposeBusy ||
+                _researchActive ||
+                _autoPhotoPending ||
+                _failed,
+          ),
         if (_moscowEnabled && detail != null)
           MoscowResearchPanel(
             house: _house,
@@ -511,8 +525,9 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
             onStart: () => _startMoscowResearch(night: true),
             onRefresh: _refreshMoscowQuota,
           ),
-        if (_moscowEnabled &&
-            _moscowQuota?.moscowManagedRetrievalAvailable == true &&
+        // Owner-authenticated history remains readable when new paid work is
+        // disabled, including Bangkok and after an interrupted pilot.
+        if (detail != null &&
             widget.seed.featureId != null &&
             (!widget.deferInitialLoad || _initialReadStarted))
           OwnerResearchTraceButton(
