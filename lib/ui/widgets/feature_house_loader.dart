@@ -13,6 +13,7 @@ import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/glass/glass_widgets.dart';
 
 import 'research_desk.dart';
+import 'osm_evidence_panel.dart';
 
 import 'package:steriaf/ui/research/owner_research_trace_button.dart';
 
@@ -51,6 +52,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   bool _pollPaused = false;
   final _deskKey = GlobalKey();
   String? _error;
+  bool _pilotLimitHit = false;
   ResearchQuota? _quota;
   int _quotaGeneration = 0;
   bool _quotaChecking = false;
@@ -98,10 +100,16 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   Completer<bool>? _settled;
   bool _initialLoadStarted = false;
   bool _arrivalBound = false;
-  bool get _researching => _detail?.status == 'researching';
+  bool get _siteVisible =>
+      context.read<CityCubit>().hiddenTreasures &&
+      context.read<CityCubit>().enabled;
+  bool get _researching =>
+      (_siteVisible ? _detail?.status : _detail?.buildingStatus) ==
+      'researching';
   bool get _unidentified =>
-      _detail?.reason == 'unidentified_building' ||
-      _detail?.reason == 'ambiguous_building';
+      _detail?.buildingReason == 'unidentified_building' ||
+      _detail?.buildingReason == 'ambiguous_building' ||
+      (_detail?.buildingStatus == null && _detail?.researchScope == 'site');
   @override
   void initState() {
     super.initState();
@@ -178,7 +186,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     super.dispose();
   }
 
-  Future<void> _load({String? session}) async {
+  Future<void> _load({String? session, String? accuracy}) async {
     if (!mounted) return;
     final city = context.read<CityCubit>();
     if (!city.enabled ||
@@ -194,6 +202,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         _pollPaused = false;
         _awaitingStatus = false;
         _error = null;
+        _pilotLimitHit = false;
       });
     }
     try {
@@ -201,6 +210,8 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         widget.seed.cityId,
         widget.seed.featureId!,
         session: session,
+        accuracy: accuracy,
+        enrichment: city.enabled && city.hiddenTreasures,
       );
       if (!await _stableForUpdate() || !mounted || generation != _generation)
         return;
@@ -214,6 +225,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         _awaitingStatus = false;
         _pollPaused = false;
         _error = null;
+        _pilotLimitHit = false;
       });
       if (session != null || completed && !_researching) {
         _refreshQuota(
@@ -224,6 +236,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
       }
       if (completed &&
           !_researching &&
+          detail.researchScope != 'site' &&
           ['partial', 'known'].contains(detail.status)) {
         context.read<CityCubit>().notifyFeedChanged();
       }
@@ -247,15 +260,35 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         _submitting = false;
         _pollPaused = _researching;
         _awaitingStatus =
-            session != null && failure.code >= 500 || _awaitingStatus;
+            session != null &&
+                failure.code >= 500 &&
+                failure.reason != 'managed_retrieval_disabled' ||
+            _awaitingStatus;
+        _pilotLimitHit =
+            failure.code == 429 &&
+            [
+              'managed_pilot_limit',
+              'managed_pilot_already_used',
+            ].contains(failure.reason);
         _error = switch (failure.code) {
           401 => 'Войдите снова, чтобы начать поиск.',
           429 => switch (failure.reason) {
             'busy' => 'Сейчас выполняются два поиска. Попробуйте позже.',
             'daily_limit' => 'Дневной лимит поиска исчерпан.',
+            'managed_pilot_limit' => 'Лимит экспериментального пилота исчерпан. Обычный поиск остаётся доступным.',
+            'managed_pilot_already_used' => 'Этот объект уже использовал попытку пилота. Обычный поиск остаётся доступным.',
             _ => 'Поиск временно недоступен. Попробуйте позже.',
           },
-          403 => 'Поиск для этого объекта сейчас недоступен.',
+          403 =>
+            failure.reason == 'managed_retrieval_owner_only'
+                ? 'Управляемый поиск доступен только владельцу.'
+                : 'Поиск для этого объекта сейчас недоступен.',
+          503 when failure.reason == 'managed_retrieval_disabled' =>
+            'Экспериментальный управляемый поиск выключен на сервере.',
+          400
+              when failure.reason == 'unsupported_research_accuracy' ||
+                  failure.reason == 'unsupported_research_algorithm' =>
+            'Сервер не поддерживает выбранный режим поиска.',
           _ => 'Не удалось получить сведения. Повторите проверку.',
         };
       });
@@ -292,17 +325,21 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     _refreshQuota();
   }
 
-  void _research() {
+  void _research({bool managed = false}) {
     if (_busy ||
         _researching ||
         _awaitingStatus ||
-        _unidentified ||
+        (!managed && _unidentified) ||
         _detail == null)
       return;
     final session = context.read<AccountCubit>().state.session;
     if (session == null) return;
+    final city = context.read<CityCubit>();
+    if (managed &&
+        (!_quotaAvailable(city) || !(_managedEligible || _managedSiteEligible)))
+      return;
     _polls = 0;
-    _load(session: session);
+    _load(session: session, accuracy: managed ? city.accuracy.name : null);
     // The old button may have been at the bottom of a long card. Bring the
     // actual progress panel into the viewport once, only while research is
     // still active. A synchronous cached result doesn't cause a fake delay.
@@ -318,12 +355,37 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     });
   }
 
+  bool _quotaAvailable(CityCubit city) =>
+      city.enabled &&
+      city.hiddenTreasures &&
+      widget.seed.cityId == 'samui' &&
+      _quota?.managedRetrievalAvailable == true &&
+      _quota?.pilotRemaining != 0;
+
+  bool get _managedEligible =>
+      !_busy &&
+      !_researching &&
+      !_awaitingStatus &&
+      _error == null &&
+      _detail != null &&
+      _detail!.siteSourceId == null &&
+      ((!_unidentified && _detail!.buildingStatus == 'metadata_only') ||
+          _detail!.managedRefreshAvailable);
+  bool get _managedSiteEligible =>
+      !_busy &&
+      !_researching &&
+      !_awaitingStatus &&
+      _error == null &&
+      _detail?.managedSiteAvailable == true &&
+      _detail?.siteSourceId != null;
+
   @override
   Widget build(BuildContext context) {
+    final city = context.watch<CityCubit>();
     final account = context.watch<AccountCubit>();
     final colors = Theme.of(context).extension<GlassColors>();
     final detail = _detail;
-    final status = detail?.status;
+    final status = detail?.buildingStatus;
     final photoOnly = detail?.photoStatus == 'not_tried' && status == 'partial';
     final info = detail?.json['info'];
     final photo = _house.photo;
@@ -331,7 +393,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         !_busy &&
         !_researching &&
         !_awaitingStatus &&
-        _error == null &&
+        (_error == null || _pilotLimitHit) &&
         !_unidentified &&
         detail != null &&
         (photoOnly ||
@@ -371,6 +433,29 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 8),
+        if (city.enabled &&
+            city.hiddenTreasures &&
+            widget.seed.cityId == 'samui' &&
+            widget.seed.featureId != null &&
+            (!widget.deferInitialLoad || _initialLoadStarted))
+          OsmEvidencePanel(
+            key: ValueKey('osm-${widget.seed.featureId}'),
+            feature: widget.seed.featureId!,
+            siteSourceId: detail?.siteSourceId,
+            siteInfo: detail?.siteInfo ?? const {},
+            siteStatus: detail?.siteStatus,
+            siteReason: detail?.siteReason,
+            siteAction:
+                account.state.signedIn &&
+                    _quotaAvailable(city) &&
+                    _managedSiteEligible
+                ? button(
+                    'Исследовать объект в здании · Бета',
+                    () => _research(managed: true),
+                  )
+                : null,
+            accuracyLabel: city.accuracy.title,
+          ),
         if (widget.seed.cityId == 'samui' &&
             widget.seed.featureId != null &&
             (!widget.deferInitialLoad || _initialLoadStarted))
@@ -388,6 +473,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
             child: _ResearchQuotaStatus(
               quota: _quota,
               checking: _quotaChecking,
+              showManaged: city.enabled && city.hiddenTreasures,
               showBusy:
                   _error != 'Сейчас выполняются два поиска. Попробуйте позже.',
               refresh: () => _refreshQuota(),
@@ -396,15 +482,22 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         if (_submitting || _researching || _awaitingStatus)
           ResearchDesk(
             key: _deskKey,
-            stage: _submitting ? '' : detail?.stage ?? '',
+            awaitingStart: _submitting || _awaitingStatus,
+            stage: _submitting
+                ? ''
+                : (_siteVisible ? detail?.stage : detail?.buildingStage) ?? '',
+            algorithm: _siteVisible || detail?.researchScope != 'site'
+                ? detail?.researchAlgorithm
+                : null,
             label: _submitting
-                ? 'Отправляем запрос на поиск…'
+                ? 'Отправляю запрос…'
                 : _awaitingStatus
-                ? (_busy
-                      ? 'Проверяем, был ли запущен поиск'
-                      : 'Запуск поиска не подтверждён')
+                ? (_busy ? 'Проверяю запуск…' : 'Запуск не подтверждён')
                 : _pollPaused
-                ? 'Последний известный этап: ${ResearchDesk.stages[detail?.stage] ?? 'поиск'}'
+                ? ResearchDesk.stageLabel(
+                        _siteVisible ? detail?.stage : detail?.buildingStage,
+                      ) ??
+                      'Поиск ещё идёт'
                 : null,
             active: !_pollPaused && (!_awaitingStatus || _busy),
           )
@@ -418,8 +511,10 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           button('Проверить состояние', _retry),
         ],
         if (_unidentified)
-          const Text(
-            'Объект нельзя однозначно определить по названию или адресу. Чтобы не перепутать здания, поиск сведений пока недоступен.',
+          Text(
+            detail?.siteSourceId != null && city.hiddenTreasures
+                ? 'Название самого здания не определено. Сведения о публичном объекте показаны отдельно, без архитектурных выводов.'
+                : 'Объект нельзя однозначно определить по названию или адресу. Чтобы не перепутать здания, поиск сведений пока недоступен.',
           )
         else if (!_submitting &&
             !_researching &&
@@ -454,6 +549,22 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
               'Фото с подтверждённым разрешением пока нет. Рисунок ИИ недоступен до его появления.',
             ),
           ),
+        if (!_submitting &&
+            detail?.researchAlgorithm == 'managed' &&
+            city.hiddenTreasures) ...[
+          if (detail?.researchScope == 'site')
+            const Text(
+              'Область исследования: публичный объект внутри здания, не здание целиком',
+            ),
+          Text(
+            _researching
+                ? 'Текущий режим: управляемый поиск (бета)'
+                : 'Последний режим: управляемый поиск (бета)',
+          ),
+          if (ResearchAccuracy.values.asNameMap()[detail?.researchAccuracy]
+              case final ResearchAccuracy mode)
+            Text('Точность: ${mode.title}'),
+        ],
         if (canResearch) ...[
           const SizedBox(height: 10),
           if (account.state.signedIn)
@@ -466,7 +577,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
                         detail.researchRefreshAvailable == true
                   ? 'Повторить поиск сведений'
                   : 'Найти сведения',
-              _research,
+              () => _research(),
             )
           else ...[
             const Text('Войдите, чтобы запустить поиск сведений.'),
@@ -476,6 +587,16 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
                 () => account.signIn(provider, house: widget.seed.signInTarget),
               ),
           ],
+        ],
+        if (account.state.signedIn &&
+            _quotaAvailable(city) &&
+            _managedEligible) ...[
+          const SizedBox(height: 10),
+          const Text('Экспериментальный вариант поиска (для владельца)'),
+          Text(
+            'Точность: ${city.accuracy.title}. Обычный поиск остаётся без изменений.',
+          ),
+          button('Управляемый поиск · Бета', () => _research(managed: true)),
         ],
         if (info is Map || detail?.sources.isNotEmpty == true) ...[
           const SizedBox(height: 12),
@@ -543,10 +664,11 @@ class _ResearchQuotaStatus extends StatelessWidget {
     required this.quota,
     required this.checking,
     required this.showBusy,
+    required this.showManaged,
     required this.refresh,
   });
   final ResearchQuota? quota;
-  final bool checking, showBusy;
+  final bool checking, showBusy, showManaged;
   final VoidCallback refresh;
 
   String _reset(DateTime date) {
@@ -578,7 +700,9 @@ class _ResearchQuotaStatus extends StatelessWidget {
           )
         else if (value.unlimited)
           Text(
-            'Лимит поиска для администратора не установлен',
+            showManaged && value.pilotRemaining != null
+                ? 'Дневной лимит обычного поиска для администратора не установлен'
+                : 'Лимит поиска для администратора не установлен',
             style: TextStyle(color: text),
           )
         else ...[
@@ -594,6 +718,17 @@ class _ResearchQuotaStatus extends StatelessWidget {
             'Обновление лимита: ${_reset(value.resetAt)}',
             style: TextStyle(color: text),
           ),
+        ],
+        if (showManaged && value.pilotRemaining != null) ...[
+          Text(
+            'Осталось запусков экспериментального пилота: ${value.pilotRemaining}',
+            style: TextStyle(color: text),
+          ),
+          if (value.pilotRemaining == 0)
+            Text(
+              'Пилот исчерпан. Обычный поиск остаётся доступным.',
+              style: TextStyle(color: text),
+            ),
         ],
         if (value.busy && showBusy)
           Text(

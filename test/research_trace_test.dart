@@ -82,6 +82,55 @@ Map<String, dynamic> trace({
     if (status != 'researching')
       {'stage': 'done', 'status': 'completed', 'elapsed_ms': 4000},
   ],
+  'research_algorithm': 'managed',
+  'research_accuracy': 'expanded',
+  'research_scope': 'site',
+  'saved_site_facts': {
+    'purpose': {
+      'value': 'Fixture Site Purpose',
+      'source': source,
+      'confidence': 'ai_found',
+      'verified': false,
+    },
+    'year': {
+      'value': '1812',
+      'source': source,
+      'confidence': 'verified',
+      'verified': true,
+    },
+  },
+  'retrieval': [
+    {
+      'language': 'en',
+      'query': 'Bonny Hotel Koh Samui',
+      'duration_ms': 1200,
+      'status': 'completed',
+      'results': [
+        {
+          'url': 'https://example.org/hotel?token=PRIVATE_TRACE_SECRET',
+          'decision': 'selected',
+          'reason': 'source_evidence_selected',
+          'duration_ms': 300,
+        },
+        {
+          'url': 'https://example.org/other',
+          'decision': 'discovery_only',
+          'reason': 'source_not_approved',
+        },
+        {
+          'url': 'https://user:password@example.org/raw',
+          'decision': 'rejected',
+          'reason': 'source_policy_denied',
+        },
+      ],
+    },
+    {
+      'language': 'th',
+      'query': 'โรงแรม สมุย',
+      'status': 'failed',
+      'reason': 'source_unavailable',
+    },
+  ],
   'raw_status': rawStatus,
   'raw_ai_answer': raw,
   'raw_truncated': true,
@@ -206,7 +255,7 @@ Future<void> visible(WidgetTester tester, Finder finder) async {
       220,
       scrollable: find
           .descendant(of: page, matching: find.byType(Scrollable))
-          .last,
+          .first,
     );
   }
   await tester.ensureVisible(finder);
@@ -233,6 +282,14 @@ void main() {
       final parsed = ResearchTraceRun.fromJson(trace());
       expect(parsed.rawAnswer, raw);
       expect(parsed.rawTruncated, true);
+      expect(parsed.summary.researchAccuracy, 'expanded');
+      expect(parsed.summary.researchScope, 'site');
+      expect(parsed.savedSiteFacts!.single.field, 'purpose');
+      expect(
+        parsed.retrieval.first.results.first.url.toString(),
+        isNot(contains('PRIVATE_TRACE_SECRET')),
+      );
+      expect(parsed.retrieval.first.results.last.url, isNull);
       expect(parsed.facts.last.decision, 'rejected');
       expect(parsed.facts.last.strictReason, 'identity_mismatch');
       expect(parsed.savedFacts!.single.evidence, 'Construction evidence');
@@ -345,6 +402,22 @@ void main() {
             find.byKey(const ValueKey('research-run-run-new')),
             findsOneWidget,
           );
+          await visible(tester, find.text('Точность проверки: Расширенная'));
+          expect(find.text('Точность проверки: Расширенная'), findsOneWidget);
+          await visible(tester, find.text('Управляемый поиск источников'));
+          expect(find.text('Управляемый поиск источников'), findsOneWidget);
+          await visible(tester, find.text('Bonny Hotel Koh Samui'));
+          expect(find.text('Bonny Hotel Koh Samui'), findsOneWidget);
+          await visible(
+            tester,
+            find.textContaining('Источник вне разрешённого списка'),
+          );
+          expect(
+            find.textContaining('Источник вне разрешённого списка'),
+            findsOneWidget,
+          );
+          expect(find.textContaining('PRIVATE_TRACE_SECRET'), findsNothing);
+          expect(find.textContaining('password@example'), findsNothing);
           await visible(tester, find.text('Показать исходный ответ'));
           expect(
             find.byKey(const ValueKey('research-raw-answer')),
@@ -405,6 +478,13 @@ void main() {
           expect(find.textContaining('license_not_permissive'), findsOneWidget);
           await visible(tester, find.textContaining('Construction evidence'));
           expect(find.textContaining('Construction evidence'), findsOneWidget);
+          await visible(
+            tester,
+            find.text('Сохранённые сведения об объекте в здании'),
+          );
+          await visible(tester, find.text('Fixture Site Purpose'));
+          expect(find.text('Fixture Site Purpose'), findsOneWidget);
+          expect(find.text('1812'), findsNothing);
           await visible(tester, find.textContaining('photo_lookup_failed'));
           expect(find.textContaining('photo_lookup_failed'), findsOneWidget);
           final scroll = find
@@ -415,6 +495,10 @@ void main() {
             -260,
             scrollable: scroll,
           );
+          await tester.ensureVisible(
+            find.byKey(const ValueKey('research-run-run-old')),
+          );
+          await tester.pumpAndSettle();
           await tester.tap(find.byKey(const ValueKey('research-run-run-old')));
           await tester.pumpAndSettle();
           expect(

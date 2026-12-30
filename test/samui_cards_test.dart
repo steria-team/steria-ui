@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
+import 'package:steriaf/bloc/map/osm_evidence.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/ui/glass/glass_house_page.dart';
 import 'package:steriaf/ui/glass/glass_house_morph.dart';
@@ -687,7 +688,7 @@ void main() {
             );
             await tester.tap(button);
             await tester.pumpAndSettle();
-            expect(find.text('Отправляем запрос на поиск…'), findsOneWidget);
+            expect(find.text('Отправляю запрос…'), findsOneWidget);
             expect(find.text('Сведений пока не найдено.'), findsNothing);
             final cat = find.byType(ResearchDesk);
             expect(cat, findsOneWidget);
@@ -703,12 +704,12 @@ void main() {
               ),
             );
             await tester.pumpAndSettle();
-            expect(find.text('Определяем здание'), findsOneWidget);
+            expect(find.text('Определяю здание'), findsOneWidget);
             expect(identical(tester.state(cat), firstCat), isTrue);
             await tester.pump(const Duration(seconds: 3));
             await tester.pumpAndSettle();
             expect(polls, 1);
-            expect(find.text('Определяем здание'), findsOneWidget);
+            expect(find.text('Определяю здание'), findsOneWidget);
             expect(identical(tester.state(cat), firstCat), isTrue);
             poll.complete(
               _json(current(status: 'researching', stage: 'photos'), 202),
@@ -823,7 +824,7 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(action);
           await tester.pumpAndSettle();
-          expect(find.text('Отправляем запрос на поиск…'), findsOneWidget);
+          expect(find.text('Отправляю запрос…'), findsOneWidget);
           expect(find.text('Сведений пока не найдено.'), findsNothing);
           first.complete(http.Response('', 429));
           await tester.pumpAndSettle();
@@ -855,12 +856,14 @@ void main() {
               'houses': [_house()],
               'total': 1,
             });
-          if (r.url.path == '/v1/feature/$_id')
+          if (r.url.path == '/v1/feature/$_id') {
+            expect(r.url.queryParameters, {'city': 'samui'});
             return _json({
               ..._detail(status: 'not_found'),
               'research_refresh_available': refresh,
               'photo_status': 'not_found',
             });
+          }
           if (r.url.path == '/v1/feature/$_id/research') {
             posts++;
             if (posts == 1) return first.future;
@@ -1043,6 +1046,595 @@ void main() {
             });
           if (r.url.path == '/v1/feature/$_id')
             return _json(_detail(status: 'metadata_only'));
+          return http.Response('', 404);
+        }),
+      );
+    },
+  );
+  const osm = {
+    'decision': 'accepted',
+    'scope': 'site',
+    'name': 'Public Cafe Fixture',
+    'purpose': 'amenity:cafe',
+    'address': '123 Fixture Road',
+    'locality': 'Samui',
+    'source_id': 'node/123',
+    'source_url': 'https://www.openstreetmap.org/node/123',
+    'snapshot': '2026-12-29T21:22:51Z',
+    'provenance': 'osm',
+    'reason': 'unique_public_poi_inside',
+  };
+  test('OSM evidence is separate, rejects untrusted URLs and suppresses rejected identity', () {
+    final accepted = OsmEvidence.fromJson(osm);
+    expect(accepted.category, 'Кафе');
+    expect(accepted.scope, 'site');
+    expect(accepted.source!.host, 'www.openstreetmap.org');
+    final rejected = OsmEvidence.fromJson({
+      ...osm,
+      'decision': 'rejected',
+      'reason': 'ambiguous_poi',
+    });
+    expect(rejected.name, isEmpty);
+    expect(rejected.address, isEmpty);
+    expect(rejected.source, isNull);
+    expect(
+      () => OsmEvidence.fromJson({
+        ...osm,
+        'source_url': 'https://attacker.example/node/123',
+      }),
+      throwsFormatException,
+    );
+  });
+
+  for (final design in ['glass', 'classic']) {
+    testWidgets(
+      '$design: treasures settings persist independently and read only accepted OSM site evidence',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'appearance.design': design,
+          'appearance.animations': false,
+          'appearance.themeMode': 'dark',
+          'location.cities': json.encode(_catalog),
+          'location.city': 'samui',
+        });
+        final requests = <http.Request>[];
+        await http.runWithClient(
+          () async {
+            await launch(tester, width: 390, loadCities: true);
+            await tester.tap(find.text('Fixture Research Hotel').first);
+            await tester.pumpAndSettle();
+            expect(
+              find.byKey(const ValueKey('osm-evidence-panel')),
+              findsNothing,
+            );
+            expect(requests.where((r) => r.url.path.endsWith('/osm')), isEmpty);
+            Navigator.of(tester.element(find.byType(FeatureHouseLoader))).pop();
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Настройки').last);
+            await tester.pumpAndSettle();
+            final toggle = find.byKey(
+              const ValueKey('hidden-treasures-switch'),
+            );
+            await tester.scrollUntilVisible(
+              toggle,
+              200,
+              scrollable: find.byType(Scrollable).last,
+            );
+            await tester.ensureVisible(toggle);
+            await tester.pumpAndSettle();
+            await tester.tap(toggle);
+            await tester.pumpAndSettle();
+            final select = find.text('Расширенная');
+            await tester.scrollUntilVisible(
+              select,
+              90,
+              scrollable: find.byType(Scrollable).last,
+            );
+            await tester.ensureVisible(select);
+            await tester.pumpAndSettle();
+            await tester.tap(select);
+            await tester.pumpAndSettle();
+            final cubit = tester.element(toggle).read<CityCubit>();
+            expect(cubit.hiddenTreasures, isTrue);
+            expect(cubit.accuracy, ResearchAccuracy.expanded);
+            expect(cubit.state.id, 'samui');
+            final restored = await CityCubit.load();
+            expect(restored.hiddenTreasures, isTrue);
+            expect(restored.accuracy, ResearchAccuracy.expanded);
+            await restored.close();
+            expect(requests.where((r) => r.url.path.endsWith('/osm')), isEmpty);
+            expect(requests.where((r) => r.method == 'POST'), isEmpty);
+            await tester.tap(find.text('Поиск').last);
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Fixture Research Hotel').first);
+            await tester.pumpAndSettle();
+            expect(find.text('Объект в здании'), findsOneWidget);
+            expect(find.text('Public Cafe Fixture'), findsOneWidget);
+            expect(find.text('Категория карты: Кафе'), findsOneWidget);
+            expect(
+              find.textContaining(
+                'не обязательно название или назначение всего здания',
+              ),
+              findsOneWidget,
+            );
+            expect(
+              find.text('Гостиница'),
+              findsOneWidget,
+            ); // verified building purpose unchanged
+            expect(
+              requests.where((r) => r.url.path.endsWith('/osm')),
+              hasLength(1),
+            );
+            expect(requests.where((r) => r.method == 'POST'), isEmpty);
+            // Disabling beta immediately removes the evidence without altering the building.
+            await cubit.setHiddenTreasures(false);
+            await tester.pumpAndSettle();
+            expect(
+              find.byKey(const ValueKey('osm-evidence-panel')),
+              findsNothing,
+            );
+            expect(find.text('Гостиница'), findsOneWidget);
+            expect(cubit.state.id, 'samui');
+          },
+          () => MockClient((r) async {
+            requests.add(r);
+            if (r.url.path == '/v1/cities') return _json(_catalog);
+            if (r.url.path == '/v1/city/houses')
+              return _json({
+                'houses': [_house()],
+                'total': 1,
+              });
+            if (r.url.path == '/v1/feature/$_id') return _json(_detail());
+            if (r.url.path == '/v1/feature/$_id/osm') {
+              expect(r.method, 'GET');
+              expect(r.url.queryParameters['city'], 'samui');
+              return _json(osm);
+            }
+            return http.Response('', 404);
+          }),
+        );
+      },
+    );
+  }
+
+  for (final response in [
+    _json({...osm, 'decision': 'rejected', 'reason': 'ambiguous_poi'}),
+    http.Response('', 404),
+    http.Response('', 500),
+  ]) {
+    testWidgets(
+      'OSM rejection/unavailable/error ${response.statusCode} never replaces building',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'appearance.animations': false,
+          'location.hidden_treasures_beta': true,
+          'location.cities': json.encode(_catalog),
+          'location.city': 'samui',
+        });
+        await http.runWithClient(
+          () async {
+            await launch(tester, width: 390, loadCities: true);
+            await tester.tap(find.text('Fixture Research Hotel').first);
+            await tester.pumpAndSettle();
+            expect(find.text('Public Cafe Fixture'), findsNothing);
+            expect(find.text('Гостиница'), findsOneWidget);
+            expect(
+              find.textContaining(switch (response.statusCode) {
+                200 => 'Однозначное совпадение не найдено',
+                404 => 'сервер не поддерживает',
+                _ => 'Не удалось проверить данные карты',
+              }),
+              findsOneWidget,
+            );
+          },
+          () => MockClient((r) async {
+            expect(r.method, 'GET');
+            if (r.url.path == '/v1/cities') return _json(_catalog);
+            if (r.url.path == '/v1/city/houses')
+              return _json({
+                'houses': [_house()],
+                'total': 1,
+              });
+            if (r.url.path == '/v1/feature/$_id') return _json(_detail());
+            if (r.url.path == '/v1/feature/$_id/osm') return response;
+            return http.Response('', 404);
+          }),
+        );
+      },
+    );
+  }
+
+  for (final owner in [true, false]) {
+    testWidgets(
+      'Managed explicit opt-in owner=$owner uses actual mode and no duplicate paid calls',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'appearance.animations': false,
+          'account.session': 'session',
+          'location.hidden_treasures_beta': true,
+          'location.research_accuracy': 'expanded',
+          'location.cities': json.encode(_catalog),
+          'location.city': 'samui',
+        });
+        final posts = <http.Request>[];
+        bool returned = false, complete = false;
+        final pending = Completer<http.Response>();
+        Map<String, dynamic> result() => {
+          ..._detail(
+            status: complete
+                ? 'partial'
+                : returned
+                ? 'researching'
+                : 'not_found',
+          ),
+          'research_refresh_available': !returned,
+          'managed_refresh_available': !returned,
+          'photo_status': 'not_found',
+          if (returned) ...{
+            'research_algorithm': 'managed',
+            'research_accuracy': 'expanded',
+            'stage': complete ? 'done' : 'reading_sources',
+          },
+        };
+        await http.runWithClient(
+          () async {
+            await launch(tester, width: 600, loadCities: true);
+            await tester.tap(find.text('Fixture Research Hotel').first);
+            await tester.pumpAndSettle();
+            final action = find.text('Управляемый поиск · Бета');
+            expect(action, owner ? findsOneWidget : findsNothing);
+            expect(find.text('Повторить поиск сведений'), findsOneWidget);
+            expect(posts, isEmpty);
+            if (!owner) return;
+            await tester.scrollUntilVisible(
+              action,
+              160,
+              scrollable: find.byType(Scrollable).last,
+            );
+            await tester.ensureVisible(action);
+            await tester.pumpAndSettle();
+            await tester.tap(action);
+            await tester.pumpAndSettle();
+            expect(find.text('Отправляю запрос…'), findsOneWidget);
+            expect(posts, hasLength(1));
+            expect(posts.single.url.queryParameters, {
+              'city': 'samui',
+              'algorithm': 'managed',
+              'accuracy': 'expanded',
+            });
+            expect(action, findsNothing);
+            returned = true;
+            pending.complete(_json(result(), 202));
+            await tester.pumpAndSettle();
+            expect(find.text('Читаю источники'), findsOneWidget);
+            expect(find.text('Точность: Расширенная'), findsOneWidget);
+            complete = true;
+            await tester.pump(const Duration(seconds: 3));
+            await tester.pumpAndSettle();
+            expect(find.byType(ResearchDesk), findsNothing);
+            expect(posts, hasLength(1));
+            expect(action, findsNothing);
+          },
+          () => MockClient((r) async {
+            if (r.url.path == '/v1/cities') return _json(_catalog);
+            if (r.url.path == '/v1/city/houses')
+              return _json({
+                'houses': [_house()],
+                'total': 1,
+              });
+            if (r.url.path == '/v1/research/quota')
+              return _json({
+                'enabled': true,
+                'unlimited': owner,
+                'busy': false,
+                'reset_at': '2026-12-31T00:00:00Z',
+                'managed_retrieval_available': owner,
+                if (!owner) 'personal_remaining': 2,
+                if (!owner) 'global_remaining': 10,
+              });
+            if (r.url.path == '/v1/feature/$_id') return _json(result());
+            if (r.url.path == '/v1/feature/$_id/research') {
+              posts.add(r);
+              return pending.future;
+            }
+            return http.Response('', 404);
+          }),
+        );
+      },
+    );
+  }
+  testWidgets(
+    'Opted-in OSM search opens unnamed site as ordinary building; site-only managed facts never become building history',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.animations': false,
+        'account.session': 'owner',
+        'location.hidden_treasures_beta': true,
+        'location.cities': json.encode(_catalog),
+        'location.city': 'samui',
+      });
+      int osmSearches = 0, posts = 0;
+      bool complete = false;
+      final siteFact = {
+        'value': 'Fixture site serves coffee',
+        'source': _source,
+        'confidence': 'ai_found',
+        'verified': false,
+      };
+      final building = {
+        'city_id': 'samui',
+        'feature_id': _id,
+        'r_name': '',
+        'r_adress': '',
+        'lat': 9.46582,
+        'lon': 100.04539,
+      };
+      Map<String, dynamic> detail() => {
+        'id': _id,
+        'city': 'samui',
+        'status': complete ? 'partial' : 'metadata_only',
+        'reason': 'unidentified_building',
+        'house': building,
+        'building_status': 'metadata_only',
+        'building_reason': 'unidentified_building',
+        'managed_site_available': !complete,
+        'site_source_id': 'node/123',
+        if (complete) ...{
+          'research_algorithm': 'managed',
+          'research_accuracy': 'balanced',
+          'research_scope': 'site',
+          'site_status': 'partial',
+          'site_info': {
+            'purpose': siteFact,
+            'year': {
+              'value': '1900',
+              'source': _source,
+              'confidence': 'verified',
+            },
+          },
+        },
+      };
+      await http.runWithClient(
+        () async {
+          await launch(tester, width: 600, loadCities: true);
+          final field = find.byType(EditableText);
+          await tester.tap(field);
+          await tester.enterText(field, 'Public Cafe');
+          await tester.pump(const Duration(milliseconds: 250));
+          await tester.pumpAndSettle();
+          expect(osmSearches, 1);
+          final suggestion = find.byKey(const ValueKey('suggestion-$_id'));
+          expect(suggestion, findsOneWidget);
+          expect(find.text('Public Cafe Fixture'), findsOneWidget);
+          expect(find.text('OpenStreetMap · объект в здании'), findsOneWidget);
+          await tester.tap(suggestion);
+          await tester.pumpAndSettle();
+          expect(find.byType(FeatureHouseLoader), findsOneWidget);
+          expect(find.text('Здание без названия'), findsWidgets);
+          expect(find.text('Public Cafe Fixture'), findsOneWidget);
+          expect(find.text('Найти сведения'), findsNothing);
+          final action = find.text('Исследовать объект в здании · Бета');
+          expect(action, findsOneWidget);
+          expect(posts, 0);
+          await tester.scrollUntilVisible(
+            action,
+            130,
+            scrollable: find.byType(Scrollable).last,
+          );
+          await tester.ensureVisible(action);
+          await tester.pumpAndSettle();
+          await tester.tap(action);
+          await tester.pumpAndSettle();
+          expect(posts, 1);
+          expect(find.text('Сведения об объекте в здании'), findsOneWidget);
+          expect(find.text('Fixture site serves coffee'), findsOneWidget);
+          expect(find.text(aiFoundLabel), findsOneWidget);
+          expect(find.text('1900'), findsNothing);
+          expect(find.text('Здание без названия'), findsWidgets);
+          expect(find.text('Найти сведения'), findsNothing);
+          expect(action, findsNothing);
+        },
+        () => MockClient((r) async {
+          if (r.url.path == '/v1/cities') return _json(_catalog);
+          if (r.url.path == '/v1/city/houses')
+            return _json({'houses': [], 'total': 0});
+          if (r.url.path == '/v1/suggest') return _json({'suggestions': []});
+          if (r.url.path == '/v1/osm/search') {
+            expect(r.method, 'GET');
+            osmSearches++;
+            return _json({
+              'enabled': true,
+              'results': [
+                {
+                  'feature_id': _id,
+                  'identity': osm,
+                  'lat': 9.46,
+                  'lon': 100.04,
+                },
+              ],
+            });
+          }
+          if (r.url.path == '/v1/feature/$_id/osm') return _json(osm);
+          if (r.url.path == '/v1/research/quota')
+            return _json({
+              'enabled': true,
+              'unlimited': true,
+              'busy': false,
+              'reset_at': '2026-12-31T00:00:00Z',
+              'managed_retrieval_available': true,
+            });
+          if (r.url.path == '/v1/feature/$_id') {
+            expect(r.url.queryParameters, {'city': 'samui', 'enrichment': '1'});
+            return _json(detail());
+          }
+          if (r.url.path == '/v1/feature/$_id/research') {
+            expect(r.url.queryParameters, {
+              'city': 'samui',
+              'algorithm': 'managed',
+              'accuracy': 'balanced',
+            });
+            posts++;
+            complete = true;
+            return _json(detail());
+          }
+          return http.Response('', 404);
+        }),
+      );
+    },
+  );
+  for (final startRemaining in [0, 1]) {
+    testWidgets(
+      'Pilot quota $startRemaining and explicit 429 stop managed only, never retry automatically',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'appearance.animations': false,
+          'account.session': 'owner',
+          'location.hidden_treasures_beta': true,
+          'location.cities': json.encode(_catalog),
+          'location.city': 'samui',
+        });
+        int posts = 0, remaining = startRemaining;
+        Map<String, dynamic> quota() => {
+          'enabled': true,
+          'unlimited': true,
+          'busy': false,
+          'reset_at': '2026-12-31T00:00:00Z',
+          'managed_retrieval_available': true,
+          'pilot_remaining': remaining,
+        };
+        await http.runWithClient(
+          () async {
+            await launch(tester, width: 600, loadCities: true);
+            await tester.tap(find.text('Fixture Research Hotel').first);
+            await tester.pumpAndSettle();
+            expect(
+              find.text(
+                'Осталось запусков экспериментального пилота: $remaining',
+              ),
+              findsOneWidget,
+            );
+            final action = find.text('Управляемый поиск · Бета');
+            final classic = find.text('Повторить поиск сведений');
+            expect(action, startRemaining == 0 ? findsNothing : findsOneWidget);
+            expect(classic, findsOneWidget);
+            expect(posts, 0);
+            if (startRemaining == 1) {
+              await tester.scrollUntilVisible(
+                action,
+                160,
+                scrollable: find.byType(Scrollable).last,
+              );
+              await tester.ensureVisible(action);
+              await tester.pumpAndSettle();
+              await tester.tap(action);
+              await tester.pumpAndSettle();
+              expect(
+                find.text(
+                  'Лимит экспериментального пилота исчерпан. Обычный поиск остаётся доступным.',
+                ),
+                findsOneWidget,
+              );
+              expect(posts, 1);
+              expect(action, findsNothing);
+              expect(classic, findsOneWidget);
+              await tester.pump(const Duration(seconds: 12));
+              await tester.pumpAndSettle();
+              expect(posts, 1);
+            }
+          },
+          () => MockClient((r) async {
+            if (r.url.path == '/v1/cities') return _json(_catalog);
+            if (r.url.path == '/v1/city/houses')
+              return _json({
+                'houses': [_house()],
+                'total': 1,
+              });
+            if (r.url.path == '/v1/feature/$_id')
+              return _json({
+                ..._detail(status: 'not_found'),
+                'research_refresh_available': true,
+                'managed_refresh_available': true,
+                'photo_status': 'not_found',
+              });
+            if (r.url.path == '/v1/research/quota') return _json(quota());
+            if (r.url.path == '/v1/feature/$_id/research') {
+              posts++;
+              remaining = 0;
+              return _json({
+                'reason': 'managed_pilot_limit',
+                'quota': quota(),
+              }, 429);
+            }
+            return http.Response('', 404);
+          }),
+        );
+      },
+    );
+  }
+  testWidgets(
+    'Close an active research card and reopen: loader resumes current server stage without another POST',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.animations': false,
+        'account.session': 'owner',
+        'location.cities': json.encode(_catalog),
+        'location.city': 'samui',
+      });
+      int posts = 0, detailGets = 0;
+      bool started = false;
+      await http.runWithClient(
+        () async {
+          await launch(tester, width: 390, loadCities: true);
+          await tester.tap(find.text('Fixture Research Hotel').first);
+          await tester.pumpAndSettle();
+          final action = find.text('Найти сведения');
+          await tester.scrollUntilVisible(
+            action,
+            150,
+            scrollable: find.byType(Scrollable).last,
+          );
+          await tester.ensureVisible(action);
+          await tester.pumpAndSettle();
+          await tester.tap(action);
+          await tester.pumpAndSettle();
+          expect(find.text('Ищу сведения'), findsOneWidget);
+          expect(find.text('Карточку можно закрыть'), findsOneWidget);
+          expect(posts, 1);
+          Navigator.of(tester.element(find.byType(FeatureHouseLoader))).pop();
+          await tester.pumpAndSettle();
+          final before = detailGets;
+          await tester.pump(const Duration(seconds: 4));
+          await tester.pumpAndSettle();
+          expect(detailGets, before);
+          await tester.tap(find.text('Fixture Research Hotel').first);
+          await tester.pumpAndSettle();
+          expect(find.text('Сверяю источники'), findsOneWidget);
+          expect(posts, 1);
+          expect(detailGets, before + 1);
+          expect(action, findsNothing);
+        },
+        () => MockClient((r) async {
+          if (r.url.path == '/v1/cities') return _json(_catalog);
+          if (r.url.path == '/v1/city/houses')
+            return _json({
+              'houses': [_house()],
+              'total': 1,
+            });
+          if (r.url.path == '/v1/feature/$_id') {
+            detailGets++;
+            return _json({
+              ..._detail(status: started ? 'researching' : 'metadata_only'),
+              if (started) 'stage': 'checking_sources',
+            });
+          }
+          if (r.url.path == '/v1/feature/$_id/research') {
+            posts++;
+            started = true;
+            return _json({
+              ..._detail(status: 'researching'),
+              'stage': 'research',
+            }, 202);
+          }
           return http.Response('', 404);
         }),
       );

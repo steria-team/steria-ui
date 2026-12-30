@@ -512,7 +512,7 @@ void main() {
           expect(requests.where((r) => r.method == 'POST'), isEmpty);
           await tester.tap(find.text('Найти сведения'));
           await tester.pumpAndSettle();
-          expect(find.text('Ищем сведения о здании'), findsOneWidget);
+          expect(find.text('Ищу сведения'), findsOneWidget);
           expect(
             requests
                 .where((r) => r.method == 'POST')

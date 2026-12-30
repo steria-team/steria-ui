@@ -18,6 +18,10 @@ class IllustrationProblem {
       status = _statuses[json['status']] ?? 'Неизвестно',
       httpStatus = _safeStatus(json['http_status']),
       providerCode = _safeCode(json['provider_code']),
+      providerParameter = _safeParameter(json['provider_parameter']),
+      promptRunes = _safeLength(json['prompt_runes']),
+      promptUtf8Bytes = _safeLength(json['prompt_utf8_bytes']),
+      promptUtf16Units = _safeLength(json['prompt_utf16_units']),
       operation = _operations[json['operation']],
       count = json['count'] as int,
       firstAt = DateTime.parse(json['first_at'] as String),
@@ -53,6 +57,12 @@ class IllustrationProblem {
     'photos_unavailable': 'Фотографии недоступны',
     'invalid_or_unusable_response': 'Неподходящий ответ модели',
     'insufficient_evidence': 'Недостаточно сведений',
+    'beta_no_photo_candidates': 'Не найдено подходящих фотографий',
+    'beta_no_observations': 'На фотографиях не найдено полезных признаков',
+    'beta_no_shape_candidate': 'Не найдены признаки формы здания',
+    'beta_review_no_accepted_facts': 'Проверка не приняла ни одного факта',
+    'beta_review_no_verified_shape': 'Проверка не подтвердила форму здания',
+    'beta_review_no_full_object': 'Проверка не подтвердила полный вид здания',
     'image_decode': 'Ошибка обработки изображения',
     'retry_limit': 'Исчерпаны попытки',
     'house_unavailable': 'Здание недоступно',
@@ -130,9 +140,19 @@ class IllustrationProblem {
   static String? _safeCode(dynamic value) =>
       value is String && _providerCodes.contains(value) ? value : null;
 
+  // The server only emits a fixed ART parameter vocabulary. Numeric metadata
+  // is bounded to positive safe integers; the prompt itself is never read.
+  static String? _safeParameter(dynamic value) =>
+      value is String && const {'prompt', 'size', 'model'}.contains(value)
+      ? value
+      : null;
+  static int? _safeLength(dynamic value) =>
+      value is int && value > 0 && value <= 9007199254740991 ? value : null;
+
   final String houseId, algorithm, stage, category, status;
   final int? httpStatus;
-  final String? providerCode, operation;
+  final String? providerCode, operation, providerParameter;
+  final int? promptRunes, promptUtf8Bytes, promptUtf16Units;
   final int count;
   final DateTime firstAt, lastAt;
 }

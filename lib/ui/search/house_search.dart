@@ -21,6 +21,7 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
   /// The text of the last search: its error goes away once the text changes.
   String? _searched;
   String _city = 'spb';
+  bool _osm = false;
   bool _pressingSuggestion = false;
   String get currentSearchHint =>
       _city == 'spb' ? searchHint : 'Название места или адрес';
@@ -37,15 +38,18 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final city = context.watch<CityCubit>().state.id;
-    if (city != _city) {
+    final cubit = context.watch<CityCubit>();
+    final city = cubit.state.id;
+    final osm = cubit.enabled && cubit.hiddenTreasures && city == 'samui';
+    if (city != _city || osm != _osm) {
+      _osm = osm;
       _city = city;
       _pressingSuggestion = false;
-      suggest.changeCity(city);
+      suggest.changeCity(city, osm: osm);
       _searched = null;
       // Clear text after the current build to avoid rebuilding listeners in it.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || city != _city) return;
+        if (!mounted || city != _city || osm != _osm) return;
         text.clear();
         focus.unfocus();
       });
@@ -119,6 +123,7 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
 
   void pick(Suggestion item) {
     _pressingSuggestion = false;
+    if (item.osmScope != null && !_osm) return;
     if (item.type == SuggestionType.house) {
       if (_city != 'spb' &&
           item.cityId == _city &&
@@ -131,8 +136,8 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
           OpenFeatureEvent(
             city: _city,
             id: item.featureId!,
-            name: item.title,
-            address: item.subtitle,
+            name: item.osmScope != null ? 'Здание без названия' : item.title,
+            address: item.osmScope != null ? '' : item.subtitle,
           ),
         );
       } else {

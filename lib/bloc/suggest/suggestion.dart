@@ -11,6 +11,7 @@ class Suggestion extends Equatable {
     required this.query,
     this.cityId,
     this.featureId,
+    this.osmScope,
   });
 
   factory Suggestion.fromJson(Map<String, dynamic> json) => Suggestion(
@@ -35,7 +36,16 @@ class Suggestion extends Equatable {
   final String query;
   final String? cityId;
   final String? featureId;
+  final String? osmScope;
 
   @override
-  List<Object?> get props => [type, title, subtitle, query, cityId, featureId];
+  List<Object?> get props => [
+    type,
+    title,
+    subtitle,
+    query,
+    cityId,
+    featureId,
+    osmScope,
+  ];
 }

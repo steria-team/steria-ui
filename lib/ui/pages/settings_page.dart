@@ -254,7 +254,13 @@ class SettingsPage extends StatelessWidget {
             const MotionSettings(),
             if (context.watch<CityCubit>().available ||
                 !context.watch<CityCubit>().enabled)
-              const CityModeSwitch(),
+              const Column(
+                children: [
+                  CityModeSwitch(),
+                  HiddenTreasuresSwitch(),
+                  ResearchAccuracySettings(),
+                ],
+              ),
             Text(
               dataCredit,
               textAlign: TextAlign.center,

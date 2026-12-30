@@ -88,6 +88,128 @@ void main() {
     expect(IllustrationProblem.fromJson(_problem()).providerCode, isNull);
   });
 
+  test(
+    'Beta evidence categories and safe ART metadata decode without raw data',
+    () {
+      const categories = {
+        'beta_no_photo_candidates': 'Не найдено подходящих фотографий',
+        'beta_no_observations': 'На фотографиях не найдено полезных признаков',
+        'beta_no_shape_candidate': 'Не найдены признаки формы здания',
+        'beta_review_no_accepted_facts': 'Проверка не приняла ни одного факта',
+        'beta_review_no_verified_shape': 'Проверка не подтвердила форму здания',
+        'beta_review_no_full_object':
+            'Проверка не подтвердила полный вид здания',
+      };
+      for (final item in categories.entries) {
+        expect(
+          IllustrationProblem.fromJson({..._problem(), 'category': item.key})
+              .category,
+          item.value,
+        );
+      }
+      for (final parameter in ['prompt', 'size', 'model']) {
+        final safe = IllustrationProblem.fromJson({
+          ..._problem(),
+          'provider_parameter': parameter,
+          'prompt_runes': 130,
+          'prompt_utf8_bytes': 210,
+          'prompt_utf16_units': 131,
+        });
+        expect(safe.providerParameter, parameter);
+        expect(safe.promptRunes, 130);
+        expect(safe.promptUtf8Bytes, 210);
+        expect(safe.promptUtf16Units, 131);
+      }
+      for (final value in [
+        null,
+        '',
+        'SECRET',
+        '123',
+        -1,
+        0,
+        1.5,
+        true,
+        9007199254740992,
+      ]) {
+        final unsafe = IllustrationProblem.fromJson({
+          ..._problem(),
+          'provider_parameter': value,
+          'prompt_runes': value,
+          'prompt_utf8_bytes': value,
+          'prompt_utf16_units': value,
+        });
+        expect(unsafe.providerParameter, isNull);
+        expect(unsafe.promptRunes, isNull);
+        expect(unsafe.promptUtf8Bytes, isNull);
+        expect(unsafe.promptUtf16Units, isNull);
+      }
+      final old = IllustrationProblem.fromJson(_problem());
+      expect(old.providerParameter, isNull);
+      expect(old.promptRunes, isNull);
+      expect(old.promptUtf8Bytes, isNull);
+      expect(old.promptUtf16Units, isNull);
+    },
+  );
+
+  testWidgets(
+    'ART metadata remains read-only and does not imply HTTP 400 recovered',
+    (tester) async {
+      await http.runWithClient(
+        () async {
+          await _open(tester);
+          expect(
+            find.text('Проверка не подтвердила полный вид здания'),
+            findsOneWidget,
+          );
+          expect(find.text('HTTP 400'), findsOneWidget);
+          expect(find.text('Параметр ошибки ART: prompt'), findsOneWidget);
+          expect(
+            find.text(
+              'Длина запроса ART: 130 символов Unicode · 210 байт UTF-8 · 131 единиц UTF-16',
+            ),
+            findsOneWidget,
+          );
+          expect(find.text('Не получилось · Повторов: 4'), findsNWidgets(2));
+          expect(find.textContaining('Исправлено при генерации'), findsNothing);
+          expect(find.textContaining('SECRET'), findsNothing);
+          expect(find.textContaining('Параметр ошибки ART:'), findsOneWidget);
+          expect(find.textContaining('Длина запроса ART:'), findsOneWidget);
+        },
+        () => MockClient((request) async {
+          expect(request.method, 'GET');
+          expect(request.url.path, '/v1/illustrations/problems');
+          expect(request.headers['Authorization'], 'Bearer owner');
+          return http.Response(
+            jsonEncode({
+              'problems': [
+                {
+                  ..._problem(),
+                  'http_status': 400,
+                  'category': 'provider_request',
+                  'provider_parameter': 'prompt',
+                  'prompt_runes': 130,
+                  'prompt_utf8_bytes': 210,
+                  'prompt_utf16_units': 131,
+                  'prompt': 'SECRET_PROMPT',
+                },
+                {
+                  ..._problem(),
+                  'category': 'beta_review_no_full_object',
+                  'provider_parameter': 'SECRET_PARAMETER',
+                  'prompt_runes': 'SECRET_COUNT',
+                  'prompt_utf8_bytes': -5,
+                  'prompt_utf16_units': 0,
+                },
+              ],
+              'total': 2,
+            }),
+            200,
+          );
+        }),
+      );
+    },
+  );
+
   testWidgets(
     'Journal displays only sanitized provider diagnostics and honest response status',
     (tester) async {

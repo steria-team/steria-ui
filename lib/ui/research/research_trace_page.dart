@@ -400,10 +400,15 @@ class _ResearchTracePageState extends State<ResearchTracePage>
           ),
         if (run != null && run.summary.id == _selected) ...[
           _events(context, run),
+          if (run.retrieval.isNotEmpty ||
+              run.summary.researchAlgorithm == 'managed')
+            _retrieval(context, run),
           _raw(context, run),
           _facts(context, run),
           _photos(context, run),
           _saved(context, run),
+          if (run.summary.researchScope == 'site' || run.savedSiteFacts != null)
+            _savedSite(context, run),
           _errors(context, run),
         ],
       ],
@@ -480,6 +485,28 @@ class _ResearchTracePageState extends State<ResearchTracePage>
       _line(context, 'Длительность', _duration(summary.durationMs)),
       _line(context, 'Этап', _stage(summary.stage)),
       _line(context, 'Алгоритм', summary.algorithm ?? 'Не указан'),
+      if (summary.researchAlgorithm != null)
+        _line(
+          context,
+          'Режим поиска',
+          summary.researchAlgorithm == 'managed'
+              ? 'Управляемый (бета)'
+              : 'Обычный',
+        ),
+      if (summary.researchScope != null)
+        _line(
+          context,
+          'Область',
+          summary.researchScope == 'site'
+              ? 'Публичный объект внутри здания'
+              : 'Здание',
+        ),
+      if (summary.researchAccuracy != null)
+        _line(context, 'Точность проверки', switch (summary.researchAccuracy) {
+          'strict' => 'Строгая',
+          'expanded' => 'Расширенная',
+          _ => 'Сбалансированная',
+        }),
       if (summary.photoOnly) const Text('Режим: только поиск фото'),
       if (summary.refresh) const Text('Режим: повторное исследование'),
       const SizedBox(height: 6),
@@ -511,6 +538,62 @@ class _ResearchTracePageState extends State<ResearchTracePage>
       ],
     ],
   );
+
+  Widget _retrieval(BuildContext context, ResearchTraceRun run) => _panel(
+    context,
+    title: 'Управляемый поиск источников',
+    children: [
+      if (run.retrieval.isEmpty)
+        const Text('Запросы и решения этого запуска ещё не записаны.'),
+      for (final retrieval in run.retrieval)
+        _entry(
+          context,
+          retrieval.language == 'en'
+              ? 'Поиск на английском'
+              : retrieval.language == 'th'
+              ? 'Поиск на тайском'
+              : 'Поисковый запрос',
+          children: [
+            if (retrieval.query != null) SelectableText(retrieval.query!),
+            _line(context, 'Статус', _status(retrieval.status)),
+            _line(context, 'Длительность', _duration(retrieval.durationMs)),
+            if (retrieval.reason != null)
+              _line(context, 'Причина', _retrievalReason(retrieval.reason)),
+            for (final result in retrieval.results) ...[
+              const Divider(),
+              _line(context, 'Решение', switch (result.decision) {
+                'selected' => 'Источник выбран',
+                'discovery_only' =>
+                  'Только найден, не использован как доказательство',
+                'rejected' => 'Отклонён',
+                _ => 'Не записано',
+              }),
+              _line(context, 'Причина', _retrievalReason(result.reason)),
+              if (result.durationMs != null)
+                _line(context, 'Длительность', _duration(result.durationMs)),
+              _source(context, result.url),
+            ],
+          ],
+        ),
+    ],
+  );
+
+  static String _retrievalReason(String? reason) => switch (reason) {
+    'duplicate_source' => 'Повторяющийся источник',
+    'source_not_approved' => 'Источник вне разрешённого списка',
+    'restricted_source' => 'Источник ограничен, содержание не копируется',
+    'no_candidates' => 'Подходящие источники не найдены',
+    'source_policy_denied' => 'Доступ запрещён правилами источника',
+    'source_evidence_selected' => 'Источник выбран для проверки сведений',
+    'site_scope' => 'Сведения относятся к объекту внутри здания',
+    'source_unavailable' => 'Источник недоступен',
+    'source_limit' => 'Достигнут предел источников',
+    'source_identity_mismatch' => 'Источник описывает другой объект',
+    'identity_mismatch' => 'Не совпадает объект',
+    'invalid_source_url' => 'Некорректный адрес источника',
+    null => 'Не указана',
+    _ => 'Другой код решения',
+  };
 
   Widget _raw(BuildContext context, ResearchTraceRun run) {
     final answer = run.rawAnswer;
@@ -634,6 +717,27 @@ class _ResearchTracePageState extends State<ResearchTracePage>
                 _line(context, 'Проверено', _date(fact.checkedAt)),
               if (fact.evidence != null)
                 _line(context, 'Свидетельство', fact.evidence!),
+              _source(context, fact.source, title: fact.sourceTitle),
+            ],
+          ),
+    ],
+  );
+
+  Widget _savedSite(BuildContext context, ResearchTraceRun run) => _panel(
+    context,
+    title: 'Сохранённые сведения об объекте в здании',
+    children: [
+      const Text('Не архитектурные факты о здании целиком.'),
+      if (run.savedSiteFacts == null || run.savedSiteFacts!.isEmpty)
+        const Text('Сведения об объекте в здании не сохранены.')
+      else
+        for (final fact in run.savedSiteFacts!)
+          _entry(
+            context,
+            _field(fact.field),
+            children: [
+              SelectableText(fact.value ?? 'Значение не указано'),
+              _line(context, 'Уверенность', _confidence(fact.confidence)),
               _source(context, fact.source, title: fact.sourceTitle),
             ],
           ),
@@ -831,6 +935,9 @@ class _ResearchTracePageState extends State<ResearchTracePage>
     'queued' => 'Очередь',
     'identification' => 'Определение здания',
     'research' => 'Поиск сведений',
+    'searching_web' => 'Поиск веб-источников',
+    'reading_sources' => 'Чтение разрешённых источников',
+    'extracting' => 'Извлечение сведений',
     'checking_sources' => 'Проверка источников',
     'photos' => 'Поиск фото',
     'saving' => 'Сохранение',
@@ -869,6 +976,7 @@ class _ResearchTracePageState extends State<ResearchTracePage>
     const labels = {
       'accepted_verified': 'Факт подтверждён',
       'accepted_ai_found': 'Факт найден ИИ, требуется проверка',
+      'expanded_source_normalization': 'Название или назначение нормализовано по совпадающему источнику, требуется проверка',
       'normalized_lodging_name':
           'Название гостиницы приведено к совпадающему названию объекта',
       'normalized_lodging_purpose':

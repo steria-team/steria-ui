@@ -111,6 +111,27 @@ void main() {
     },
   );
 
+  test('Hidden Treasures notes cover the full A/B/site/photo experiment and caveats', () {
+    final notes = releases.singleWhere((r) => r.app == '4.0.0').notes.join(' ');
+    for (final fact in [
+      'выключен по умолчанию',
+      '287',
+      '263',
+      'OpenStreetMap',
+      'не запускает платный поиск',
+      'отдельно от архитектурной базы',
+      'строгая, сбалансированная и расширенная',
+      'Wikimedia Commons',
+      'Google Maps и Booking',
+      'до 10 объектов',
+      'успешность реальных запросов не считается заранее подтверждённой',
+      'нейтральный полный кадр',
+      'Причина прежних HTTP 400 ещё не установлена',
+    ]) {
+      expect(notes, contains(fact));
+    }
+  });
+
   test('The history goes from new to old and has no empty entries', () {
     expect(newestFirst([for (final r in releases) ?r.app]), isTrue);
     expect(newestFirst([for (final r in releases) ?r.server]), isTrue);

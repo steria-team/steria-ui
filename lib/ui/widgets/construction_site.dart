@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:steriaf/bloc/house/house.dart';
 
 import 'steria_cat.dart';
+import 'steria_progress_caption.dart';
 
 /// What to look at while an AI draws a building: a cat in a hard hat builds a
 /// house. Each [stage] adds a floor, and the last one paints the house.
@@ -40,7 +41,7 @@ class _ConstructionSiteState extends State<ConstructionSite>
   /// Seconds in which a stage gets about two thirds of its work done.
   static const _pace = 5.0;
 
-  static const _textSpace = 74.0;
+  static const _textSpace = SteriaProgressCaption.height;
 
   final _site = ValueNotifier((time: 0.0, built: 0.0));
   late final Ticker _ticker = createTicker(_tick);
@@ -88,7 +89,6 @@ class _ConstructionSiteState extends State<ConstructionSite>
   @override
   Widget build(BuildContext context) {
     final stage = widget.stage;
-    const color = Color(0xFF3B3A4A);
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -107,47 +107,11 @@ class _ConstructionSiteState extends State<ConstructionSite>
           right: 16,
           bottom: widget.bottomInset,
           height: _textSpace - 8,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    ConstructionSite.texts[stage]!,
-                    style: const TextStyle(
-                      color: color,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 2),
-                const Text(
-                  'Займёт пару минут, карточку можно закрыть',
-                  style: TextStyle(color: color, fontSize: 13),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final step in IllustrationStage.values)
-                      Container(
-                        width: 26,
-                        height: 5,
-                        margin: const EdgeInsets.symmetric(horizontal: 3),
-                        decoration: BoxDecoration(
-                          color: step.index <= stage.index
-                              ? const Color(0xFFE8743B)
-                              : Colors.white70,
-                          borderRadius: BorderRadius.circular(3),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ),
+          child: SteriaProgressCaption(
+            title: ConstructionSite.texts[stage]!,
+            help: 'Займёт пару минут, карточку можно закрыть',
+            count: IllustrationStage.values.length,
+            current: stage.index,
           ),
         ),
       ],
