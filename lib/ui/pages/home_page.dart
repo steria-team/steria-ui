@@ -10,6 +10,7 @@ import 'package:steriaf/data/featured_houses.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/ui/widgets/city_controls.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
+import 'package:steriaf/ui/widgets/samui_examples.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/pages/pages.dart';
 
@@ -65,6 +66,8 @@ class HomePage extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: style.main_text_style.copyWith(fontSize: 18),
                 ),
+              if (context.watch<CityCubit>().state.id == 'samui')
+                const SamuiExamples(),
               if (context.watch<CityCubit>().state.id == 'spb')
                 for (final house in featuredHouses)
                   Padding(

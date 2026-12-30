@@ -5,6 +5,8 @@ import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/glass/glass_widgets.dart';
 
+import 'onboarding_examples.dart';
+
 /// Inside the existing navigator area (not a second navigator), so the
 /// update banner is still reachable and closing never changes the route.
 class OnboardingGate extends StatelessWidget {
@@ -38,20 +40,12 @@ class _OnboardingTour extends StatefulWidget {
   State<_OnboardingTour> createState() => _OnboardingTourState();
 }
 
-typedef _Step = ({
-  String title,
-  String body,
-  String asset,
-  String imageLabel,
-  bool photoCredit,
-});
+typedef _Step = ({String title, String body, OnboardingExampleKind example});
 
 class _OnboardingTourState extends State<_OnboardingTour> {
   static const List<_Step> _steps = [
     (
-      asset: 'building.webp',
-      imageLabel: 'Год постройки 1818–1858, стиль Классицизм.',
-      photoCredit: false,
+      example: OnboardingExampleKind.building,
       title: 'Узнайте историю здания',
       body:
           'Введите адрес или выберите интересный дом на главной. '
@@ -59,18 +53,14 @@ class _OnboardingTourState extends State<_OnboardingTour> {
           'если они известны.',
     ),
     (
-      asset: 'architect.webp',
-      imageLabel: 'Синяя ссылка «Монферран О.» со стрелкой.',
-      photoCredit: false,
+      example: OnboardingExampleKind.architect,
       title: 'Познакомьтесь с архитекторами',
       body:
           'Откройте имя архитектора в карточке, чтобы узнать о нём '
           'больше и увидеть другие здания, которые он спроектировал.',
     ),
     (
-      asset: 'switch.webp',
-      imageLabel: 'Переключатель изображения: Фото, ИИ и ИИ Бета.',
-      photoCredit: true,
+      example: OnboardingExampleKind.picture,
       title: 'Посмотрите на дом по-новому',
       body:
           'Переключайтесь между настоящей фотографией и рисунком ИИ, '
@@ -78,9 +68,7 @@ class _OnboardingTourState extends State<_OnboardingTour> {
           'могут содержать неточности; для создания нового может понадобиться вход.',
     ),
     (
-      asset: 'nearby.webp',
-      imageLabel: 'Нумерованные карточки ближайших зданий с расстояниями.',
-      photoCredit: false,
+      example: OnboardingExampleKind.nearby,
       title: 'Исследуйте город',
       body:
           'Смотрите ближайшие здания на карте в карточке. '
@@ -103,13 +91,11 @@ class _OnboardingTourState extends State<_OnboardingTour> {
     final label = glass?.label ?? colors.onSurface;
     final secondary = glass?.secondaryLabel ?? colors.onSurfaceVariant;
     final accent = glass?.accent ?? colors.primary;
-    final dark = theme.brightness == Brightness.dark;
     final compact = MediaQuery.sizeOf(context).height < 600;
     final description = Text(
       step.body,
       style: theme.textTheme.bodyLarge?.copyWith(color: label),
     );
-    final asset = dark ? 'dark-${step.asset}' : step.asset;
     void forward() => last ? _close() : setState(() => _index++);
 
     final content = Padding(
@@ -147,43 +133,10 @@ class _OnboardingTourState extends State<_OnboardingTour> {
           ),
           if (!compact) ...[const SizedBox(height: 10), description],
           const SizedBox(height: 16),
-          Semantics(
-            image: true,
-            label: step.imageLabel,
-            child: ExcludeSemantics(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: glass?.edge ?? colors.outlineVariant,
-                  ),
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(17),
-                  child: Image.asset(
-                    'lib/data/onboarding/$asset',
-                    key: ValueKey('onboarding-image-$_index'),
-                    fit: BoxFit.contain,
-                    width: double.infinity,
-                    filterQuality: FilterQuality.high,
-                    excludeFromSemantics: true,
-                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                  ),
-                ),
-              ),
-            ),
+          OnboardingExample(
+            key: ValueKey('onboarding-example-$_index'),
+            kind: step.example,
           ),
-          if (glass == null || step.photoCredit) ...[
-            const SizedBox(height: 6),
-            Text(
-              [
-                if (glass == null) 'Пример нового дизайна',
-                if (step.photoCredit) 'Фото: Florstein · CC BY-SA 4.0',
-              ].join(' · '),
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(color: secondary),
-            ),
-          ],
           if (compact) ...[const SizedBox(height: 10), description],
         ],
       ),

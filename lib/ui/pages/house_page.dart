@@ -5,6 +5,8 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/pages/architect_page.dart';
 import 'package:steriaf/ui/widgets/architect_works.dart';
 import 'package:steriaf/ui/widgets/copy_address.dart';
+import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
+import 'package:steriaf/ui/widgets/classic_nearby_list.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/house_map.dart';
 import 'package:steriaf/ui/widgets/house_purpose.dart';
@@ -22,29 +24,6 @@ class HousePage extends StatelessWidget {
 
   /// Starts with the drawing even if there is a photo.
   final bool drawingFirst;
-
-  Widget _row(String title, String? value, {Widget? content}) {
-    if (value == null || value.isEmpty) return SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 120,
-            child: Text(title,
-                style: TextStyle(color: Colors.black54, fontSize: 14)),
-          ),
-          SizedBox(width: 10),
-          Expanded(
-            child: content ??
-                Text(value,
-                    style: TextStyle(color: Colors.black, fontSize: 16)),
-          ),
-        ],
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -70,14 +49,14 @@ class HousePage extends StatelessWidget {
             style: TextStyle(color: Colors.black, fontSize: 16),
             noteStyle: TextStyle(color: Colors.black54, fontSize: 14),
             accent: Colors.black,
-            row: (content) => _row('Назначение:', '-', content: content),
+            row: (content) => ClassicHouseDetailRow(title: 'Назначение:', value: '-', content: content),
           ),
           if (houseData.fullAddress case final address when address.isNotEmpty)
             InkWell(
               onTap: () => copyAddress(context, address),
-              child: _row(
-                'Адрес:',
-                address,
+              child: ClassicHouseDetailRow(
+                title: 'Адрес:',
+                value: address,
                 content: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -91,9 +70,9 @@ class HousePage extends StatelessWidget {
                 ),
               ),
             ),
-          _row(
-            'Архитекторы:',
-            houseData.architect,
+          ClassicHouseDetailRow(
+            title: 'Архитекторы:',
+            value: houseData.architect,
             content: ArchitectNames(
               interactive: houseData.cityId == 'spb',
               architects: houseData.architect ?? '',
@@ -107,12 +86,12 @@ class HousePage extends StatelessWidget {
               ),
             ),
           ),
-          _row('Год постройки:', houseData.year),
-          _row('Стиль:', houseData.style),
+          ClassicHouseDetailRow(title: 'Год постройки:', value: houseData.year),
+          ClassicHouseDetailRow(title: 'Стиль:', value: houseData.style),
           if (houseData.photo case final photo?)
             InkWell(
               onTap: () => launchUrl(photo.page),
-              child: _row('Фото:', photo.credit),
+              child: ClassicHouseDetailRow(title: 'Фото:', value: photo.credit),
             ),
           if (houseData.cityId == 'spb') _Surroundings(house: houseData),
           SizedBox(height: 30),
@@ -178,20 +157,8 @@ class _Surroundings extends StatelessWidget {
                 onPressed: retry,
                 child: Text('Не удалось загрузить соседние здания. Повторить'),
               ),
-            if (nearby.isNotEmpty) ...[
-              SizedBox(height: 24),
-              Text('Рядом', style: heading),
-              for (final (i, item) in nearby.indexed)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: HouseNumber(i + 1, color: accent),
-                  title: Text(nearbyTitle(item),
-                      maxLines: 2, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(nearbySubtitle(item)),
-                  trailing: Icon(Icons.chevron_right),
-                  onTap: () => open(item.house),
-                ),
-            ],
+            if (nearby.isNotEmpty)
+              ClassicNearbyList(nearby: nearby, onOpen: open),
           ],
         );
       },

@@ -73,10 +73,11 @@ class _SearchBoxWidgetState extends State<SearchBoxWidget>
                 decoration: InputDecoration(
                   border: InputBorder.none,
                   hintStyle: TextStyle(
-                      fontSize: 14,
-                      color: Colors.grey,
-                      fontWeight: FontWeight.bold),
-                  hintText: searchHint,
+                    fontSize: 14,
+                    color: Colors.grey,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  hintText: currentSearchHint,
                   focusColor: Colors.blue,
                 ),
               ),
@@ -103,31 +104,33 @@ class _SearchBoxWidgetState extends State<SearchBoxWidget>
       SearchPanel.none => null,
       SearchPanel.loading => LinearProgressIndicator(),
       SearchPanel.searching => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            LinearProgressIndicator(),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(searchLoadingText, style: textStyle),
-            ),
-          ],
-        ),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          LinearProgressIndicator(),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(searchLoadingText, style: textStyle),
+          ),
+        ],
+      ),
       SearchPanel.error => Padding(
-          padding: const EdgeInsets.all(16),
-          child: Semantics(
-            liveRegion: true,
-            child: Text(
-              searchErrorText,
-              style: textStyle.copyWith(color: Colors.red),
-            ),
+        padding: const EdgeInsets.all(16),
+        child: Semantics(
+          liveRegion: true,
+          child: Text(
+            currentSearchError,
+            style: textStyle.copyWith(color: Colors.red),
           ),
         ),
+      ),
       SearchPanel.suggestions => ListView(
-          shrinkWrap: true,
-          padding: EdgeInsets.zero,
-          children: [
-            for (final item in items)
-              ListTile(
+        shrinkWrap: true,
+        padding: EdgeInsets.zero,
+        children: [
+          for (final item in items)
+            retainSuggestionDuringPress(
+              child: ListTile(
+                key: ValueKey('suggestion-${item.featureId ?? item.query}'),
                 onTap: () => pick(item),
                 leading: Icon(
                   item.type == SuggestionType.street
@@ -148,11 +151,14 @@ class _SearchBoxWidgetState extends State<SearchBoxWidget>
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: textStyle.copyWith(
-                            fontSize: 13, color: Colors.grey[700]),
+                          fontSize: 13,
+                          color: Colors.grey[700],
+                        ),
                       ),
               ),
-          ],
-        ),
+            ),
+        ],
+      ),
     };
     if (content == null) return const SizedBox.shrink();
     return SafeArea(

@@ -9,6 +9,7 @@ import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/house_purpose.dart';
 
 import 'glass_architect_page.dart';
+import 'glass_house_detail_row.dart';
 import 'glass_surface.dart';
 import 'glass_surroundings.dart';
 import 'glass_theme.dart';
@@ -145,7 +146,7 @@ class GlassHousePage extends StatelessWidget {
                                 accent: colors.accent,
                                 row: (content) => Appear(
                                   order: 1,
-                                  child: _DetailRow(
+                                  child: GlassHouseDetailRow(
                                     icon: CupertinoIcons.info,
                                     title: 'Назначение',
                                     value: '',
@@ -160,14 +161,14 @@ class GlassHousePage extends StatelessWidget {
                                       ? Pressable(
                                           onTap: () =>
                                               copyAddress(context, row.$3),
-                                          child: _DetailRow(
+                                          child: GlassHouseDetailRow(
                                             icon: row.$1,
                                             title: row.$2,
                                             value: row.$3,
                                             trailing: CupertinoIcons.doc_on_doc,
                                           ),
                                         )
-                                      : _DetailRow(
+                                      : GlassHouseDetailRow(
                                           icon: row.$1,
                                           title: row.$2,
                                           value: row.$3,
@@ -179,7 +180,7 @@ class GlassHousePage extends StatelessWidget {
                                   order: rows.length + 1,
                                   child: Pressable(
                                     onTap: () => launchUrl(photo.page),
-                                    child: _DetailRow(
+                                    child: GlassHouseDetailRow(
                                       icon: CupertinoIcons.camera,
                                       title: 'Фото',
                                       value: photo.credit,
@@ -225,63 +226,5 @@ class GlassHousePage extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-class _DetailRow extends StatelessWidget {
-  const _DetailRow({
-    required this.icon,
-    required this.title,
-    required this.value,
-    this.content,
-    this.trailing,
-  });
-
-  final IconData icon;
-  final String title;
-  final String value;
-
-  /// Shown instead of [value] when it has parts to tap.
-  final Widget? content;
-
-  /// Tells what a tap on the row does.
-  final IconData? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = GlassColors.of(context);
-    final row = Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 22, color: colors.accent),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(color: colors.secondaryLabel, fontSize: 13),
-                ),
-                const SizedBox(height: 2),
-                content ??
-                    Text(
-                      value,
-                      style: TextStyle(color: colors.label, fontSize: 17),
-                    ),
-              ],
-            ),
-          ),
-          if (trailing case final trailing?) ...[
-            const SizedBox(width: 12),
-            Icon(trailing, size: 18, color: colors.secondaryLabel),
-          ],
-        ],
-      ),
-    );
-    // The names to tap stay separate for screen readers.
-    return content == null ? MergeSemantics(child: row) : row;
   }
 }

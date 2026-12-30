@@ -12,11 +12,11 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/account/sign_in_prompt.dart';
 import 'package:steriaf/ui/widgets/construction_site.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
+import 'package:steriaf/ui/widgets/house_picture_switch.dart';
 import 'package:steriaf/ui/widgets/illustration_story.dart';
 import 'package:steriaf/ui/widgets/picture_viewer.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
-import 'package:steriaf/ui/glass/glass_widgets.dart';
 
 /// The photo of a building with a switch to a drawing by an AI, or only the
 /// drawing when there is no photo. The backend makes the drawing when somebody
@@ -66,24 +66,22 @@ class HousePicture extends StatefulWidget {
   State<HousePicture> createState() => _HousePictureState();
 }
 
-enum _PictureChoice { photo, classic, beta }
-
 class _HousePictureState extends State<HousePicture> {
   late String? _betaPath = widget.house.illustrationBeta;
-  late _PictureChoice _choice =
+  late PictureChoice _choice =
       widget.house.photo != null && !widget.drawingFirst
-      ? _PictureChoice.photo
+      ? PictureChoice.photo
       : widget.house.illustration != null
-      ? _PictureChoice.classic
+      ? PictureChoice.classic
       : _betaPath != null
-      ? _PictureChoice.beta
-      : _PictureChoice.photo;
+      ? PictureChoice.beta
+      : PictureChoice.photo;
 
-  final _drawn = <_PictureChoice>{};
+  final _drawn = <PictureChoice>{};
   // Drawings cost money: mount one only after it has been selected. The
   // backend starts the pair together; GET/POST of the second variant is
   // independent and is needed only once the visitor actually chooses it.
-  late final Set<_PictureChoice> _wanted = {_choice};
+  late final Set<PictureChoice> _wanted = {_choice};
   bool _checkedBeta = false;
 
   // The bundled home cards predate beta and have no live JSON metadata.
@@ -113,17 +111,17 @@ class _HousePictureState extends State<HousePicture> {
   @override
   void initState() {
     super.initState();
-    if (_choice == _PictureChoice.classic) _discoverBeta();
+    if (_choice == PictureChoice.classic) _discoverBeta();
   }
 
-  bool get _showDrawing => _choice != _PictureChoice.photo;
+  bool get _showDrawing => _choice != PictureChoice.photo;
 
-  void _choose(_PictureChoice choice) {
+  void _choose(PictureChoice choice) {
     setState(() {
       _choice = choice;
       _wanted.add(choice);
     });
-    if (choice == _PictureChoice.classic) _discoverBeta();
+    if (choice == PictureChoice.classic) _discoverBeta();
   }
 
   @override
@@ -165,12 +163,12 @@ class _HousePictureState extends State<HousePicture> {
 
   Widget _picture(BuildContext context, double height) {
     final photo = widget.house.photo;
-    final paths = <_PictureChoice, String>{
+    final paths = <PictureChoice, String>{
       if (widget.house.illustration case final classic?)
-        _PictureChoice.classic: classic,
-      if (_betaPath case final beta?) _PictureChoice.beta: beta,
+        PictureChoice.classic: classic,
+      if (_betaPath case final beta?) PictureChoice.beta: beta,
     };
-    final choices = [if (photo != null) _PictureChoice.photo, ...paths.keys];
+    final choices = [if (photo != null) PictureChoice.photo, ...paths.keys];
     final image = ClipRRect(
       borderRadius: widget.radius,
       child: HouseImage(photo: photo, height: height),
@@ -211,7 +209,7 @@ class _HousePictureState extends State<HousePicture> {
                   key: ValueKey(entry.value),
                   house: widget.house,
                   path: entry.value,
-                  beta: entry.key == _PictureChoice.beta,
+                  beta: entry.key == PictureChoice.beta,
                   height: height,
                   topInset: widget.topInset,
                   bottomInset: widget.bottomInset,
@@ -229,7 +227,7 @@ class _HousePictureState extends State<HousePicture> {
               alignment: Alignment.centerRight,
               child: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: _Switch(
+                child: HousePictureSwitch(
                   choices: choices,
                   selected: _choice,
                   onChanged: _choose,
@@ -238,120 +236,6 @@ class _HousePictureState extends State<HousePicture> {
             ),
           ),
       ],
-    );
-  }
-}
-
-/// Chooses between the photo and the available drawing variants.
-class _Switch extends StatelessWidget {
-  const _Switch({
-    required this.choices,
-    required this.selected,
-    required this.onChanged,
-  });
-
-  final List<_PictureChoice> choices;
-  final _PictureChoice selected;
-  final ValueChanged<_PictureChoice> onChanged;
-
-  String _title(_PictureChoice value) => switch (value) {
-    _PictureChoice.photo => 'Фото',
-    _PictureChoice.classic => 'ИИ',
-    _PictureChoice.beta => 'ИИ Бета',
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<GlassColors>();
-    if (colors != null) {
-      return GlassSurface(
-        radius: 25,
-        minTint: .75,
-        padding: const EdgeInsets.all(3),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final value in choices)
-              Semantics(
-                selected: value == selected,
-                child: Pressable(
-                  key: ValueKey('picture-choice-${value.name}'),
-                  onTap: () => onChanged(value),
-                  child: AnimatedContainer(
-                    duration: GlassMotion.of(context, 220),
-                    curve: GlassMotion.curve,
-                    constraints: const BoxConstraints(
-                      minWidth: 52,
-                      minHeight: 44,
-                    ),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: value == selected
-                          ? colors.fill
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(22),
-                    ),
-                    child: Text(
-                      _title(value),
-                      style: TextStyle(
-                        color: value == selected ? colors.accent : colors.label,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      );
-    }
-    return Material(
-      color: Colors.black54,
-      borderRadius: BorderRadius.circular(22),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(3),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final value in choices)
-              Semantics(
-                button: true,
-                selected: value == selected,
-                child: InkWell(
-                  key: ValueKey('picture-choice-${value.name}'),
-                  onTap: () => onChanged(value),
-                  borderRadius: BorderRadius.circular(19),
-                  child: AnimatedContainer(
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 200),
-                    height: 38,
-                    constraints: const BoxConstraints(minWidth: 52),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: value == selected
-                          ? Colors.white
-                          : Colors.white.withValues(alpha: 0),
-                      borderRadius: BorderRadius.circular(19),
-                    ),
-                    child: Text(
-                      _title(value),
-                      style: TextStyle(
-                        color: value == selected ? Colors.black : Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
     );
   }
 }
