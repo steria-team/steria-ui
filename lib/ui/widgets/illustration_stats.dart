@@ -149,13 +149,21 @@ Future<void> showIllustrationNotes(
                     child: Text('Пока всё получалось.',
                         style: TextStyle(fontSize: 16)),
                   ),
-                for (final note in notes)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Text(
-                        '${note.address}\n${note.problems.join('\n')}',
-                        style: const TextStyle(fontSize: 14)),
+                for (final note in notes) ...[
+                  const SizedBox(height: 18),
+                  Text(
+                    note.address,
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w600),
                   ),
+                  Text(timeAgo(note.at), style: const TextStyle(fontSize: 13)),
+                  for (final problem in note.problems)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(problem,
+                          style: const TextStyle(fontSize: 14, height: 1.35)),
+                    ),
+                ],
               ],
             ),
           ),
