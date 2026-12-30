@@ -10,6 +10,7 @@ import 'package:steriaf/ui/pages/pages.dart';
 
 import 'package:steriaf/ui/glass/glass_app.dart';
 
+import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/bloc/theme/theme.dart';
@@ -19,6 +20,8 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Read before the first frame, so that the other design does not flash.
   final appearance = await AppearanceCubit.load();
+  final account = await AccountCubit.load();
+  final houses = HouseBloc();
   runApp(
     MultiBlocProvider(
         providers: [
@@ -29,13 +32,15 @@ Future<void> main() async {
           BlocProvider(
             create: (context) => ThemeBloc(),
           ),
-          BlocProvider(
-            create: (context) => HouseBloc(),
-          )
+          BlocProvider.value(value: houses),
+          BlocProvider.value(value: account),
         ],
         child: SteriaApp()
     ),
   );
+  // Back from the sign-in, the visitor sees the house they left.
+  final house = await account.start(Uri.base);
+  if (house != null) houses.add(SearchHouseEvent(house));
 }
 
 /// Shows the design chosen in the settings.
