@@ -28,6 +28,31 @@ bool newestFirst(List<String> versions) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    '5.3.6 documents compact site-first scope and unchanged physical facts',
+    () {
+      final release = releases.singleWhere((r) => r.app == '5.3.6');
+      expect(release.server, isNull);
+      expect(release.headline, 'Место прежде всего');
+      expect(release.highlights, hasLength(3));
+      final notes = release.notes.join(' ');
+      for (final phrase in [
+        'Crystal Bay Beach Resort',
+        'Phensiri',
+        'адрес по-прежнему не утверждается',
+        'Место в здании, не данные о здании',
+        'О здании · пока нет сведений',
+        'противоречивых фактах',
+        'Laem Sor',
+        'Источниках места',
+        'Подпись и данные карты',
+        'один прежний запрос чтения',
+        'версия сервера остаётся 0.21.3',
+      ]) {
+        expect(notes, contains(phrase));
+      }
+    },
+  );
   test('5.3.5 records explicit intent and no automatic paid requests', () {
     final release = releases.singleWhere((r) => r.app == '5.3.5');
     expect(release.server, isNull);

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -22,6 +23,7 @@ import 'package:steriaf/ui/glass/glass_house_detail_row.dart';
 import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
 import 'package:steriaf/ui/widgets/house_picture_switch.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
+import 'package:steriaf/ui/widgets/osm_evidence_panel.dart';
 
 import 'launch.dart';
 
@@ -1485,29 +1487,69 @@ void main() {
               await tester.tap(find.text('Fixture Research Hotel').first);
               await tester.pumpAndSettle();
               expect(find.text('Fixture Research Hotel'), findsWidgets);
-              expect(find.text('1950'), findsOneWidget);
-              expect(find.text('Гостиница'), findsOneWidget);
-              expect(find.text('Public Cafe Fixture'), findsOneWidget);
+              final year = find.text('1950');
+              await tester.scrollUntilVisible(
+                year,
+                130,
+                scrollable: find.byType(Scrollable).last,
+              );
+              expect(year, findsOneWidget);
+              final purpose = find.text('Гостиница');
+              await tester.scrollUntilVisible(
+                purpose,
+                -130,
+                scrollable: find.byType(Scrollable).last,
+              );
+              expect(purpose, findsOneWidget);
+              expect(find.text('Public Cafe Fixture'), findsNothing);
+              expect(
+                find.byKey(const ValueKey('unknown-building-disclosure')),
+                findsNothing,
+              );
+              await tester.scrollUntilVisible(
+                find.text('Fixture Island Restaurant'),
+                -130,
+                scrollable: find.byType(Scrollable).last,
+              );
               final evidence = find.byKey(
                 const ValueKey('reviewed-site-evidence'),
               );
               expect(evidence, findsOneWidget);
               expect(
                 find.text('Оператор и независимый источник'),
-                findsOneWidget,
+                findsNothing,
               );
               expect(find.text('Fixture Island Restaurant'), findsOneWidget);
-              expect(find.text('Категория места: Ресторан'), findsOneWidget);
+              expect(find.text('Ресторан'), findsOneWidget);
+              expect(
+                find.text('Место в здании, не данные о здании'),
+                findsOneWidget,
+              );
+              final sources = find.text('Источники места');
+              await tester.ensureVisible(sources);
+              await tester.tap(sources);
+              await tester.pumpAndSettle();
+              expect(
+                find.text('Оператор и независимый источник'),
+                findsOneWidget,
+              );
               expect(find.text('Официальный сайт'), findsOneWidget);
               expect(
                 find.text('Независимый источник: Fixture Island Guide'),
                 findsOneWidget,
               );
               expect(find.text('Источник адреса'), findsOneWidget);
-              expect(
-                find.textContaining('не контур отдельного здания'),
-                findsOneWidget,
+              final mapData = find.text('Подпись и данные карты');
+              await tester.scrollUntilVisible(
+                mapData,
+                150,
+                scrollable: find.byType(Scrollable).last,
               );
+              await tester.ensureVisible(mapData);
+              await tester.pumpAndSettle();
+              await tester.tap(mapData);
+              await tester.pumpAndSettle();
+              expect(find.text('Public Cafe Fixture'), findsOneWidget);
               expect(find.text('Запись в реестре'), findsNothing);
               expect(requests.where((r) => r.method == 'POST'), isEmpty);
               expect(
@@ -1533,6 +1575,340 @@ void main() {
         },
       );
     }
+  }
+
+  // Public read-only GET fixtures recorded from server 0.21.3 on 30 Dec.
+  Map<String, dynamic> placeFixture(String id, String kind) =>
+      json.decode(File('test/fixtures/place-$id-$kind.json').readAsStringSync())
+          as Map<String, dynamic>;
+  test('Only entirely unknown authoritative physical facts can collapse', () {
+    final original =
+        placeFixture('528060872', 'detail')['house'] as Map<String, dynamic>;
+    expect(
+      onlyUnknownBuildingFacts(HouseData.fromJson(original, cityId: 'samui')),
+      isTrue,
+    );
+    final facts = original['building_facts'] as Map;
+    for (final field in [
+      {
+        'confidence': 'conflict',
+        'sources': [
+          {'value': '1900', 'source': _source, 'confidence': 'source_reported'},
+        ],
+      },
+      {'confidence': 'verified', 'value': '1950'},
+      {'confidence': 'map_derived', 'value': '1950'},
+      {'confidence': 'source_reported', 'value': '1950'},
+      {'confidence': 'ai_found', 'value': '1950'},
+    ]) {
+      final changed = {
+        ...original,
+        'building_facts': {...facts, 'years': field},
+      };
+      expect(
+        onlyUnknownBuildingFacts(HouseData.fromJson(changed, cityId: 'samui')),
+        isFalse,
+      );
+    }
+    expect(
+      onlyUnknownBuildingFacts(
+        HouseData.fromJson(
+          {...original}..remove('building_facts'),
+          cityId: 'samui',
+        ),
+      ),
+      isFalse,
+    );
+    expect(
+      onlyUnknownBuildingFacts(
+        HouseData.fromJson(
+          placeFixture('179791388', 'detail')['house'],
+          cityId: 'samui',
+        ),
+      ),
+      isFalse,
+    );
+  });
+
+  for (final design in ['glass', 'classic']) {
+    for (final (number, width) in [
+      ('528060872', 320.0),
+      ('532746570', 390.0),
+    ]) {
+      testWidgets(
+        '$design $width actual reviewed site takes priority without changing building',
+        (tester) async {
+          SharedPreferences.setMockInitialValues({
+            'appearance.design': design,
+            if (width == 390) 'account.session': 'owner',
+            'appearance.animations': design == 'glass' && width == 390,
+            'appearance.themeMode': width == 320 ? 'dark' : 'light',
+            'location.hidden_treasures_beta': true,
+            'location.cities': json.encode(_catalog),
+            'location.city': 'samui',
+          });
+          final detail = placeFixture(number, 'detail');
+          final raw = placeFixture(number, 'osm');
+          final id = detail['id'] as String;
+          final site = raw['site_evidence'] as Map;
+          final calls = <http.Request>[];
+          await http.runWithClient(
+            () async {
+              await launch(tester, width: width, loadCities: true);
+              final field = find.byType(EditableText);
+              await tester.tap(field);
+              await tester.enterText(field, site['name'] as String);
+              await tester.pump(const Duration(milliseconds: 300));
+              await tester.pumpAndSettle();
+              await tester.tap(find.byKey(ValueKey('suggestion-$id')));
+              await tester.pumpAndSettle();
+              expect(find.byType(FeatureHouseLoader), findsOneWidget);
+              expect(find.text('Здание'), findsWidgets);
+              final summary = find.byKey(
+                const ValueKey('reviewed-site-evidence'),
+              );
+              final unknown = find.byKey(
+                const ValueKey('unknown-building-disclosure'),
+              );
+              expect(summary, findsOneWidget);
+              final siteTitle = find.descendant(
+                of: summary,
+                matching: find.text(site['name']),
+              );
+              expect(tester.getTopLeft(siteTitle).dy, greaterThanOrEqualTo(0));
+              expect(tester.getBottomLeft(siteTitle).dy, lessThan(844));
+              expect(
+                find.descendant(of: summary, matching: find.text(site['name'])),
+                findsOneWidget,
+              );
+              expect(
+                find.descendant(
+                  of: summary,
+                  matching: find.text(
+                    site['category'] == 'hotel' ? 'Гостиница' : 'Ресторан',
+                  ),
+                ),
+                findsOneWidget,
+              );
+              expect(
+                find.text('Место в здании, не данные о здании'),
+                findsOneWidget,
+              );
+              if (site['address'] != null) {
+                expect(
+                  find.descendant(
+                    of: summary,
+                    matching: find.text('Адрес места: ${site['address']}'),
+                  ),
+                  findsOneWidget,
+                );
+              } else {
+                expect(
+                  find.descendant(
+                    of: summary,
+                    matching: find.textContaining('Адрес места:'),
+                  ),
+                  findsNothing,
+                );
+              }
+              expect(unknown, findsOneWidget);
+              expect(find.textContaining('Год постройки'), findsNothing);
+              expect(find.textContaining('Архитекторы'), findsNothing);
+              expect(find.text('Официальный сайт'), findsNothing);
+              expect(
+                tester.getTopLeft(summary).dy,
+                lessThan(tester.getTopLeft(unknown).dy),
+              );
+              final sources = find.text('Источники места');
+              await tester.ensureVisible(sources);
+              await tester.pumpAndSettle();
+              await tester.tap(sources);
+              await tester.pumpAndSettle();
+              expect(find.text('Официальный сайт'), findsOneWidget);
+              expect(
+                find.text('Издатель: ${site['publisher']}'),
+                findsOneWidget,
+              );
+              expect(find.text('Проверено: 30.12.2026'), findsOneWidget);
+              expect(
+                find.text(
+                  'Только общедоступные факты; права на текст и изображения не заявлены',
+                ),
+                findsOneWidget,
+              );
+              expect(
+                find.text(
+                  'Независимый источник: ${site['corroborating_publisher']}',
+                ),
+                findsOneWidget,
+              );
+              await tester.ensureVisible(sources);
+              await tester.pumpAndSettle();
+              await tester.tap(sources);
+              await tester.pumpAndSettle();
+              await tester.scrollUntilVisible(
+                unknown,
+                120,
+                scrollable: find.byType(Scrollable).last,
+              );
+              await tester.tap(find.text('О здании · пока нет сведений'));
+              await tester.pumpAndSettle();
+              expect(find.textContaining('Год постройки'), findsOneWidget);
+              expect(find.textContaining('Архитекторы'), findsOneWidget);
+              expect(find.text('Пока неизвестно'), findsWidgets);
+              await tester.ensureVisible(
+                find.text('О здании · пока нет сведений'),
+              );
+              await tester.pumpAndSettle();
+              await tester.tap(find.text('О здании · пока нет сведений'));
+              await tester.pumpAndSettle();
+              expect(find.textContaining('Год постройки'), findsNothing);
+              expect(
+                find.byKey(const ValueKey('house-jump-nearby')),
+                findsOneWidget,
+              );
+              if (width == 390) {
+                final action = find.text('Исследовать объект в здании · Бета');
+                await tester.scrollUntilVisible(
+                  action,
+                  150,
+                  scrollable: find.byType(Scrollable).last,
+                );
+                await tester.ensureVisible(action);
+                await tester.pumpAndSettle();
+                expect(action, findsOneWidget);
+                final trace = find.byKey(
+                  const ValueKey('owner-research-trace'),
+                );
+                await tester.scrollUntilVisible(
+                  trace,
+                  150,
+                  scrollable: find.byType(Scrollable).last,
+                );
+                expect(trace, findsOneWidget);
+              }
+              expect(
+                calls.where((r) => r.url.path == '/v1/feature/$id/osm'),
+                hasLength(1),
+              );
+              expect(calls.where((r) => r.method != 'GET'), isEmpty);
+              if (design == 'glass' && width == 390) {
+                final drag = await tester.startGesture(const Offset(2, 270));
+                await drag.moveBy(const Offset(120, 0));
+                await tester.pump();
+                await drag.moveBy(const Offset(230, 0));
+                await tester.pump(const Duration(milliseconds: 60));
+                await drag.up();
+              } else if (design == 'glass') {
+                await tester.tap(find.byIcon(CupertinoIcons.chevron_back));
+              } else {
+                await tester.tap(find.byType(BackButton));
+              }
+              await tester.pumpAndSettle();
+              expect(find.byType(FeatureHouseLoader), findsNothing);
+              expect(calls.where((r) => r.method != 'GET'), isEmpty);
+              expect(tester.takeException(), isNull);
+            },
+            () => MockClient((r) async {
+              calls.add(r);
+              if (r.url.path == '/v1/cities') return _json(_catalog);
+              if (r.url.path == '/v1/city/houses')
+                return _json({'houses': [], 'total': 0});
+              if (r.url.path == '/v1/suggest')
+                return _json({'suggestions': []});
+              if (r.url.path == '/v1/osm/search')
+                return _json({
+                  'enabled': true,
+                  'results': [
+                    {
+                      'feature_id': id,
+                      'identity': raw,
+                      'lat': detail['lat'],
+                      'lon': detail['lon'],
+                    },
+                  ],
+                });
+              if (r.url.path == '/v1/feature/$id') return _json(detail);
+              if (r.url.path == '/v1/research/quota')
+                return _json({
+                  'enabled': true,
+                  'unlimited': true,
+                  'busy': false,
+                  'reset_at': '2026-12-31T00:00:00Z',
+                  'managed_retrieval_available': true,
+                  'pilot_remaining': 1,
+                });
+              if (r.url.path == '/v1/feature/$id/research/traces')
+                return _json({'runs': [], 'total': 0});
+              if (r.url.path == '/v1/feature/$id/osm') return _json(raw);
+              return http.Response('', 404);
+            }),
+          );
+        },
+      );
+    }
+    testWidgets(
+      '$design actual physical pagoda retains visible facts and never receives site-only summary',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'appearance.design': design,
+          'appearance.animations': false,
+          'location.hidden_treasures_beta': true,
+          'location.cities': json.encode(_catalog),
+          'location.city': 'samui',
+        });
+        final detail = placeFixture('179791388', 'detail');
+        final raw = placeFixture('179791388', 'osm');
+        final id = detail['id'] as String;
+        final calls = <http.Request>[];
+        await http.runWithClient(
+          () async {
+            await launch(tester, width: 390, loadCities: true);
+            await tester.tap(find.text('วัดพระเจดีย์แหลมสอ').first);
+            await tester.pumpAndSettle();
+            final purpose = find.text('Буддийская пагода-реликварий');
+            await tester.scrollUntilVisible(
+              purpose,
+              120,
+              scrollable: find.byType(Scrollable).last,
+            );
+            expect(purpose, findsOneWidget);
+            final style = find.text('Архитектура Шривиджая');
+            await tester.scrollUntilVisible(
+              style,
+              120,
+              scrollable: find.byType(Scrollable).last,
+            );
+            expect(style, findsOneWidget);
+            expect(find.textContaining('Год постройки'), findsOneWidget);
+            expect(
+              find.byKey(const ValueKey('unknown-building-disclosure')),
+              findsNothing,
+            );
+            expect(
+              find.byKey(const ValueKey('reviewed-site-evidence')),
+              findsNothing,
+            );
+            expect(calls.where((r) => r.method != 'GET'), isEmpty);
+            expect(tester.takeException(), isNull);
+          },
+          () => MockClient((r) async {
+            calls.add(r);
+            if (r.url.path == '/v1/cities') return _json(_catalog);
+            if (r.url.path == '/v1/city/houses')
+              return _json({
+                'houses': [detail['house']],
+                'total': 1,
+              });
+            if (r.url.path == '/v1/feature/$id') return _json(detail);
+            if (r.url.path == '/v1/feature/$id/osm') return _json(raw);
+            if (r.url.path.contains('/approximate'))
+              return http.Response('', 204);
+            return http.Response('', 404);
+          }),
+        );
+      },
+    );
   }
 
   test(

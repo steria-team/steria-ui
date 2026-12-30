@@ -7,6 +7,7 @@ import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/ui/widgets/architect_works.dart';
 import 'package:steriaf/ui/widgets/copy_address.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
+import 'package:steriaf/ui/widgets/osm_evidence_panel.dart';
 import 'package:steriaf/ui/widgets/house_section_scroll.dart';
 import 'package:steriaf/ui/widgets/photo_attribution.dart';
 import 'package:steriaf/ui/widgets/photo_lookup_scope.dart';
@@ -264,6 +265,7 @@ class GlassHousePage extends StatelessWidget {
                               else if (house.fact('name')?.needsLabel == true)
                                 ResearchProvenance(fact: house.fact('name')),
                               readStatus ?? const SizedBox(height: 14),
+                              const ReviewedPlaceSummary(),
                               if (house.approximateAvailabilityNotice
                                   case final String notice)
                                 Padding(
@@ -272,129 +274,134 @@ class GlassHousePage extends StatelessWidget {
                                   ),
                                   child: Text(notice),
                                 ),
-                              if (samui)
-                                GlassHouseDetailRow(
-                                  icon: CupertinoIcons.info,
-                                  title: 'Назначение',
-                                  value: show(house.purpose?.now),
-                                  provenance: house.fact('purpose'),
-                                  accuracy: house.accuracy('purpose'),
-                                )
-                              else
-                                HousePurposeView(
-                                  house: house,
-                                  style: TextStyle(
-                                    color: colors.label,
-                                    fontSize: 17,
-                                  ),
-                                  noteStyle: TextStyle(
-                                    color: colors.secondaryLabel,
-                                    fontSize: 14,
-                                  ),
-                                  accent: colors.accent,
-                                  canonicalRow: (field, content, accuracy) =>
-                                      reveal(
-                                        1,
-                                        GlassHouseDetailRow(
-                                          icon: field == 'purpose'
-                                              ? CupertinoIcons.info
-                                              : CupertinoIcons.clock,
-                                          title: field == 'purpose'
-                                              ? 'Назначение'
-                                              : 'Первоначальное назначение',
-                                          value:
-                                              accuracy.value ??
-                                              'Пока неизвестно',
-                                          content: content,
-                                          accuracy: accuracy,
+                              ...placeAwareBuildingRows(context, house, [
+                                if (samui)
+                                  GlassHouseDetailRow(
+                                    icon: CupertinoIcons.info,
+                                    title: 'Назначение',
+                                    value: show(house.purpose?.now),
+                                    provenance: house.fact('purpose'),
+                                    accuracy: house.accuracy('purpose'),
+                                  )
+                                else
+                                  HousePurposeView(
+                                    house: house,
+                                    style: TextStyle(
+                                      color: colors.label,
+                                      fontSize: 17,
+                                    ),
+                                    noteStyle: TextStyle(
+                                      color: colors.secondaryLabel,
+                                      fontSize: 14,
+                                    ),
+                                    accent: colors.accent,
+                                    canonicalRow: (field, content, accuracy) =>
+                                        reveal(
+                                          1,
+                                          GlassHouseDetailRow(
+                                            icon: field == 'purpose'
+                                                ? CupertinoIcons.info
+                                                : CupertinoIcons.clock,
+                                            title: field == 'purpose'
+                                                ? 'Назначение'
+                                                : 'Первоначальное назначение',
+                                            value:
+                                                accuracy.value ??
+                                                'Пока неизвестно',
+                                            content: content,
+                                            accuracy: accuracy,
+                                          ),
                                         ),
+                                    row: (content) => reveal(
+                                      1,
+                                      GlassHouseDetailRow(
+                                        icon: CupertinoIcons.info,
+                                        title: 'Назначение',
+                                        provenance: house.fact('purpose'),
+                                        accuracy: house.accuracy('purpose'),
+                                        value: '',
+                                        content: content,
                                       ),
-                                  row: (content) => reveal(
-                                    1,
-                                    GlassHouseDetailRow(
-                                      icon: CupertinoIcons.info,
-                                      title: 'Назначение',
-                                      provenance: house.fact('purpose'),
-                                      accuracy: house.accuracy('purpose'),
-                                      value: '',
-                                      content: content,
                                     ),
                                   ),
-                                ),
-                              if (samui &&
-                                  (house.hasCanonicalFacts ||
-                                      house.purpose?.was.isNotEmpty == true ||
-                                      context
-                                              .watch<CityCubit>()
-                                              .state
-                                              .purposeSearchEnabled ==
-                                          true))
-                                GlassHouseDetailRow(
-                                  icon: CupertinoIcons.clock,
-                                  title: 'Первоначальное назначение',
-                                  value: show(house.purpose?.was),
-                                  provenance: house.fact('original_purpose'),
-                                  accuracy: house.accuracy('original_purpose'),
-                                ),
-                              for (final (i, row) in rows.indexed)
-                                reveal(
-                                  i + 1,
-                                  row.$1 == _addressIcon &&
-                                          house.fullAddress.isNotEmpty
-                                      ? GlassHouseDetailRow(
-                                          icon: row.$1,
-                                          title: row.$2,
-                                          value: row.$3,
-                                          provenance: house.fact('address'),
-                                          accuracy: house.accuracy('address'),
-                                          content: CopyAddressValue(
-                                            address: row.$3,
-                                            style: TextStyle(
-                                              color: colors.label,
-                                              fontSize: 17,
+                                if (samui &&
+                                    (house.hasCanonicalFacts ||
+                                        house.purpose?.was.isNotEmpty == true ||
+                                        context
+                                                .watch<CityCubit>()
+                                                .state
+                                                .purposeSearchEnabled ==
+                                            true))
+                                  GlassHouseDetailRow(
+                                    icon: CupertinoIcons.clock,
+                                    title: 'Первоначальное назначение',
+                                    value: show(house.purpose?.was),
+                                    provenance: house.fact('original_purpose'),
+                                    accuracy: house.accuracy(
+                                      'original_purpose',
+                                    ),
+                                  ),
+                                for (final (i, row) in rows.indexed)
+                                  reveal(
+                                    i + 1,
+                                    row.$1 == _addressIcon &&
+                                            house.fullAddress.isNotEmpty
+                                        ? GlassHouseDetailRow(
+                                            icon: row.$1,
+                                            title: row.$2,
+                                            value: row.$3,
+                                            provenance: house.fact('address'),
+                                            accuracy: house.accuracy('address'),
+                                            content: CopyAddressValue(
+                                              address: row.$3,
+                                              style: TextStyle(
+                                                color: colors.label,
+                                                fontSize: 17,
+                                              ),
+                                              icon: CupertinoIcons.doc_on_doc,
+                                              iconColor: colors.secondaryLabel,
                                             ),
-                                            icon: CupertinoIcons.doc_on_doc,
-                                            iconColor: colors.secondaryLabel,
+                                          )
+                                        : GlassHouseDetailRow(
+                                            icon: row.$1,
+                                            title: row.$2,
+                                            value: row.$3,
+                                            provenance: house.fact(
+                                              switch (row.$2) {
+                                                'Год постройки' => 'years',
+                                                'Архитекторы' => 'architect',
+                                                'Стиль' => 'style',
+                                                'Адрес' => 'address',
+                                                _ => '',
+                                              },
+                                            ),
+                                            accuracy: house.accuracy(
+                                              switch (row.$2) {
+                                                'Год постройки' => 'years',
+                                                'Архитекторы' => 'architect',
+                                                'Стиль' => 'style',
+                                                'Адрес' => 'address',
+                                                _ => '',
+                                              },
+                                            ),
+                                            content:
+                                                morph &&
+                                                    row.$2 == 'Год постройки' &&
+                                                    house.year?.isNotEmpty ==
+                                                        true
+                                                ? GlassHouseMorphText(
+                                                    identity: morphIdentity,
+                                                    part: 'year',
+                                                    text: row.$3,
+                                                    style: TextStyle(
+                                                      color: colors.label,
+                                                      fontSize: 17,
+                                                    ),
+                                                  )
+                                                : row.$4,
                                           ),
-                                        )
-                                      : GlassHouseDetailRow(
-                                          icon: row.$1,
-                                          title: row.$2,
-                                          value: row.$3,
-                                          provenance: house.fact(
-                                            switch (row.$2) {
-                                              'Год постройки' => 'years',
-                                              'Архитекторы' => 'architect',
-                                              'Стиль' => 'style',
-                                              'Адрес' => 'address',
-                                              _ => '',
-                                            },
-                                          ),
-                                          accuracy: house.accuracy(
-                                            switch (row.$2) {
-                                              'Год постройки' => 'years',
-                                              'Архитекторы' => 'architect',
-                                              'Стиль' => 'style',
-                                              'Адрес' => 'address',
-                                              _ => '',
-                                            },
-                                          ),
-                                          content:
-                                              morph &&
-                                                  row.$2 == 'Год постройки' &&
-                                                  house.year?.isNotEmpty == true
-                                              ? GlassHouseMorphText(
-                                                  identity: morphIdentity,
-                                                  part: 'year',
-                                                  text: row.$3,
-                                                  style: TextStyle(
-                                                    color: colors.label,
-                                                    fontSize: 17,
-                                                  ),
-                                                )
-                                              : row.$4,
-                                        ),
-                                ),
+                                  ),
+                              ]),
                               if (house.photo case final photo?)
                                 reveal(
                                   rows.length + 1,
