@@ -2,17 +2,27 @@ import 'package:flutter/material.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
+import 'package:steriaf/ui/widgets/architect_biography.dart';
 import 'package:steriaf/ui/widgets/architect_works.dart';
 
 /// All buildings of one architect.
 class ArchitectPage extends StatelessWidget {
-  const ArchitectPage({super.key, required this.architect});
+  const ArchitectPage({super.key, required this.architect, this.house});
 
   final String architect;
 
-  static Future<void> open(BuildContext context, String architect) =>
+  /// Address of the building that the page was opened from.
+  final String? house;
+
+  static Future<void> open(
+    BuildContext context,
+    String architect, {
+    String? house,
+  }) =>
       Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => ArchitectPage(architect: architect)),
+        MaterialPageRoute(
+          builder: (_) => ArchitectPage(architect: architect, house: house),
+        ),
       );
 
   @override
@@ -22,24 +32,32 @@ class ArchitectPage extends StatelessWidget {
         body: ArchitectWorksLoader(
           architect: architect,
           builder: (context, snapshot, retry) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError) {
-              return Center(
-                child: TextButton(
-                  onPressed: retry,
-                  child: Text('Не удалось загрузить работы. Повторить'),
-                ),
-              );
-            }
-            final works = snapshot.data!;
+            final loading = snapshot.connectionState != ConnectionState.done;
+            final works = snapshot.data ?? const <HouseData>[];
             return ListView.builder(
               padding: EdgeInsets.symmetric(vertical: 12),
-              itemCount: works.length + 1,
-              itemBuilder: (context, i) {
-                if (i == 0) {
-                  return Padding(
+              itemCount: works.length + 2,
+              itemBuilder: (context, i) => switch (i) {
+                0 => ArchitectBiography(
+                    architect: architect,
+                    house: house,
+                    color: Colors.black,
+                    secondary: Colors.black87,
+                    accent: Colors.black,
+                    frame: (child) => Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                      child: SizedBox(width: double.infinity, child: child),
+                    ),
+                  ),
+                1 when loading => Padding(
+                    padding: const EdgeInsets.all(40),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                1 when snapshot.hasError => TextButton(
+                    onPressed: retry,
+                    child: Text('Не удалось загрузить работы. Повторить'),
+                  ),
+                1 => Padding(
                     padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
                     child: Text(
                       works.isEmpty
@@ -47,9 +65,8 @@ class ArchitectPage extends StatelessWidget {
                           : 'Зданий в базе: ${works.length}',
                       style: TextStyle(color: Colors.black54, fontSize: 14),
                     ),
-                  );
-                }
-                return _WorkTile(house: works[i - 1]);
+                  ),
+                _ => _WorkTile(house: works[i - 2]),
               },
             );
           },

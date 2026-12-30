@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/ui/widgets/architect_biography.dart';
 import 'package:steriaf/ui/widgets/architect_works.dart';
 
 import 'glass_house_page.dart';
@@ -11,14 +12,21 @@ import 'glass_widgets.dart';
 
 /// All buildings of one architect.
 class GlassArchitectPage extends StatelessWidget {
-  const GlassArchitectPage({super.key, required this.architect});
+  const GlassArchitectPage({super.key, required this.architect, this.house});
 
   final String architect;
 
-  static Future<void> open(BuildContext context, String architect) =>
+  /// Address of the building that the page was opened from.
+  final String? house;
+
+  static Future<void> open(
+    BuildContext context,
+    String architect, {
+    String? house,
+  }) =>
       Navigator.of(context).push(
         CupertinoPageRoute(
-          builder: (_) => GlassArchitectPage(architect: architect),
+          builder: (_) => GlassArchitectPage(architect: architect, house: house),
         ),
       );
 
@@ -45,6 +53,23 @@ class GlassArchitectPage extends StatelessWidget {
               title: architect,
               onBack: () => Navigator.maybePop(context),
               children: [
+                ArchitectBiography(
+                  architect: architect,
+                  house: house,
+                  color: colors.label,
+                  secondary: colors.secondaryLabel,
+                  accent: colors.accent,
+                  frame: (child) => Padding(
+                    padding: const EdgeInsets.only(bottom: 18),
+                    child: GlassSurface(
+                      radius: 26,
+                      blur: false,
+                      shadow: false,
+                      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+                      child: SizedBox(width: double.infinity, child: child),
+                    ),
+                  ),
+                ),
                 if (loading)
                   Padding(
                     padding: const EdgeInsets.only(top: 80),

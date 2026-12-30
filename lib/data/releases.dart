@@ -42,6 +42,15 @@ class Release {
 /// A release of the server alone has an entry without `app`.
 const List<Release> releases = [
   Release(
+    app: '2.15.0',
+    server: '0.10.0',
+    date: '2026-12-30',
+    notes: [
+      'На странице архитектора появилась его короткая биография со ссылками на источники. Её собирает ИИ, один раз для всех.',
+      'Чтобы ИИ собрал новую биографию, нужно войти через Яндекс.',
+    ],
+  ),
+  Release(
     app: '2.14.0',
     server: '0.9.0',
     date: '2026-12-30',
