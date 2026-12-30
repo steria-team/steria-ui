@@ -65,6 +65,26 @@ Future<void> _show(WidgetTester tester, Finder finder) async {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('house map keeps its tile provider when markers and density change',
+      (tester) async {
+    const house = HouseData(name: 'Дом', address: '', lat: 59.93, lon: 30.31);
+    const neighbor = NearbyHouse(house: house, distance: 10);
+    Future<void> draw(List<NearbyHouse> neighbors, double density) async {
+      await tester.pumpWidget(MaterialApp(home: MediaQuery(
+        data: MediaQueryData(devicePixelRatio: density),
+        child: HouseMap(house: house, nearby: neighbors, accent: Colors.blue, onOpen: (_) {}),
+      )));
+      await tester.pumpAndSettle();
+    }
+    await draw([], 1);
+    final initial = tester.widget<TileLayer>(find.byType(TileLayer));
+    await draw([neighbor], 2);
+    final updated = tester.widget<TileLayer>(find.byType(TileLayer));
+    expect(updated.tileProvider, same(initial.tileProvider));
+    expect(updated.resolvedRetinaMode, RetinaMode.simulation);
+    expect(find.byType(HouseNumber), findsOneWidget);
+  });
+
   testWidgets('A house shows a map and opens its neighbours', (tester) async {
     await _withBackend((requests) async {
       await launch(tester);

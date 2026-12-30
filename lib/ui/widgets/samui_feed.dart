@@ -23,7 +23,8 @@ class _SamuiFeedState extends State<SamuiFeed> {
   late final StreamSubscription<void> _changes;
   List<HouseData>? _houses;
   int? _next;
-  bool _busy = true, _error = false;
+  bool _busy = true;
+  int? _failedOffset;
   int _generation = 0;
   @override
   void initState() {
@@ -51,7 +52,7 @@ class _SamuiFeedState extends State<SamuiFeed> {
     if (!_busy)
       setState(() {
         _busy = true;
-        _error = false;
+        _failedOffset = null;
       });
     try {
       final page = await _repository.houses('samui', offset: offset);
@@ -67,13 +68,12 @@ class _SamuiFeedState extends State<SamuiFeed> {
         city.samuiFeedCache = List.unmodifiable(_houses!);
         _next = page.nextOffset;
         _busy = false;
-        _error = false;
       });
     } catch (_) {
       if (!mounted || generation != _generation) return;
       setState(() {
         _busy = false;
-        _error = true;
+        _failedOffset = offset;
       });
     }
   }
@@ -81,6 +81,7 @@ class _SamuiFeedState extends State<SamuiFeed> {
   @override
   Widget build(BuildContext context) {
     final houses = _houses;
+    final failedOffset = _failedOffset;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -99,7 +100,7 @@ class _SamuiFeedState extends State<SamuiFeed> {
             padding: EdgeInsets.all(12),
             child: LinearProgressIndicator(),
           ),
-        if (_error) ...[
+        if (failedOffset != null) ...[
           Padding(
             padding: const EdgeInsets.all(12),
             child: Text(
@@ -108,10 +109,13 @@ class _SamuiFeedState extends State<SamuiFeed> {
                   : 'Не удалось загрузить базу Самуи. Попробуйте позже.',
             ),
           ),
-          TextButton(onPressed: () => _fetch(), child: const Text('Повторить')),
+          TextButton(
+            onPressed: () => _fetch(offset: failedOffset),
+            child: const Text('Повторить'),
+          ),
         ] else if (houses != null && houses.isEmpty && !_busy)
           const SamuiExamples(),
-        if (_next != null && !_busy && !_error)
+        if (_next != null && !_busy && failedOffset == null)
           TextButton(
             key: const ValueKey('samui-more'),
             onPressed: () => _fetch(offset: _next!),

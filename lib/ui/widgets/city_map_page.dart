@@ -20,6 +20,8 @@ import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 
+import 'osm_tiles.dart';
+
 class CityMapPage extends StatefulWidget {
   const CityMapPage({
     super.key,
@@ -77,6 +79,7 @@ class _CityMapPageState extends State<CityMapPage> {
     ];
     final zoom = camera.zoom.floor();
     if (bounds[0] >= bounds[2] || bounds[1] >= bounds[3] || zoom < 15) {
+      if (_wanted == null) return;
       _generation++;
       _wanted = null;
       setState(() {
@@ -201,12 +204,6 @@ class _CityMapPageState extends State<CityMapPage> {
               GlassTabBar.height +
               8
         : MediaQuery.paddingOf(context).bottom;
-    final tiles = TileLayer(
-      urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-      userAgentPackageName: 'io.github.steria-team.steria-ui',
-      tileProvider: NetworkTileProvider(silenceExceptions: true),
-      panBuffer: 0,
-    );
     return BlocListener<CityCubit, City>(
       listener: (context, value) {
         if (!widget.embedded &&
@@ -250,9 +247,9 @@ class _CityMapPageState extends State<CityMapPage> {
               ),
               children: [
                 if (glassColors != null && dark)
-                  ColorFiltered(colorFilter: darkMapFilter, child: tiles)
+                  const ColorFiltered(colorFilter: darkMapFilter, child: OsmTiles())
                 else
-                  tiles,
+                  const OsmTiles(),
                 GestureDetector(
                   behavior: HitTestBehavior.deferToChild,
                   onTap: () {

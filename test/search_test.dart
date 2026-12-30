@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/cupertino.dart';
@@ -56,6 +57,49 @@ class Backend {
 void main() {
   late Backend backend;
   setUp(() => backend = Backend());
+
+  test(
+    'an earlier answer for the same search cannot replace a newer one',
+    () async {
+      final first = Completer<http.Response>(),
+          second = Completer<http.Response>();
+      final firstSent = Completer<void>(), secondSent = Completer<void>();
+      final cubit = SuggestCubit();
+      addTearDown(cubit.close);
+      http.Response answer(String title) => Backend._json({
+        'suggestions': [Backend._item('house', title, '', 'нев')],
+      });
+      await http.runWithClient(
+        () async {
+          cubit.type('нев');
+          await firstSent.future;
+          cubit.type('линия');
+          cubit.type('нев');
+          await secondSent.future;
+          final latest = cubit.stream.firstWhere((state) => !state.loading);
+          second.complete(answer('Новый ответ'));
+          await latest;
+          expect(cubit.state.items.single.title, 'Новый ответ');
+          first.complete(answer('Устаревший ответ'));
+          await Future<void>.delayed(Duration.zero);
+          expect(cubit.state.items.single.title, 'Новый ответ');
+          cubit.type('');
+          cubit.type('нев');
+          expect(cubit.state.items.single.title, 'Новый ответ');
+          expect(cubit.state.loading, isFalse);
+        },
+        () => MockClient((request) {
+          expect(request.url.queryParameters['q'], 'нев');
+          if (!firstSent.isCompleted) {
+            firstSent.complete();
+            return first.future;
+          }
+          secondSent.complete();
+          return second.future;
+        }),
+      );
+    },
+  );
 
   for (final design in ['glass', 'classic']) {
     void testSearch(String name, Future<void> Function(WidgetTester) body) {
