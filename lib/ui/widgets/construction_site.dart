@@ -5,6 +5,8 @@ import 'package:flutter/scheduler.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
 
+import 'steria_cat.dart';
+
 /// What to look at while an AI draws a building: a cat in a hard hat builds a
 /// house. Each [stage] adds a floor, and the last one paints the house.
 class ConstructionSite extends StatefulWidget {
@@ -563,117 +565,7 @@ class _SitePainter extends CustomPainter {
     }
     canvas.translate(2, -8 - 1.2 * math.sin(time * 5).abs());
 
-    // The tail.
-    final wag = 5 * math.sin(time * 2.6);
-    final tail = Path()
-      ..moveTo(-12, -6)
-      ..quadraticBezierTo(-30, -6, -27 + wag, -28);
-    for (final (width, color) in const [(8.0, _ink), (5.0, _fur)]) {
-      canvas.drawPath(
-        tail,
-        Paint()
-          ..color = color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = width
-          ..strokeCap = StrokeCap.round,
-      );
-    }
-    // The body in a vest.
-    _draw(canvas, _box(-14, -32, 14, 0, 12), _fur);
-    _draw(canvas, _box(-13, -28, 13, -9, 6), _orange, 1.2);
-    _line(
-      canvas,
-      const Offset(-12, -18),
-      const Offset(12, -18),
-      3,
-      const Color(0xFFFFF3B0),
-    );
-    _draw(canvas, _box(-12, -5, -2, 1, 3), Colors.white, 1.2);
-    _draw(canvas, _box(2, -5, 12, 1, 3), Colors.white, 1.2);
-
-    _tool(canvas, time);
-
-    // The head, which looks at the work from time to time.
-    canvas
-      ..translate(0, -42)
-      ..rotate(0.06 * math.sin(time * 1.3));
-    for (final side in const [-1.0, 1.0]) {
-      _draw(
-        canvas,
-        Path()
-          ..moveTo(side * 16, -4)
-          ..lineTo(side * 18, -20)
-          ..lineTo(side * 5, -13)
-          ..close(),
-        _fur,
-      );
-    }
-    _draw(
-      canvas,
-      Path()
-        ..addOval(Rect.fromCenter(center: Offset.zero, width: 37, height: 29)),
-      _fur,
-    );
-    final blink = time % 3.4 > 3.2;
-    for (final side in const [-1.0, 1.0]) {
-      if (blink) {
-        _line(canvas, Offset(side * 8 - 3, 0), Offset(side * 8 + 3, 0));
-      } else {
-        canvas
-          ..drawCircle(Offset(side * 8, 0), 3.2, Paint()..color = _ink)
-          ..drawCircle(
-            Offset(side * 8 + 1, -1.2),
-            1.1,
-            Paint()..color = Colors.white,
-          );
-      }
-      canvas.drawCircle(
-        Offset(side * 13, 5.5),
-        2.8,
-        Paint()..color = const Color(0x66F08A8A),
-      );
-      _line(canvas, Offset(side * 14, 3), Offset(side * 23, 1.5), 0.8);
-      _line(canvas, Offset(side * 14, 5), Offset(side * 23, 6), 0.8);
-    }
-    _draw(
-      canvas,
-      Path()
-        ..moveTo(-2, 4)
-        ..lineTo(2, 4)
-        ..lineTo(0, 6)
-        ..close(),
-      const Color(0xFFE88B8B),
-      0.8,
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(-4, 7.5)
-        ..quadraticBezierTo(-2, 10, 0, 7)
-        ..quadraticBezierTo(2, 10, 4, 7.5),
-      Paint()
-        ..color = _ink
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2
-        ..strokeCap = StrokeCap.round,
-    );
-    // The hard hat, between the ears.
-    _draw(
-      canvas,
-      Path()
-        ..moveTo(-12, -9)
-        ..quadraticBezierTo(-12, -24, 0, -24)
-        ..quadraticBezierTo(12, -24, 12, -9)
-        ..close(),
-      _yellow,
-    );
-    _draw(canvas, _box(-15, -11, 15, -7.5, 2), _yellow);
-    _line(
-      canvas,
-      const Offset(0, -23),
-      const Offset(0, -12),
-      2.4,
-      const Color(0xFFFFE9A8),
-    );
+    const SteriaCat().paint(canvas, time, tool: _tool);
     canvas.restore();
   }
 

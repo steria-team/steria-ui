@@ -51,6 +51,47 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   bool _pollPaused = false;
   final _deskKey = GlobalKey();
   String? _error;
+  ResearchQuota? _quota;
+  int _quotaGeneration = 0;
+  bool _quotaChecking = false;
+
+  Future<void> _refreshQuota({ResearchQuota? supplied}) async {
+    if (!mounted || widget.seed.cityId != 'samui') return;
+    final request = ++_quotaGeneration;
+    final session = context.read<AccountCubit>().state.session;
+    if (session == null) {
+      setState(() {
+        _quota = null;
+        _quotaChecking = false;
+      });
+      return;
+    }
+    if (supplied != null) {
+      setState(() {
+        _quota = supplied;
+        _quotaChecking = false;
+      });
+      return;
+    }
+    setState(() => _quotaChecking = true);
+    ResearchQuota? quota;
+    try {
+      quota = await CityFeatureRepository().researchQuota(session);
+    } catch (_) {
+      // Optional in older deployments; quota failure never prevents reading
+      // the building or authorizes paid work.
+    }
+    if (!await _stableForUpdate() ||
+        !mounted ||
+        request != _quotaGeneration ||
+        context.read<AccountCubit>().state.session != session)
+      return;
+    setState(() {
+      _quota = quota;
+      _quotaChecking = false;
+    });
+  }
+
   int _generation = 0, _polls = 0;
   Timer? _timer;
   Animation<double>? _opening;
@@ -112,6 +153,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
       _initialLoadStarted = true;
     }
     _load();
+    _refreshQuota();
   }
 
   /// A slow GET may finish while the user is already swiping back. Defer
@@ -131,6 +173,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     _settled?.complete(false);
     _settled = null;
     _generation++;
+    _quotaGeneration++;
     _timer?.cancel();
     super.dispose();
   }
@@ -172,6 +215,13 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         _pollPaused = false;
         _error = null;
       });
+      if (session != null || completed && !_researching) {
+        _refreshQuota(
+          supplied: context.read<AccountCubit>().state.session == session
+              ? detail.quota
+              : null,
+        );
+      }
       if (completed &&
           !_researching &&
           ['partial', 'known'].contains(detail.status)) {
@@ -200,11 +250,22 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
             session != null && failure.code >= 500 || _awaitingStatus;
         _error = switch (failure.code) {
           401 => 'Войдите снова, чтобы начать поиск.',
-          429 => 'Лимит поиска исчерпан. Попробуйте позже.',
+          429 => switch (failure.reason) {
+            'busy' => 'Сейчас выполняются два поиска. Попробуйте позже.',
+            'daily_limit' => 'Дневной лимит поиска исчерпан.',
+            _ => 'Поиск временно недоступен. Попробуйте позже.',
+          },
           403 => 'Поиск для этого объекта сейчас недоступен.',
           _ => 'Не удалось получить сведения. Повторите проверку.',
         };
       });
+      if (session != null && failure.code != 401) {
+        _refreshQuota(
+          supplied: context.read<AccountCubit>().state.session == session
+              ? failure.quota
+              : null,
+        );
+      }
     } catch (_) {
       if (!await _stableForUpdate() || !mounted || generation != _generation)
         return;
@@ -228,6 +289,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
       _error = null;
     });
     _load();
+    _refreshQuota();
   }
 
   void _research() {
@@ -316,6 +378,20 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
             city: widget.seed.cityId,
             feature: widget.seed.featureId!,
             title: _house.name,
+          ),
+        if (_quota != null &&
+            widget.seed.cityId == 'samui' &&
+            account.state.signedIn &&
+            (!widget.deferInitialLoad || _initialLoadStarted))
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: _ResearchQuotaStatus(
+              quota: _quota,
+              checking: _quotaChecking,
+              showBusy:
+                  _error != 'Сейчас выполняются два поиска. Попробуйте позже.',
+              refresh: () => _refreshQuota(),
+            ),
           ),
         if (_submitting || _researching || _awaitingStatus)
           ResearchDesk(
@@ -436,17 +512,99 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         const SizedBox(height: 12),
       ],
     );
-    return BlocListener<CityCubit, City>(
-      listener: (context, city) {
-        if (!context.read<CityCubit>().enabled ||
-            city.id != widget.seed.cityId) {
-          _generation++;
-          _timer?.cancel();
-          if (ModalRoute.of(context)?.isCurrent == true)
-            Navigator.maybePop(context);
-        }
+    return BlocListener<AccountCubit, AccountState>(
+      listenWhen: (old, next) => old.session != next.session,
+      listener: (_, _) {
+        _quotaGeneration++;
+        setState(() {
+          _quota = null;
+          _quotaChecking = false;
+        });
+        if (_initialLoadStarted) _refreshQuota();
       },
-      child: widget.builder(context, _house, panel),
+      child: BlocListener<CityCubit, City>(
+        listener: (context, city) {
+          if (!context.read<CityCubit>().enabled ||
+              city.id != widget.seed.cityId) {
+            _generation++;
+            _timer?.cancel();
+            if (ModalRoute.of(context)?.isCurrent == true)
+              Navigator.maybePop(context);
+          }
+        },
+        child: widget.builder(context, _house, panel),
+      ),
+    );
+  }
+}
+
+class _ResearchQuotaStatus extends StatelessWidget {
+  const _ResearchQuotaStatus({
+    required this.quota,
+    required this.checking,
+    required this.showBusy,
+    required this.refresh,
+  });
+  final ResearchQuota? quota;
+  final bool checking, showBusy;
+  final VoidCallback refresh;
+
+  String _reset(DateTime date) {
+    final local = date.toLocal();
+    String two(int i) => i.toString().padLeft(2, '0');
+    return '${two(local.day)}.${two(local.month)} в ${two(local.hour)}:${two(local.minute)} (местное время)';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final value = quota;
+    if (value == null) {
+      // Graceful fallback for old backends: don't invent a limit or show an
+      // error in an otherwise usable card. Manual refresh is read-only.
+      return const SizedBox.shrink();
+    }
+    final colors = Theme.of(context).extension<GlassColors>();
+    final text =
+        colors?.secondaryLabel ??
+        Theme.of(context).colorScheme.onSurfaceVariant;
+    return Column(
+      key: const ValueKey('research-quota-status'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (!value.enabled)
+          Text(
+            'Поиск сведений временно отключён.',
+            style: TextStyle(color: text),
+          )
+        else if (value.unlimited)
+          Text(
+            'Лимит поиска для администратора не установлен',
+            style: TextStyle(color: text),
+          )
+        else ...[
+          Text(
+            'Осталось сегодня: ${value.personalRemaining}',
+            style: TextStyle(color: text),
+          ),
+          Text(
+            'Общий остаток: ${value.globalRemaining}',
+            style: TextStyle(color: text),
+          ),
+          Text(
+            'Обновление лимита: ${_reset(value.resetAt)}',
+            style: TextStyle(color: text),
+          ),
+        ],
+        if (value.busy && showBusy)
+          Text(
+            'Сейчас выполняются два поиска. Попробуйте позже.',
+            style: TextStyle(color: text),
+          ),
+        TextButton(
+          onPressed: checking ? null : refresh,
+          child: Text(checking ? 'Проверяем лимит…' : 'Обновить лимит'),
+        ),
+      ],
     );
   }
 }

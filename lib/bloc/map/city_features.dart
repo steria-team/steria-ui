@@ -81,6 +81,7 @@ class FeatureDetail {
   String get reason => json['reason'] as String? ?? '';
   String get stage => json['stage'] as String? ?? '';
   String get photoStatus => json['photo_status'] as String? ?? '';
+  ResearchQuota? get quota => ResearchQuota.tryParse(json['quota']);
   bool? get researchRefreshAvailable =>
       json['research_refresh_available'] is bool
       ? json['research_refresh_available'] as bool
@@ -243,6 +244,20 @@ class CityFeatureRepository {
     );
   }
 
+  /// Authenticated, read-only status. Older servers may not have this route.
+  Future<ResearchQuota?> researchQuota(String session) async {
+    final response = await http
+        .get(
+          _uri('/v1/research/quota', {}),
+          headers: {'Authorization': 'Bearer $session'},
+        )
+        .timeout(const Duration(seconds: 10));
+    if (response.statusCode != 200) {
+      throw FeatureRequestFailure(response.statusCode);
+    }
+    return ResearchQuota.tryParse(json.decode(utf8.decode(response.bodyBytes)));
+  }
+
   Future<FeatureDetail> detail(
     String city,
     String id, {
@@ -256,7 +271,21 @@ class CityFeatureRepository {
                 : http.post(uri, headers: {'Authorization': 'Bearer $session'}))
             .timeout(const Duration(seconds: 15));
     if (![200, 202, 404].contains(response.statusCode)) {
-      throw FeatureRequestFailure(response.statusCode);
+      Map? error;
+      try {
+        final body = json.decode(utf8.decode(response.bodyBytes));
+        if (body is Map) error = body;
+      } catch (_) {
+        // Older servers may not send JSON for this response.
+      }
+      final reason = error?['reason'];
+      throw FeatureRequestFailure(
+        response.statusCode,
+        reason: reason == 'daily_limit' || reason == 'busy'
+            ? reason as String
+            : null,
+        quota: ResearchQuota.tryParse(error?['quota']),
+      );
     }
     final data =
         json.decode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
@@ -268,8 +297,58 @@ class CityFeatureRepository {
 }
 
 class FeatureRequestFailure implements Exception {
-  const FeatureRequestFailure(this.code);
+  const FeatureRequestFailure(this.code, {this.reason, this.quota});
   final int code;
+  final String? reason;
+  final ResearchQuota? quota;
+}
+
+/// Server-derived quota, never inferred from local owner privileges.
+class ResearchQuota {
+  const ResearchQuota({
+    required this.enabled,
+    required this.unlimited,
+    required this.busy,
+    required this.resetAt,
+    this.personalRemaining,
+    this.globalRemaining,
+  });
+
+  final bool enabled, unlimited, busy;
+  final int? personalRemaining, globalRemaining;
+  final DateTime resetAt;
+
+  static ResearchQuota? tryParse(Object? raw) {
+    if (raw is! Map ||
+        raw['enabled'] is! bool ||
+        raw['unlimited'] is! bool ||
+        raw['busy'] is! bool ||
+        raw['reset_at'] is! String)
+      return null;
+    final reset = DateTime.tryParse(raw['reset_at'] as String);
+    if (reset == null) return null;
+    final personal = raw['personal_remaining'];
+    final global = raw['global_remaining'];
+    final enabled = raw['enabled'] as bool;
+    final unlimited = raw['unlimited'] as bool;
+    if (enabled &&
+        !unlimited &&
+        (personal is! int || personal < 0 || global is! int || global < 0)) {
+      return null;
+    }
+    return ResearchQuota(
+      enabled: enabled,
+      unlimited: unlimited,
+      busy: raw['busy'] as bool,
+      resetAt: reset.toUtc(),
+      personalRemaining: !unlimited && personal is int && personal >= 0
+          ? personal
+          : null,
+      globalRemaining: !unlimited && global is int && global >= 0
+          ? global
+          : null,
+    );
+  }
 }
 
 class CityHousePage {
