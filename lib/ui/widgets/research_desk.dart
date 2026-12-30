@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
+import 'steria_cat.dart';
+
 import 'package:steriaf/ui/glass/glass_theme.dart';
 
 /// A little investigator, matching the construction-site cat's palette.
@@ -134,8 +137,7 @@ class _DeskPainter extends CustomPainter {
       fur = Color(0xFFA9A6B4),
       orange = Color(0xFFF08A3C),
       yellow = Color(0xFFF6C244),
-      paper = Color(0xFFFBF6EA),
-      pink = Color(0xFFDFB0AF);
+      paper = Color(0xFFFBF6EA);
   @override
   void paint(Canvas canvas, Size size) {
     final s = math.min(size.width / 180, size.height / 116);
@@ -191,51 +193,35 @@ class _DeskPainter extends CustomPainter {
         ..close(),
       yellow,
     );
-    // Shapely ears and little grey-lilac face.
-    fill(
-      Path()
-        ..moveTo(65, 45)
-        ..lineTo(58, 21)
-        ..quadraticBezierTo(70, 20, 79, 37)
-        ..lineTo(101, 36)
-        ..quadraticBezierTo(110, 18, 123, 22)
-        ..lineTo(118, 47)
-        ..close(),
-      fur,
+    // The exact same cat as the construction site, with a loupe instead
+    // of construction tools. Its feet are concealed by the desk.
+    canvas.save();
+    canvas.translate(91, 91);
+    canvas.scale(1.05);
+    const SteriaCat().paint(
+      canvas,
+      motion * 3,
+      tool: (canvas, time) {
+        final offset = 2 * math.sin(time * 3);
+        line(Offset(12, -24), Offset(27, -39 + offset), ink, 3);
+        oval(
+          Rect.fromCenter(
+            center: Offset(29, -44 + offset),
+            width: 18,
+            height: 18,
+          ),
+          const Color(0xFFB6DBE7),
+        );
+        line(
+          Offset(25, -48 + offset),
+          Offset(29, -50 + offset),
+          Colors.white,
+          1.8,
+        );
+        oval(const Rect.fromLTWH(8, -28, 10, 9), fur);
+      },
     );
-    fill(
-      Path()
-        ..moveTo(65, 29)
-        ..lineTo(74, 39)
-        ..lineTo(65, 39)
-        ..close(),
-      pink,
-    );
-    fill(
-      Path()
-        ..moveTo(113, 29)
-        ..lineTo(106, 39)
-        ..lineTo(116, 39)
-        ..close(),
-      pink,
-    );
-    oval(const Rect.fromLTWH(66, 55, 54, 37), orange);
-    oval(const Rect.fromLTWH(58, 34, 66, 47), fur);
-    oval(const Rect.fromLTWH(76, 57, 6, 8), ink);
-    oval(const Rect.fromLTWH(102, 57, 6, 8), ink);
-    fill(
-      Path()
-        ..moveTo(88, 64)
-        ..lineTo(98, 64)
-        ..lineTo(93, 69)
-        ..close(),
-      pink,
-    );
-    line(const Offset(93, 69), const Offset(93, 72));
-    line(const Offset(62, 63), const Offset(54, 61));
-    line(const Offset(62, 68), const Offset(53, 70));
-    line(const Offset(121, 63), const Offset(130, 61));
-    line(const Offset(121, 68), const Offset(130, 70));
+    canvas.restore();
     // Newspapers and desk.
     box(13, 84, 167, 99, const Color(0xFFC18E6C), 4);
     canvas.save();
@@ -264,8 +250,6 @@ class _DeskPainter extends CustomPainter {
       line(Offset(8, -17 + j * 4), Offset(35, -22 + j * 4), ink, .8);
     }
     canvas.restore();
-    oval(const Rect.fromLTWH(53, 75, 16, 10), fur);
-    oval(const Rect.fromLTWH(115, 75, 16, 10), fur);
     box(22, 99, 158, 108, const Color(0xFFAE785C), 2);
     canvas.restore();
   }

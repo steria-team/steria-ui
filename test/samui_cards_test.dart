@@ -259,6 +259,8 @@ void main() {
               180,
               scrollable: find.byType(Scrollable).last,
             );
+            await tester.ensureVisible(action);
+            await tester.pumpAndSettle();
             await tester.tap(action);
             await tester.pumpAndSettle();
             expect(find.byType(ResearchDesk), findsOneWidget);
@@ -817,6 +819,8 @@ void main() {
             160,
             scrollable: find.byType(Scrollable).last,
           );
+          await tester.ensureVisible(action);
+          await tester.pumpAndSettle();
           await tester.tap(action);
           await tester.pumpAndSettle();
           expect(find.text('Отправляем запрос на поиск…'), findsOneWidget);
@@ -825,7 +829,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.byType(ResearchDesk), findsNothing);
           expect(
-            find.text('Лимит поиска исчерпан. Попробуйте позже.'),
+            find.text('Поиск временно недоступен. Попробуйте позже.'),
             findsOneWidget,
           );
           expect(posts, 1);
@@ -834,6 +838,8 @@ void main() {
           await tester.pumpAndSettle();
           expect(posts, 1);
           expect(action, findsOneWidget);
+          await tester.ensureVisible(action);
+          await tester.pumpAndSettle();
           await tester.tap(action);
           await tester.pumpAndSettle();
           expect(posts, 2);
@@ -865,6 +871,178 @@ void main() {
               'photo_status': 'not_found',
             });
           }
+          return http.Response('', 404);
+        }),
+      );
+    },
+  );
+  for (final owner in [true, false]) {
+    testWidgets('server research quota and 429 reason: owner=$owner', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.design': owner ? 'glass' : 'classic',
+        'appearance.animations': false,
+        'account.session': 'signed-in',
+        'location.cities': json.encode(_catalog),
+        'location.city': 'samui',
+      });
+      int gets = 0, posts = 0;
+      Map<String, dynamic> quota({bool busy = false, int remaining = 2}) => {
+        'enabled': true,
+        'unlimited': owner,
+        'busy': busy,
+        'reset_at': '2026-12-31T00:00:00Z',
+        if (!owner) 'personal_remaining': remaining,
+        if (!owner) 'global_remaining': remaining == 0 ? 8 : 10,
+      };
+      await http.runWithClient(
+        () async {
+          await launch(tester, width: 600, loadCities: true);
+          await tester.tap(find.text('Fixture Research Hotel').first);
+          await tester.pumpAndSettle();
+          expect(gets, 1);
+          expect(posts, 0);
+          expect(
+            find.text('Лимит поиска для администратора не установлен'),
+            owner ? findsOneWidget : findsNothing,
+          );
+          expect(
+            find.text('Осталось сегодня: 2'),
+            owner ? findsNothing : findsOneWidget,
+          );
+          expect(
+            find.text('Общий остаток: 10'),
+            owner ? findsNothing : findsOneWidget,
+          );
+          expect(
+            find.textContaining('Обновление лимита:'),
+            owner ? findsNothing : findsOneWidget,
+          );
+          final action = find.text('Повторить поиск сведений');
+          await tester.scrollUntilVisible(
+            action,
+            160,
+            scrollable: find.byType(Scrollable).last,
+          );
+          await tester.ensureVisible(action);
+          await tester.pumpAndSettle();
+          await tester.tap(action);
+          await tester.pumpAndSettle();
+          expect(posts, 1);
+          expect(find.byType(ResearchDesk), findsNothing);
+          expect(action, findsNothing);
+          expect(
+            find.text(
+              owner
+                  ? 'Сейчас выполняются два поиска. Попробуйте позже.'
+                  : 'Дневной лимит поиска исчерпан.',
+            ),
+            findsWidgets,
+          );
+          expect(
+            find.text('Осталось сегодня: 0'),
+            owner ? findsNothing : findsOneWidget,
+          );
+          final check = find.text('Проверить состояние');
+          await tester.scrollUntilVisible(
+            check,
+            100,
+            scrollable: find.byType(Scrollable).last,
+          );
+          await tester.ensureVisible(check);
+          await tester.pumpAndSettle();
+          await tester.tap(check);
+          await tester.pumpAndSettle();
+          expect(posts, 1);
+          expect(gets, 2);
+          expect(action, findsOneWidget);
+        },
+        () => MockClient((r) async {
+          if (r.url.path == '/v1/cities') return _json(_catalog);
+          if (r.url.path == '/v1/city/houses')
+            return _json({
+              'houses': [_house()],
+              'total': 1,
+            });
+          if (r.url.path == '/v1/research/quota') {
+            expect(r.method, 'GET');
+            expect(r.headers['authorization'], 'Bearer signed-in');
+            gets++;
+            return _json(quota());
+          }
+          if (r.url.path == '/v1/feature/$_id/research') {
+            expect(r.method, 'POST');
+            posts++;
+            return _json({
+              'reason': owner ? 'busy' : 'daily_limit',
+              'quota': quota(busy: owner, remaining: 0),
+            }, 429);
+          }
+          if (r.url.path == '/v1/feature/$_id')
+            return _json({
+              ..._detail(status: 'not_found'),
+              'research_refresh_available': true,
+              'photo_status': 'not_found',
+            });
+          return http.Response('', 404);
+        }),
+      );
+    });
+  }
+
+  test('quota parsing never infers administrator from malformed data', () {
+    final json = {
+      'enabled': true,
+      'unlimited': false,
+      'busy': false,
+      'reset_at': '2026-12-31T00:00:00Z',
+    };
+    expect(ResearchQuota.tryParse(json), isNull);
+    expect(
+      ResearchQuota.tryParse({...json, 'unlimited': true})!.personalRemaining,
+      isNull,
+    );
+    expect(ResearchQuota.tryParse({...json, 'unlimited': 'true'}), isNull);
+  });
+  testWidgets(
+    'Unsigned visitors see the sign-in action, not quota or a paid POST',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.animations': false,
+        'location.cities': json.encode(_catalog),
+        'location.city': 'samui',
+      });
+      final calls = <http.Request>[];
+      await http.runWithClient(
+        () async {
+          await launch(tester, width: 600, loadCities: true);
+          await tester.tap(find.text('Fixture Research Hotel').first);
+          await tester.pumpAndSettle();
+          expect(
+            find.text('Войдите, чтобы запустить поиск сведений.'),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const ValueKey('research-quota-status')),
+            findsNothing,
+          );
+          expect(
+            calls.where((r) => r.url.path == '/v1/research/quota'),
+            isEmpty,
+          );
+          expect(calls.where((r) => r.method == 'POST'), isEmpty);
+        },
+        () => MockClient((r) async {
+          calls.add(r);
+          if (r.url.path == '/v1/cities') return _json(_catalog);
+          if (r.url.path == '/v1/city/houses')
+            return _json({
+              'houses': [_house()],
+              'total': 1,
+            });
+          if (r.url.path == '/v1/feature/$_id')
+            return _json(_detail(status: 'metadata_only'));
           return http.Response('', 404);
         }),
       );
