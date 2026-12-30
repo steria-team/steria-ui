@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 class HouseData {
   const HouseData({
     required this.name,
@@ -7,6 +9,7 @@ class HouseData {
     this.style,
     this.year,
     this.photo,
+    this.illustration,
     this.lat,
     this.lon,
   });
@@ -28,6 +31,7 @@ class HouseData {
         final Map<String, dynamic> photo => HousePhoto.fromJson(photo),
         _ => null,
       },
+      illustration: json['illustration'] as String?,
     );
   }
 
@@ -40,6 +44,9 @@ class HouseData {
   final String? style;
   final String? year;
   final HousePhoto? photo;
+
+  /// Path of a drawing by an AI on the backend, for buildings without a photo.
+  final String? illustration;
 
   /// Centre of the building, when known.
   final double? lat;
@@ -76,6 +83,29 @@ class NearbyHouse {
 
   /// In metres.
   final int distance;
+}
+
+enum IllustrationStatus {
+  ready,
+
+  /// Ask again in a few seconds.
+  drawing,
+
+  /// Too little is known about the building to draw it.
+  unknown,
+
+  /// No more new drawings today.
+  limited,
+  failed,
+}
+
+class IllustrationAnswer {
+  const IllustrationAnswer(this.status, [this.picture]);
+
+  final IllustrationStatus status;
+
+  /// Set when the drawing is ready.
+  final Uint8List? picture;
 }
 
 /// A photo from Wikimedia Commons.

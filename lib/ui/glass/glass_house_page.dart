@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
-import 'package:steriaf/ui/widgets/house_image.dart';
+import 'package:steriaf/ui/widgets/house_illustration.dart';
 
 import 'glass_surface.dart';
 import 'glass_surroundings.dart';
@@ -36,7 +36,7 @@ class GlassHousePage extends StatelessWidget {
     final insets = MediaQuery.paddingOf(context);
     // Without a photo there is less to look at.
     final photoHeight = MediaQuery.sizeOf(context).height *
-        (house.photo == null ? 0.3 : 0.42);
+        (HousePicture.offered(house) ? 0.42 : 0.3);
     final rows = [
       (CupertinoIcons.map_pin_ellipse, 'Адрес', house.fullAddress),
       (CupertinoIcons.person_2, 'Архитекторы', house.architect ?? ''),
@@ -47,7 +47,12 @@ class GlassHousePage extends StatelessWidget {
     Widget photo() {
       final image = ClipRRect(
         borderRadius: const BorderRadius.vertical(bottom: Radius.circular(36)),
-        child: HouseImage(photo: house.photo, height: photoHeight),
+        child: HousePicture(
+          house: house,
+          height: photoHeight,
+          // In line with the button on the left.
+          labelTop: insets.top + 22,
+        ),
       );
       final tag = heroTag;
       return tag == null
