@@ -356,7 +356,18 @@ void main() {
                 find.descendant(of: switcher, matching: find.text('ИИ Бета')),
               );
               await tester.pumpAndSettle();
+              expect(draws, 0);
+              final create = find.byKey(
+                const ValueKey('explicit-drawing-start'),
+              );
+              if (create.hitTestable().evaluate().isEmpty) await reveal(create);
+              await tester.tap(create);
+              await tester.pumpAndSettle();
               expect(draws, 1);
+              // The new separate action may be lower in the header. Return
+              // to the image before testing the viewer's actual tap.
+              tester.state<ScrollableState>(list).position.jumpTo(0);
+              await tester.pumpAndSettle();
               final photoCredit = find.textContaining(
                 'Фото карточки: Fixture author',
               );
@@ -438,6 +449,7 @@ void main() {
                 });
               if (path.startsWith('/v1/illustration/')) {
                 if (r.method == 'GET') return http.Response('', 204);
+                expect(r.headers['X-Steria-Intent'], 'explicit-search');
                 draws++;
                 return http.Response.bytes(Uint8List.fromList(png), 200);
               }

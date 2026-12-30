@@ -39,18 +39,36 @@ class HouseRepository {
   Future<IllustrationAnswer> illustration(String path) =>
       _illustration(path, http.get);
 
-  /// Asks to make the drawing at [path]. Each new drawing costs money, so the
-  /// backend may want the [session] of a visitor who has signed in.
+  /// Called only by a visible create action, never by a view or a poll.
+  /// The explicit intent header also lets the server reject old clients.
   Future<IllustrationAnswer> startIllustration(
     String path, {
     String? session,
-  }) => _illustration(
-    path,
-    (uri) => http.post(
-      uri,
-      headers: {if (session != null) 'Authorization': 'Bearer $session'},
-    ),
-  );
+  }) async {
+    final uri = Uri.tryParse(path);
+    if (uri == null ||
+        uri.hasScheme ||
+        uri.hasAuthority ||
+        uri.hasFragment ||
+        !RegExp(r'^/v1/illustration/[a-zA-Z0-9_-]+(?:/(?:beta|approximate))?$')
+            .hasMatch(uri.path) ||
+        uri.queryParameters.keys.any(
+          (key) => !['v', 'city', 'feature_id'].contains(key),
+        ) ||
+        uri.queryParametersAll.values.any((values) => values.length != 1)) {
+      return const IllustrationAnswer(IllustrationStatus.failed);
+    }
+    return _illustration(
+      path,
+      (uri) => http.post(
+        uri,
+        headers: {
+          'X-Steria-Intent': 'explicit-search',
+          if (session != null) 'Authorization': 'Bearer $session',
+        },
+      ),
+    );
+  }
 
   Future<IllustrationAnswer> _illustration(
     String path,
@@ -77,13 +95,25 @@ class HouseRepository {
             : IllustrationStatus.unknown,
       ),
       401 => const IllustrationAnswer(IllustrationStatus.signIn),
-      429 => IllustrationAnswer(
-        res.body.contains('"limit":"visitor"')
-            ? IllustrationStatus.visitorLimited
-            : IllustrationStatus.limited,
-      ),
+      428 => const IllustrationAnswer(IllustrationStatus.intentRequired),
+      429 => IllustrationAnswer(_illustrationLimit(res)),
       _ => const IllustrationAnswer(IllustrationStatus.failed),
     };
+  }
+
+  IllustrationStatus _illustrationLimit(http.Response response) {
+    try {
+      final body = json.decode(utf8.decode(response.bodyBytes));
+      if (body is Map) {
+        if (body['reason'] == 'night_experiment_active' ||
+            body['request_reason'] == 'night_experiment_active') {
+          return IllustrationStatus.nightPaused;
+        }
+        if (body['limit'] == 'visitor')
+          return IllustrationStatus.visitorLimited;
+      }
+    } catch (_) {}
+    return IllustrationStatus.limited;
   }
 
   bool _photoDisplayOnly(http.Response response) {
@@ -134,29 +164,73 @@ class HouseRepository {
     );
   }
 
-  /// What the backend knows about the use of the building at [path], or null.
-  /// With the [session] of a visitor an AI searches for it if nobody has asked
-  /// before, which costs money.
-  Future<(PurposeStatus, HousePurpose?)> purpose(
+  /// Read-only: initial card, re-open and polling never create work.
+  Future<(PurposeStatus, HousePurpose?)> purpose(String path) =>
+      _purpose(path, http.get);
+
+  /// Called only by the explicit user action; never use for a status read.
+  Future<(PurposeStatus, HousePurpose?)> startPurpose(
     String path, {
-    String? session,
-  }) async {
+    required String session,
+  }) => _purpose(
+    path,
+    (uri) => http.post(
+      uri,
+      headers: {
+        'Authorization': 'Bearer $session',
+        'X-Steria-Intent': 'explicit-search',
+      },
+    ),
+  );
+
+  Future<(PurposeStatus, HousePurpose?)> _purpose(
+    String path,
+    Future<http.Response> Function(Uri) send,
+  ) async {
+    // Only the exact same-origin legacy purpose path may receive the session.
+    if (!RegExp(r'^/v1/purpose/[A-Za-z0-9_-]+$').hasMatch(path)) {
+      throw const FormatException('invalid legacy purpose path');
+    }
     final uri = Uri.parse(baseUrl).resolve(path);
-    final res =
-        await (session == null
-                ? http.get(uri)
-                : http.post(uri, headers: {'Authorization': 'Bearer $session'}))
-            .timeout(const Duration(seconds: 10));
+    final res = await send(uri).timeout(const Duration(seconds: 10));
+    final reason = _legacyIntentReason(res);
     return switch (res.statusCode) {
       200 => (
         PurposeStatus.ready,
         HousePurpose.fromJson(json.decode(res.body) as Map<String, dynamic>),
       ),
       202 => (PurposeStatus.searching, null),
-      // 401: the session is no longer valid.
-      204 || 401 => (PurposeStatus.absent, null),
-      _ => (PurposeStatus.unavailable, null),
+      204 => (PurposeStatus.absent, null),
+      401 => (PurposeStatus.signIn, null),
+      428 => (PurposeStatus.intentRequired, null),
+      429 when reason == 'night_experiment_active' => (
+        PurposeStatus.paused,
+        null,
+      ),
+      429 => (PurposeStatus.limited, null),
+      503 when reason == 'night_experiment_active' => (
+        PurposeStatus.paused,
+        null,
+      ),
+      404 => (PurposeStatus.unavailable, null),
+      _ => (PurposeStatus.failed, null),
     };
+  }
+
+  static String? _legacyIntentReason(http.Response response) {
+    try {
+      final body = json.decode(response.body);
+      if (body is Map &&
+          const [
+            'night_experiment_active',
+            'explicit_intent_required',
+          ].contains(body['reason'])) {
+        return body['reason'] as String;
+      }
+    } catch (_) {
+      /* Older responses may not include a typed reason. */
+    }
+    return null;
   }
 
   /// Removes all drawings on the backend. Null means that they are gone.

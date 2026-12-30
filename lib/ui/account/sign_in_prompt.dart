@@ -27,7 +27,7 @@ class SignInPrompt extends StatelessWidget {
               account.state.problem ??
                   (account.state.providers.isEmpty
                       ? 'Новые рисунки пока недоступны'
-                      : 'Войдите, и ИИ нарисует это здание'),
+                      : 'Войдите, затем запустите создание рисунка'),
               textAlign: TextAlign.center,
               style: text.copyWith(fontSize: 17, fontWeight: FontWeight.w600),
             ),
