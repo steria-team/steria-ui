@@ -585,7 +585,7 @@ void main() {
         'type': 'FeatureCollection',
         'features': annexOnTop ? [large, small] : [small, large],
       };
-      final opened = <String>[];
+      final detailRequests = <http.Request>[];
       await http.runWithClient(
         () async {
           await launch(tester, width: 390, loadCities: true);
@@ -605,11 +605,20 @@ void main() {
           );
           await tester.pump(const Duration(milliseconds: 400));
           await tester.pumpAndSettle();
+          final more = find.text('Подробнее');
+          expect(detailRequests, isEmpty);
+          expect(find.byType(MetropolisHouseLoader), findsNothing);
           if (expected == null) {
-            expect(opened, isEmpty);
-            expect(find.byType(MetropolisHouseLoader), findsNothing);
+            expect(more, findsNothing);
           } else {
-            expect(opened, [expected]);
+            expect(find.text(expected), findsOneWidget);
+            expect(more, findsOneWidget);
+            await tester.tap(more);
+            await tester.pumpAndSettle();
+            final request = detailRequests.single;
+            expect(request.method, 'GET');
+            expect(request.url.path, '/v1/feature/$expected');
+            expect(request.url.queryParameters['city'], 'msk');
             expect(find.byType(MetropolisHouseLoader), findsOneWidget);
             expect(find.text(expected), findsWidgets);
           }
@@ -619,7 +628,7 @@ void main() {
             return jsonResponse(features);
           if (request.url.path.startsWith('/v1/feature/')) {
             final featureId = request.url.pathSegments.last;
-            opened.add(featureId);
+            detailRequests.add(request);
             return jsonResponse({
               'city': 'msk',
               'id': featureId,
