@@ -1,19 +1,20 @@
 name: steriaf
-description: A new Flutter project.
+description: Steria UI application.
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.17.4
 
 environment:
-  sdk: ">=3.3.0 <4.0.0"
+  sdk: ^3.14.4
+  flutter: '>=3.50.4'
 
 dependencies:
   flutter:
     sdk: flutter
   bloc: ^8.1.4
   flutter_bloc: ^8.1.6
-  cupertino_icons: ^1.0.2
+  cupertino_icons: ^2.0.0
   equatable: ^2.0.0
-  http: ^1.2.0
+  http: ^1.7.0
 
 dev_dependencies:
   flutter_test:

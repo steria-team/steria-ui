@@ -1,19 +1,32 @@
-image: cirrusci/flutter:stable
+image: debian:bookworm-slim
+
+variables:
+  FLUTTER_VERSION: 3.50.4
+  FLUTTER_ARCHIVE: flutter_linux_3.50.4-stable.tar.xz
+  FLUTTER_SHA256: 42e2c5ae1fb14b1653570b17d5f7b30d11cc3fb412d03e695ef8150bb8abf468
 
 before_script:
-  - flutter config --enable-web
-  - flutter pub get
+  - apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl git xz-utils
+  - curl -fsSL "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/${FLUTTER_ARCHIVE}" -o /tmp/flutter.tar.xz
+  - echo "${FLUTTER_SHA256}  /tmp/flutter.tar.xz" | sha256sum -c -
+  - tar -xJf /tmp/flutter.tar.xz -C /opt
+  - export PATH="/opt/flutter/bin:$PATH"
+  - git config --global --add safe.directory /opt/flutter
+  - flutter config --no-analytics
+  - flutter --version
 
 pages:
   script:
-  - flutter build web --dart-define=FLUTTER_WEB_USE_SKIA=true
-  # The build directory is created based on the value set for projectName in
-  # website/siteConfig.js. If you change it there, you need to change it here
-  # as well.
-  - mkdir ./public
-  - cp -r ./build/web/* ./public
+    - flutter pub get
+    - flutter analyze
+    - flutter test
+    - flutter build web --release
+    - mkdir ./public
+    - mv ./build/web/* ./public
 
   artifacts:
     paths:
-    - public
-  when: manual
+      - public
+
+  only:
+    - master
