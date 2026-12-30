@@ -127,10 +127,20 @@ void main() {
       'успешность реальных запросов не считается заранее подтверждённой',
       'нейтральный полный кадр',
       'Причина прежних HTTP 400 ещё не установлена',
+      'UTF-8 BOM',
+      'это не подтверждение успешного платного поиска',
     ]) {
       expect(notes, contains(fact));
     }
   });
+
+  test(
+    '4.0.0 records the server preflight fix and preceding server release',
+    () {
+      expect(releases.singleWhere((r) => r.app == '4.0.0').server, '0.17.1');
+      expect(releases.singleWhere((r) => r.server == '0.17.0').app, isNull);
+    },
+  );
 
   test('The history goes from new to old and has no empty entries', () {
     expect(newestFirst([for (final r in releases) ?r.app]), isTrue);
