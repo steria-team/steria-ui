@@ -71,8 +71,8 @@ class SuggestCubit extends Cubit<SuggestState> {
   Future<void> _load(String text, String city, bool osm, int generation) async {
     var items = const <Suggestion>[];
     try {
-      items = osm && city == 'samui'
-          ? await _repository.suggestWithOsm(text)
+      items = osm && ['samui', 'bangkok'].contains(city)
+          ? await _repository.suggestWithOsm(text, city: city)
           : await _repository.suggest(text, city: city);
       if (isClosed || generation != _generation) return;
       if (_cache.length >= _cacheLimit) _cache.remove(_cache.keys.first);

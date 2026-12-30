@@ -28,7 +28,8 @@ class HomePage extends StatelessWidget {
       listener: (context, state) {
         if (context.read<NavigatorBloc>().state == SteriaDestination.search &&
             state is SetHouseState &&
-            state.houseData != null) {
+            state.houseData != null &&
+            context.read<CityCubit>().state.id == state.houseData!.cityId) {
           final house = state.houseData!;
           if (house.cityId != 'spb') {
             openCitySearchResult(context, house, (value) async {
@@ -66,8 +67,10 @@ class HomePage extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: style.main_text_style.copyWith(fontSize: 18),
                 ),
-              if (context.watch<CityCubit>().state.id == 'samui')
+              if (context.watch<CityCubit>().state.id != 'spb')
                 SamuiFeed(
+                  key: ValueKey('feed-${context.watch<CityCubit>().state.id}'),
+                  cityId: context.watch<CityCubit>().state.id,
                   card: (context, house) => Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     child: HouseCard(houseData: house, photo: house.photo),

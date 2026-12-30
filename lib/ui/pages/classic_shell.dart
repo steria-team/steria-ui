@@ -73,7 +73,7 @@ class _ClassicShellState extends State<ClassicShell> {
                       builder: (_) => HousePage(houseData: house),
                     ),
                   );
-                  if (house.cityId == 'samui') cities.notifyFeedChanged();
+                  if (house.cityId != 'spb') cities.notifyFeedChanged();
                 },
               )
             else

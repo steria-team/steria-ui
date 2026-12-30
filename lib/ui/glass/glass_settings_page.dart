@@ -164,6 +164,7 @@ class GlassSettingsPage extends StatelessWidget {
               child: Column(
                 children: [
                   CityModeSwitch(),
+                  MetropolisesSwitch(),
                   HiddenTreasuresSwitch(),
                   ResearchAccuracySettings(),
                 ],

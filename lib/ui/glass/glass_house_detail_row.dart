@@ -50,7 +50,7 @@ class GlassHouseDetailRow extends StatelessWidget {
                       value,
                       style: TextStyle(color: colors.label, fontSize: 17),
                     ),
-                if (provenance?.aiFound == true)
+                if (provenance?.needsLabel == true)
                   ResearchProvenance(fact: provenance),
               ],
             ),
@@ -63,7 +63,7 @@ class GlassHouseDetailRow extends StatelessWidget {
       ),
     );
     // The names to tap stay separate for screen readers.
-    return content == null && provenance?.aiFound != true
+    return content == null && provenance?.needsLabel != true
         ? MergeSemantics(child: row)
         : row;
   }

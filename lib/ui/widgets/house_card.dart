@@ -31,7 +31,9 @@ class HouseCard extends StatelessWidget {
           children: [
             SizedBox(
               height:
-                  MediaQuery.sizeOf(context).width < 390 || houseData.hasAiFound
+                  MediaQuery.sizeOf(context).width <= 390 ||
+                      houseData.hasAiFound ||
+                      houseData.metropolis
                   ? null
                   : height,
               child: Card(
@@ -39,7 +41,7 @@ class HouseCard extends StatelessWidget {
                 shape: shape,
                 child: InkWell(
                   onTap: () async {
-                    final cities = houseData.cityId == 'samui'
+                    final cities = houseData.cityId != 'spb'
                         ? context.read<CityCubit>()
                         : null;
                     await Navigator.of(context).push(
@@ -73,6 +75,29 @@ class HouseCardItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    if (houseData.metropolis && photo == null) {
+      return ListTile(
+        leading: Icon(Icons.location_city, color: theme.colorScheme.primary),
+        trailing: const Icon(Icons.chevron_right),
+        title: Text(
+          houseData.name,
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 5, bottom: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (houseData.address.isNotEmpty) Text(houseData.address),
+              if (houseData.year?.isNotEmpty == true) Text(houseData.year!),
+              const SourceReportedBadge(),
+            ],
+          ),
+        ),
+      );
+    }
     final titleStyle = theme.textTheme.titleLarge?.copyWith(
       color: Colors.white,
     );

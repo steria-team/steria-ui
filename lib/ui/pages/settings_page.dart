@@ -257,6 +257,7 @@ class SettingsPage extends StatelessWidget {
               const Column(
                 children: [
                   CityModeSwitch(),
+                  MetropolisesSwitch(),
                   HiddenTreasuresSwitch(),
                   ResearchAccuracySettings(),
                 ],
