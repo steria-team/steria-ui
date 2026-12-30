@@ -5,54 +5,161 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/ui/widgets/construction_site.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
+import 'package:steriaf/ui/widgets/illustration_story.dart';
 
-/// The photo of a building or, when there is none, a drawing by an AI. The
-/// backend makes the drawing when somebody opens the building for the first
-/// time, which can take a minute or two.
-class HousePicture extends StatelessWidget {
+/// The photo of a building with a switch to a drawing by an AI, or only the
+/// drawing when there is no photo. The backend makes the drawing when somebody
+/// wants to see it for the first time, which takes about a minute.
+class HousePicture extends StatefulWidget {
   const HousePicture({
     super.key,
     required this.house,
     required this.height,
-    this.labelTop = 12,
+    this.heroTag,
+    this.radius = BorderRadius.zero,
+    this.topInset = 12,
+    this.bottomInset = 12,
   });
 
   final HouseData house;
   final double height;
 
-  /// Distance from the top to the label of a drawing.
-  final double labelTop;
+  /// Set when the photo flies in from a card.
+  final String? heroTag;
+  final BorderRadius radius;
+
+  /// Distances from the edges to the switch and to the label of a drawing.
+  final double topInset;
+  final double bottomInset;
 
   /// Whether there is, or may soon be, something to look at.
   static bool offered(HouseData house) =>
       house.photo != null || house.illustration != null;
 
   @override
+  State<HousePicture> createState() => _HousePictureState();
+}
+
+class _HousePictureState extends State<HousePicture> {
+  late bool _showDrawing = widget.house.photo == null;
+
+  /// A drawing costs money, so it starts only when somebody wants to see it.
+  /// Then it stays, for quick switching.
+  late bool _wantDrawing = _showDrawing;
+
+  void _choose(bool drawing) => setState(() {
+    _showDrawing = drawing;
+    _wantDrawing |= drawing;
+  });
+
+  @override
   Widget build(BuildContext context) {
-    final illustration = house.illustration;
-    return house.photo != null || illustration == null
-        ? HouseImage(photo: house.photo, height: height)
-        : _Illustration(
-            key: ValueKey(illustration),
-            path: illustration,
-            height: height,
-            labelTop: labelTop,
-          );
+    final photo = widget.house.photo;
+    final illustration = widget.house.illustration;
+    final image = ClipRRect(
+      borderRadius: widget.radius,
+      child: HouseImage(photo: photo, height: widget.height),
+    );
+    return Stack(
+      children: [
+        if (widget.heroTag case final tag? when !_showDrawing)
+          Hero(tag: tag, transitionOnUserGestures: true, child: image)
+        else
+          image,
+        if (illustration != null && _wantDrawing)
+          Visibility(
+            visible: _showDrawing,
+            maintainState: true,
+            child: ClipRRect(
+              borderRadius: widget.radius,
+              child: _Illustration(
+                path: illustration,
+                height: widget.height,
+                topInset: widget.topInset,
+                bottomInset: widget.bottomInset,
+              ),
+            ),
+          ),
+        if (photo != null && illustration != null)
+          Positioned(
+            top: widget.topInset,
+            right: 16 + MediaQuery.paddingOf(context).right,
+            child: _Switch(drawing: _showDrawing, onChanged: _choose),
+          ),
+      ],
+    );
   }
+}
+
+/// Chooses between the photo and the drawing.
+class _Switch extends StatelessWidget {
+  const _Switch({required this.drawing, required this.onChanged});
+
+  final bool drawing;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Colors.black54,
+    borderRadius: BorderRadius.circular(22),
+    clipBehavior: Clip.antiAlias,
+    child: Padding(
+      padding: const EdgeInsets.all(3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (value, text) in const [(false, 'Фото'), (true, 'ИИ')])
+            Semantics(
+              button: true,
+              selected: value == drawing,
+              child: InkWell(
+                onTap: () => onChanged(value),
+                borderRadius: BorderRadius.circular(19),
+                child: AnimatedContainer(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 200),
+                  height: 38,
+                  constraints: const BoxConstraints(minWidth: 52),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: value == drawing
+                        ? Colors.white
+                        : Colors.white.withValues(alpha: 0),
+                    borderRadius: BorderRadius.circular(19),
+                  ),
+                  child: Text(
+                    text,
+                    style: TextStyle(
+                      color: value == drawing ? Colors.black : Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _Illustration extends StatefulWidget {
   const _Illustration({
-    super.key,
     required this.path,
     required this.height,
-    required this.labelTop,
+    required this.topInset,
+    required this.bottomInset,
   });
 
   final String path;
   final double height;
-  final double labelTop;
+  final double topInset;
+  final double bottomInset;
 
   @override
   State<_Illustration> createState() => _IllustrationState();
@@ -64,7 +171,9 @@ class _IllustrationState extends State<_Illustration> {
 
   Timer? _timer;
   int _asked = 0;
-  bool _drawing = false;
+
+  /// Null until the backend says that it is drawing.
+  IllustrationStage? _stage;
   Uint8List? _picture;
   String? _problem;
 
@@ -80,15 +189,27 @@ class _IllustrationState extends State<_Illustration> {
     super.dispose();
   }
 
+  /// The only place that makes the backend draw.
+  Future<IllustrationAnswer> _start() =>
+      HouseRepository().startIllustration(widget.path);
+
   Future<void> _ask() async {
     _asked++;
     IllustrationAnswer answer;
     try {
       answer = await HouseRepository().illustration(widget.path);
+      if (answer.status == IllustrationStatus.absent && mounted) {
+        answer = await _start();
+      }
     } catch (_) {
       // The phone may have lost the network for a moment while waiting.
-      answer = IllustrationAnswer(
-          _drawing ? IllustrationStatus.drawing : IllustrationStatus.failed);
+      answer = switch (_stage) {
+        final stage? => IllustrationAnswer(
+          IllustrationStatus.drawing,
+          stage: stage,
+        ),
+        null => const IllustrationAnswer(IllustrationStatus.failed),
+      };
     }
     if (!mounted) return;
     setState(() {
@@ -96,13 +217,15 @@ class _IllustrationState extends State<_Illustration> {
         case IllustrationStatus.ready:
           _picture = answer.picture;
         case IllustrationStatus.drawing when _asked < _attempts:
-          _drawing = true;
+          _stage = answer.stage;
           _timer = Timer(_pause, _ask);
         case IllustrationStatus.unknown:
-          _problem = 'Фото пока нет';
+          _problem = 'Рисунка пока нет';
         case IllustrationStatus.limited:
           _problem = 'Новые рисунки появятся завтра';
-        case IllustrationStatus.drawing || IllustrationStatus.failed:
+        case IllustrationStatus.drawing ||
+            IllustrationStatus.absent ||
+            IllustrationStatus.failed:
           _problem = 'Рисунок не получился';
       }
     });
@@ -119,11 +242,9 @@ class _IllustrationState extends State<_Illustration> {
       child: AnimatedSwitcher(
         duration: MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
-            : const Duration(milliseconds: 300),
-        layoutBuilder: (current, previous) => Stack(
-          fit: StackFit.expand,
-          children: [...previous, ?current],
-        ),
+            : const Duration(milliseconds: 600),
+        layoutBuilder: (current, previous) =>
+            Stack(fit: StackFit.expand, children: [...previous, ?current]),
         child: picture != null
             ? Stack(
                 fit: StackFit.expand,
@@ -135,59 +256,75 @@ class _IllustrationState extends State<_Illustration> {
                         const NoPicture('Рисунок не загрузился'),
                   ),
                   Positioned(
-                    top: widget.labelTop,
+                    left: 16 + MediaQuery.paddingOf(context).left,
                     right: 16 + MediaQuery.paddingOf(context).right,
-                    child: const _Label(),
+                    bottom: widget.bottomInset,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      runSpacing: 6,
+                      children: [
+                        const _Label('Создано ИИ · примерный вид'),
+                        GestureDetector(
+                          onTap: () =>
+                              showIllustrationStory(context, widget.path),
+                          child: Semantics(
+                            button: true,
+                            child: const _Label('Промпт', icon: Icons.notes),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               )
             : problem != null
-                ? NoPicture(problem)
-                : _Waiting(drawing: _drawing),
+            ? NoPicture(problem)
+            : switch (_stage) {
+                null => const Center(
+                  child: CupertinoActivityIndicator(
+                    radius: 16,
+                    color: Colors.white,
+                  ),
+                ),
+                final stage => ConstructionSite(
+                  stage: stage,
+                  topInset: widget.topInset,
+                  bottomInset: widget.bottomInset - 8,
+                ),
+              },
       ),
     );
   }
 }
 
-class _Waiting extends StatelessWidget {
-  const _Waiting({required this.drawing});
-
-  final bool drawing;
-
-  @override
-  Widget build(BuildContext context) => Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CupertinoActivityIndicator(radius: 16, color: Colors.white),
-            if (drawing) ...[
-              const SizedBox(height: 12),
-              const Text(
-                'ИИ рисует здание.\nЭто займёт пару минут',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white, fontSize: 15),
-              ),
-            ],
-          ],
-        ),
-      );
-}
-
 class _Label extends StatelessWidget {
-  const _Label();
+  const _Label(this.text, {this.icon});
+
+  final String text;
+  final IconData? icon;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: Colors.black54,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+  Widget build(BuildContext context) => Container(
+    constraints: const BoxConstraints(minHeight: 36),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+    decoration: BoxDecoration(
+      color: Colors.black54,
+      borderRadius: BorderRadius.circular(18),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (icon case final icon?) ...[
+          Icon(icon, size: 16, color: Colors.white),
+          const SizedBox(width: 6),
+        ],
+        Flexible(
           child: Text(
-            'Создано ИИ · примерный вид',
-            style: TextStyle(color: Colors.white, fontSize: 13),
+            text,
+            style: const TextStyle(color: Colors.white, fontSize: 13),
           ),
         ),
-      );
+      ],
+    ),
+  );
 }

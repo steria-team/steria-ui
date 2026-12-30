@@ -6,6 +6,7 @@ import 'package:steriaf/app_version.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/ui/version/versions_builder.dart';
+import 'package:steriaf/ui/widgets/reset_illustrations.dart';
 
 import 'glass_surface.dart';
 import 'glass_theme.dart';
@@ -80,6 +81,15 @@ class GlassSettingsPage extends StatelessWidget {
         ),
         const _Account(),
         _Group(
+          title: 'Рисунки ИИ',
+          child: _Item(
+            icon: CupertinoIcons.trash,
+            title: resetIllustrationsTitle,
+            subtitle: 'Для владельца, нужен код',
+            onTap: () => resetIllustrations(context),
+          ),
+        ),
+        _Group(
           title: 'О приложении',
           child: Column(
             children: [
@@ -99,6 +109,9 @@ class GlassSettingsPage extends StatelessWidget {
                 icon: CupertinoIcons.sparkles,
                 title: 'Что нового?',
                 onTap: () => _showSheet(context, 'Версия $appVersion', const [
+                  'ИИ рисует здания по фотографиям из интернета, '
+                      'а карточка показывает ход работы и промпт.',
+                  'Переключатель между фотографией и рисунком ИИ.',
                   'Фотографии на карточках из поиска и соседних зданий.',
                   'Версии приложения и сервера и время '
                       'с последнего обновления в настройках.',

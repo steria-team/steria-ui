@@ -17,6 +17,7 @@ const featuredHouses = [
     year: '1818–1858',
     lat: 59.934087,
     lon: 30.306124,
+    illustration: '/v1/illustration/46c21a0ced64be76?v=2',
     photo: HousePhoto(
       asset: 'lib/data/photos/saint_isaac.jpg',
       file: 'Saint_Isaac%27s_Cathedral_in_SPB.jpeg',
@@ -33,6 +34,7 @@ const featuredHouses = [
     year: '1902–1904',
     lat: 59.935859,
     lon: 30.32587,
+    illustration: '/v1/illustration/7fd8c1b7e10cc830?v=2',
     photo: HousePhoto(
       asset: 'lib/data/photos/singer_house.jpg',
       file: '%D0%A1%D0%B0%D0%BD%D0%BA%D1%82-%D0%9F%D0%B5%D1%82%D0%B5%D1%80%D0%B1%D1%83%D1%80%D0%B3%2C_%D0%9D%D0%B5%D0%B2%D1%81%D0%BA%D0%B8%D0%B9_28.jpg',
@@ -49,6 +51,7 @@ const featuredHouses = [
     year: '1718–1734',
     lat: 59.94153,
     lon: 30.30425,
+    illustration: '/v1/illustration/6e75632ccf52d10a?v=2',
     photo: HousePhoto(
       asset: 'lib/data/photos/kunstkamera.jpg',
       file: 'Kunstkamera_SPB.jpg',
@@ -65,6 +68,7 @@ const featuredHouses = [
     year: '1883–1907',
     lat: 59.940093,
     lon: 30.328824,
+    illustration: '/v1/illustration/3687ee9f01feb47a?v=2',
     photo: HousePhoto(
       asset: 'lib/data/photos/savior_on_blood.jpg',
       file: '%D0%A1%D0%BE%D0%B1%D0%BE%D1%80_%D0%92%D0%BE%D1%81%D0%BA%D1%80%D0%B5%D1%81%D0%B5%D0%BD%D0%B8%D1%8F_%D0%A5%D1%80%D0%B8%D1%81%D1%82%D0%BE%D0%B2%D0%B0_1.jpg',
@@ -81,6 +85,7 @@ const featuredHouses = [
     year: '1909–1913',
     lat: 59.955195,
     lon: 30.323899,
+    illustration: '/v1/illustration/ea9997a76d5d3f25?v=2',
     photo: HousePhoto(
       asset: 'lib/data/photos/mosque.jpg',
       file: 'Mosque_SPB.jpg',
@@ -97,6 +102,7 @@ const featuredHouses = [
     year: '1902–1903',
     lat: 59.934406,
     lon: 30.338045,
+    illustration: '/v1/illustration/7c336ebedd2670a4?v=2',
     photo: HousePhoto(
       asset: 'lib/data/photos/eliseevsky.jpg',
       file: 'Eliseevsky_shop_in_Saint_Petersburg_%28May_2026%29.jpg',
@@ -113,6 +119,7 @@ const featuredHouses = [
     year: '1797–1801',
     lat: 59.940414,
     lon: 30.33767,
+    illustration: '/v1/illustration/c8fb799958d5ecab?v=2',
     photo: HousePhoto(
       asset: 'lib/data/photos/mikhailovsky_castle.jpg',
       file: 'Saint_Michael%27s_Castle_South.jpg',
@@ -129,6 +136,7 @@ const featuredHouses = [
     year: '1904',
     lat: 59.95455,
     lon: 30.32523,
+    illustration: '/v1/illustration/7c19c1d24049c0c2?v=2',
     photo: HousePhoto(
       asset: 'lib/data/photos/kschessinska_mansion.jpg',
       file: 'Mathilde_Kschessinskaya_Mansion.jpg',
@@ -145,6 +153,7 @@ const featuredHouses = [
     year: '1748–1835',
     lat: 59.948857,
     lon: 30.395391,
+    illustration: '/v1/illustration/23037cb0a77daf9d?v=2',
     photo: HousePhoto(
       asset: 'lib/data/photos/smolny_cathedral.jpg',
       file: '%D0%A1%D0%BC%D0%BE%D0%BB%D1%8C%D0%BD%D1%8B%D0%B9_%D1%81%D0%BE%D0%B1%D0%BE%D1%80_2.jpg',
@@ -161,6 +170,7 @@ const featuredHouses = [
     year: '1801–1811',
     lat: 59.934464,
     lon: 30.324787,
+    illustration: '/v1/illustration/95c9076b100af8da?v=2',
     photo: HousePhoto(
       asset: 'lib/data/photos/kazan_cathedral.jpg',
       file: 'Spb_06-2012_Nevsky_various_02.jpg',
@@ -177,6 +187,7 @@ const featuredHouses = [
     year: '1909–1915',
     lat: 59.983494,
     lon: 30.255978,
+    illustration: '/v1/illustration/134154bcea741b4a?v=2',
     photo: HousePhoto(
       asset: 'lib/data/photos/buddhist_temple.jpg',
       file: 'Buddhist_temple_Gunzechoinei01.jpg',
@@ -193,6 +204,7 @@ const featuredHouses = [
     year: '1906–1907',
     lat: 59.933339,
     lon: 30.314165,
+    illustration: '/v1/illustration/25d8dde04eb4158c?v=2',
     photo: HousePhoto(
       asset: 'lib/data/photos/au_pont_rouge.jpg',
       file: 'Au_Pont_Rouge_House.jpg',
@@ -209,6 +221,7 @@ const featuredHouses = [
     year: '1849–1860',
     lat: 59.92543,
     lon: 30.295916,
+    illustration: '/v1/illustration/96fa19d479f69961?v=2',
     photo: HousePhoto(
       asset: 'lib/data/photos/mariinsky_theatre.jpg',
       file: '%D0%A1%D0%B0%D0%BD%D0%BA%D1%82-%D0%9F%D0%B5%D1%82%D0%B5%D1%80%D0%B1%D1%83%D1%80%D0%B3%2C_%D0%9C%D0%B0%D1%80%D0%B8%D0%B8%D0%BD%D1%81%D0%BA%D0%B8%D0%B9_%D1%82%D0%B5%D0%B0%D1%82%D1%80%2C_%D1%84%D0%B0%D1%81%D0%B0%D0%B4_%28edited_version%29.jpg',
@@ -225,6 +238,7 @@ const featuredHouses = [
     year: '1936–1941',
     lat: 59.852206,
     lon: 30.32651,
+    illustration: '/v1/illustration/c63c9245e94ae72c?v=2',
     photo: HousePhoto(
       asset: 'lib/data/photos/house_of_soviets.jpg',
       file: 'House_of_Soviets_SPB.jpg',
@@ -241,6 +255,7 @@ const featuredHouses = [
     year: '1777–1780',
     lat: 59.856957,
     lon: 30.330851,
+    illustration: '/v1/illustration/961c5b3d351bf6e5?v=2',
     photo: HousePhoto(
       asset: 'lib/data/photos/chesme_church.jpg',
       file: 'Spb_06-2012_Chesme_Church.jpg',
@@ -257,6 +272,7 @@ const featuredHouses = [
     year: '1911–1912',
     lat: 59.933044,
     lon: 30.309121,
+    illustration: '/v1/illustration/dcdc7248ddcfb31e?v=2',
     photo: HousePhoto(
       asset: 'lib/data/photos/astoria.jpg',
       file: 'Astoria_Hotel_SPB.jpg',
@@ -273,6 +289,7 @@ const featuredHouses = [
     year: '1846–1848',
     lat: 59.932661,
     lon: 30.344578,
+    illustration: '/v1/illustration/40b7ffbb6683366f?v=2',
     photo: HousePhoto(
       asset: 'lib/data/photos/beloselsky_palace.jpg',
       file: '%D0%9D%D0%B5%D0%B2%D1%81%D0%BA%D0%B8%D0%B9_41.jpg',
@@ -289,6 +306,7 @@ const featuredHouses = [
     year: '1805–1816',
     lat: 59.943484,
     lon: 30.304561,
+    illustration: '/v1/illustration/d925d520598fee21?v=2',
     photo: HousePhoto(
       asset: 'lib/data/photos/exchange.jpg',
       file: 'Spb_06-2017_img04_Spit_of_Vasilievsky_Island.jpg',
@@ -305,6 +323,7 @@ const featuredHouses = [
     year: '1819–1825',
     lat: 59.938707,
     lon: 30.332328,
+    illustration: '/v1/illustration/8c1eb716ba0a5688?v=2',
     photo: HousePhoto(
       asset: 'lib/data/photos/mikhailovsky_palace.jpg',
       file: 'Spb_06-2012_MichaelPalace.jpg',
@@ -321,6 +340,7 @@ const featuredHouses = [
     year: '2012–2018',
     lat: 59.987536,
     lon: 30.176021,
+    illustration: '/v1/illustration/ed4da3b9acde8aac?v=2',
     photo: HousePhoto(
       asset: 'lib/data/photos/lakhta_center.jpg',
       file: 'Lakhta_Center_%28img4%29.jpg',
