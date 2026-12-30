@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One-colour icon for themed icons on Android 13 and later. The windows are cut out. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <group
+        android:pivotX="512"
+        android:pivotY="512"
+        android:scaleX="0.72"
+        android:scaleY="0.72">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M488 142Q512 122 536 142L640 228V196a22 22 0 0 1 22-22h36a22 22 0 0 1 22 22V295L742 313Q762 330 762 356V588Q762 620 741 645L545 874Q512 912 479 874L283 645Q262 620 262 588V356Q262 330 282 313ZM366.0 470V386.0A56.0 56.0 0 0 1 478.0 386.0V470ZM546.0 470V386.0A56.0 56.0 0 0 1 658.0 386.0V470ZM366.0 646V562.0A56.0 56.0 0 0 1 478.0 562.0V646ZM546.0 646V562.0A56.0 56.0 0 0 1 658.0 562.0V646Z" />
+    </group>
+</vector>
