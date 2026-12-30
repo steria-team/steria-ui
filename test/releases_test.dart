@@ -172,6 +172,33 @@ void main() {
     }
   });
 
+  test('Verified Sources release records separate site evidence and honest benchmark', () {
+    final entry = releases.singleWhere((r) => r.app == '5.0.1');
+    expect(entry.server, '0.18.1');
+    expect(entry.headline, 'Проверенные источники');
+    final notes = entry.notes.join(' ');
+    for (final phrase in [
+      'четыре вручную сопоставленных',
+      'ONEP',
+      '4U Resort Koh Samui',
+      'не доказывает принадлежность конкретного здания',
+      'OpenStreetMap не меняются',
+      'все 80 объектов',
+      '55 из 80',
+      '53 из 80',
+      'верны 9 (90%)',
+      '43 принятых имени',
+      'Назначение подтверждено для 10',
+      'января 2025 года',
+      'ещё не доказаны',
+      'остаются бета',
+      'не менее 95%',
+      'не добавляет платных запросов',
+    ]) {
+      expect(notes, contains(phrase));
+    }
+  });
+
   test('The history goes from new to old and has no empty entries', () {
     expect(newestFirst([for (final r in releases) ?r.app]), isTrue);
     expect(newestFirst([for (final r in releases) ?r.server]), isTrue);

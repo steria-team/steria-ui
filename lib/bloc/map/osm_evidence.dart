@@ -18,6 +18,7 @@ class OsmEvidence {
     required this.sourceId,
     required this.snapshot,
     required this.reason,
+    this.siteEvidence,
   });
 
   final bool accepted;
@@ -26,6 +27,7 @@ class OsmEvidence {
   final Uri? source;
   final String sourceId;
   final DateTime? snapshot;
+  final ReviewedSiteEvidence? siteEvidence;
 
   factory OsmEvidence.fromJson(Map<String, dynamic> json) {
     String text(String key) =>
@@ -73,6 +75,9 @@ class OsmEvidence {
       sourceId: accepted ? id : '',
       snapshot: DateTime.tryParse(text('snapshot')),
       reason: text('reason'),
+      siteEvidence: accepted && scope == 'site'
+          ? ReviewedSiteEvidence.tryParse(json['site_evidence'])
+          : null,
     );
   }
 
@@ -136,6 +141,68 @@ class OsmEvidence {
     'building:civic': 'Общественное здание',
     'building:sports_centre': 'Спортивный центр',
   }[purpose];
+}
+
+/// Read-only, independently reviewed source facts about a public place.
+/// Never used for a building name, map position, search alias or AI input.
+class ReviewedSiteEvidence {
+  const ReviewedSiteEvidence._({
+    required this.relationship,
+    required this.name,
+    required this.address,
+    required this.category,
+    required this.source,
+    required this.publisher,
+    required this.license,
+    required this.checkedAt,
+    this.catalog,
+  });
+
+  final String relationship, name, address, category, publisher, license;
+  final Uri source;
+  final Uri? catalog;
+  final DateTime checkedAt;
+
+  static ReviewedSiteEvidence? tryParse(Object? raw) {
+    if (raw is! Map || raw['scope'] != 'site') return null;
+    String text(String key) =>
+        raw[key] is String ? (raw[key] as String).trim() : '';
+    Uri? publicLink(String value) {
+      final uri = Uri.tryParse(value);
+      return uri != null &&
+              uri.scheme == 'https' &&
+              uri.host.contains('.') &&
+              uri.userInfo.isEmpty &&
+              !uri.hasPort
+          ? uri
+          : null;
+    }
+
+    final relationship = text('relationship');
+    final source = publicLink(text('source_url'));
+    final checkedAt = DateTime.tryParse(text('checked_at'));
+    if (!const [
+          'reviewed_site_match',
+          'official_name_at_same_address',
+        ].contains(relationship) ||
+        text('name').isEmpty ||
+        text('publisher').isEmpty ||
+        text('license').isEmpty ||
+        source == null ||
+        checkedAt == null)
+      return null;
+    return ReviewedSiteEvidence._(
+      relationship: relationship,
+      name: text('name'),
+      address: text('address'),
+      category: text('category'),
+      source: source,
+      publisher: text('publisher'),
+      license: text('license'),
+      checkedAt: checkedAt,
+      catalog: publicLink(text('catalog_url')),
+    );
+  }
 }
 
 /// Returns null for disabled backend, older server, or unknown feature.
