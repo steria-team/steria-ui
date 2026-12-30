@@ -129,7 +129,7 @@ void main() {
       final photo = house.photo!;
       expect(photo.author, isNotEmpty, reason: house.name);
       expect(photo.license, isNotEmpty, reason: house.name);
-      expect(File(photo.asset).existsSync(), isTrue, reason: house.name);
+      expect(File(photo.asset!).existsSync(), isTrue, reason: house.name);
     }
   });
 
