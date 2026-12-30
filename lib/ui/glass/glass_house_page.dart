@@ -52,7 +52,11 @@ class GlassHousePage extends StatelessWidget {
           architects: house.architect ?? '',
           style: TextStyle(color: colors.label, fontSize: 17),
           accent: colors.accent,
-          onOpen: (name) => GlassArchitectPage.open(context, name),
+          onOpen: (name) => GlassArchitectPage.open(
+            context,
+            name,
+            house: house.fullAddress,
+          ),
         ),
       ),
       (CupertinoIcons.calendar, 'Год постройки', house.year ?? '', null),

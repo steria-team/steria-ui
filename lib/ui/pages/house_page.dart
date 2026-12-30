@@ -64,7 +64,11 @@ class HousePage extends StatelessWidget {
               style: TextStyle(color: Colors.black, fontSize: 16),
               // The colours of the themes are hard to read on the grey page.
               accent: Colors.black,
-              onOpen: (name) => ArchitectPage.open(context, name),
+              onOpen: (name) => ArchitectPage.open(
+                context,
+                name,
+                house: houseData.fullAddress,
+              ),
             ),
           ),
           _row('Год постройки:', houseData.year),
