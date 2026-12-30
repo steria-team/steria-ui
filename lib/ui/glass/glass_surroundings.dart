@@ -65,24 +65,8 @@ class GlassSurroundings extends StatelessWidget {
                   ),
                 ),
               ),
-            if (nearby.isNotEmpty) ...[
-              const _Title('Рядом'),
-              GlassSurface(
-                radius: 28,
-                blur: false,
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Column(
-                  children: [
-                    for (final (i, item) in nearby.indexed)
-                      _NearbyRow(
-                        number: i + 1,
-                        item: item,
-                        onTap: () => open(item.house),
-                      ),
-                  ],
-                ),
-              ),
-            ],
+            if (nearby.isNotEmpty)
+              GlassNearbyList(nearby: nearby, onOpen: open),
           ],
         );
       },
@@ -90,14 +74,42 @@ class GlassSurroundings extends StatelessWidget {
   }
 }
 
+/// Reuses the actual nearest-building rows in contexts with local data.
+class GlassNearbyList extends StatelessWidget {
+  const GlassNearbyList({super.key, required this.nearby, required this.onOpen, this.topSpace = 26});
+  final List<NearbyHouse> nearby;
+  final ValueChanged<HouseData> onOpen;
+  final double topSpace;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _Title('Рядом', topSpace: topSpace),
+      GlassSurface(
+        radius: 28,
+        blur: false,
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(
+          children: [
+            for (final (i, item) in nearby.indexed)
+              _NearbyRow(number: i + 1, item: item, onTap: () => onOpen(item.house)),
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
 class _Title extends StatelessWidget {
-  const _Title(this.text);
+  const _Title(this.text, {this.topSpace = 26});
 
   final String text;
+  final double topSpace;
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 26, 4, 12),
+        padding: EdgeInsets.fromLTRB(4, topSpace, 4, 12),
         child: Semantics(
           header: true,
           child: Text(

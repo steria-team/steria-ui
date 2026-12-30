@@ -120,11 +120,57 @@ class _CityMapPageState extends State<CityMapPage> {
     }
   }
 
+  /// Fall back to a geometric hit when the map itself receives the tap.
+  /// Respect polygon holes and prefer the smallest containing outline.
+  void _tapMap(LatLng point) {
+    if (_showing) return;
+    CityFeature? best;
+    double smallest = double.infinity;
+    bool inside(List<LatLng> ring) {
+      var result = false;
+      for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        final a = ring[i], b = ring[j];
+        if ((a.latitude > point.latitude) != (b.latitude > point.latitude) &&
+            point.longitude <
+                (b.longitude - a.longitude) *
+                        (point.latitude - a.latitude) /
+                        (b.latitude - a.latitude) +
+                    a.longitude) {
+          result = !result;
+        }
+      }
+      return result;
+    }
+
+    for (final feature in _features) {
+      for (final part in feature.rings) {
+        if (!inside(part.first) || part.skip(1).any(inside)) continue;
+        var area = 0.0;
+        final ring = part.first;
+        for (var i = 1; i < ring.length; i++) {
+          area +=
+              (ring[i - 1].longitude - point.longitude) *
+                  (ring[i].latitude - point.latitude) -
+              (ring[i].longitude - point.longitude) *
+                  (ring[i - 1].latitude - point.latitude);
+        }
+        if (area.abs() < smallest) {
+          smallest = area.abs();
+          best = feature;
+        }
+      }
+    }
+    if (best != null) _select(best.id);
+  }
+
   @override
   Widget build(BuildContext context) {
     final city = widget.city;
     final initial =
-        _viewports[city.id] ?? (LatLng(city.lat, city.lon), city.zoom);
+        _viewports[city.id] ??
+        (city.id == 'samui' && city.zoom < 15
+            ? (const LatLng(9.46582, 100.04539), 16.8)
+            : (LatLng(city.lat, city.lon), city.zoom));
     final theme = Theme.of(context);
     final glassColors = theme.extension<GlassColors>();
     final accent = glassColors?.accent ?? theme.colorScheme.primary;
@@ -168,6 +214,7 @@ class _CityMapPageState extends State<CityMapPage> {
                   ),
                 ),
                 onMapReady: _schedule,
+                onTap: (_, point) => _tapMap(point),
                 onPositionChanged: (_, _) => _schedule(),
               ),
               children: [
@@ -193,7 +240,7 @@ class _CityMapPageState extends State<CityMapPage> {
                               alpha: feature.hasInfo ? 0.42 : 0.20,
                             ),
                             borderColor: accent,
-                            borderStrokeWidth: 1,
+                            borderStrokeWidth: 1.6,
                             hitValue: feature.id,
                           ),
                     ],
@@ -252,51 +299,118 @@ class _CityMapPageState extends State<CityMapPage> {
                   ],
                 ),
               ),
-            if (_loading ||
-                _failed ||
-                _page == null ||
-                _features.isEmpty ||
-                (_page?.truncated ?? false))
+            Positioned(
+              right: 12,
+              bottom:
+                  MediaQuery.paddingOf(context).bottom +
+                  (city.id == 'samui' ? 130 : 66),
+              child: _MapPane(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      key: const ValueKey('map-zoom-in'),
+                      tooltip: 'Приблизить карту',
+                      onPressed: () {
+                        final camera = _controller.camera;
+                        _controller.move(
+                          camera.center,
+                          (camera.zoom + 1).clamp(10, 19).toDouble(),
+                        );
+                        _schedule();
+                      },
+                      icon: const Icon(CupertinoIcons.plus),
+                    ),
+                    IconButton(
+                      key: const ValueKey('map-zoom-out'),
+                      tooltip: 'Отдалить карту',
+                      onPressed: () {
+                        final camera = _controller.camera;
+                        _controller.move(
+                          camera.center,
+                          (camera.zoom - 1).clamp(10, 19).toDouble(),
+                        );
+                        _schedule();
+                      },
+                      icon: const Icon(CupertinoIcons.minus),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (city.id == 'samui')
               Positioned(
-                top: glassColors == null ? 12 : top + 66,
-                left: 12,
-                right: 12,
+                bottom: MediaQuery.paddingOf(context).bottom + 58,
+                left: 10,
+                right: 10,
                 child: _MapPane(
-                  child: Padding(
-                    padding: const EdgeInsets.all(8),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        if (_loading)
-                          const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        if (_loading) const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _failed
-                                ? (_page == null
-                                      ? 'Не удалось загрузить объекты.'
-                                      : 'Не удалось загрузить объекты. Последние данные сохранены.')
-                                : _loading
-                                ? 'Загружаем объекты…'
-                                : _page?.truncated == true
-                                ? 'Показана часть объектов. Увеличьте масштаб.'
-                                : _page == null
-                                ? 'Увеличьте масштаб, чтобы увидеть объекты.'
-                                : 'В этой области пока нет объектов.',
-                          ),
-                        ),
-                        if (_failed)
+                        for (final area in [
+                          ('Ламай', const LatLng(9.46582, 100.04539), 16.8),
+                          ('Чавенг', const LatLng(9.52311, 100.04856), 16.8),
+                          ('Банграк', const LatLng(9.55654, 100.05388), 16.8),
+                          ('Остров', LatLng(city.lat, city.lon), city.zoom),
+                        ])
                           TextButton(
-                            onPressed: () => _load(retry: true),
-                            child: const Text('Повторить'),
+                            key: ValueKey('samui-area-${area.$1}'),
+                            onPressed: () {
+                              _controller.move(area.$2, area.$3);
+                              _schedule();
+                            },
+                            child: Text(area.$1),
                           ),
                       ],
                     ),
                   ),
                 ),
               ),
+            Positioned(
+              top: glassColors == null ? 12 : top + 66,
+              left: 12,
+              right: 12,
+              child: _MapPane(
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Row(
+                    children: [
+                      if (_loading)
+                        const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      if (_loading) const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _failed
+                              ? (_page == null
+                                    ? 'Не удалось загрузить объекты.'
+                                    : 'Не удалось загрузить объекты. Последние данные сохранены.')
+                              : _loading
+                              ? 'Загружаем объекты…'
+                              : _page?.truncated == true && _features.isEmpty
+                              ? 'Увеличьте масштаб, чтобы появились контуры.'
+                              : _page?.truncated == true
+                              ? 'Нажмите на контур. Увеличьте масштаб для остальных объектов.'
+                              : _page == null
+                              ? 'Приблизьте карту, чтобы увидеть объекты.'
+                              : _features.isEmpty
+                              ? 'Здесь нет контуров в базе. Попробуйте соседний район.'
+                              : 'Нажмите на выделенный контур здания или отметку.',
+                        ),
+                      ),
+                      if (_failed)
+                        TextButton(
+                          onPressed: () => _load(retry: true),
+                          child: const Text('Повторить'),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
             Positioned(
               bottom: MediaQuery.paddingOf(context).bottom + 8,
               right: 8,
@@ -492,12 +606,18 @@ class _FeatureSheetState extends State<_FeatureSheet> {
         ? detail!.address
         : widget.feature.address;
     final info = detail?.json['info'];
+    final unidentified = detail?.reason == 'unidentified_building';
+    final coords = (detail?.json['lat'], detail?.json['lon']);
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          name.isNotEmpty ? name : 'Объект на карте',
+          name.isNotEmpty
+              ? name
+              : unidentified
+              ? 'Здание без названия'
+              : 'Объект на карте',
           style: Theme.of(context).textTheme.titleLarge,
         ),
         if (address.isNotEmpty) Text(address),
@@ -517,7 +637,21 @@ class _FeatureSheetState extends State<_FeatureSheet> {
         if (status == 'metadata_only' || status == 'not_found')
           const Text('Дополнительных сведений пока нет'),
         if (status == 'failed') const Text('Не удалось найти сведения'),
-        if (detail?.reason.isNotEmpty == true) Text(detail!.reason),
+        if (unidentified)
+          const Text(
+            'В OpenStreetMap есть только контур. Пока нет названия или адреса, по которым можно надёжно найти историю здания.',
+          ),
+        if (coords case (final num lat, final num lon))
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'Координаты: ${lat.toStringAsFixed(5)}, ${lon.toStringAsFixed(5)}',
+            ),
+          ),
+        if (detail?.reason.isNotEmpty == true && !unidentified)
+          const Text(
+            'Для этого объекта пока недостаточно подтверждённых сведений.',
+          ),
         if (info is Map)
           for (final item in info.entries)
             if (item.value case final Map fact)
@@ -556,6 +690,7 @@ class _FeatureSheetState extends State<_FeatureSheet> {
             child: const Text('Подробнее'),
           ),
         if (!_busy &&
+            !unidentified &&
             status != 'researching' &&
             status != 'known' &&
             detail != null)

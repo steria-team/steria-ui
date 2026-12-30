@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -35,6 +37,100 @@ http.Response _json(Object body, [int code = 200]) => http.Response.bytes(
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
 
+// Actual read-only production responses observed 2026-12-30.
+// Source: OpenStreetMap contributors (ODbL).
+const _liveSamui = {
+  'id': 'samui',
+  'name': 'Самуи',
+  'lat': 9.512,
+  'lon': 100.005,
+  'zoom': 12,
+  'bounds': [99.89, 9.4, 100.13, 9.62],
+  'footprints': true,
+};
+const _namedId = 'samui-osm-way-1144600396';
+const _unnamedId = 'samui-osm-way-1144599352';
+const _named = {
+  'id': _namedId,
+  'city': 'samui',
+  'status': 'metadata_only',
+  'name': 'Bonny hotel',
+  'lat': 9.46582285,
+  'lon': 100.0453893,
+  'sources': [
+    {
+      'url': 'https://www.openstreetmap.org/way/1144600396',
+      'title': 'OpenStreetMap',
+    },
+  ],
+};
+const _unnamed = {
+  'id': _unnamedId,
+  'city': 'samui',
+  'status': 'metadata_only',
+  'lat': 9.4627598,
+  'lon': 100.04470345,
+  'sources': [
+    {
+      'url': 'https://www.openstreetmap.org/way/1144599352',
+      'title': 'OpenStreetMap',
+    },
+  ],
+  'reason': 'unidentified_building',
+};
+const _realMap = {
+  'type': 'FeatureCollection',
+  'truncated': false,
+  'features': [
+    {
+      'type': 'Feature',
+      'id': _namedId,
+      'geometry': {
+        'type': 'Polygon',
+        'coordinates': [
+          [
+            [100.0452735, 9.4658553],
+            [100.0454521, 9.4657216],
+            [100.0455051, 9.4657904],
+            [100.0453264, 9.4659241],
+            [100.0452735, 9.4658553],
+          ],
+        ],
+      },
+      'properties': {
+        'name': 'Bonny hotel',
+        'source': 'OpenStreetMap',
+        'has_info': false,
+        'source_url': 'https://www.openstreetmap.org/way/1144600396',
+      },
+    },
+    {
+      'type': 'Feature',
+      'id': _unnamedId,
+      'geometry': {
+        'type': 'Polygon',
+        'coordinates': [
+          [
+            [100.0445283, 9.4628686],
+            [100.044599, 9.4628309],
+            [100.0445641, 9.462767],
+            [100.0446281, 9.4627329],
+            [100.0446115, 9.4627026],
+            [100.0448003, 9.4626021],
+            [100.0448786, 9.4627452],
+            [100.0445551, 9.4629175],
+            [100.0445283, 9.4628686],
+          ],
+        ],
+      },
+      'properties': {
+        'source': 'OpenStreetMap',
+        'has_info': false,
+        'source_url': 'https://www.openstreetmap.org/way/1144599352',
+      },
+    },
+  ],
+};
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -492,6 +588,190 @@ void main() {
                 },
               },
           }, researching && !finished ? 202 : 200);
+        }),
+      );
+    },
+  );
+  for (final design in ['glass', 'classic']) {
+    testWidgets(
+      '$design: actual Samui suggestion opens by ID without old address lookup',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'appearance.design': design,
+          'location.cities': json.encode({
+            'cities': [City.spb.toJson(), _liveSamui],
+          }),
+          'location.city': 'samui',
+        });
+        final requests = <http.Request>[];
+        await http.runWithClient(
+          () async {
+            await launch(tester, width: 600, loadCities: true);
+            expect(find.text('Примеры объектов на карте'), findsOneWidget);
+            await tester.tap(
+              find.byKey(const ValueKey('samui-example-$_namedId')),
+            );
+            await tester.pumpAndSettle();
+            expect(
+              find.text('Дополнительных сведений пока нет'),
+              findsOneWidget,
+            );
+            Navigator.of(
+              tester.element(find.text('Дополнительных сведений пока нет')),
+            ).pop();
+            await tester.pumpAndSettle();
+            requests.clear();
+            await tester.enterText(find.byType(EditableText), 'Bonny');
+            await tester.pump(SuggestCubit.pause);
+            await tester.pumpAndSettle();
+            final row = find.byKey(const ValueKey('suggestion-$_namedId'));
+            final gesture = await tester.startGesture(
+              tester.getCenter(row),
+              kind: PointerDeviceKind.mouse,
+            );
+            // On web the field can lose focus while a mouse click is in flight.
+            tester
+                .widget<EditableText>(find.byType(EditableText))
+                .focusNode
+                .unfocus();
+            await tester.pump();
+            expect(row, findsOneWidget);
+            await gesture.up();
+            await tester.pumpAndSettle();
+            await tester.pumpAndSettle();
+            expect(
+              find.text('Дополнительных сведений пока нет'),
+              findsOneWidget,
+            );
+            expect(find.text('OpenStreetMap'), findsOneWidget);
+            expect(find.textContaining('9.46582'), findsOneWidget);
+            expect(requests.where((r) => r.url.path == '/v1/house'), isEmpty);
+            expect(
+              requests.where((r) => r.url.path == '/v1/feature/$_namedId'),
+              hasLength(1),
+            );
+            expect(requests.where((r) => r.method != 'GET'), isEmpty);
+          },
+          () => MockClient((r) async {
+            requests.add(r);
+            if (r.url.path == '/v1/cities')
+              return _json({
+                'cities': [City.spb.toJson(), _liveSamui],
+              });
+            if (r.url.path == '/v1/suggest') {
+              expect(r.url.queryParameters['city'], 'samui');
+              return _json({
+                'suggestions': [
+                  {
+                    'type': 'house',
+                    'title': 'Bonny hotel',
+                    'subtitle': '',
+                    'query': 'Bonny hotel',
+                    'feature_id': _namedId,
+                    'city_id': 'samui',
+                    'name': 'Bonny hotel',
+                    'address': '',
+                  },
+                ],
+              });
+            }
+            if (r.url.path == '/v1/feature/$_namedId') return _json(_named);
+            return http.Response('', 404);
+          }),
+        );
+      },
+    );
+  }
+
+  testWidgets(
+    'Live Lamai polygon geometries open named and unnamed metadata cards',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'account.session': 'signed-in',
+        'location.cities': json.encode({
+          'cities': [City.spb.toJson(), _liveSamui],
+        }),
+        'location.city': 'samui',
+      });
+      final account = await AccountCubit.load();
+      final cities = await CityCubit.load();
+      final calls = <http.Request>[];
+      await http.runWithClient(
+        () async {
+          await tester.pumpWidget(
+            MultiBlocProvider(
+              providers: [
+                BlocProvider.value(value: account),
+                BlocProvider.value(value: cities),
+              ],
+              child: MaterialApp(
+                home: CityMapPage(
+                  city: cities.state,
+                  onOpen: (_) => fail('metadata must not use old house'),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('samui-area-Ламай')));
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pumpAndSettle();
+          final map = tester.widget<FlutterMap>(find.byType(FlutterMap));
+          final controller = map.mapController!;
+          expect(controller.camera.zoom, greaterThanOrEqualTo(15));
+          final zoomBefore = controller.camera.zoom;
+          await tester.tap(find.byKey(const ValueKey('map-zoom-in')));
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pumpAndSettle();
+          expect(controller.camera.zoom, greaterThan(zoomBefore));
+          await tester.tap(find.byKey(const ValueKey('map-zoom-out')));
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pumpAndSettle();
+          for (final fixture in [_named, _unnamed]) {
+            final point = LatLng(
+              fixture['lat'] as double,
+              fixture['lon'] as double,
+            );
+            controller.move(point, 18);
+            await tester.pump(const Duration(milliseconds: 400));
+            await tester.pumpAndSettle();
+            await tester.tapAt(
+              tester.getTopLeft(find.byType(FlutterMap)) +
+                  controller.camera.latLngToScreenOffset(point),
+            );
+            await tester.pumpAndSettle();
+            if (fixture == _named) {
+              expect(find.text('Bonny hotel'), findsOneWidget);
+              expect(find.text('Найти сведения'), findsOneWidget);
+            } else {
+              expect(find.text('Здание без названия'), findsOneWidget);
+              expect(find.text('Найти сведения'), findsNothing);
+              expect(find.text('unidentified_building'), findsNothing);
+            }
+            expect(find.text('OpenStreetMap'), findsOneWidget);
+            Navigator.of(tester.element(find.text('OpenStreetMap'))).pop();
+            await tester.pumpAndSettle();
+          }
+          expect(calls.where((r) => r.method != 'GET'), isEmpty);
+          expect(
+            calls.where((r) => r.url.path == '/v1/feature/$_namedId'),
+            hasLength(1),
+          );
+          expect(
+            calls.where((r) => r.url.path == '/v1/feature/$_unnamedId'),
+            hasLength(1),
+          );
+          await tester.pumpWidget(const SizedBox());
+          await account.close();
+          await cities.close();
+        },
+        () => MockClient((r) async {
+          if (!r.url.path.startsWith('/v1')) return http.Response('', 404);
+          calls.add(r);
+          if (r.url.path == '/v1/map/features') return _json(_realMap);
+          if (r.url.path == '/v1/feature/$_namedId') return _json(_named);
+          if (r.url.path == '/v1/feature/$_unnamedId') return _json(_unnamed);
+          return http.Response('', 404);
         }),
       );
     },

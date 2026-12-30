@@ -354,12 +354,31 @@ class _ProblemsSheetState extends State<_ProblemsSheet> {
                   for (final problem in page.problems) ...[
                     const Divider(),
                     Text(
-                      problem.category,
+                      switch (problem.category) {
+                        'provider_empty_answer' =>
+                          'Модель вернула пустой ответ',
+                        'provider_truncated_answer' => 'Ответ модели обрезан',
+                        'provider_unexpected_finish' =>
+                          'Модель завершила ответ неожиданно',
+                        'invalid_schema' =>
+                          'Ответ не соответствует ожидаемой структуре',
+                        'invalid_prompt' =>
+                          'Не удалось подготовить корректный промпт',
+                        _ => problem.category,
+                      },
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
+                    if (const {
+                      'provider_empty_answer',
+                      'provider_truncated_answer',
+                      'provider_unexpected_finish',
+                      'invalid_schema',
+                      'invalid_prompt',
+                    }.contains(problem.category))
+                      Text(problem.category),
                     Text(
                       '${problem.algorithm == "classic"
                           ? "Старый"

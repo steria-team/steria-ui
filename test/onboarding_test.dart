@@ -1,6 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:steriaf/ui/glass/glass_house_detail_row.dart';
+import 'package:steriaf/ui/glass/glass_surroundings.dart';
+import 'package:steriaf/ui/onboarding/onboarding.dart';
+import 'package:steriaf/ui/widgets/architect_works.dart';
+import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
+import 'package:steriaf/ui/widgets/classic_nearby_list.dart';
+import 'package:steriaf/ui/widgets/house_picture_switch.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/onboarding/onboarding_cubit.dart';
 import 'package:steriaf/main.dart';
@@ -24,18 +33,10 @@ void main() {
       find.descendant(of: tour, matching: find.byType(GlassSurface)),
       findsWidgets,
     );
-    void checkImage(int index, String name) {
-      final image = tester.widget<Image>(
-        find.byKey(ValueKey('onboarding-image-$index')),
-      );
-      expect(
-        (image.image as AssetImage).assetName,
-        'lib/data/onboarding/$name.webp',
-      );
-    }
-
-    checkImage(0, 'building');
-    var index = 0;
+    expect(
+      find.descendant(of: tour, matching: find.byType(GlassHouseDetailRow)),
+      findsNWidgets(2),
+    );
     for (final title in [
       'Познакомьтесь с архитекторами',
       'Посмотрите на дом по-новому',
@@ -44,9 +45,11 @@ void main() {
       await tester.tap(find.text('Далее'));
       await tester.pumpAndSettle();
       expect(find.text(title), findsOneWidget);
-      index++;
-      checkImage(index, ['building', 'architect', 'switch', 'nearby'][index]);
     }
+    expect(
+      find.descendant(of: tour, matching: find.byType(GlassNearbyList)),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Начать'));
     await tester.pumpAndSettle();
     expect(tour, findsNothing);
@@ -99,8 +102,13 @@ void main() {
       );
       expect(panes, design == 'glass' ? findsWidgets : findsNothing);
       expect(
-        find.text('Пример нового дизайна'),
-        design == 'classic' ? findsOneWidget : findsNothing,
+        find.descendant(
+          of: tour,
+          matching: find.byType(
+            design == 'glass' ? GlassHouseDetailRow : ClassicHouseDetailRow,
+          ),
+        ),
+        findsNWidgets(2),
       );
       await tester.tap(find.text('Пропустить'));
       await tester.pumpAndSettle();
@@ -141,7 +149,7 @@ void main() {
     expect(tour, findsNothing);
   });
 
-  testWidgets('Dark mode uses a dark crop and native glass', (tester) async {
+  testWidgets('Dark mode uses live native glass rows', (tester) async {
     SharedPreferences.setMockInitialValues({'appearance.themeMode': 'dark'});
     await launch(tester);
     final app = tester.element(find.byType(SteriaApp));
@@ -149,12 +157,119 @@ void main() {
     await tester.pumpAndSettle();
     final pane = find.descendant(of: tour, matching: find.byType(GlassSurface));
     expect(pane, findsWidgets);
-    final image = tester.widget<Image>(
-      find.byKey(const ValueKey('onboarding-image-0')),
+    final rows = find.descendant(
+      of: tour,
+      matching: find.byType(GlassHouseDetailRow),
     );
-    expect(
-      (image.image as AssetImage).assetName,
-      'lib/data/onboarding/dark-building.webp',
-    );
+    expect(rows, findsNWidgets(2));
+    expect(Theme.of(tester.element(rows.first)).brightness, Brightness.dark);
   });
+
+  for (final design in ['glass', 'classic']) {
+    testWidgets(
+      '$design: actual controls respond locally, no API or navigation',
+      (tester) async {
+        final calls = <Uri>[];
+        final client = MockClient((request) async {
+          calls.add(request.url);
+          expect(request.method, 'GET');
+          return http.Response('', 404);
+        });
+        SharedPreferences.setMockInitialValues({'appearance.design': design});
+        await http.runWithClient(() async {
+          await launch(tester, width: design == 'classic' ? 600 : 390);
+          tester.element(find.byType(SteriaApp)).read<OnboardingCubit>().open();
+          await tester.pumpAndSettle();
+          final count = calls.length;
+          Finder inside(Finder item) =>
+              find.descendant(of: tour, matching: item);
+          Future<void> tap(Finder item) async {
+            await tester.ensureVisible(item);
+            await tester.tap(item);
+            await tester.pumpAndSettle();
+          }
+
+          await tap(find.text('Далее'));
+          expect(inside(find.byType(ArchitectNames)), findsOneWidget);
+          await tap(inside(find.text('Монферран О.')));
+          expect(
+            find.textContaining('откроются биография и работы'),
+            findsOneWidget,
+          );
+          await tap(find.text('Далее'));
+          final control = inside(find.byType(HousePictureSwitch));
+          expect(control, findsOneWidget);
+          expect(
+            tester.widget<HousePictureSwitch>(control).selected,
+            PictureChoice.photo,
+          );
+          await tap(
+            inside(find.byKey(const ValueKey('picture-choice-classic'))),
+          );
+          expect(
+            tester.widget<HousePictureSwitch>(control).selected,
+            PictureChoice.classic,
+          );
+          await tap(inside(find.byKey(const ValueKey('picture-choice-beta'))));
+          expect(
+            tester.widget<HousePictureSwitch>(control).selected,
+            PictureChoice.beta,
+          );
+          await tap(inside(find.byKey(const ValueKey('picture-choice-photo'))));
+          expect(
+            tester.widget<HousePictureSwitch>(control).selected,
+            PictureChoice.photo,
+          );
+          await tap(find.text('Далее'));
+          expect(
+            inside(
+              find.byType(
+                design == 'glass' ? GlassNearbyList : ClassicNearbyList,
+              ),
+            ),
+            findsOneWidget,
+          );
+          await tap(inside(find.text('Гостиница «Астория»')));
+          expect(
+            find.textContaining('в приложении откроется карточка здания'),
+            findsOneWidget,
+          );
+          expect(calls.length, count);
+          expect(tour, findsOneWidget);
+          await tap(find.text('Начать'));
+          expect(tour, findsNothing);
+        }, () => client);
+      },
+    );
+  }
+
+  testWidgets(
+    'Classic dark theme uses real rows and retains navigation on a short viewport',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 480);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        BlocProvider(
+          create: (_) => OnboardingCubit(null, showOnLaunch: true),
+          child: MaterialApp(
+            theme: ThemeData.dark(),
+            home: const OnboardingGate(child: Scaffold()),
+          ),
+        ),
+      );
+      expect(find.byType(ClassicHouseDetailRow), findsNWidgets(2));
+      expect(find.text('Пропустить').hitTestable(), findsOneWidget);
+      await tester.tap(find.text('Далее'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ArchitectNames), findsOneWidget);
+      await tester.tap(find.text('Далее'));
+      await tester.pumpAndSettle();
+      expect(find.byType(HousePictureSwitch), findsOneWidget);
+      await tester.tap(find.text('Далее'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ClassicNearbyList), findsOneWidget);
+      expect(find.text('Начать').hitTestable(), findsOneWidget);
+    },
+  );
 }

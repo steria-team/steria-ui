@@ -21,6 +21,12 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
   /// The text of the last search: its error goes away once the text changes.
   String? _searched;
   String _city = 'spb';
+  bool _pressingSuggestion = false;
+  String get currentSearchHint =>
+      _city == 'spb' ? searchHint : 'Название места или адрес';
+  String get currentSearchError => _city == 'spb'
+      ? searchErrorText
+      : 'Место не найдено. Выберите подсказку или найдите его на карте.';
 
   @override
   void initState() {
@@ -34,6 +40,7 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
     final city = context.watch<CityCubit>().state.id;
     if (city != _city) {
       _city = city;
+      _pressingSuggestion = false;
       suggest.changeCity(city);
       _searched = null;
       // Clear text after the current build to avoid rebuilding listeners in it.
@@ -81,12 +88,56 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
       pick(state.items.first);
       return;
     }
+    if (_city != 'spb' &&
+        state.text == text.text &&
+        state.items.length == 1 &&
+        state.items.single.featureId != null) {
+      pick(state.items.single);
+      return;
+    }
     _search(typed, typed);
   }
 
+  // Web mouse presses can transfer focus out of an editable field before
+  // the suggestion's tap recognizer receives the pointer-up event. Keep
+  // the panel alive across that gesture, without selecting on pointer-down
+  // (a scroll/cancel must not open an object).
+  Widget retainSuggestionDuringPress({required Widget child}) => Listener(
+    behavior: HitTestBehavior.translucent,
+    onPointerDown: (_) => _pressingSuggestion = true,
+    onPointerUp: (_) => _releaseSuggestion(),
+    onPointerCancel: (_) => _releaseSuggestion(),
+    child: child,
+  );
+
+  void _releaseSuggestion() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _pressingSuggestion)
+        setState(() => _pressingSuggestion = false);
+    });
+  }
+
   void pick(Suggestion item) {
+    _pressingSuggestion = false;
     if (item.type == SuggestionType.house) {
-      _search(item.title, item.query);
+      if (_city != 'spb' &&
+          item.cityId == _city &&
+          item.featureId?.isNotEmpty == true) {
+        _searched = item.title;
+        text.text = item.title;
+        suggest.type('');
+        focus.unfocus();
+        context.read<HouseBloc>().add(
+          OpenFeatureEvent(
+            city: _city,
+            id: item.featureId!,
+            name: item.title,
+            address: item.subtitle,
+          ),
+        );
+      } else {
+        _search(item.title, item.query);
+      }
       return;
     }
     text.value = TextEditingValue(
@@ -127,7 +178,7 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
     if (house is HouseSearchError && text.text == _searched) {
       return SearchPanel.error;
     }
-    if (!focus.hasFocus) return SearchPanel.none;
+    if (!focus.hasFocus && !_pressingSuggestion) return SearchPanel.none;
     if (state.items.isNotEmpty) return SearchPanel.suggestions;
     return state.loading ? SearchPanel.loading : SearchPanel.none;
   }

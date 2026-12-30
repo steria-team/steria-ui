@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'house_event.dart';
+import 'house_data.dart';
 import 'house_state.dart';
 import 'house_repository.dart';
 
@@ -10,7 +11,24 @@ class HouseBloc extends Bloc<HouseEvent, HouseState> {
   int _generation = 0;
 
   HouseBloc() : super(EmptyHouseState()) {
-    on<ResetHouseSearch>((event, emit) { _generation++; emit(EmptyHouseState()); });
+    on<ResetHouseSearch>((event, emit) {
+      _generation++;
+      emit(EmptyHouseState());
+    });
+    on<OpenFeatureEvent>((event, emit) {
+      _generation++;
+      emit(EmptyHouseState());
+      emit(
+        SetHouseState(
+          HouseData(
+            name: event.name,
+            address: event.address,
+            cityId: event.city,
+            featureId: event.id,
+          ),
+        ),
+      );
+    });
     on<SearchHouseEvent>((event, emit) async {
       final generation = ++_generation;
       emit(HouseSearchLoading());
