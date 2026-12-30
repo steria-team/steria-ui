@@ -1,3 +1,5 @@
+import 'city_controls.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -100,32 +102,7 @@ class _SamuiFeedState extends State<SamuiFeed> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (metro)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  city.coverageLabel,
-                  key: const ValueKey('city-coverage'),
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-                if (city.coverageNote?.isNotEmpty == true)
-                  Text(city.coverageNote!),
-                if (city.buildingCount != null)
-                  Text('Контуров в снимке: ${city.buildingCount}'),
-                if (_total != null) Text('Карточек с источниками: $_total'),
-                if (city.snapshot case final snapshot?)
-                  Text(
-                    'Снимок: ${snapshot.day}.${snapshot.month}.${snapshot.year}',
-                  ),
-                const Text(
-                  'Сведения из открытых источников. Поиск ИИ и рисунки пока недоступны.',
-                ),
-              ],
-            ),
-          ),
+        if (metro) CityAdditionalInformation(cities: [city], total: _total),
         if (houses?.isNotEmpty == true) ...[
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),

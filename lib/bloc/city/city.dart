@@ -23,6 +23,7 @@ class City {
     this.buildingCount,
     this.researchEnabled,
     this.illustrationEnabled,
+    this.photoSearchEnabled,
   });
 
   factory City.fromJson(Map<String, dynamic> json) => City(
@@ -47,6 +48,9 @@ class City {
     researchEnabled: json['research_enabled'] is bool
         ? json['research_enabled'] as bool
         : null,
+    photoSearchEnabled: json['photo_search_enabled'] is bool
+        ? json['photo_search_enabled'] as bool
+        : null,
     illustrationEnabled: json['illustration_enabled'] is bool
         ? json['illustration_enabled'] as bool
         : null,
@@ -59,7 +63,7 @@ class City {
   final String? coverage, coverageNote;
   final DateTime? snapshot;
   final int? buildingCount;
-  final bool? researchEnabled, illustrationEnabled;
+  final bool? researchEnabled, illustrationEnabled, photoSearchEnabled;
   bool get metropolis => isMetropolis(id);
   static bool isMetropolis(String id) => id == 'msk' || id == 'bangkok';
 
@@ -83,6 +87,7 @@ class City {
     if (snapshot != null) 'snapshot': snapshot!.toIso8601String(),
     if (buildingCount != null) 'building_count': buildingCount,
     if (researchEnabled != null) 'research_enabled': researchEnabled,
+    if (photoSearchEnabled != null) 'photo_search_enabled': photoSearchEnabled,
     if (illustrationEnabled != null)
       'illustration_enabled': illustrationEnabled,
   };

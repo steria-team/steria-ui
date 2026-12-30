@@ -74,30 +74,41 @@ Future<void> main() async {
     }
     final target = Uri.tryParse(house);
     if (target?.scheme == 'steria-feature') {
-      if (cities.enabled &&
-          target!.host == 'samui' &&
-          target.pathSegments.length == 1 &&
-          target.pathSegments.single.isNotEmpty) {
-        final catalog = await cities.refresh();
-        final city = catalog
-            .where((value) => value.id == target.host)
-            .firstOrNull;
-        if (city != null && cities.enabled) {
-          await cities.choose(city);
-          houses.add(
-            OpenFeatureEvent(
-              city: city.id,
-              id: target.pathSegments.single,
-              name: 'Объект на Самуи',
-              address: '',
-            ),
-          );
-        }
-      }
+      final event = await restoreFeatureSignInTarget(cities, target!);
+      if (event != null) houses.add(event);
     } else {
       houses.add(SearchHouseEvent(house));
     }
   }
+}
+
+/// OAuth return uses a city-and-feature identity, never a legacy address lookup.
+Future<OpenFeatureEvent?> restoreFeatureSignInTarget(
+  CityCubit cities,
+  Uri target,
+) async {
+  if (!cities.enabled ||
+      target.scheme != 'steria-feature' ||
+      !['samui', 'msk', 'bangkok'].contains(target.host) ||
+      target.userInfo.isNotEmpty ||
+      target.hasPort ||
+      target.hasQuery ||
+      target.hasFragment ||
+      target.pathSegments.length != 1 ||
+      !RegExp('^${target.host}-osm-(way|relation)-[0-9]+\$')
+          .hasMatch(target.pathSegments.single))
+    return null;
+  final catalog = await cities.refresh();
+  final city = catalog.where((value) => value.id == target.host).firstOrNull;
+  if (city == null || !cities.enabled) return null;
+  await cities.choose(city);
+  if (cities.state.id != city.id) return null;
+  return OpenFeatureEvent(
+    city: city.id,
+    id: target.pathSegments.single,
+    name: 'Здание',
+    address: '',
+  );
 }
 
 /// Shows the design chosen in the settings.

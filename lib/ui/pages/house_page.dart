@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/ui/pages/architect_page.dart';
 import 'package:steriaf/ui/widgets/architect_works.dart';
 import 'package:steriaf/ui/widgets/copy_address.dart';
@@ -59,7 +61,7 @@ class HousePage extends StatelessWidget {
       body: ListView(
         padding: EdgeInsets.all(20),
         children: [
-          if (houseData.metropolis)
+          if (houseData.metropolis && !HousePicture.offered(houseData))
             const Padding(
               padding: EdgeInsets.all(12),
               child: Text('Фото с подтверждённой лицензией пока нет.'),
@@ -69,6 +71,20 @@ class HousePage extends StatelessWidget {
               house: houseData,
               height: HousePicture.offered(houseData) ? 260 : 160,
               drawingFirst: drawingFirst,
+              allowDrawings:
+                  houseData.cityId == 'spb' ||
+                  (context.watch<CityCubit>().state.id == houseData.cityId &&
+                      (houseData.metropolis
+                          ? context
+                                    .watch<CityCubit>()
+                                    .state
+                                    .illustrationEnabled ==
+                                true
+                          : context
+                                    .watch<CityCubit>()
+                                    .state
+                                    .illustrationEnabled !=
+                                false)),
             ),
           SizedBox(height: 10),
           Text(
@@ -184,7 +200,8 @@ class HousePage extends StatelessWidget {
               child: ClassicHouseDetailRow(title: 'Фото:', value: photo.credit),
             ),
           if (research != null) research,
-          if (houseData.cityId == 'spb') _Surroundings(house: houseData),
+          if (houseData.cityId == 'spb' || houseData.featureId != null)
+            _Surroundings(house: houseData),
           SizedBox(height: 30),
           OutlinedButton(
             onPressed: () => Navigator.pop(context),

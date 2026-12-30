@@ -81,6 +81,11 @@ class FeatureDetail {
   String get reason => json['reason'] as String? ?? '';
   String get stage => json['stage'] as String? ?? '';
   String get photoStatus => json['photo_status'] as String? ?? '';
+  String get photoStage => json['photo_stage'] as String? ?? '';
+  String get photoReason => json['photo_reason'] as String? ?? '';
+  bool get photoLookupRunning =>
+      photoStatus == 'searching' && ['photos', 'saving'].contains(photoStage);
+  bool get photoSearchAvailable => json['photo_search_available'] == true;
   ResearchQuota? get quota => ResearchQuota.tryParse(json['quota']);
   bool get managedRefreshAvailable => json['managed_refresh_available'] == true;
   bool get managedSiteAvailable => json['managed_site_available'] == true;
@@ -309,24 +314,37 @@ class CityFeatureRepository {
     String? session,
     String? accuracy,
     bool enrichment = false,
+    bool photoOnly = false,
   }) async {
-    if (session != null && city != 'samui' && city != 'spb') {
+    if (photoOnly &&
+        (session == null || !['samui', 'msk', 'bangkok'].contains(city))) {
+      throw const FeatureRequestFailure(422, reason: 'photo_search_disabled');
+    }
+    if (!photoOnly && session != null && city != 'samui' && city != 'spb') {
       throw const FeatureRequestFailure(
         422,
         reason: 'city_research_not_enabled',
       );
     }
     final path = '/v1/feature/${Uri.encodeComponent(id)}';
-    final uri = _uri(session == null ? path : '$path/research', {
-      'city': city,
-      if (session == null && enrichment && city == 'samui') 'enrichment': '1',
-      if (session != null &&
-          city == 'samui' &&
-          ['strict', 'balanced', 'expanded'].contains(accuracy)) ...{
-        'algorithm': 'managed',
-        'accuracy': accuracy!,
+    final uri = _uri(
+      session == null
+          ? path
+          : photoOnly
+          ? '$path/photo'
+          : '$path/research',
+      {
+        'city': city,
+        if (session == null && enrichment && city == 'samui') 'enrichment': '1',
+        if (session != null &&
+            !photoOnly &&
+            city == 'samui' &&
+            ['strict', 'balanced', 'expanded'].contains(accuracy)) ...{
+          'algorithm': 'managed',
+          'accuracy': accuracy!,
+        },
       },
-    });
+    );
     final response =
         await (session == null
                 ? http.get(uri)
@@ -346,6 +364,11 @@ class CityFeatureRepository {
         reason:
             [
               'daily_limit',
+              'photo_search_disabled',
+              'unidentified_building',
+              'ambiguous_building',
+              'photo_search_failed',
+              'storage_failed',
               'managed_pilot_limit',
               'managed_pilot_already_used',
               'busy',

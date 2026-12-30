@@ -199,6 +199,29 @@ void main() {
     }
   });
 
+  test('One Interface release records parity and remaining gaps', () {
+    final entry = releases.singleWhere((r) => r.app == '5.0.2');
+    expect(entry.server, '0.18.2');
+    expect(entry.headline, 'Один интерфейс');
+    final notes = entry.notes.join(' ');
+    for (final phrase in [
+      'только по явному запросу после входа',
+      'без повторной отправки запроса',
+      'подтверждённым соответствием конкретному зданию',
+      'ИИ Бета',
+      'не все здания имеют фотографии',
+      'платная генерация в новых городах ещё не проверялась',
+      'карта и список соседних зданий',
+      'Подробнее',
+      'Сохранённые рисунки и возврат после входа',
+      'Дополнительная информация',
+      'работы и биографии архитекторов',
+      'пока не имеют такой же поддержки',
+    ]) {
+      expect(notes, contains(phrase));
+    }
+  });
+
   test('The history goes from new to old and has no empty entries', () {
     expect(newestFirst([for (final r in releases) ?r.app]), isTrue);
     expect(newestFirst([for (final r in releases) ?r.server]), isTrue);
@@ -254,6 +277,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.byKey(ValueKey('release-history-artwork-${older.app}')),
         400,
+        maxScrolls: 150,
         scrollable: find
             .descendant(of: page, matching: find.byType(Scrollable))
             .first,
@@ -266,6 +290,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.text(releases.last.title),
         400,
+        maxScrolls: 150,
         scrollable: find
             .descendant(of: page, matching: find.byType(Scrollable))
             .first,

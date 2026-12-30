@@ -806,7 +806,7 @@ void main() {
     final photoHouse = {
       ...house,
       'photo': {
-        'url': '/v1/photo/samui-0123456789abcdef',
+        'url': '/v1/photo/samui-9244d94bc69cc439',
         'page': 'https://commons.wikimedia.org/wiki/File:Fixture.jpg',
         'author': 'Fixture photographer',
         'license': 'CC BY-SA 4.0',

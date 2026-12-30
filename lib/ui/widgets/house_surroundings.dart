@@ -40,22 +40,21 @@ class _HouseSurroundingsLoaderState extends State<HouseSurroundingsLoader> {
   }
 
   void _retry() => setState(() {
-        _future = _load();
-      });
+    _future = _load();
+  });
 
   @override
   Widget build(BuildContext context) => FutureBuilder(
-        future: _future,
-        builder: (context, snapshot) =>
-            widget.builder(context, snapshot, _retry),
-      );
+    future: _future,
+    builder: (context, snapshot) => widget.builder(context, snapshot, _retry),
+  );
 }
 
 /// Where the building is: from the page itself or from the backend.
-HouseData? locatedHouse(HouseData house, HouseSurroundings? found) =>
-    [house, ?found?.house]
-        .where((it) => it.lat != null && it.lon != null)
-        .firstOrNull;
+HouseData? locatedHouse(HouseData house, HouseSurroundings? found) => [
+  house,
+  ?found?.house,
+].where((it) => it.lat != null && it.lon != null).firstOrNull;
 
 /// «Малая Конюшенная улица, 14 · 42 м»
 String nearbySubtitle(NearbyHouse item) {
@@ -63,7 +62,9 @@ String nearbySubtitle(NearbyHouse item) {
       ? '${item.distance} м'
       : '${(item.distance / 1000).toStringAsFixed(1).replaceFirst('.', ',')} км';
   final unnamed = item.house.name == item.house.address;
-  return unnamed ? distance : '${item.house.shortAddress} · $distance';
+  return unnamed || item.house.shortAddress.isEmpty
+      ? distance
+      : '${item.house.shortAddress} · $distance';
 }
 
 String nearbyTitle(NearbyHouse item) => item.house.name == item.house.address

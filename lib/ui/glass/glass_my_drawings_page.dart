@@ -47,11 +47,23 @@ class GlassMyDrawingsPage extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: Pressable(
-                      onTap: () => GlassHousePage.open(
-                        context,
-                        drawing.house,
-                        drawingFirst: true,
-                      ),
+                      onTap: () async {
+                        if (!await selectDrawingCity(context, drawing.house)) {
+                          if (context.mounted)
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Этот город сейчас недоступен.'),
+                              ),
+                            );
+                          return;
+                        }
+                        if (context.mounted)
+                          GlassHousePage.open(
+                            context,
+                            drawing.house,
+                            drawingFirst: true,
+                          );
+                      },
                       child: GlassSurface(
                         radius: 26,
                         blur: false,
