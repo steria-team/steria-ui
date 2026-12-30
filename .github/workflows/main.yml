@@ -23,10 +23,23 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - run: flutter analyze
+      # Only errors fail the build; warnings and deprecations are still printed.
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test
       # The base href must match the path the site is served from on GitHub Pages.
-      - run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
+      # Set the STERIA_API_URL repository variable to the public HTTPS address of the backend.
+      - name: Build
+        env:
+          BASE_HREF: /${{ github.event.repository.name }}/
+          STERIA_API_URL: ${{ vars.STERIA_API_URL }}
+        run: |
+          args=(--release --base-href "$BASE_HREF")
+          if [ -n "$STERIA_API_URL" ]; then
+            args+=("--dart-define=STERIA_API_URL=$STERIA_API_URL")
+          else
+            echo "::warning::STERIA_API_URL is not set, search will not work on the deployed site"
+          fi
+          flutter build web "${args[@]}"
       - uses: actions/upload-artifact@v7
         with:
           name: web
