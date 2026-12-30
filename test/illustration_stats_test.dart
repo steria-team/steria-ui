@@ -31,16 +31,19 @@ const _owner = {
 
 /// The session «owner» belongs to the owner.
 http.Client _backend({int status = 200}) => MockClient((request) async {
-      if (request.url.path != '/v1/illustrations/stats') {
-        return http.Response('{}', 500);
-      }
-      final owner = request.headers['Authorization'] == 'Bearer owner';
-      return http.Response.bytes(
-        utf8.encode(json.encode({..._stats, if (owner) 'owner': _owner})),
-        status,
-        headers: {'content-type': 'application/json'},
-      );
-    });
+  if (request.url.path != '/v1/illustrations/stats') {
+    return http.Response(
+      '{}',
+      request.url.path == '/v1/illustrations/problems' ? 404 : 500,
+    );
+  }
+  final owner = request.headers['Authorization'] == 'Bearer owner';
+  return http.Response.bytes(
+    utf8.encode(json.encode({..._stats, if (owner) 'owner': _owner})),
+    status,
+    headers: {'content-type': 'application/json'},
+  );
+});
 
 void main() {
   Future<void> open(WidgetTester tester, String design, String? session) async {
@@ -54,13 +57,17 @@ void main() {
   }
 
   for (final design in ['glass', 'classic']) {
-    testWidgets('$design: only the owner sees the costs and the problems',
-        (tester) async {
+    testWidgets('$design: only the owner sees the costs and the problems', (
+      tester,
+    ) async {
       await http.runWithClient(() async {
         await open(tester, design, 'owner');
         final problems = find.text(illustrationNotesTitle);
-        await tester.scrollUntilVisible(problems, 100,
-            scrollable: find.byType(Scrollable).hitTestable().first);
+        await tester.scrollUntilVisible(
+          problems,
+          100,
+          scrollable: find.byType(Scrollable).hitTestable().first,
+        );
         expect(find.textContaining('41'), findsOneWidget);
         expect(find.textContaining('из 20 на всех'), findsOneWidget);
         expect(find.textContaining(r'≈ $1.23'), findsOneWidget);
@@ -75,8 +82,11 @@ void main() {
     testWidgets('$design: a visitor sees only the numbers', (tester) async {
       await http.runWithClient(() async {
         await open(tester, design, null);
-        await tester.scrollUntilVisible(find.textContaining('41'), 100,
-            scrollable: find.byType(Scrollable).hitTestable().first);
+        await tester.scrollUntilVisible(
+          find.textContaining('41'),
+          100,
+          scrollable: find.byType(Scrollable).hitTestable().first,
+        );
         expect(find.textContaining('Расходы'), findsNothing);
         expect(find.text(illustrationNotesTitle), findsNothing);
       }, _backend);

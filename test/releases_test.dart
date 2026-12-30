@@ -1,4 +1,6 @@
+import 'package:crypto/crypto.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,10 +23,27 @@ bool newestFirst(List<String> versions) {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('The current version is described in lib/data/releases.dart', () {
     final described = releases.firstWhere((release) => release.app != null);
     expect(described.app, appVersion,
         reason: 'Add a Release for $appVersion at the top of releases');
+  });
+
+  test('Every new app release has its own bundled artwork', () async {
+    final seen = <String>{};
+    final checksums = <String>{};
+    for (final release in releases.where((r) => r.app != null)) {
+      if (newestFirst(['2.21.0', release.app!])) continue;
+      final art = release.artwork;
+      expect(art, isNotNull, reason: release.title);
+      expect(seen.add(art!), isTrue, reason: 'Generate new art for ${release.title}');
+      final bytes = await rootBundle.load(art);
+      expect(bytes.lengthInBytes, greaterThan(0));
+      expect(checksums.add(sha256.convert(bytes.buffer.asUint8List(
+          bytes.offsetInBytes, bytes.lengthInBytes)).toString()), isTrue,
+          reason: 'Artwork bytes must differ for each new release');
+    }
   });
 
   test('The history goes from new to old and has no empty entries', () {
