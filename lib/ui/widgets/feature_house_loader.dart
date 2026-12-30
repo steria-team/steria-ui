@@ -549,6 +549,12 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
       );
     }
 
+    final showOsm =
+        city.enabled &&
+        city.hiddenTreasures &&
+        widget.seed.cityId == 'samui' &&
+        widget.seed.featureId != null &&
+        (!widget.deferInitialLoad || _initialLoadStarted);
     final panel = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -558,14 +564,9 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 8),
-        if (city.enabled &&
-            city.hiddenTreasures &&
-            widget.seed.cityId == 'samui' &&
-            widget.seed.featureId != null &&
-            (!widget.deferInitialLoad || _initialLoadStarted))
+        if (showOsm)
           OsmEvidencePanel(
             key: ValueKey('osm-${widget.seed.featureId}'),
-            feature: widget.seed.featureId!,
             siteSourceId: detail?.siteSourceId,
             siteInfo: detail?.siteInfo ?? const {},
             siteStatus: detail?.siteStatus,
@@ -870,29 +871,32 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           running: _detail?.photoLookupRunning == true,
           paused: _pollPaused || _error != null,
           stage: _detail?.photoStage ?? '',
-          child: Builder(
-            builder: (context) {
-              final reading =
-                  _generation > 0 &&
-                  _busy &&
-                  _detail == null &&
-                  PhotoLookupScope.of(context)?.showHeader != true;
-              // Keep one line under the title while the seed becomes a full card.
-              return widget.builder(
-                context,
-                _house,
-                panel,
-                Semantics(
-                  liveRegion: reading,
-                  child: Text(
-                    reading ? 'Загружаю сведения…' : '',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
+          child: OsmEvidenceScope(
+            feature: showOsm ? widget.seed.featureId : null,
+            child: Builder(
+              builder: (context) {
+                final reading =
+                    _generation > 0 &&
+                    _busy &&
+                    _detail == null &&
+                    PhotoLookupScope.of(context)?.showHeader != true;
+                // Keep one line under the title while the seed becomes a full card.
+                return widget.builder(
+                  context,
+                  _house,
+                  panel,
+                  Semantics(
+                    liveRegion: reading,
+                    child: Text(
+                      reading ? 'Загружаю сведения…' : '',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ),

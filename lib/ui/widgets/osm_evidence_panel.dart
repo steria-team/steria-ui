@@ -8,30 +8,46 @@ import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// Only mounted for an enabled Samui card, after any shared element flight.
-class OsmEvidencePanel extends StatefulWidget {
-  const OsmEvidencePanel({
+/// Shares the single read-only OSM request between the title's site summary
+/// and the detailed map/source panel. No evidence survives a feature change.
+class OsmEvidenceScope extends StatefulWidget {
+  const OsmEvidenceScope({
     super.key,
     required this.feature,
-    this.siteSourceId,
-    this.siteInfo = const {},
-    this.siteStatus,
-    this.siteReason,
-    this.siteAction,
-    this.accuracyLabel,
+    required this.child,
   });
-  final String feature;
-  final String? siteSourceId, accuracyLabel, siteStatus, siteReason;
-  final Map<String, dynamic> siteInfo;
-  final Widget? siteAction;
+  final String? feature;
+  final Widget child;
+
+  static _OsmEvidenceData? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_OsmEvidenceData>();
 
   @override
-  State<OsmEvidencePanel> createState() => _OsmEvidencePanelState();
+  State<OsmEvidenceScope> createState() => _OsmEvidenceScopeState();
 }
 
-class _OsmEvidencePanelState extends State<OsmEvidencePanel> {
+class _OsmEvidenceData extends InheritedWidget {
+  const _OsmEvidenceData({
+    required this.evidence,
+    required this.loading,
+    required this.error,
+    required this.retry,
+    required super.child,
+  });
+  final OsmEvidence? evidence;
+  final bool loading, error;
+  final VoidCallback retry;
+
+  @override
+  bool updateShouldNotify(_OsmEvidenceData oldWidget) =>
+      evidence != oldWidget.evidence ||
+      loading != oldWidget.loading ||
+      error != oldWidget.error;
+}
+
+class _OsmEvidenceScopeState extends State<OsmEvidenceScope> {
   OsmEvidence? _evidence;
-  bool _loading = true, _error = false;
+  bool _loading = false, _error = false;
   int _generation = 0;
 
   @override
@@ -41,20 +57,22 @@ class _OsmEvidencePanelState extends State<OsmEvidencePanel> {
   }
 
   @override
-  void didUpdateWidget(OsmEvidencePanel oldWidget) {
+  void didUpdateWidget(OsmEvidenceScope oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.feature != widget.feature) _load();
   }
 
   Future<void> _load() async {
     final generation = ++_generation;
+    final feature = widget.feature;
     setState(() {
-      _loading = true;
+      _loading = feature != null;
       _error = false;
       _evidence = null;
     });
+    if (feature == null) return;
     try {
-      final evidence = await readOsmEvidence(widget.feature);
+      final evidence = await readOsmEvidence(feature);
       if (!mounted || generation != _generation) return;
       setState(() {
         _loading = false;
@@ -70,8 +88,36 @@ class _OsmEvidencePanelState extends State<OsmEvidencePanel> {
   }
 
   @override
+  Widget build(BuildContext context) => _OsmEvidenceData(
+    evidence: _evidence,
+    loading: _loading,
+    error: _error,
+    retry: _load,
+    child: widget.child,
+  );
+}
+
+/// Only mounted for an enabled Samui card, after any shared element flight.
+class OsmEvidencePanel extends StatelessWidget {
+  const OsmEvidencePanel({
+    super.key,
+    this.siteSourceId,
+    this.siteInfo = const {},
+    this.siteStatus,
+    this.siteReason,
+    this.siteAction,
+    this.accuracyLabel,
+  });
+  final String? siteSourceId, accuracyLabel, siteStatus, siteReason;
+  final Map<String, dynamic> siteInfo;
+  final Widget? siteAction;
+
+  @override
   Widget build(BuildContext context) {
-    final data = _evidence;
+    final scope = OsmEvidenceScope.of(context);
+    final data = scope?.evidence;
+    final operatorSite =
+        data?.siteEvidence?.relationship == 'reviewed_operator_site';
     final glass = Theme.of(context).extension<GlassColors>();
     final theme = Theme.of(context);
     final secondary = TextStyle(
@@ -86,13 +132,15 @@ class _OsmEvidencePanelState extends State<OsmEvidencePanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 5),
-          Text('Спрятанные сокровища · бета', style: secondary),
-          if (_loading) ...[
+          if (!operatorSite) ...[
+            Text(
+              title,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 5),
+            Text('Спрятанные сокровища · бета', style: secondary),
+          ],
+          if (scope?.loading == true) ...[
             const SizedBox(height: 8),
             const Text('Проверяем данные карты…'),
             if (!MediaQuery.disableAnimationsOf(context))
@@ -102,10 +150,10 @@ class _OsmEvidencePanelState extends State<OsmEvidencePanel> {
                 height: 3,
                 color: theme.colorScheme.surfaceContainerHighest,
               ),
-          ] else if (_error) ...[
+          ] else if (scope?.error == true) ...[
             const Text('Не удалось проверить данные карты.'),
             TextButton(
-              onPressed: _load,
+              onPressed: scope!.retry,
               child: const Text('Повторить проверку карты'),
             ),
           ] else if (data == null)
@@ -122,63 +170,70 @@ class _OsmEvidencePanelState extends State<OsmEvidencePanel> {
               _ => 'Однозначный публичный объект в этом контуре не найден.',
             })
           else ...[
-            const SizedBox(height: 8),
-            Text(
-              data.name,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-            ),
-            if (data.category case final String category)
-              Text('Категория карты: $category'),
-            if (data.address.isNotEmpty) Text(data.address),
-            if (data.locality.isNotEmpty && data.locality != data.address)
-              Text(data.locality),
-            if (data.aliases.isNotEmpty)
+            if (operatorSite)
+              _MapDisclosure(data: data)
+            else ...[
+              const SizedBox(height: 8),
               Text(
-                'Другие названия: ${data.aliases.join(', ')}',
+                data.name,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (data.category case final String category)
+                Text('Категория карты: $category'),
+              if (data.address.isNotEmpty) Text(data.address),
+              if (data.locality.isNotEmpty && data.locality != data.address)
+                Text(data.locality),
+              if (data.aliases.isNotEmpty)
+                Text(
+                  'Другие названия: ${data.aliases.join(', ')}',
+                  style: secondary,
+                ),
+              const SizedBox(height: 6),
+              Text(
+                data.scope == 'site'
+                    ? data.reason == 'explicit_named_public_footprint'
+                          ? 'Публичное место, указанное для контура на карте. Это не обязательно название или назначение каждого здания.'
+                          : 'Публичный объект внутри контура здания. Это не обязательно название или назначение всего здания.'
+                    : 'Название или тип, указанные для контура на карте. Это не подтверждённые исторические сведения.',
                 style: secondary,
               ),
-            const SizedBox(height: 6),
-            Text(
-              data.scope == 'site'
-                  ? data.reason == 'explicit_named_public_footprint'
-                        ? 'Публичное место, указанное для контура на карте. Это не обязательно название или назначение каждого здания.'
-                        : 'Публичный объект внутри контура здания. Это не обязательно название или назначение всего здания.'
-                  : 'Название или тип, указанные для контура на карте. Это не подтверждённые исторические сведения.',
-              style: secondary,
-            ),
-            if (data.snapshot case final date?)
-              Text(
-                'Снимок карты: ${date.day}.${date.month}.${date.year} (UTC)',
-                style: secondary,
-              ),
-            if (data.source case final Uri source)
-              TextButton(
-                onPressed: () => launchUrl(source),
-                child: const Text('© OpenStreetMap · объект на карте'),
-              ),
+              if (data.snapshot case final date?)
+                Text(
+                  'Снимок карты: ${date.day}.${date.month}.${date.year} (UTC)',
+                  style: secondary,
+                ),
+              if (data.source case final Uri source)
+                TextButton(
+                  onPressed: () => launchUrl(source),
+                  child: const Text('© OpenStreetMap · объект на карте'),
+                ),
+            ],
           ],
-          if (data?.siteEvidence case final ReviewedSiteEvidence reviewed)
-            _ReviewedSiteFacts(evidence: reviewed),
+          if (!operatorSite)
+            if (data?.siteEvidence case final ReviewedSiteEvidence reviewed)
+              _ReviewedSiteFacts(evidence: reviewed),
           if (data?.accepted == true &&
               data?.scope == 'site' &&
-              data?.sourceId == widget.siteSourceId) ...[
-            if (widget.siteInfo.isNotEmpty) _SiteFacts(info: widget.siteInfo),
-            if (widget.siteStatus == 'not_found')
+              data?.sourceId == siteSourceId) ...[
+            if (siteInfo.isNotEmpty) _SiteFacts(info: siteInfo),
+            if (siteStatus == 'not_found')
               const Text('Дополнительных сведений о месте пока не найдено.')
-            else if (widget.siteStatus == 'failed')
+            else if (siteStatus == 'failed')
               const Text('Исследование места не завершилось успешно.')
-            else if (widget.siteStatus == 'researching')
+            else if (siteStatus == 'researching')
               const Text('Идёт исследование публичного объекта.'),
 
-            if (widget.siteAction != null &&
+            if (siteAction != null &&
                 data?.siteEvidence?.unresolvedLabel != true) ...[
               const SizedBox(height: 8),
               const Text(
                 'Исследование относится только к публичному объекту в здании.',
               ),
-              if (widget.accuracyLabel != null)
-                Text('Точность: ${widget.accuracyLabel}'),
-              widget.siteAction!,
+              if (accuracyLabel != null) Text('Точность: ${accuracyLabel}'),
+              siteAction!,
             ],
           ],
           if (data?.accepted != true) Text('© OpenStreetMap', style: secondary),
@@ -199,6 +254,186 @@ class _OsmEvidencePanelState extends State<OsmEvidencePanel> {
             ),
     );
   }
+}
+
+/// In operator-reviewed cases, keep the raw map label and attribution
+/// independently available without repeating the place summary.
+class _MapDisclosure extends StatelessWidget {
+  const _MapDisclosure({required this.data});
+  final OsmEvidence data;
+
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+    key: const ValueKey('site-map-disclosure'),
+    title: const Text('Подпись и данные карты'),
+    tilePadding: EdgeInsets.zero,
+    expandedCrossAxisAlignment: CrossAxisAlignment.start,
+    expansionAnimationStyle: MediaQuery.disableAnimationsOf(context)
+        ? AnimationStyle.noAnimation
+        : null,
+    children: [
+      Text(data.name),
+      const Text('Подпись OpenStreetMap; не подтверждение названия здания.'),
+      if (data.category case final category?)
+        Text('Категория карты: $category'),
+      if (data.address.isNotEmpty) Text(data.address),
+      if (data.locality.isNotEmpty && data.locality != data.address)
+        Text(data.locality),
+      if (data.aliases.isNotEmpty)
+        Text('Другие названия: ${data.aliases.join(', ')}'),
+      if (data.snapshot case final date?)
+        Text('Снимок карты: ${date.day}.${date.month}.${date.year} (UTC)'),
+      if (data.source case final Uri source)
+        TextButton(
+          onPressed: () => launchUrl(source),
+          style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+          child: const Text('© OpenStreetMap · объект на карте'),
+        ),
+    ],
+  );
+}
+
+String? _reviewedCategory(String category) => const {
+  'religious_site': 'Религиозное место',
+  'resort': 'Курорт',
+  'hotel': 'Гостиница',
+  'shrine': 'Святилище',
+  'restaurant': 'Ресторан',
+}[category];
+
+/// Presented near the existing building title; never used as the building
+/// title/address or as input to search, photo or drawing eligibility.
+class ReviewedPlaceSummary extends StatelessWidget {
+  const ReviewedPlaceSummary({super.key});
+
+  static ReviewedSiteEvidence? evidenceOf(BuildContext context) {
+    final evidence = OsmEvidenceScope.of(context)?.evidence?.siteEvidence;
+    return evidence?.relationship == 'reviewed_operator_site' ? evidence : null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final evidence = evidenceOf(context);
+    if (evidence == null) return const SizedBox.shrink();
+    final secondary =
+        Theme.of(context).extension<GlassColors>()?.secondaryLabel ??
+        Theme.of(context).colorScheme.onSurfaceVariant;
+    final content = Padding(
+      key: const ValueKey('reviewed-site-evidence'),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Сведения о месте · бета',
+            style: TextStyle(color: secondary, fontSize: 13),
+          ),
+          Semantics(
+            header: true,
+            child: Text(
+              evidence.name,
+              style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
+            ),
+          ),
+          if (_reviewedCategory(evidence.category) case final category?)
+            Text(category),
+          if (evidence.address.isNotEmpty)
+            Text('Адрес места: ${evidence.address}'),
+          const SizedBox(height: 4),
+          Text(
+            'Место в здании, не данные о здании',
+            style: TextStyle(color: secondary),
+          ),
+          ExpansionTile(
+            key: const ValueKey('reviewed-site-sources'),
+            title: const Text('Источники места'),
+            tilePadding: EdgeInsets.zero,
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            expansionAnimationStyle: MediaQuery.disableAnimationsOf(context)
+                ? AnimationStyle.noAnimation
+                : null,
+            children: [
+              const Text('Оператор и независимый источник'),
+              Text('Издатель: ${evidence.publisher}'),
+              Text(
+                'Проверено: ${evidence.checkedAt.day}.${evidence.checkedAt.month}.${evidence.checkedAt.year}',
+              ),
+              Text(
+                evidence.license == 'public factual identifiers only; no content or image license asserted'
+                    ? 'Только общедоступные факты; права на текст и изображения не заявлены'
+                    : 'Лицензия: ${evidence.license}',
+              ),
+              TextButton(
+                onPressed: () => launchUrl(evidence.source),
+                style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+                child: const Text('Официальный сайт'),
+              ),
+              if (evidence.corroboratingSource case final Uri source)
+                TextButton(
+                  onPressed: () => launchUrl(source),
+                  style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+                  child: Text(
+                    'Независимый источник: ${evidence.corroboratingPublisher}',
+                  ),
+                ),
+              if (evidence.addressSource case final Uri source)
+                TextButton(
+                  onPressed: () => launchUrl(source),
+                  style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+                  child: const Text('Источник адреса'),
+                ),
+              if (evidence.catalog case final Uri catalog)
+                TextButton(
+                  onPressed: () => launchUrl(catalog),
+                  style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+                  child: const Text('Каталог и условия использования'),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+    return content;
+  }
+}
+
+/// Only an authoritative all-unknown physical record may collapse. Conflict,
+/// source, map-derived or legacy known facts must stay visible as before.
+bool onlyUnknownBuildingFacts(HouseData house) =>
+    house.cityId == 'samui' &&
+    house.hasCanonicalFacts &&
+    house.buildingFacts.values.every(
+      (fact) =>
+          fact.confidence == BuildingFactConfidence.unknown &&
+          !fact.conflict &&
+          fact.value == null &&
+          fact.sources.isEmpty,
+    ) &&
+    house.photo == null &&
+    house.researchFacts.values.every(
+      (fact) => fact.value == null && fact.source == null,
+    );
+
+List<Widget> placeAwareBuildingRows(
+  BuildContext context,
+  HouseData house,
+  List<Widget> rows,
+) {
+  if (ReviewedPlaceSummary.evidenceOf(context) == null ||
+      !onlyUnknownBuildingFacts(house))
+    return rows;
+  return [
+    ExpansionTile(
+      key: const ValueKey('unknown-building-disclosure'),
+      title: const Text('О здании · пока нет сведений'),
+      tilePadding: EdgeInsets.zero,
+      expansionAnimationStyle: MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : null,
+      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+      children: rows,
+    ),
+  ];
 }
 
 /// Site-only facts are constrained to name and purpose; never project them
@@ -262,13 +497,7 @@ class _ReviewedSiteFacts extends StatelessWidget {
         evidence.relationship == 'operator_confirmed_former_site_name';
     final shrine = evidence.relationship == 'reviewed_public_shrine_site';
     final operatorSite = evidence.relationship == 'reviewed_operator_site';
-    final category = const {
-      'religious_site': 'Религиозное место',
-      'resort': 'Курорт',
-      'hotel': 'Гостиница',
-      'shrine': 'Святилище',
-      'restaurant': 'Ресторан',
-    }[evidence.category];
+    final category = _reviewedCategory(evidence.category);
     final license = switch (evidence.license) {
       'Creative Commons Attributions (version unspecified in catalog)' =>
         'Creative Commons Attribution (версия в каталоге не указана)',

@@ -9,6 +9,7 @@ import 'package:steriaf/ui/widgets/copy_address.dart';
 import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
 import 'package:steriaf/ui/widgets/classic_nearby_list.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
+import 'package:steriaf/ui/widgets/osm_evidence_panel.dart';
 import 'package:steriaf/ui/widgets/house_section_scroll.dart';
 import 'package:steriaf/ui/widgets/photo_attribution.dart';
 import 'package:steriaf/ui/widgets/photo_lookup_scope.dart';
@@ -154,109 +155,114 @@ class HousePage extends StatelessWidget {
           else if (houseData.fact('name')?.needsLabel == true)
             ResearchProvenance(fact: houseData.fact('name')),
           readStatus ?? const SizedBox(height: 20),
-          if (samui)
-            ClassicHouseDetailRow(
-              title: 'Назначение:',
-              value: show(houseData.purpose?.now),
-              provenance: houseData.fact('purpose'),
-              accuracy: houseData.accuracy('purpose'),
-            )
-          else
-            HousePurposeView(
-              house: houseData,
-              style: TextStyle(
-                color: houseData.metropolis ? metroColor : Colors.black,
-                fontSize: 16,
-              ),
-              noteStyle: TextStyle(color: Colors.black54, fontSize: 14),
-              accent: houseData.metropolis ? metroColor : Colors.black,
-              canonicalRow: (field, content, accuracy) => ClassicHouseDetailRow(
-                title: field == 'purpose'
-                    ? 'Назначение:'
-                    : 'Первоначальное назначение:',
-                value: accuracy.value ?? 'Пока неизвестно',
-                content: content,
-                accuracy: accuracy,
-              ),
-              row: (content) => ClassicHouseDetailRow(
+          const ReviewedPlaceSummary(),
+          ...placeAwareBuildingRows(context, houseData, [
+            if (samui)
+              ClassicHouseDetailRow(
                 title: 'Назначение:',
-                value: '-',
+                value: show(houseData.purpose?.now),
                 provenance: houseData.fact('purpose'),
                 accuracy: houseData.accuracy('purpose'),
-                content: content,
-              ),
-            ),
-          if (samui &&
-              (houseData.hasCanonicalFacts ||
-                  houseData.purpose?.was.isNotEmpty == true ||
-                  context.watch<CityCubit>().state.purposeSearchEnabled ==
-                      true))
-            ClassicHouseDetailRow(
-              title: 'Первоначальное назначение:',
-              value: show(houseData.purpose?.was),
-              provenance: houseData.fact('original_purpose'),
-              accuracy: houseData.accuracy('original_purpose'),
-            ),
-          if (houseData.fullAddress case final address when address.isNotEmpty)
-            ClassicHouseDetailRow(
-              title: 'Адрес:',
-              value: address,
-              stacked: true,
-              provenance: houseData.fact('address'),
-              accuracy: houseData.accuracy('address'),
-              content: CopyAddressValue(
-                address: address,
-                style: TextStyle(color: metroColor, fontSize: 16),
-                icon: Icons.copy,
-                iconColor: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          if ((samui || houseData.hasCanonicalFacts) &&
-              houseData.fullAddress.isEmpty)
-            ClassicHouseDetailRow(
-              title: 'Адрес:',
-              value: 'Пока неизвестно',
-              accuracy: houseData.accuracy('address'),
-            ),
-          ClassicHouseDetailRow(
-            title: 'Архитекторы:',
-            value: show(houseData.architect),
-            provenance: houseData.fact('architect'),
-            accuracy: houseData.accuracy('architect'),
-            content: houseData.architect?.isNotEmpty != true
-                ? null
-                : ArchitectNames(
-                    interactive:
-                        houseData.cityId == 'spb' ||
-                        houseData.sourcedArchitectCredit,
-                    exactCredit: houseData.cityId != 'spb',
-                    architects: houseData.architect ?? '',
-                    style: TextStyle(
-                      color: houseData.metropolis ? metroColor : Colors.black,
-                      fontSize: 16,
+              )
+            else
+              HousePurposeView(
+                house: houseData,
+                style: TextStyle(
+                  color: houseData.metropolis ? metroColor : Colors.black,
+                  fontSize: 16,
+                ),
+                noteStyle: TextStyle(color: Colors.black54, fontSize: 14),
+                accent: houseData.metropolis ? metroColor : Colors.black,
+                canonicalRow: (field, content, accuracy) =>
+                    ClassicHouseDetailRow(
+                      title: field == 'purpose'
+                          ? 'Назначение:'
+                          : 'Первоначальное назначение:',
+                      value: accuracy.value ?? 'Пока неизвестно',
+                      content: content,
+                      accuracy: accuracy,
                     ),
-                    // The colours of the themes are hard to read on the grey page.
-                    accent: houseData.metropolis ? metroColor : Colors.black,
-                    onOpen: (name) => ArchitectPage.open(
-                      context,
-                      name,
-                      house: houseData.fullAddress,
-                      city: houseData.cityId,
+                row: (content) => ClassicHouseDetailRow(
+                  title: 'Назначение:',
+                  value: '-',
+                  provenance: houseData.fact('purpose'),
+                  accuracy: houseData.accuracy('purpose'),
+                  content: content,
+                ),
+              ),
+            if (samui &&
+                (houseData.hasCanonicalFacts ||
+                    houseData.purpose?.was.isNotEmpty == true ||
+                    context.watch<CityCubit>().state.purposeSearchEnabled ==
+                        true))
+              ClassicHouseDetailRow(
+                title: 'Первоначальное назначение:',
+                value: show(houseData.purpose?.was),
+                provenance: houseData.fact('original_purpose'),
+                accuracy: houseData.accuracy('original_purpose'),
+              ),
+            if (houseData.fullAddress case final address
+                when address.isNotEmpty)
+              ClassicHouseDetailRow(
+                title: 'Адрес:',
+                value: address,
+                stacked: true,
+                provenance: houseData.fact('address'),
+                accuracy: houseData.accuracy('address'),
+                content: CopyAddressValue(
+                  address: address,
+                  style: TextStyle(color: metroColor, fontSize: 16),
+                  icon: Icons.copy,
+                  iconColor: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            if ((samui || houseData.hasCanonicalFacts) &&
+                houseData.fullAddress.isEmpty)
+              ClassicHouseDetailRow(
+                title: 'Адрес:',
+                value: 'Пока неизвестно',
+                accuracy: houseData.accuracy('address'),
+              ),
+            ClassicHouseDetailRow(
+              title: 'Архитекторы:',
+              value: show(houseData.architect),
+              provenance: houseData.fact('architect'),
+              accuracy: houseData.accuracy('architect'),
+              content: houseData.architect?.isNotEmpty != true
+                  ? null
+                  : ArchitectNames(
+                      interactive:
+                          houseData.cityId == 'spb' ||
+                          houseData.sourcedArchitectCredit,
+                      exactCredit: houseData.cityId != 'spb',
+                      architects: houseData.architect ?? '',
+                      style: TextStyle(
+                        color: houseData.metropolis ? metroColor : Colors.black,
+                        fontSize: 16,
+                      ),
+                      // The colours of the themes are hard to read on the grey page.
+                      accent: houseData.metropolis ? metroColor : Colors.black,
+                      onOpen: (name) => ArchitectPage.open(
+                        context,
+                        name,
+                        house: houseData.fullAddress,
+                        city: houseData.cityId,
+                      ),
                     ),
-                  ),
-          ),
-          ClassicHouseDetailRow(
-            title: 'Год постройки:',
-            value: show(houseData.year),
-            provenance: houseData.fact('years'),
-            accuracy: houseData.accuracy('years'),
-          ),
-          ClassicHouseDetailRow(
-            title: 'Стиль:',
-            value: show(houseData.style),
-            provenance: houseData.fact('style'),
-            accuracy: houseData.accuracy('style'),
-          ),
+            ),
+            ClassicHouseDetailRow(
+              title: 'Год постройки:',
+              value: show(houseData.year),
+              provenance: houseData.fact('years'),
+              accuracy: houseData.accuracy('years'),
+            ),
+            ClassicHouseDetailRow(
+              title: 'Стиль:',
+              value: show(houseData.style),
+              provenance: houseData.fact('style'),
+              accuracy: houseData.accuracy('style'),
+            ),
+          ]),
           if (houseData.photo case final photo?)
             ClassicHouseDetailRow(
               title: 'Фото:',
