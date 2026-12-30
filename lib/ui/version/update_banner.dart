@@ -124,8 +124,8 @@ class _UpdateScope extends InheritedWidget {
 }
 
 /// Surrounds the Navigator rather than individual pages, so pushed routes and
-/// dialogs do not conceal the offer. The Navigator keeps its own widget and
-/// receives the remaining layout space, not a covering overlay.
+/// dialogs do not conceal the offer. The card is a top-layer notification;
+/// the Navigator retains its full size and safe area without a layout jump.
 class AppUpdateBanner extends StatelessWidget {
   const AppUpdateBanner({super.key, required this.child});
 
@@ -147,7 +147,7 @@ class AppUpdateBanner extends StatelessWidget {
         if (state.failed) 'не получилось, попробуйте ещё раз',
       ].join('\n');
       final content = Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
         child: Row(
           children: [
             if (glass != null) ...[
@@ -163,7 +163,11 @@ class AppUpdateBanner extends StatelessWidget {
                 liveRegion: true,
                 child: Text(
                   title,
-                  style: TextStyle(color: glass?.label ?? colors.onSurface),
+                  style: TextStyle(
+                    color: glass?.label ?? colors.onSurface,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ),
@@ -198,37 +202,64 @@ class AppUpdateBanner extends StatelessWidget {
           ? Material(
               key: const ValueKey('global-update-banner'),
               color: colors.surfaceContainerHighest,
-              child: SafeArea(bottom: false, child: content),
+              elevation: 8,
+              borderRadius: BorderRadius.circular(24),
+              clipBehavior: Clip.antiAlias,
+              child: content,
             )
-          : SafeArea(
+          : GlassSurface(
               key: const ValueKey('global-update-banner'),
-              bottom: false,
-              minimum: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: GlassSurface(
-                radius: 23,
-                minTint: .8,
-                blur: false,
-                child: content,
-              ),
+              radius: 24,
+              minTint: .76,
+              blur: true,
+              child: content,
             );
     }
-    return Column(
+    final motion = glass != null && !MediaQuery.disableAnimationsOf(context);
+    return Stack(
+      fit: StackFit.expand,
       children: [
-        if (glass != null && !MediaQuery.disableAnimationsOf(context))
-          AnimatedSize(
-            duration: GlassMotion.of(context, 240),
-            curve: GlassMotion.curve,
-            alignment: Alignment.topCenter,
-            child: banner,
-          )
-        else if (update != null)
-          banner,
-        Expanded(
+        KeyedSubtree(
           key: const ValueKey('global-update-navigator'),
-          child: MediaQuery.removePadding(
-            context: context,
-            removeTop: update != null,
-            child: child,
+          child: child,
+        ),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 480),
+                  child: IgnorePointer(
+                    ignoring: update == null,
+                    child: motion
+                        ? AnimatedSwitcher(
+                            duration: GlassMotion.of(context, 240),
+                            switchInCurve: GlassMotion.curve,
+                            switchOutCurve: Curves.easeInCubic,
+                            transitionBuilder: (child, animation) =>
+                                FadeTransition(
+                                  opacity: animation,
+                                  child: SlideTransition(
+                                    position: Tween<Offset>(
+                                      begin: const Offset(0, -.24),
+                                      end: Offset.zero,
+                                    ).animate(animation),
+                                    child: child,
+                                  ),
+                                ),
+                            child: banner,
+                          )
+                        : banner,
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ],

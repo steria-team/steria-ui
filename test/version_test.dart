@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/onboarding/onboarding_cubit.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -48,17 +50,66 @@ void main() {
     expect(ago(const Duration(days: 365 * 5)), '5 лет назад');
   });
 
+  testWidgets(
+    'glass: floating notification stays above onboarding below safe area',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.design': 'glass',
+        'appearance.themeMode': 'dark',
+        'appearance.animations': false,
+      });
+      final updater = FakeUpdater();
+      AppUpdater.instance = updater;
+      addTearDown(() => AppUpdater.instance = const AppUpdater());
+      final client = MockClient(
+        (request) async => request.url.path.endsWith('version.json')
+            ? http.Response(
+                json.encode({
+                  'version': '9.9.9',
+                  'build_time': '2026-12-30T12:05:00Z',
+                }),
+                200,
+              )
+            : http.Response('', 404),
+      );
+      await http.runWithClient(() async {
+        await launch(tester, width: 320);
+        BlocProvider.of<OnboardingCubit>(
+          tester.element(find.byKey(const ValueKey('global-update-navigator'))),
+        ).open();
+        tester.view.padding = const FakeViewPadding(top: 24);
+        await tester.pumpAndSettle();
+        final banner = find.byKey(const ValueKey('global-update-banner'));
+        final tour = find.byKey(const ValueKey('onboarding-tour'));
+        expect(tour, findsOneWidget);
+        expect(banner, findsOneWidget);
+        expect(tester.getRect(banner).top, greaterThanOrEqualTo(32));
+        expect(tester.getRect(banner).width, lessThanOrEqualTo(296));
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.text('Обновить'));
+        await tester.pumpAndSettle();
+        expect(updater.installed, ['2026-12-30T12:05:00Z']);
+        expect(tour, findsOneWidget);
+        expect(find.textContaining('не получилось'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }, () => client);
+    },
+  );
+
   for (final design in ['glass', 'classic']) {
-    testWidgets('$design: settings show both versions, asked at each opening',
-        (tester) async {
+    testWidgets('$design: settings show both versions, asked at each opening', (
+      tester,
+    ) async {
       SharedPreferences.setMockInitialValues({'appearance.design': design});
       var requests = 0;
       var online = false;
       final updated = DateTime.now().toUtc().subtract(const Duration(hours: 3));
       final client = MockClient((request) async {
         // The sign-in and the drawings are not about versions.
-        if (const ['/v1/auth', '/v1/illustrations/stats']
-            .contains(request.url.path)) {
+        if (const [
+          '/v1/auth',
+          '/v1/illustrations/stats',
+        ].contains(request.url.path)) {
           return http.Response('', 404);
         }
         requests++;
@@ -69,7 +120,8 @@ void main() {
                   'version': '7.8.9',
                   'updated_at': updated.toIso8601String(),
                 }),
-                200)
+                200,
+              )
             : http.Response('', 404);
       });
       await http.runWithClient(() async {
@@ -95,8 +147,9 @@ void main() {
       }, () => client);
     });
 
-    testWidgets('$design: global update appears on a pushed page',
-        (tester) async {
+    testWidgets('$design: global update appears on a pushed page', (
+      tester,
+    ) async {
       SharedPreferences.setMockInitialValues({'appearance.design': design});
       final updater = FakeUpdater();
       AppUpdater.instance = updater;
@@ -110,12 +163,15 @@ void main() {
         }
         checks++;
         if (offline) return http.Response('', 503);
-        return http.Response(json.encode({
-          'version': '9.9.9',
-          'build_time': available
-              ? '2026-12-30T12:05:00Z'
-              : '2026-12-30T12:00:00Z',
-        }), 200);
+        return http.Response(
+          json.encode({
+            'version': '9.9.9',
+            'build_time': available
+                ? '2026-12-30T12:05:00Z'
+                : '2026-12-30T12:00:00Z',
+          }),
+          200,
+        );
       });
       await http.runWithClient(() async {
         await launch(tester, width: design == 'classic' ? 600 : 390);
@@ -125,22 +181,37 @@ void main() {
 
         await tester.tap(find.text('Исаакиевский собор'));
         await tester.pumpAndSettle();
-        final detail = find.byType(design == 'glass' ? GlassHousePage : HousePage);
+        final detail = find.byType(
+          design == 'glass' ? GlassHousePage : HousePage,
+        );
         expect(detail, findsOneWidget);
+        final before = tester.getRect(detail);
         available = true;
         await tester.pump(const Duration(minutes: 2));
         await tester.pumpAndSettle();
         expect(checks, 2);
         expect(banner, findsOneWidget);
         expect(detail, findsOneWidget);
-        expect(tester.getRect(banner).bottom, lessThanOrEqualTo(tester.getRect(detail).top));
+        // Notification must float above the route without resizing or moving it.
+        final notification = tester.getRect(banner);
+        expect(tester.getRect(detail), before);
+        expect(notification.top, greaterThanOrEqualTo(before.top + 8));
+        expect(notification.bottom, lessThan(before.top + 150));
+        expect(notification.width, lessThanOrEqualTo(480));
+        expect(notification.left, greaterThan(before.left));
+        expect(notification.right, lessThan(before.right));
+        expect(notification.center.dx, closeTo(before.center.dx, 1));
         expect(find.text('Доступна версия 9.9.9'), findsOneWidget);
         expect(updater.installed, isEmpty);
 
         // A later unavailable build must not leave a false update offer.
         offline = true;
-        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
         await tester.pumpAndSettle();
         expect(banner, findsNothing);
         expect(checks, 3);
@@ -148,17 +219,19 @@ void main() {
       }, () => client);
     });
 
-    testWidgets('$design: a newer build is offered and installed',
-        (tester) async {
+    testWidgets('$design: a newer build is offered and installed', (
+      tester,
+    ) async {
       SharedPreferences.setMockInitialValues({'appearance.design': design});
       final updater = FakeUpdater();
       AppUpdater.instance = updater;
       addTearDown(() => AppUpdater.instance = const AppUpdater());
       Map<String, String> site = {'version': appVersion};
-      final client = MockClient((request) async =>
-          request.url.path.endsWith('version.json')
-              ? http.Response(json.encode(site), 200)
-              : http.Response('', 404));
+      final client = MockClient(
+        (request) async => request.url.path.endsWith('version.json')
+            ? http.Response(json.encode(site), 200)
+            : http.Response('', 404),
+      );
       await http.runWithClient(() async {
         final button = find.text('Обновить');
         Future<void> reopen() async {
