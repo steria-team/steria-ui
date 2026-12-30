@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/widgets/metropolis_house_loader.dart';
@@ -66,8 +67,11 @@ Future<void> _withCard(
   final reads = _Reads();
   await http.runWithClient(() async {
     await tester.pumpWidget(
-      BlocProvider.value(
-        value: cities,
+      MultiBlocProvider(
+        providers: [
+          BlocProvider.value(value: cities),
+          BlocProvider(create: (_) => AccountCubit()),
+        ],
         child: MaterialApp(
           home: Builder(
             builder: (context) => Scaffold(
