@@ -619,7 +619,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
             detail: detail,
             blocked: _busy || _researching || _awaitingStatus || _photoBusy,
             pollPaused:
-                _pollPaused || (_error != null && detail.purposeLookupRunning),
+                detail.purposeLookupRunning && (_pollPaused || _error != null),
             onBusy: (value) {
               if (_purposeBusy != value) setState(() => _purposeBusy = value);
             },
@@ -627,6 +627,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
               _timer?.cancel();
               setState(() {
                 _detail = value;
+                _cardDetail = value;
                 _house = value.displayHouse(widget.seed);
                 _purposeBusy = value.purposeLookupRunning;
               });

@@ -58,6 +58,7 @@ void main() {
               'bounds': [99.89, 9.4, 100.13, 9.62],
               'footprints': true,
               'photo_search_enabled': true,
+              'purpose_search_enabled': true,
             },
           ],
         };
@@ -95,6 +96,23 @@ void main() {
             expect(request.url.queryParameters, {'city': 'samui'});
             return start.future;
           }
+          if (path == '$_feature/purpose') {
+            expect(request.method, 'POST');
+            expect(request.url.queryParameters, {'city': 'samui'});
+            return _detail('known', {
+              'purpose_status': 'ready',
+              'house': {
+                ..._house,
+                'purpose': {'now': 'Музей', 'was': 'Школа'},
+              },
+              'sources': [
+                {
+                  'url': 'https://example.org/purpose',
+                  'title': 'Источник назначения',
+                },
+              ],
+            });
+          }
           if (path == _feature) {
             expect(request.method, 'GET');
             expect(request.url.queryParameters, {'city': 'samui'});
@@ -112,6 +130,7 @@ void main() {
                 if (!finished)
                   return _detail('researching', {'stage': 'saving'});
                 return _detail('known', {
+                  'purpose_search_available': true,
                   'house': {
                     ..._house,
                     'purpose': {'now': 'Музей'},
@@ -177,6 +196,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text('Последний известный этап'), findsOneWidget);
           expect(find.text('Проверить состояние фото'), findsNothing);
+          expect(find.text('Проверить состояние назначения'), findsNothing);
           await Scrollable.ensureVisible(tester.element(retry), alignment: .4);
           await tester.pumpAndSettle();
           await tester.tap(retry);
@@ -224,6 +244,7 @@ void main() {
           );
           expect(find.text('Последний известный этап'), findsOneWidget);
           expect(find.text('Проверить состояние фото'), findsNothing);
+          expect(find.text('Проверить состояние назначения'), findsNothing);
           finished = true;
           await Scrollable.ensureVisible(tester.element(retry), alignment: .4);
           await tester.pumpAndSettle();
@@ -240,6 +261,24 @@ void main() {
           expect(find.text('Школа'), findsNothing);
           expect(writes, ['$_feature/research']);
           expect(reads, pausedAt + 1);
+          final purpose = find.text('Найти назначение');
+          await tester.scrollUntilVisible(
+            purpose,
+            150,
+            scrollable: find.byType(Scrollable).last,
+          );
+          await Scrollable.ensureVisible(
+            tester.element(purpose),
+            alignment: .4,
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(purpose);
+          await tester.pumpAndSettle();
+          expect(find.text('Источник назначения'), findsOneWidget);
+          expect(purpose, findsNothing);
+          await tester.pump(const Duration(seconds: 6));
+          expect(reads, pausedAt + 1);
+          expect(writes, ['$_feature/research', '$_feature/purpose']);
         }, () => client);
       },
     );
