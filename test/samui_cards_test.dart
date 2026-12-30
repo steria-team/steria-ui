@@ -1197,6 +1197,163 @@ void main() {
     );
   }
 
+  const sameAddressEvidence = {
+    'scope': 'site',
+    'relationship': 'official_name_at_same_address',
+    'name': '4U Resort Koh Samui',
+    'address': '124/11 Moo 3, Ko Samui District, Surat Thani 84310',
+    'category': 'resort',
+    'source_url': 'https://www.4uresortsamui.com/contact/',
+    'publisher': '4U Resort Koh Samui',
+    'license':
+        'public factual identifiers only; no content or image license asserted',
+    'checked_at': '2026-12-30',
+  };
+  const registryEvidence = {
+    'scope': 'site',
+    'relationship': 'reviewed_site_match',
+    'name': 'วัดคีรีวงการาม',
+    'category': 'religious_site',
+    'source_id': '6230',
+    'source_url': 'https://culturalenvi.onep.go.th/site/detail/6230',
+    'catalog_url':
+        'https://data.go.th/en/dataset/https-culturalenvi-onep-go-th',
+    'publisher': 'Office of Natural Resources and Environmental Policy and Planning (ONEP), Thailand',
+    'license': 'Creative Commons Attributions (version unspecified in catalog)',
+    'checked_at': '2026-12-30',
+    'source_lat': 9.4559,
+    'source_lon': 99.9358,
+    'distance_to_osm_m': 46.4,
+  };
+  test('Reviewed site evidence is optional, strictly scoped, and does not replace OSM', () {
+    final parsed = OsmEvidence.fromJson({
+      ...osm,
+      'site_evidence': sameAddressEvidence,
+    });
+    expect(parsed.name, osm['name']);
+    expect(parsed.address, osm['address']);
+    expect(parsed.siteEvidence!.name, '4U Resort Koh Samui');
+    expect(OsmEvidence.fromJson(osm).siteEvidence, isNull);
+    expect(
+      OsmEvidence.fromJson({
+        ...osm,
+        'decision': 'rejected',
+        'site_evidence': sameAddressEvidence,
+      }).siteEvidence,
+      isNull,
+    );
+    expect(
+      OsmEvidence.fromJson({
+        ...osm,
+        'scope': 'building',
+        'site_evidence': sameAddressEvidence,
+      }).siteEvidence,
+      isNull,
+    );
+    for (final bad in [
+      {...sameAddressEvidence, 'scope': 'building'},
+      {...sameAddressEvidence, 'relationship': 'new_building_identity'},
+      {...sameAddressEvidence, 'source_url': 'javascript:alert(1)'},
+      {
+        ...sameAddressEvidence,
+        'source_url': 'https://trusted.example@evil.example/test',
+      },
+      {...sameAddressEvidence, 'publisher': ''},
+    ]) {
+      final data = OsmEvidence.fromJson({...osm, 'site_evidence': bad});
+      expect(data.siteEvidence, isNull);
+      expect(data.name, osm['name']);
+    }
+  });
+
+  for (final design in ['glass', 'classic']) {
+    for (final width in [320.0, 390.0]) {
+      testWidgets(
+        '$design $width: reviewed public place remains a separate attributed source',
+        (tester) async {
+          SharedPreferences.setMockInitialValues({
+            'appearance.design': design,
+            'appearance.animations': false,
+            'appearance.themeMode': width == 320 ? 'dark' : 'light',
+            'location.hidden_treasures_beta': true,
+            'location.cities': json.encode(_catalog),
+            'location.city': 'samui',
+          });
+          final requests = <http.Request>[];
+          final sameAddress = width == 320;
+          await http.runWithClient(
+            () async {
+              await launch(tester, width: width, loadCities: true);
+              await tester.tap(find.text('Fixture Research Hotel').first);
+              await tester.pumpAndSettle();
+              expect(find.text('Fixture Research Hotel'), findsWidgets);
+              expect(find.text('Гостиница'), findsOneWidget);
+              expect(find.text('1950'), findsOneWidget);
+              expect(find.text('Public Cafe Fixture'), findsOneWidget);
+              expect(
+                find.byKey(const ValueKey('reviewed-site-evidence')),
+                findsOneWidget,
+              );
+              expect(find.text('Сведения о месте'), findsOneWidget);
+              expect(
+                find.text(
+                  sameAddress ? '4U Resort Koh Samui' : 'วัดคีรีวงการาม',
+                ),
+                findsOneWidget,
+              );
+              expect(
+                find.textContaining(
+                  sameAddress
+                      ? 'тождество конкретного здания'
+                      : 'не контур отдельного здания',
+                ),
+                findsOneWidget,
+              );
+              expect(find.text('Проверено: 30.12.2026'), findsOneWidget);
+              if (sameAddress) {
+                expect(find.text('Официальный сайт'), findsOneWidget);
+              } else {
+                expect(find.text('Запись в реестре'), findsOneWidget);
+                expect(
+                  find.text('Каталог и условия использования'),
+                  findsOneWidget,
+                );
+                expect(
+                  find.textContaining('Creative Commons Attribution'),
+                  findsOneWidget,
+                );
+              }
+              expect(tester.takeException(), isNull);
+              expect(
+                requests.where((r) => r.url.path.endsWith('/osm')),
+                hasLength(1),
+              );
+              expect(requests.where((r) => r.method == 'POST'), isEmpty);
+            },
+            () => MockClient((r) async {
+              requests.add(r);
+              if (r.url.path == '/v1/cities') return _json(_catalog);
+              if (r.url.path == '/v1/city/houses')
+                return _json({
+                  'houses': [_house()],
+                  'total': 1,
+                });
+              if (r.url.path == '/v1/feature/$_id') return _json(_detail());
+              if (r.url.path == '/v1/feature/$_id/osm')
+                return _json({
+                  ...osm,
+                  'site_evidence': sameAddress
+                      ? sameAddressEvidence
+                      : registryEvidence,
+                });
+              return http.Response('', 404);
+            }),
+          );
+        },
+      );
+    }
+  }
+
   for (final response in [
     _json({...osm, 'decision': 'rejected', 'reason': 'ambiguous_poi'}),
     http.Response('', 404),

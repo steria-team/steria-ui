@@ -157,6 +157,8 @@ class _OsmEvidencePanelState extends State<OsmEvidencePanel> {
                 child: const Text('© OpenStreetMap · объект на карте'),
               ),
           ],
+          if (data?.siteEvidence case final ReviewedSiteEvidence reviewed)
+            _ReviewedSiteFacts(evidence: reviewed),
           if (data?.accepted == true &&
               data?.scope == 'site' &&
               data?.sourceId == widget.siteSourceId) ...[
@@ -234,6 +236,83 @@ class _SiteFacts extends StatelessWidget {
                     ),
                   ),
               ],
+      ],
+    );
+  }
+}
+
+/// This display-only source match is neither an architectural fact nor a
+/// replacement for the unmodified OSM label shown above.
+class _ReviewedSiteFacts extends StatelessWidget {
+  const _ReviewedSiteFacts({required this.evidence});
+  final ReviewedSiteEvidence evidence;
+
+  @override
+  Widget build(BuildContext context) {
+    final secondary = TextStyle(
+      color:
+          Theme.of(context).extension<GlassColors>()?.secondaryLabel ??
+          Theme.of(context).colorScheme.onSurfaceVariant,
+      fontSize: 13,
+    );
+    final sameAddress =
+        evidence.relationship == 'official_name_at_same_address';
+    final category = const {
+      'religious_site': 'Религиозное место',
+      'resort': 'Курорт',
+    }[evidence.category];
+    final license = switch (evidence.license) {
+      'Creative Commons Attributions (version unspecified in catalog)' =>
+        'Creative Commons Attribution (версия в каталоге не указана)',
+      'public factual identifiers only; no content or image license asserted' =>
+        'Только общедоступные факты; права на текст и изображения не заявлены',
+      _ => evidence.license,
+    };
+    final checked = evidence.checkedAt;
+    return Column(
+      key: const ValueKey('reviewed-site-evidence'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Divider(),
+        const Text(
+          'Сведения о месте',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          sameAddress
+              ? 'По этому адресу официальный сайт указывает:'
+              : 'Место в государственном реестре:',
+        ),
+        Text(
+          evidence.name,
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+        ),
+        if (category != null) Text('Категория места: $category'),
+        if (evidence.address.isNotEmpty) Text(evidence.address),
+        const SizedBox(height: 5),
+        Text(
+          sameAddress
+              ? 'Совпадает адрес, но тождество конкретного здания или переименование не подтверждены.'
+              : 'Сопоставлено публичное место, а не контур отдельного здания. Это не сведения о здании целиком.',
+          style: secondary,
+        ),
+        const SizedBox(height: 6),
+        Text('Издатель: ${evidence.publisher}', style: secondary),
+        Text(
+          'Проверено: ${checked.day}.${checked.month}.${checked.year}',
+          style: secondary,
+        ),
+        Text('Лицензия: $license', style: secondary),
+        TextButton(
+          onPressed: () => launchUrl(evidence.source),
+          child: Text(sameAddress ? 'Официальный сайт' : 'Запись в реестре'),
+        ),
+        if (evidence.catalog case final Uri catalog)
+          TextButton(
+            onPressed: () => launchUrl(catalog),
+            child: const Text('Каталог и условия использования'),
+          ),
       ],
     );
   }
