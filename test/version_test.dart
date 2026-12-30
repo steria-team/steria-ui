@@ -1,13 +1,30 @@
 import 'dart:convert';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/app_version.dart';
+import 'package:steriaf/ui/version/app_update.dart';
 import 'package:steriaf/ui/version/time_ago.dart';
 
 import 'launch.dart';
+
+/// Runs as a web build made at noon.
+class FakeUpdater extends AppUpdater {
+  final installed = <String>[];
+  bool fails = true;
+
+  @override
+  DateTime get runningBuild => DateTime.utc(2026, 12, 30, 12);
+
+  @override
+  Future<void> install(AppUpdate update) async {
+    installed.add(update.buildTime);
+    if (fails) throw Exception('not served yet');
+  }
+}
 
 void main() {
   test('Time since the update in words', () {
@@ -70,6 +87,61 @@ void main() {
         expect(find.textContaining(appVersion), findsOneWidget);
         expect(find.textContaining('7.8.9'), findsOneWidget);
         expect(find.textContaining('обновлён 3 часа назад'), findsOneWidget);
+      }, () => client);
+    });
+
+    testWidgets('$design: a newer build is offered and installed',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({'appearance.design': design});
+      final updater = FakeUpdater();
+      AppUpdater.instance = updater;
+      addTearDown(() => AppUpdater.instance = const AppUpdater());
+      Map<String, String> site = {'version': appVersion};
+      final client = MockClient((request) async =>
+          request.url.path.endsWith('version.json')
+              ? http.Response(json.encode(site), 200)
+              : http.Response('', 404));
+      await http.runWithClient(() async {
+        final button = find.text('Обновить');
+        Future<void> reopen() async {
+          await tester.tap(find.text('Поиск').last);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Настройки').last);
+          await tester.pumpAndSettle();
+        }
+
+        await launch(tester, width: 600);
+        await reopen();
+        expect(button, findsNothing);
+        site['build_time'] = '2026-12-30T12:00:00Z';
+        await reopen();
+        expect(button, findsNothing);
+
+        site['build_time'] = '2026-12-30T12:05:00Z';
+        await reopen();
+        expect(button, findsOneWidget);
+        expect(find.textContaining('Доступно обновление'), findsOneWidget);
+
+        // Coming back to the open settings is enough.
+        site = {'version': '9.9.9', 'build_time': '2026-12-30T12:09:00Z'};
+        for (final state in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Доступна версия 9.9.9'), findsOneWidget);
+
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(updater.installed, ['2026-12-30T12:09:00Z']);
+        expect(find.textContaining('не получилось'), findsOneWidget);
+        updater.fails = false;
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(updater.installed, hasLength(2));
+        expect(find.textContaining('загружаем'), findsOneWidget);
       }, () => client);
     });
   }

@@ -49,12 +49,16 @@ jobs:
         run: |
           # The dry run for WebAssembly only prints advice and takes several seconds.
           args=(--release --no-wasm-dry-run --base-href "$BASE_HREF")
-          # The settings show how long ago the site was updated.
-          args+=("--dart-define=STERIA_BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)")
+          # The settings show how long ago the site was updated, and offer the
+          # build in version.json if it is newer than the running one.
+          build_time=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          args+=("--dart-define=STERIA_BUILD_TIME=$build_time")
           if [ -n "$STERIA_API_URL" ]; then
             args+=("--dart-define=STERIA_API_URL=$STERIA_API_URL")
           fi
           flutter build web "${args[@]}"
+          jq --arg time "$build_time" '. + {build_time: $time}' build/web/version.json > version.json
+          mv version.json build/web/version.json
       - uses: actions/upload-artifact@v7
         with:
           name: web
