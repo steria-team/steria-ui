@@ -254,6 +254,10 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
   }
 
   void _applyDetail(FeatureDetail detail) {
+    context.read<CityCubit>().noteCommonsPhotoGate(
+      detail.photoReason,
+      autoAvailable: detail.autoPhotoAvailable,
+    );
     final moscowCompleted =
         (_researchSubmitting ||
             _researchUnknown ||

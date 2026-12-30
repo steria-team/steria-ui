@@ -39,7 +39,10 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
     with AutomaticKeepAliveClientMixin {
   @override
   bool get wantKeepAlive => true;
-  bool _request = false, _unknown = false, _paused = false;
+  bool _request = false,
+      _unknown = false,
+      _paused = false,
+      _commonsBlocked = false;
   String? _error;
   final _desk = GlobalKey();
 
@@ -49,9 +52,10 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
       : widget.detail.photoLookupRunning;
   bool get _available => _purpose
       ? widget.detail.purposeSearchAvailable
-      : widget.detail.photoSearchAvailable;
+      : !_commonsBlocked && widget.detail.photoSearchAvailable;
   bool get _yandexAvailable =>
       !_purpose &&
+      !_commonsBlocked &&
       widget.house.cityId == 'msk' &&
       widget.allowYandexDiscovery &&
       widget.detail.yandexPhotoSearchAvailable;
@@ -91,7 +95,12 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
       setState(() {
         _request = false;
         _unknown = false;
+        _commonsBlocked = false;
       });
+      city.noteCommonsPhotoGate(
+        detail.photoReason,
+        autoAvailable: detail.autoPhotoAvailable,
+      );
       widget.onChanged(detail);
       widget.onBusy?.call(running);
       if (!running &&
@@ -101,8 +110,11 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
       if (!mounted) return;
       if (error.code == 401) await context.read<AccountCubit>().expired();
       if (!mounted) return;
+      final commonsBlocked = !_purpose && error.reason == 'commons_backoff';
+      if (commonsBlocked) city.noteCommonsPhotoGate('commons_backoff');
       setState(() {
         _request = false;
+        _commonsBlocked = commonsBlocked;
         _unknown =
             error.code >= 500 &&
             ![
@@ -111,6 +123,7 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
             ].contains(error.reason);
         _paused = _running;
         _error = switch (error.reason) {
+          'commons_backoff' => 'Wikimedia Commons временно недоступен. Новые запросы приостановлены.',
           'busy' => 'Поиск уже выполняется. Проверьте состояние.',
           'daily_limit' => 'Дневной лимит поиска исчерпан.',
           'catalog_limit' => 'Лимит поиска для этого каталога исчерпан.',
@@ -127,6 +140,9 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
                 : 'Не удалось подтвердить состояние поиска $_subject.',
         };
       });
+      if (commonsBlocked) {
+        if (error.detail case final detail?) widget.onChanged(detail);
+      }
       widget.onBusy?.call(_running || _unknown);
     } catch (_) {
       if (!mounted) return;
@@ -241,6 +257,23 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
             _read();
           }),
         if (!active &&
+            !_purpose &&
+            widget.house.photo == null &&
+            (widget.detail.commonsGateActive || _commonsBlocked)) ...[
+          Text(
+            widget.detail.commonsManualProbeRequired && !_commonsBlocked
+                ? 'Автоматический поиск на паузе. Доступность Commons можно проверить только вручную.'
+                : 'Wikimedia Commons временно недоступен. Автоматический и платный поиск приостановлены.',
+          ),
+          if (widget.detail.commonsBackoff)
+            if (widget.detail.photoRetryAt case final date?)
+              Text(
+                'Проверить состояние после ${_retryTime(date)} (местное время).',
+              ),
+          if (!widget.blocked && !_available && _error == null)
+            action('Проверить состояние фото', () => _read()),
+        ],
+        if (!active &&
             (_purpose
                 ? _available || status != 'ready'
                 : widget.house.photo == null ||
@@ -259,7 +292,7 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
                 ? 'Это оригинал для просмотра. Для рисунка ИИ нужно фото с подходящей лицензией.'
                 : switch (status) {
                     'not_found' => 'Не найдено подходящее лицензированное фото именно этого здания.',
-                    'failed' => 'Не удалось завершить поиск фото. Повторная попытка доступна после ожидания.',
+                    'failed' => 'Не удалось завершить поиск фото.',
                     _ => 'Фото с подтверждённой лицензией пока нет. Рисунок ИИ недоступен.',
                   },
           ),
@@ -269,7 +302,10 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
                   ? 'Нельзя безопасно определить назначение: здание не идентифицировано.'
                   : 'Нельзя безопасно подобрать фото: здание не определено однозначно.',
             ),
-          if (!_purpose && !_available)
+          if (!_purpose &&
+              !_available &&
+              !widget.detail.commonsGateActive &&
+              !_commonsBlocked)
             if (widget.detail.photoRetryAt case final date?)
               Text(
                 'Повторная попытка после ${_retryTime(date)} (местное время).',
@@ -279,6 +315,8 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
               action(
                 _purpose
                     ? 'Найти назначение'
+                    : widget.detail.commonsManualProbeRequired
+                    ? 'Проверить Commons и найти фото'
                     : widget.house.photo?.displayOnly == true
                     ? 'Найти фото для ИИ'
                     : 'Найти фото',
@@ -300,6 +338,9 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
                 ),
             ],
         ],
+        if (!active && !_purpose && widget.house.photo == null)
+          if (widget.detail.photoFailure case final failure?)
+            _PhotoFailureDetails(failure: failure, formatTime: _retryTime),
         if (!active &&
             !_paused &&
             !widget.pollPaused &&
@@ -314,6 +355,97 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
           ),
           action('Поиск Яндекса', () => _start(yandex: true)),
         ],
+      ],
+    );
+  }
+}
+
+/// Read-only, compact disclosure. No raw responses, URLs, inputs or secrets.
+class _PhotoFailureDetails extends StatelessWidget {
+  const _PhotoFailureDetails({required this.failure, required this.formatTime});
+  final PhotoFailureInfo failure;
+  final String Function(DateTime) formatTime;
+  @override
+  Widget build(BuildContext context) {
+    final category = switch (failure.category) {
+      'commons_maxlag' => 'Commons перегружен',
+      'commons_rate_limited' => 'Ограничена частота запросов',
+      'commons_unavailable' => 'Commons недоступен',
+      'commons_auth' => 'Сервис отклонил доступ',
+      'commons_api_error' => 'Ошибка ответа API Commons',
+      'commons_http_error' => 'Ошибка HTTP Commons',
+      'commons_invalid_response' => 'Не удалось прочитать ответ Commons',
+      'commons_redirect_denied' => 'Небезопасное перенаправление отклонено',
+      'commons_request_invalid' => 'Недопустимый запрос Commons',
+      'commons_backoff' => 'Общая пауза Commons',
+      'photo_timeout' => 'Истекло время ожидания',
+      'photo_cancelled' => 'Поиск прерван',
+      'photo_network' => 'Сетевая ошибка',
+      _ => 'Причина не уточнена',
+    };
+    final operation = switch (failure.operation) {
+      'geosearch' => 'По координатам',
+      'named_search' => 'По названию',
+      'exact_title' => 'По точному заголовку',
+      'depicts' => 'По изображённому объекту',
+      'discovery' => 'Поиск источника',
+      _ => null,
+    };
+    final detail = switch (failure.detail) {
+      'dns' => 'DNS',
+      'timeout' => 'Тайм-аут',
+      'cancelled' => 'Прервано',
+      'tls' => 'Защищённое соединение',
+      'network' => 'Сеть',
+      'json' => 'Формат ответа',
+      'api_code' => 'Ошибка API',
+      'http' => 'HTTP',
+      'redirect' => 'Перенаправление',
+      'request' => 'Запрос',
+      'circuit_open' => 'Общий защитный перерыв',
+      'manual_probe_required' => 'Требуется ручная проверка',
+      'probe_busy' => 'Проверка уже выполняется',
+      'storage' => 'Сохранение',
+      _ => null,
+    };
+    final origin = switch (failure.origin) {
+      'automatic' => 'При открытии карточки',
+      'manual' => 'Ручной поиск',
+      'research' => 'Поиск сведений',
+      'night_research' => 'Пилот сведений',
+      'paid_discovery' => 'Пилот поиска фото',
+      'night_discovery' => 'Ночной пилот фото',
+      _ => null,
+    };
+    return ExpansionTile(
+      key: const ValueKey('photo-failure-details'),
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: const EdgeInsets.only(bottom: 8),
+      title: const Text(
+        'Причина предыдущего сбоя',
+        style: TextStyle(fontSize: 13),
+      ),
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            [
+              category,
+              if (failure.httpStatus case final status?)
+                'HTTP $status${status == 200 ? ' · ошибка внутри ответа' : ''}',
+              if (failure.apiCode case final code?) 'Код API: $code',
+              if (operation != null) 'Этап: $operation',
+              if (detail != null) 'Причина: $detail',
+              if (origin != null) 'Запуск: $origin',
+              if (failure.attemptCount case final count?)
+                'Принято заданий: $count (не число запросов к сервису)',
+              if (failure.at case final date?) 'Сбой: ${formatTime(date)}',
+              if (failure.retryAt case final date?)
+                'Пауза на момент сбоя: ${formatTime(date)}',
+            ].join(' · '),
+            style: const TextStyle(fontSize: 13),
+          ),
+        ),
       ],
     );
   }

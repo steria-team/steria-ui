@@ -11,6 +11,7 @@ class SuggestState extends Equatable {
     this.text = '',
     this.items = const [],
     this.loading = false,
+    this.incomplete = false,
   });
 
   /// What [items] were found for; while [loading], the text before that.
@@ -18,8 +19,11 @@ class SuggestState extends Equatable {
   final List<Suggestion> items;
   final bool loading;
 
+  /// At least one of the requested sources could not be read.
+  final bool incomplete;
+
   @override
-  List<Object?> get props => [text, items, loading];
+  List<Object?> get props => [text, items, loading, incomplete];
 }
 
 /// Looks for suggestions once the typing pauses.
@@ -69,20 +73,29 @@ class SuggestCubit extends Cubit<SuggestState> {
   }
 
   Future<void> _load(String text, String city, bool osm, int generation) async {
-    var items = const <Suggestion>[];
+    var outcome = const SuggestOutcome([]);
     try {
-      items = osm && ['samui', 'bangkok'].contains(city)
-          ? await _repository.suggestWithOsm(text, city: city)
-          : await _repository.suggest(text, city: city);
+      outcome = osm && ['samui', 'bangkok'].contains(city)
+          ? await _repository.suggestWithOsmOutcome(text, city: city)
+          : SuggestOutcome(await _repository.suggest(text, city: city));
       if (isClosed || generation != _generation) return;
-      if (_cache.length >= _cacheLimit) _cache.remove(_cache.keys.first);
-      _cache['$city|$osm|$text'] = items;
+      // Neither a failed nor a partial request should poison the cache.
+      if (!outcome.incomplete) {
+        if (_cache.length >= _cacheLimit) _cache.remove(_cache.keys.first);
+        _cache['$city|$osm|$text'] = outcome.items;
+      }
     } catch (_) {
-      // Suggestions only help; the search itself reports its errors.
+      outcome = const SuggestOutcome([], incomplete: true);
     }
     // An answer to an older text may come after a newer one.
     if (!isClosed && generation == _generation) {
-      emit(SuggestState(text: text, items: items));
+      emit(
+        SuggestState(
+          text: text,
+          items: outcome.items,
+          incomplete: outcome.incomplete,
+        ),
+      );
     }
   }
 

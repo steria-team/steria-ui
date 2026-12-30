@@ -54,18 +54,13 @@ class GlassHomePage extends StatelessWidget {
           }
         }
       },
-      child: Stack(
-        children: [
-          Positioned.fill(child: _houses(context)),
-          const Positioned.fill(child: GlassSearchBar()),
-        ],
-      ),
+      child: GlassSearchBar(background: _houses(context)),
     );
   }
 
   Widget _houses(BuildContext context) => GlassPage(
     title: 'Поиск',
-    bottomSpace: GlassSearchBar.height + GlassSearchBar.gap,
+    bottomSpace: GlassSearchBar.fieldHeight(context) + GlassSearchBar.gap,
     children: [
       const CityControls(),
       if (context.watch<CityCubit>().state.id != 'spb')

@@ -1,3 +1,7 @@
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'package:flutter/services.dart';
 import 'package:flutter/cupertino.dart' show CupertinoButton, CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -32,76 +36,242 @@ class ReleaseGate extends StatelessWidget {
   }
 }
 
-class _ReleaseSheet extends StatelessWidget {
+class _ReleaseSheet extends StatefulWidget {
   const _ReleaseSheet({super.key, required this.release});
   final Release release;
 
   @override
+  State<_ReleaseSheet> createState() => _ReleaseSheetState();
+}
+
+class _ReleaseSheetState extends State<_ReleaseSheet>
+    with WidgetsBindingObserver {
+  final _bodyScroll = ScrollController();
+  final _sheetFocus = FocusNode(debugLabel: 'Release announcement');
+  bool _expanded = false;
+  bool _dragging = false;
+  bool _dismissing = false;
+  double _drag = 0;
+
+  static const _dismissDistance = 100.0;
+  static const _minFlingDistance = 18.0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_handleKey);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _sheetFocus.requestFocus();
+    });
+  }
+
+  // The application builder places this layer beside, not inside, the
+  // Navigator's focus scope. Escape still reliably dismisses it if the
+  // underlying route briefly owns primary focus during initial layout.
+  bool _handleKey(KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape &&
+        mounted &&
+        context.read<ReleaseCubit>().state != null) {
+      _close();
+      return true;
+    }
+    return false;
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(_handleKey);
+    _sheetFocus.dispose();
+    _bodyScroll.dispose();
+    super.dispose();
+  }
+
+  void _close() {
+    if (mounted) context.read<ReleaseCubit>().dismiss();
+  }
+
+  // ReleaseGate lives above Navigator in the real app to preserve the
+  // global update banner. Also cover platform back in that root position.
+  @override
+  Future<bool> didPopRoute() async {
+    if (!mounted || context.read<ReleaseCubit>().state == null) return false;
+    _close();
+    return true;
+  }
+
+  void _startDrag(DragStartDetails _) {
+    if (_dismissing) return;
+    setState(() {
+      _drag = 0;
+      _dragging = true;
+    });
+  }
+
+  void _updateDrag(DragUpdateDetails details) {
+    if (!_dragging || _dismissing) return;
+    setState(() => _drag = math.max(0.0, _drag + (details.primaryDelta ?? 0)));
+  }
+
+  void _cancelDrag() {
+    if (!_dragging) return;
+    setState(() {
+      _dragging = false;
+      _drag = 0;
+    });
+  }
+
+  void _endDrag(DragEndDetails details) {
+    if (!_dragging || _dismissing) return;
+    final speed = details.primaryVelocity ?? 0;
+    if (_drag >= _dismissDistance ||
+        (_drag >= _minFlingDistance && speed >= 700)) {
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _close();
+        return;
+      }
+      setState(() {
+        _dragging = false;
+        _dismissing = true;
+        _drag = MediaQuery.sizeOf(context).height + 24;
+      });
+    } else {
+      _cancelDrag();
+    }
+  }
+
+  void _toggleNotes() {
+    setState(() => _expanded = !_expanded);
+    if (_bodyScroll.hasClients) _bodyScroll.jumpTo(0);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final release = widget.release;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final artwork = release.artwork;
     final glass = theme.extension<GlassColors>();
     final dark = theme.brightness == Brightness.dark;
-    final content = SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+    final label = glass?.label ?? colors.onSurface;
+    final secondary = glass?.secondaryLabel ?? colors.onSurfaceVariant;
+    final hasHighlights = release.highlights.isNotEmpty;
+    final shown = hasHighlights && !_expanded
+        ? release.highlights
+        : release.notes;
+
+    final handle = SizedBox(
+      height: 48,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned.fill(
+            child: Semantics(
+              button: true,
+              label: 'Закрыть обновление',
+              hint: 'Потяните вниз, чтобы закрыть',
+              onTap: _close,
+              child: GestureDetector(
+                key: const ValueKey('release-drag-handle'),
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                dragStartBehavior: DragStartBehavior.down,
+                onVerticalDragStart: _startDrag,
+                onVerticalDragUpdate: _updateDrag,
+                onVerticalDragEnd: _endDrag,
+                onVerticalDragCancel: _cancelDrag,
+                child: Center(
+                  child: Container(
+                    height: 4,
+                    width: 36,
+                    decoration: BoxDecoration(
+                      color: secondary,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 8,
+            child: Semantics(
+              label: 'Закрыть',
+              child: IconButton(
+                key: const ValueKey('release-close'),
+                color: label,
+                onPressed: _close,
+                icon: const Icon(Icons.close),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final body = SingleChildScrollView(
+      key: const ValueKey('release-body'),
+      controller: _bodyScroll,
+      padding: const EdgeInsets.fromLTRB(20, 2, 20, 8),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(
-            child: Container(
-              height: 4,
-              width: 36,
-              decoration: BoxDecoration(
-                color: glass?.secondaryLabel ?? colors.outlineVariant,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
           if (artwork != null)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(18),
-              child: AspectRatio(
-                aspectRatio: 1.6,
-                child: Image.asset(
-                  artwork,
-                  key: const ValueKey('release-artwork'),
-                  fit: BoxFit.cover,
-                  excludeFromSemantics: true,
-                  errorBuilder: (_, _, _) => _ArtworkFallback(colors),
-                ),
-              ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final cap = math.min(
+                  220.0,
+                  MediaQuery.sizeOf(context).height * .27,
+                );
+                return Center(
+                  child: SizedBox(
+                    width: math.min(constraints.maxWidth, cap * 1.6),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(18),
+                      child: AspectRatio(
+                        aspectRatio: 1.6,
+                        child: Image.asset(
+                          artwork,
+                          key: const ValueKey('release-artwork'),
+                          fit: BoxFit.cover,
+                          excludeFromSemantics: true,
+                          errorBuilder: (_, _, _) => _ArtworkFallback(colors),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
             )
           else
-            SizedBox(height: 100, child: _ArtworkFallback(colors)),
-          const SizedBox(height: 18),
+            SizedBox(height: 88, child: _ArtworkFallback(colors)),
+          const SizedBox(height: 12),
           Text(
             'Что нового • ${release.app}',
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: glass?.secondaryLabel ?? colors.onSurfaceVariant,
-            ),
+            style: theme.textTheme.labelLarge?.copyWith(color: secondary),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Semantics(
             header: true,
             child: Text(
               release.headline ?? 'Приложение обновилось',
               style: theme.textTheme.headlineSmall?.copyWith(
+                color: label,
                 fontWeight: FontWeight.bold,
               ),
             ),
           ),
-          const SizedBox(height: 14),
-          for (final note in release.notes)
+          const SizedBox(height: 12),
+          for (final note in shown)
             Padding(
-              padding: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.only(bottom: 8),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 3),
+                  ExcludeSemantics(
                     child: Icon(
                       glass == null
                           ? Icons.check_circle_outline_rounded
@@ -110,16 +280,39 @@ class _ReleaseSheet extends StatelessWidget {
                       color: glass?.accent ?? colors.primary,
                     ),
                   ),
-                  const SizedBox(width: 9),
-                  Expanded(child: Text(note, style: theme.textTheme.bodyLarge)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      note,
+                      style: theme.textTheme.bodyLarge?.copyWith(color: label),
+                    ),
+                  ),
                 ],
               ),
             ),
-          const SizedBox(height: 12),
+        ],
+      ),
+    );
 
+    final footer = Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (hasHighlights)
+            Semantics(
+              expanded: _expanded,
+              child: TextButton(
+                key: const ValueKey('release-all-notes'),
+                onPressed: _toggleNotes,
+                child: Text(_expanded ? 'Кратко' : 'Все изменения'),
+              ),
+            ),
           if (glass == null)
             FilledButton(
-              onPressed: () => context.read<ReleaseCubit>().dismiss(),
+              key: const ValueKey('release-action'),
+              onPressed: _close,
               child: const Text('Отлично'),
             )
           else
@@ -127,8 +320,8 @@ class _ReleaseSheet extends StatelessWidget {
               key: const ValueKey('release-glass-action'),
               color: glass.accent,
               borderRadius: BorderRadius.circular(26),
-              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
-              onPressed: () => context.read<ReleaseCubit>().dismiss(),
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 20),
+              onPressed: _close,
               child: Text(
                 'Отлично',
                 style: TextStyle(
@@ -141,10 +334,30 @@ class _ReleaseSheet extends StatelessWidget {
         ],
       ),
     );
+
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        handle,
+        Flexible(child: body),
+        footer,
+      ],
+    );
+    final surface = glass == null
+        ? Material(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(28),
+            clipBehavior: Clip.antiAlias,
+            child: content,
+          )
+        : GlassSurface(
+            key: const ValueKey('release-glass-surface'),
+            radius: 32,
+            minTint: dark ? 0.82 : 0.72,
+            blur: true,
+            child: content,
+          );
     return Material(
-      // Keep some of the page colour behind the glass, unlike a solid
-      // Material dialog. The clipping and true backdrop filter are supplied
-      // by the same GlassSurface as the rest of the app.
       color: colors.scrim.withValues(
         alpha: glass == null ? 0.55 : (dark ? 0.32 : 0.17),
       ),
@@ -153,21 +366,54 @@ class _ReleaseSheet extends StatelessWidget {
         child: Align(
           alignment: Alignment.bottomCenter,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: glass == null
-                ? Material(
-                    color: colors.surface,
-                    borderRadius: BorderRadius.circular(28),
-                    clipBehavior: Clip.antiAlias,
-                    child: content,
-                  )
-                : GlassSurface(
-                    key: const ValueKey('release-glass-surface'),
-                    radius: 32,
-                    minTint: dark ? 0.82 : 0.72,
-                    blur: true,
-                    child: content,
+            constraints: BoxConstraints(
+              maxWidth: 480,
+              maxHeight: MediaQuery.sizeOf(context).height * .90,
+            ),
+            child: PopScope(
+              canPop: false,
+              onPopInvokedWithResult: (didPop, result) {
+                if (!didPop) _close();
+              },
+              child: CallbackShortcuts(
+                bindings: {
+                  const SingleActivator(LogicalKeyboardKey.escape): _close,
+                },
+                child: FocusTraversalGroup(
+                  child: Focus(
+                    focusNode: _sheetFocus,
+                    autofocus: true,
+                    child: Semantics(
+                      scopesRoute: true,
+                      namesRoute: true,
+                      explicitChildNodes: true,
+                      label: 'Что нового',
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(
+                          begin: 0,
+                          end: MediaQuery.disableAnimationsOf(context)
+                              ? 0
+                              : _drag,
+                        ),
+                        duration: _dragging
+                            ? Duration.zero
+                            : GlassMotion.of(context, 180),
+                        curve: GlassMotion.curve,
+                        onEnd: () {
+                          if (_dismissing) _close();
+                        },
+                        builder: (_, offset, child) => Transform.translate(
+                          key: const ValueKey('release-drag-offset'),
+                          offset: Offset(0, offset),
+                          child: child,
+                        ),
+                        child: surface,
+                      ),
+                    ),
                   ),
+                ),
+              ),
+            ),
           ),
         ),
       ),

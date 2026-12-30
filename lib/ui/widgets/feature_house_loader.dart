@@ -238,6 +238,10 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
       );
       if (!await _stableForUpdate() || !mounted || generation != _generation)
         return;
+      city.noteCommonsPhotoGate(
+        detail.photoReason,
+        autoAvailable: detail.autoPhotoAvailable,
+      );
       final firstRead = _detail == null;
       // Status-only responses contain no replacement for the visible card.
       final facts = detail.json['info'];

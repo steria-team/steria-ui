@@ -92,13 +92,22 @@ class FeatureDetail {
   String get photoReason => json['photo_reason'] as String? ?? '';
   bool get photoLookupRunning =>
       photoStatus == 'searching' && ['photos', 'saving'].contains(photoStage);
-  bool get photoSearchAvailable => json['photo_search_available'] == true;
+  bool get commonsBackoff => photoReason == 'commons_backoff';
+  bool get commonsManualProbeRequired =>
+      photoReason == 'commons_manual_probe_required';
+  bool get commonsGateActive => commonsBackoff || commonsManualProbeRequired;
+  bool get photoSearchAvailable =>
+      !commonsBackoff && json['photo_search_available'] == true;
   bool get yandexPhotoSearchAvailable =>
-      json['city'] == 'msk' && json['yandex_photo_search_available'] == true;
-  bool get autoPhotoAvailable => json['auto_photo_available'] == true;
+      !commonsGateActive &&
+      json['city'] == 'msk' &&
+      json['yandex_photo_search_available'] == true;
+  bool get autoPhotoAvailable =>
+      !commonsGateActive && json['auto_photo_available'] == true;
   DateTime? get photoRetryAt => json['photo_retry_at'] is String
       ? DateTime.tryParse(json['photo_retry_at'] as String)
       : null;
+  PhotoFailureInfo? get photoFailure => PhotoFailureInfo.fromJson(json);
   ResearchQuota? get quota => ResearchQuota.tryParse(json['quota']);
   bool get moscowResearchRunning =>
       json['city'] == 'msk' &&
@@ -479,7 +488,12 @@ class CityFeatureRepository {
       } catch (_) {
         // Older servers may not send JSON for this response.
       }
-      final reason = error?['reason'];
+      final reasonKey = photoOnly
+          ? 'photo_reason'
+          : purposeOnly
+          ? 'purpose_reason'
+          : 'reason';
+      final reason = error?[reasonKey] ?? error?['reason'];
       throw FeatureRequestFailure(
         response.statusCode,
         reason:
@@ -494,6 +508,8 @@ class CityFeatureRepository {
               'unidentified_building',
               'ambiguous_building',
               'photo_search_failed',
+              'commons_backoff',
+              'commons_manual_probe_required',
               'storage_failed',
               'managed_pilot_limit',
               'managed_pilot_already_used',
@@ -518,6 +534,13 @@ class CityFeatureRepository {
             ? reason as String
             : null,
         quota: ResearchQuota.tryParse(error?['quota']),
+        detail:
+            photoOnly &&
+                error is Map<String, dynamic> &&
+                error['city'] == city &&
+                error['id'] == id
+            ? FeatureDetail(error)
+            : null,
       );
     }
     final data =
@@ -530,10 +553,128 @@ class CityFeatureRepository {
 }
 
 class FeatureRequestFailure implements Exception {
-  const FeatureRequestFailure(this.code, {this.reason, this.quota});
+  const FeatureRequestFailure(
+    this.code, {
+    this.reason,
+    this.quota,
+    this.detail,
+  });
   final int code;
   final String? reason;
   final ResearchQuota? quota;
+  final FeatureDetail? detail;
+}
+
+/// Only whitelisted, bounded metadata from the backend. A historical failure
+/// never grants a retry; capability and the current `photo_retry_at` do.
+class PhotoFailureInfo {
+  const PhotoFailureInfo({
+    required this.category,
+    this.httpStatus,
+    this.apiCode,
+    this.operation,
+    this.detail,
+    this.at,
+    this.retryAt,
+    this.origin,
+    this.attemptCount,
+  });
+  final String category;
+  final int? httpStatus, attemptCount;
+  final String? apiCode, operation, detail, origin;
+  final DateTime? at, retryAt;
+  static String? _allowed(Object? value, Set<String> allowed) =>
+      value is String && allowed.contains(value) ? value : null;
+  static DateTime? _date(Object? value) {
+    final date = value is String ? DateTime.tryParse(value) : null;
+    return date != null && date.year >= 2000 && date.year <= 9999 ? date : null;
+  }
+
+  static PhotoFailureInfo? fromJson(Map<String, dynamic> json) {
+    final code = json['photo_failure_code'];
+    if (code is! String || code.isEmpty) return null;
+    final status = json['photo_failure_status'];
+    final count = json['photo_attempt_count'];
+    return PhotoFailureInfo(
+      category:
+          _allowed(code, const {
+            'commons_maxlag',
+            'commons_rate_limited',
+            'commons_unavailable',
+            'commons_auth',
+            'commons_api_error',
+            'commons_http_error',
+            'commons_invalid_response',
+            'commons_redirect_denied',
+            'commons_request_invalid',
+            'commons_backoff',
+            'photo_timeout',
+            'photo_cancelled',
+            'photo_network',
+            'photo_search_other',
+          }) ??
+          'photo_search_other',
+      httpStatus: status is int && status >= 100 && status <= 599
+          ? status
+          : null,
+      apiCode: _allowed(json['photo_failure_api_code'], const {
+        'maxlag',
+        'ratelimited',
+        'throttled',
+        'readapidenied',
+        'permissiondenied',
+        'badtoken',
+        'notloggedin',
+        'readonly',
+        'internal_api_error',
+        'backend-failure',
+        'badvalue',
+        'missingparam',
+        'invalidparammix',
+        'invalidtitle',
+        'unknown_action',
+        'paramvalidator-badvalue',
+        'other',
+      }),
+      operation: _allowed(json['photo_failure_operation'], const {
+        'geosearch',
+        'named_search',
+        'exact_title',
+        'depicts',
+        'discovery',
+      }),
+      detail: _allowed(json['photo_failure_detail'], const {
+        'dns',
+        'timeout',
+        'cancelled',
+        'tls',
+        'network',
+        'json',
+        'api_code',
+        'http',
+        'redirect',
+        'request',
+        'circuit_open',
+        'manual_probe_required',
+        'probe_busy',
+        'storage',
+        'other',
+      }),
+      origin: _allowed(json['photo_attempt_origin'], const {
+        'automatic',
+        'manual',
+        'research',
+        'night_research',
+        'paid_discovery',
+        'night_discovery',
+      }),
+      attemptCount: count is int && count > 0 && count <= 1000000
+          ? count
+          : null,
+      at: _date(json['photo_failure_at']),
+      retryAt: _date(json['photo_failure_retry_at']),
+    );
+  }
 }
 
 /// Server-derived quota, never inferred from local owner privileges.
