@@ -4,8 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import 'package:steriaf/ui/pages/home_page.dart';
-import 'package:steriaf/ui/pages/settings_page.dart';
+import 'package:steriaf/ui/pages/classic_shell.dart';
 import 'package:steriaf/ui/pages/not_found_page.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/pages/pages.dart';
@@ -36,13 +35,20 @@ Future<void> main() async {
   if (onboarding.state) await release.dismiss();
   final cities = await CityCubit.load();
   final houses = HouseBloc();
+  final navigator = NavigatorBloc(
+    initialDestination:
+        destinationByPageName(
+          WidgetsBinding.instance.platformDispatcher.defaultRouteName,
+        ) ??
+        SteriaDestination.search,
+  );
   runApp(
     MultiBlocProvider(
       providers: [
         BlocProvider.value(value: appearance),
         BlocProvider.value(value: onboarding),
         BlocProvider.value(value: release),
-        BlocProvider(create: (context) => NavigatorBloc()),
+        BlocProvider.value(value: navigator),
         BlocProvider(create: (context) => ThemeBloc()),
         BlocProvider.value(value: houses),
         BlocProvider.value(value: cities),
@@ -55,6 +61,17 @@ Future<void> main() async {
   if (cities.enabled) unawaited(cities.refresh());
   final house = await account.start(Uri.base);
   if (house != null) {
+    // The root listeners must already be mounted before a local feature event.
+    await WidgetsBinding.instance.endOfFrame;
+    // The search listeners should ignore stale searches when a user changes
+    // tabs, but an explicit auth return is a new navigation intent.
+    if (navigator.state != SteriaDestination.search) {
+      final ready = navigator.stream.firstWhere(
+        (value) => value == SteriaDestination.search,
+      );
+      navigator.add(const NavigatorChangePageByIndex(SteriaDestination.search));
+      await ready;
+    }
     final target = Uri.tryParse(house);
     if (target?.scheme == 'steria-feature') {
       if (cities.enabled &&
@@ -119,9 +136,22 @@ class ClassicApp extends StatelessWidget {
       theme: BlocProvider.of<ThemeBloc>(context).state.theme.themeData,
       // After a switch of design the same section stays open.
       initialRoute: pageNameByIndex(context.read<NavigatorBloc>().state),
+      onGenerateInitialRoutes: (route) => [
+        MaterialPageRoute(
+          settings: RouteSettings(name: route),
+          builder: (_) => ClassicShell(
+            initialDestination:
+                destinationByPageName(route) ?? SteriaDestination.search,
+          ),
+        ),
+      ],
       routes: {
-        pages.home: (context) => HomePage(),
-        pages.settings: (context) => SettingsPage(),
+        pages.home: (context) =>
+            const ClassicShell(initialDestination: SteriaDestination.search),
+        pages.settings: (context) =>
+            const ClassicShell(initialDestination: SteriaDestination.settings),
+        pages.map: (context) =>
+            const ClassicShell(initialDestination: SteriaDestination.map),
         pages.favorites: (context) => NotFoundPage(),
         pages.house: (context) => HousePage(
           houseData:

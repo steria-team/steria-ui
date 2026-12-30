@@ -1,61 +1,65 @@
 import 'package:flutter/material.dart';
-
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
-import 'package:steriaf/ui/pages/pages.dart';
 
-class SteriaBottomAppBar extends StatefulWidget {
+class SteriaBottomAppBar extends StatelessWidget {
   final FloatingActionButtonLocation fabLocation;
   final NotchedShape shape;
 
+  /// On the shell a tap switches the tab in place. The legacy detail pages
+  /// keep their bar but return to the shell instead of stacking duplicate tabs.
+  final bool inShell;
+
   const SteriaBottomAppBar({
-    Key? key,
+    super.key,
     required this.fabLocation,
     required this.shape,
-  }) : super(key: key);
+    this.inShell = false,
+  });
 
-  @override
-  _SteriaBottomAppBarState createState() => _SteriaBottomAppBarState();
-}
-
-class _SteriaBottomAppBarState extends State<SteriaBottomAppBar> {
-  static final centerLocations = <FloatingActionButtonLocation>[
-    FloatingActionButtonLocation.centerDocked,
-    FloatingActionButtonLocation.centerFloat,
-  ];
-
-  BottomNavigationBarItem getItem({required IconData iconData, required String label}) {
-    return BottomNavigationBarItem(
-      icon: Icon(iconData),
-      label: label,
-    );
-  }
+  static const _items = {
+    SteriaDestination.search: BottomNavigationBarItem(
+      icon: Icon(Icons.search),
+      label: 'Поиск',
+    ),
+    SteriaDestination.map: BottomNavigationBarItem(
+      icon: Icon(Icons.map_outlined),
+      activeIcon: Icon(Icons.map),
+      label: 'Карта',
+    ),
+    SteriaDestination.settings: BottomNavigationBarItem(
+      icon: Icon(Icons.settings),
+      label: 'Настройки',
+    ),
+  };
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      child: SizedBox(
-        height: 100,
-        child: BlocBuilder<NavigatorBloc, int>(
-          builder: (context, state) {
-            return BottomNavigationBar(
-              onTap: (int index) {
-                var navigatorBloc = BlocProvider.of<NavigatorBloc>(context);
-                navigatorBloc.add(NavigatorChangePageByIndex(index));
-                Navigator.pushNamed(context, pageNameByIndex(index));
-              },
-              iconSize: 45,
-              selectedItemColor: Colors.white,
-              backgroundColor: Colors.grey,
-              currentIndex: state,
-              items: [
-                getItem(iconData: Icons.search, label: 'Поиск'),
-                getItem(iconData: Icons.settings, label: 'Настройки'),
-              ],
-            );
-          },
-        ),
+    final city = context.watch<CityCubit>();
+    final destinations = SteriaDestination.tabs(city.showControls);
+    final selected = SteriaDestination.visible(
+      context.watch<NavigatorBloc>().state,
+      city.showControls,
+    );
+    return SizedBox(
+      height: 100,
+      child: BottomNavigationBar(
+        type: BottomNavigationBarType.fixed,
+        onTap: (index) {
+          FocusManager.instance.primaryFocus?.unfocus();
+          context.read<NavigatorBloc>().add(
+            NavigatorChangePageByIndex(destinations[index]),
+          );
+          if (!inShell)
+            Navigator.of(context).popUntil((route) => route.isFirst);
+        },
+        iconSize: 45,
+        selectedItemColor: Colors.white,
+        backgroundColor: Colors.grey,
+        currentIndex: destinations.indexOf(selected),
+        items: [for (final destination in destinations) _items[destination]!],
       ),
     );
   }

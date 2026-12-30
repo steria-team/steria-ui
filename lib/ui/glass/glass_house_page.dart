@@ -11,7 +11,8 @@ import 'package:steriaf/ui/widgets/feature_house_loader.dart';
 
 import 'glass_architect_page.dart';
 import 'glass_house_detail_row.dart';
-import 'glass_surface.dart';
+import 'glass_house_morph.dart';
+import 'glass_house_morph_route.dart';
 import 'glass_surroundings.dart';
 import 'glass_theme.dart';
 import 'glass_widgets.dart';
@@ -44,15 +45,24 @@ class GlassHousePage extends StatelessWidget {
     String? heroTag,
     bool drawingFirst = false,
   }) {
+    final sharedPhoto =
+        house.photo != null &&
+        !drawingFirst &&
+        heroTag == houseMorphIdentity(house) &&
+        houseMorphEnabled(context, heroTag);
+    final morph = sharedPhoto;
+    Widget page(BuildContext context) => GlassHousePage(
+      house: house,
+      heroTag: sharedPhoto ? heroTag : null,
+      drawingFirst: drawingFirst,
+    );
     return Navigator.of(context).push(
-      GlassRoute(
-        reduceMotion: MediaQuery.disableAnimationsOf(context),
-        builder: (_) => GlassHousePage(
-          house: house,
-          heroTag: heroTag,
-          drawingFirst: drawingFirst,
-        ),
-      ),
+      morph
+          ? GlassHouseMorphRoute(builder: page)
+          : GlassRoute(
+              reduceMotion: MediaQuery.disableAnimationsOf(context),
+              builder: page,
+            ),
     );
   }
 
@@ -61,6 +71,7 @@ class GlassHousePage extends StatelessWidget {
     if (house.cityId == 'samui' && house.featureId != null) {
       return FeatureHouseLoader(
         seed: house,
+        deferInitialLoad: houseMorphEnabled(context, heroTag),
         builder: (context, data, panel) => _content(context, data, panel),
       );
     }
@@ -70,6 +81,17 @@ class GlassHousePage extends StatelessWidget {
   Widget _content(BuildContext context, HouseData house, Widget? research) {
     final colors = GlassColors.of(context);
     final insets = MediaQuery.paddingOf(context);
+    final morphIdentity = houseMorphEndpointsMatch(this.house, house)
+        ? heroTag
+        : null;
+    final morph = houseMorphEnabled(context, morphIdentity);
+    Widget reveal(int order, Widget child) => morph
+        ? GlassHouseMorphReveal(
+            identity: morphIdentity,
+            revealStart: (.25 + .105 * order).clamp(.25, .90),
+            child: child,
+          )
+        : Appear(order: order, child: child);
     // Without a photo there is less to look at.
     final photoHeight =
         MediaQuery.sizeOf(context).height *
@@ -115,7 +137,8 @@ class GlassHousePage extends StatelessWidget {
                 HousePicture(
                   house: house,
                   height: photoHeight,
-                  heroTag: heroTag,
+                  heroTag: morphIdentity,
+                  morph: morph,
                   radius: const BorderRadius.vertical(
                     bottom: Radius.circular(36),
                   ),
@@ -136,7 +159,8 @@ class GlassHousePage extends StatelessWidget {
                         constraints: const BoxConstraints(
                           maxWidth: glassContentWidth,
                         ),
-                        child: GlassSurface(
+                        child: GlassHouseMorphPanel(
+                          identity: morphIdentity,
                           radius: 32,
                           minTint: 0.3,
                           padding: const EdgeInsets.fromLTRB(22, 20, 22, 10),
@@ -145,8 +169,10 @@ class GlassHousePage extends StatelessWidget {
                             children: [
                               Semantics(
                                 header: true,
-                                child: Text(
-                                  house.name,
+                                child: GlassHouseMorphText(
+                                  identity: morphIdentity,
+                                  part: 'title',
+                                  text: house.name,
                                   style: TextStyle(
                                     color: colors.label,
                                     fontSize: 28,
@@ -176,9 +202,9 @@ class GlassHousePage extends StatelessWidget {
                                     fontSize: 14,
                                   ),
                                   accent: colors.accent,
-                                  row: (content) => Appear(
-                                    order: 1,
-                                    child: GlassHouseDetailRow(
+                                  row: (content) => reveal(
+                                    1,
+                                    GlassHouseDetailRow(
                                       icon: CupertinoIcons.info,
                                       title: 'Назначение',
                                       value: '',
@@ -187,10 +213,9 @@ class GlassHousePage extends StatelessWidget {
                                   ),
                                 ),
                               for (final (i, row) in rows.indexed)
-                                Appear(
-                                  order: i + 1,
-                                  child:
-                                      row.$1 == _addressIcon &&
+                                reveal(
+                                  i + 1,
+                                  row.$1 == _addressIcon &&
                                           house.fullAddress.isNotEmpty
                                       ? Pressable(
                                           onTap: () =>
@@ -206,13 +231,26 @@ class GlassHousePage extends StatelessWidget {
                                           icon: row.$1,
                                           title: row.$2,
                                           value: row.$3,
-                                          content: row.$4,
+                                          content:
+                                              morph &&
+                                                  row.$2 == 'Год постройки' &&
+                                                  house.year?.isNotEmpty == true
+                                              ? GlassHouseMorphText(
+                                                  identity: morphIdentity,
+                                                  part: 'year',
+                                                  text: row.$3,
+                                                  style: TextStyle(
+                                                    color: colors.label,
+                                                    fontSize: 17,
+                                                  ),
+                                                )
+                                              : row.$4,
                                         ),
                                 ),
                               if (house.photo case final photo?)
-                                Appear(
-                                  order: rows.length + 1,
-                                  child: Pressable(
+                                reveal(
+                                  rows.length + 1,
+                                  Pressable(
                                     onTap: () => launchUrl(photo.page),
                                     child: GlassHouseDetailRow(
                                       icon: CupertinoIcons.camera,

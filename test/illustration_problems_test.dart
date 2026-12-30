@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/account/account.dart';
+import 'package:steriaf/bloc/house/illustration_problems.dart';
 import 'package:steriaf/ui/widgets/illustration_stats.dart';
 
 Map<String, dynamic> _problem({String algorithm = 'beta'}) => {
@@ -47,6 +48,94 @@ Future<AccountCubit> _open(WidgetTester tester) async {
 }
 
 void main() {
+  test('Diagnostic metadata accepts only typed status and fixed code/operation vocabulary', () {
+    final safe = IllustrationProblem.fromJson({
+      ..._problem(),
+      'house_id': 'samui-0123456789abcdef',
+      'http_status': 400,
+      'provider_code': 'invalid_image_format',
+      'operation': 'paint',
+      'category': 'invalid_image_input',
+    });
+    expect(safe.houseId, 'samui-0123456789abcdef');
+    expect(safe.httpStatus, 400);
+    expect(safe.providerCode, 'invalid_image_format');
+    expect(safe.operation, 'Генерация изображения');
+    expect(safe.category, 'Ошибка входных фотографий');
+    for (final value in [
+      'token_secret_abc',
+      'INVALID_IMAGE_FORMAT',
+      'https://private.invalid',
+      'x\nraw',
+    ]) {
+      final unsafe = IllustrationProblem.fromJson({
+        ..._problem(),
+        'http_status': '200',
+        'provider_code': value,
+        'operation': value,
+        'category': value,
+      });
+      expect(unsafe.httpStatus, isNull);
+      expect(unsafe.providerCode, isNull);
+      expect(unsafe.operation, isNull);
+      expect(unsafe.category, 'Другая причина');
+    }
+    expect(
+      IllustrationProblem.fromJson({..._problem(), 'http_status': 999})
+          .httpStatus,
+      isNull,
+    );
+    expect(IllustrationProblem.fromJson(_problem()).providerCode, isNull);
+  });
+
+  testWidgets(
+    'Journal displays only sanitized provider diagnostics and honest response status',
+    (tester) async {
+      await http.runWithClient(
+        () async {
+          await _open(tester);
+          expect(find.text('Ошибка входных фотографий'), findsOneWidget);
+          expect(find.text('Операция: Генерация изображения'), findsOneWidget);
+          expect(find.text('HTTP 400'), findsOneWidget);
+          expect(
+            find.text('Код сервиса: invalid_image_format'),
+            findsOneWidget,
+          );
+          expect(find.textContaining('SECRET_DO_NOT_DISPLAY'), findsNothing);
+          expect(find.textContaining('SECRET_PROVIDER_TOKEN'), findsNothing);
+          expect(
+            find.text('Прервано при перезапуске, исход неизвестен'),
+            findsOneWidget,
+          );
+        },
+        () => MockClient(
+          (r) async => http.Response(
+            jsonEncode({
+              'problems': [
+                {
+                  ..._problem(),
+                  'http_status': 400,
+                  'provider_code': 'invalid_image_format',
+                  'operation': 'paint',
+                  'category': 'invalid_image_input',
+                },
+                {
+                  ..._problem(),
+                  'http_status': 'SECRET_PROVIDER_TOKEN',
+                  'provider_code': 'SECRET_PROVIDER_TOKEN',
+                  'operation': 'SECRET_PROVIDER_TOKEN',
+                  'category': 'interrupted_unknown',
+                },
+              ],
+              'total': 2,
+            }),
+            200,
+          ),
+        ),
+      );
+    },
+  );
+
   testWidgets('Owner journal filters, paginates and refreshes', (tester) async {
     final calls = <Map<String, String>>[];
     await http.runWithClient(

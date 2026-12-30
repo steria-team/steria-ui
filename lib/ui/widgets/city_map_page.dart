@@ -8,6 +8,8 @@ import 'package:steriaf/ui/glass/adaptive_sheet.dart';
 import 'package:steriaf/ui/widgets/house_map.dart' show darkMapFilter;
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/glass/glass_widgets.dart';
+import 'package:steriaf/ui/glass/glass_tab_bar.dart';
+import 'package:steriaf/ui/widgets/city_controls.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -19,9 +21,15 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 
 class CityMapPage extends StatefulWidget {
-  const CityMapPage({super.key, required this.city, required this.onOpen});
+  const CityMapPage({
+    super.key,
+    required this.city,
+    required this.onOpen,
+    this.embedded = false,
+  });
   final City city;
   final ValueChanged<HouseData> onOpen;
+  final bool embedded;
 
   @override
   State<CityMapPage> createState() => _CityMapPageState();
@@ -109,7 +117,8 @@ class _CityMapPageState extends State<CityMapPage> {
   }
 
   Future<void> _select(String id) async {
-    if (_showing || !mounted) return;
+    if (_showing || !mounted || ModalRoute.of(context)?.isCurrent == false)
+      return;
     final feature = _features.where((it) => it.id == id).firstOrNull;
     if (feature == null) return;
     _showing = true;
@@ -174,8 +183,24 @@ class _CityMapPageState extends State<CityMapPage> {
     final theme = Theme.of(context);
     final glassColors = theme.extension<GlassColors>();
     final accent = glassColors?.accent ?? theme.colorScheme.primary;
-    final top = MediaQuery.paddingOf(context).top;
+    final insets = MediaQuery.paddingOf(context);
+    final top = insets.top;
+    final size = MediaQuery.sizeOf(context);
+    // In landscape the vertical zoom stack can cover the map status panel.
+    // Lay it beside attribution instead, retaining a usable centre.
+    final compactWide =
+        widget.embedded && size.height < 520 && size.width >= 620;
+    final left = insets.left;
+    final right = insets.right;
     final dark = theme.brightness == Brightness.dark;
+    final bottom = widget.embedded && glassColors != null
+        ? math.max(
+                MediaQuery.paddingOf(context).bottom,
+                GlassTabBar.margin.bottom,
+              ) +
+              GlassTabBar.height +
+              8
+        : MediaQuery.paddingOf(context).bottom;
     final tiles = TileLayer(
       urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
       userAgentPackageName: 'io.github.steria-team.steria-ui',
@@ -184,7 +209,8 @@ class _CityMapPageState extends State<CityMapPage> {
     );
     return BlocListener<CityCubit, City>(
       listener: (context, value) {
-        if (!context.read<CityCubit>().enabled || value.id != city.id) {
+        if (!widget.embedded &&
+            (!context.read<CityCubit>().enabled || value.id != city.id)) {
           // Close map when disabled externally, not a different route.
           final route = ModalRoute.of(context);
           if (route != null) {
@@ -197,7 +223,9 @@ class _CityMapPageState extends State<CityMapPage> {
         }
       },
       child: Scaffold(
-        appBar: glassColors == null ? AppBar(title: Text(city.name)) : null,
+        appBar: glassColors == null && !widget.embedded
+            ? AppBar(title: Text(city.name))
+            : null,
         body: Stack(
           children: [
             FlutterMap(
@@ -215,7 +243,10 @@ class _CityMapPageState extends State<CityMapPage> {
                 ),
                 onMapReady: _schedule,
                 onTap: (_, point) => _tapMap(point),
-                onPositionChanged: (_, _) => _schedule(),
+                onPositionChanged: (camera, _) {
+                  _viewports[city.id] = (camera.center, camera.zoom);
+                  _schedule();
+                },
               ),
               children: [
                 if (glassColors != null && dark)
@@ -267,11 +298,18 @@ class _CityMapPageState extends State<CityMapPage> {
                 ),
               ],
             ),
-            if (glassColors != null)
+            if (widget.embedded)
+              Positioned(
+                top: top + 6,
+                left: left + 12,
+                right: right + 12,
+                child: const CityControls(),
+              )
+            else if (glassColors != null)
               Positioned(
                 top: top + 10,
-                left: 12,
-                right: 12,
+                left: left + 12,
+                right: right + 12,
                 child: Row(
                   children: [
                     GlassIconButton(
@@ -300,12 +338,18 @@ class _CityMapPageState extends State<CityMapPage> {
                 ),
               ),
             Positioned(
-              right: 12,
+              left: compactWide ? left + 12 : null,
+              right: compactWide ? null : right + 12,
               bottom:
-                  MediaQuery.paddingOf(context).bottom +
-                  (city.id == 'samui' ? 130 : 66),
+                  bottom +
+                  (compactWide
+                      ? 8
+                      : city.id == 'samui'
+                      ? 130
+                      : 66),
               child: _MapPane(
-                child: Column(
+                child: Flex(
+                  direction: compactWide ? Axis.horizontal : Axis.vertical,
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
@@ -340,9 +384,9 @@ class _CityMapPageState extends State<CityMapPage> {
             ),
             if (city.id == 'samui')
               Positioned(
-                bottom: MediaQuery.paddingOf(context).bottom + 58,
-                left: 10,
-                right: 10,
+                bottom: bottom + 58,
+                left: left + 10,
+                right: right + 10,
                 child: _MapPane(
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
@@ -368,9 +412,9 @@ class _CityMapPageState extends State<CityMapPage> {
                 ),
               ),
             Positioned(
-              top: glassColors == null ? 12 : top + 66,
-              left: 12,
-              right: 12,
+              top: glassColors == null && !widget.embedded ? 12 : top + 66,
+              left: left + 12,
+              right: right + 12,
               child: _MapPane(
                 child: Padding(
                   padding: const EdgeInsets.all(8),
@@ -412,8 +456,8 @@ class _CityMapPageState extends State<CityMapPage> {
               ),
             ),
             Positioned(
-              bottom: MediaQuery.paddingOf(context).bottom + 8,
-              right: 8,
+              bottom: bottom + 8,
+              right: right + 8,
               child: _MapPane(
                 child: Wrap(
                   children: [

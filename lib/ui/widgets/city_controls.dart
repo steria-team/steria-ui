@@ -1,17 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
-import 'package:steriaf/ui/glass/glass_route.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/glass/glass_widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
-import 'package:steriaf/ui/widgets/city_map_page.dart';
 
 class CityControls extends StatelessWidget {
-  const CityControls({super.key, required this.onOpen});
-  final ValueChanged<HouseData> onOpen;
+  const CityControls({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -100,33 +97,6 @@ class CityControls extends StatelessWidget {
                 context.read<HouseBloc>().add(const ResetHouseSearch());
                 await cubit.choose(picked);
               }
-            },
-          ),
-          _CityButton(
-            key: const ValueKey('city-map'),
-            icon: glass ? CupertinoIcons.map : Icons.map_outlined,
-            label: const Text('Карта'),
-            onPressed: () async {
-              await cubit.refresh();
-              if (!context.mounted || !cubit.enabled) return;
-              if (!cubit.available) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Новая карта пока недоступна')),
-                );
-                return;
-              }
-              await Navigator.of(context).push(
-                glass
-                    ? GlassRoute(
-                        reduceMotion: MediaQuery.disableAnimationsOf(context),
-                        builder: (_) =>
-                            CityMapPage(city: cubit.state, onOpen: onOpen),
-                      )
-                    : MaterialPageRoute(
-                        builder: (_) =>
-                            CityMapPage(city: cubit.state, onOpen: onOpen),
-                      ),
-              );
             },
           ),
         ],

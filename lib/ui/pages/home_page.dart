@@ -8,6 +8,7 @@ import 'package:steriaf/ui/widgets/house_card.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/data/featured_houses.dart';
 import 'package:steriaf/bloc/city/city.dart';
+import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/ui/widgets/city_controls.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
 import 'package:steriaf/ui/widgets/samui_feed.dart';
@@ -17,12 +18,17 @@ import 'package:steriaf/ui/pages/pages.dart';
 import 'package:steriaf/ui/style.dart' as style;
 
 class HomePage extends StatelessWidget {
+  HomePage({super.key, this.showBottomBar = true});
+  final bool showBottomBar;
+
   @override
   Widget build(BuildContext context) {
     return BlocListener<HouseBloc, HouseState>(
       listenWhen: (prev, cur) => cur is SetHouseState,
       listener: (context, state) {
-        if (state is SetHouseState && state.houseData != null) {
+        if (context.read<NavigatorBloc>().state == SteriaDestination.search &&
+            state is SetHouseState &&
+            state.houseData != null) {
           final house = state.houseData!;
           if (house.cityId != 'spb') {
             openCitySearchResult(context, house, (value) async {
@@ -49,17 +55,7 @@ class HomePage extends StatelessWidget {
                 style: style.main_text_style.copyWith(fontSize: 18),
               ),
               SizedBox(height: 20),
-              CityControls(
-                onOpen: (house) async {
-                  final cities = context.read<CityCubit>();
-                  await Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => HousePage(houseData: house),
-                    ),
-                  );
-                  if (house.cityId == 'samui') cities.notifyFeedChanged();
-                },
-              ),
+              const CityControls(),
               if (context.watch<CityCubit>().state.id != 'spb')
                 const Text(
                   'Выберите объект на карте или воспользуйтесь поиском.',
@@ -87,10 +83,12 @@ class HomePage extends StatelessWidget {
           ),
         ),
         floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
-        bottomNavigationBar: SteriaBottomAppBar(
-          fabLocation: FloatingActionButtonLocation.miniCenterFloat,
-          shape: CircularNotchedRectangle(),
-        ),
+        bottomNavigationBar: showBottomBar
+            ? SteriaBottomAppBar(
+                fabLocation: FloatingActionButtonLocation.miniCenterFloat,
+                shape: CircularNotchedRectangle(),
+              )
+            : null,
       ),
     );
   }

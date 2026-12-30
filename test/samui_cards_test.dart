@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -10,9 +12,12 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/ui/glass/glass_house_page.dart';
+import 'package:steriaf/ui/glass/glass_house_morph.dart';
+import 'package:steriaf/ui/widgets/feature_house_loader.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/widgets/research_desk.dart';
 import 'package:steriaf/ui/widgets/house_picture_switch.dart';
+import 'package:steriaf/ui/widgets/house_image.dart';
 
 import 'launch.dart';
 
@@ -99,6 +104,7 @@ void main() {
     () {
       final verified = HouseData.fromJson(_house(image: true), cityId: 'samui');
       expect(verified.photo?.credit, contains('CC BY-SA'));
+      expect(houseMorphIdentity(verified), 'samui:feature:$_id');
       expect(verified.illustration, '/v1/illustration/$_drawing?v=2');
       expect(verified.illustrationBeta, '/v1/illustration/$_drawing/beta?v=1');
       expect(verified.purposeUrl, isNull);
@@ -114,6 +120,7 @@ void main() {
         'photo': {..._photo, 'license': ''},
       }, cityId: 'samui');
       expect(unlicensed.photo, isNull);
+      expect(houseMorphIdentity(unlicensed), isNull);
       expect(unlicensed.illustration, isNull);
       expect(unlicensed.illustrationBeta, isNull);
       expect(verified.signInTarget, 'steria-feature://samui/$_id');
@@ -344,4 +351,212 @@ void main() {
       },
     );
   }
+
+  for (final motion in [true, false]) {
+    testWidgets(
+      'Verified Samui feed photograph: shared flight, motion=$motion',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'location.cities': json.encode(_catalog),
+          'location.city': 'samui',
+          'appearance.animations': motion,
+        });
+        final calls = <http.Request>[];
+        Finder flight(String part) =>
+            find.byKey(ValueKey('house-morph-$part-flight'));
+        int details() =>
+            calls.where((r) => r.url.path == '/v1/feature/$_id').length;
+        await http.runWithClient(
+          () async {
+            await launch(tester, width: 600, loadCities: true);
+            await tester.ensureVisible(
+              find.text('Fixture Research Hotel').first,
+            );
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Fixture Research Hotel').first);
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 100));
+            for (final part in ['photo', 'panel', 'title', 'year']) {
+              expect(
+                flight(part),
+                motion ? findsOneWidget : findsNothing,
+                reason: part,
+              );
+            }
+            if (motion) {
+              expect(
+                details(),
+                0,
+                reason: 'synchronous feed seed stays unchanged during flight',
+              );
+              expect(
+                tester
+                    .widget<HouseImage>(
+                      find.descendant(
+                        of: flight('photo'),
+                        matching: find.byType(HouseImage),
+                      ),
+                    )
+                    .photo
+                    ?.url,
+                _photo['url'],
+              );
+              expect(
+                find.descendant(
+                  of: flight('year'),
+                  matching: find.text('1950'),
+                ),
+                findsOneWidget,
+              );
+            }
+            await tester.pumpAndSettle();
+            expect(details(), 1);
+            expect(find.byType(GlassHousePage), findsOneWidget);
+            await tester.tap(find.byIcon(CupertinoIcons.chevron_back));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 100));
+            for (final part in ['photo', 'panel', 'title', 'year']) {
+              expect(
+                flight(part),
+                motion ? findsOneWidget : findsNothing,
+                reason: 'reverse $part',
+              );
+            }
+            await tester.pumpAndSettle();
+            expect(find.byType(GlassHousePage), findsNothing);
+            expect(calls.where((r) => r.method != 'GET'), isEmpty);
+          },
+          () => MockClient((r) async {
+            calls.add(r);
+            if (r.url.path == '/v1/cities') return _json(_catalog);
+            if (r.url.path == '/v1/city/houses')
+              return _json({
+                'houses': [_house(image: true)],
+                'total': 1,
+              });
+            if (r.url.path == '/v1/feature/$_id')
+              return _json(_detail(status: 'known', image: true));
+            return http.Response('', 404);
+          }),
+        );
+      },
+    );
+  }
+
+  testWidgets(
+    'Updated Samui year or photo is never substituted during a flight',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'location.cities': json.encode(_catalog),
+        'location.city': 'samui',
+      });
+      final calls = <http.Request>[];
+      final changed = {
+        ..._detail(status: 'known', image: true),
+        'house': {
+          ..._house(image: true),
+          'r_years_string': '1980',
+          'photo': {..._photo, 'url': '/v1/photo/samui-abcdef0123456789'},
+        },
+      };
+      Finder flight(String part) =>
+          find.byKey(ValueKey('house-morph-$part-flight'));
+      await http.runWithClient(
+        () async {
+          await launch(tester, width: 600, loadCities: true);
+          await tester.ensureVisible(find.text('Fixture Research Hotel').first);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Fixture Research Hotel').first);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 120));
+          expect(
+            find.descendant(of: flight('year'), matching: find.text('1950')),
+            findsOneWidget,
+          );
+          expect(calls.where((r) => r.url.path == '/v1/feature/$_id'), isEmpty);
+          await tester.pumpAndSettle();
+          expect(find.text('1980'), findsOneWidget);
+          await tester.tap(find.byIcon(CupertinoIcons.chevron_back));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 120));
+          for (final part in ['photo', 'panel', 'title', 'year']) {
+            expect(
+              flight(part),
+              findsNothing,
+              reason: 'changed endpoint $part must not fake a return',
+            );
+          }
+          await tester.pumpAndSettle();
+          expect(calls.where((r) => r.method != 'GET'), isEmpty);
+        },
+        () => MockClient((r) async {
+          calls.add(r);
+          if (r.url.path == '/v1/cities') return _json(_catalog);
+          if (r.url.path == '/v1/city/houses')
+            return _json({
+              'houses': [_house(image: true)],
+              'total': 1,
+            });
+          if (r.url.path == '/v1/feature/$_id') return _json(changed);
+          return http.Response('', 404);
+        }),
+      );
+    },
+  );
+
+  testWidgets('Slow Samui GET cannot replace the seed during reverse flight', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'location.cities': json.encode(_catalog),
+      'location.city': 'samui',
+    });
+    final response = Completer<http.Response>();
+    final requests = <http.Request>[];
+    final changed = {
+      ..._detail(status: 'known', image: true),
+      'house': {..._house(image: true), 'r_years_string': '1980'},
+    };
+    Finder flight(String part) =>
+        find.byKey(ValueKey('house-morph-$part-flight'));
+    await http.runWithClient(
+      () async {
+        await launch(tester, width: 600, loadCities: true);
+        await tester.ensureVisible(find.text('Fixture Research Hotel').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Fixture Research Hotel').first);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(
+          requests.where((r) => r.url.path == '/v1/feature/$_id'),
+          hasLength(1),
+        );
+        expect(find.byType(FeatureHouseLoader), findsOneWidget);
+        await tester.tap(find.byIcon(CupertinoIcons.chevron_back));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        response.complete(_json(changed));
+        await tester.pump();
+        expect(
+          find.descendant(of: flight('year'), matching: find.text('1950')),
+          findsOneWidget,
+        );
+        expect(find.text('1980'), findsNothing);
+        await tester.pumpAndSettle();
+        expect(find.byType(GlassHousePage), findsNothing);
+        expect(requests.where((r) => r.method != 'GET'), isEmpty);
+      },
+      () => MockClient((r) async {
+        requests.add(r);
+        if (r.url.path == '/v1/cities') return _json(_catalog);
+        if (r.url.path == '/v1/city/houses')
+          return _json({
+            'houses': [_house(image: true)],
+            'total': 1,
+          });
+        if (r.url.path == '/v1/feature/$_id') return response.future;
+        return http.Response('', 404);
+      }),
+    );
+  });
 }
