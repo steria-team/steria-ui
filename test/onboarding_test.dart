@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/onboarding/onboarding_cubit.dart';
 import 'package:steriaf/main.dart';
 import 'package:steriaf/ui/glass/glass_app.dart';
 import 'package:steriaf/ui/glass/glass_settings_page.dart';
+import 'package:steriaf/ui/glass/glass_surface.dart';
 
 import 'launch.dart';
 
@@ -18,6 +20,22 @@ void main() {
     await launch(tester, firstLaunch: true);
     expect(tour, findsOneWidget);
     expect(find.text('Узнайте историю здания'), findsOneWidget);
+    expect(
+      find.descendant(of: tour, matching: find.byType(GlassSurface)),
+      findsWidgets,
+    );
+    void checkImage(int index, String name) {
+      final image = tester.widget<Image>(
+        find.byKey(ValueKey('onboarding-image-$index')),
+      );
+      expect(
+        (image.image as AssetImage).assetName,
+        'lib/data/onboarding/$name.webp',
+      );
+    }
+
+    checkImage(0, 'building');
+    var index = 0;
     for (final title in [
       'Познакомьтесь с архитекторами',
       'Посмотрите на дом по-новому',
@@ -26,6 +44,8 @@ void main() {
       await tester.tap(find.text('Далее'));
       await tester.pumpAndSettle();
       expect(find.text(title), findsOneWidget);
+      index++;
+      checkImage(index, ['building', 'architect', 'switch', 'nearby'][index]);
     }
     await tester.tap(find.text('Начать'));
     await tester.pumpAndSettle();
@@ -73,6 +93,15 @@ void main() {
       await tester.tap(find.text('Как пользоваться'));
       await tester.pumpAndSettle();
       expect(tour, findsOneWidget);
+      final panes = find.descendant(
+        of: tour,
+        matching: find.byType(GlassSurface),
+      );
+      expect(panes, design == 'glass' ? findsWidgets : findsNothing);
+      expect(
+        find.text('Пример нового дизайна'),
+        design == 'classic' ? findsOneWidget : findsNothing,
+      );
       await tester.tap(find.text('Пропустить'));
       await tester.pumpAndSettle();
       expect(tour, findsNothing);
@@ -105,9 +134,27 @@ void main() {
     await launch(tester, firstLaunch: true);
     tester.view.physicalSize = const Size(320, 480);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Пропустить'));
+    expect(find.text('Пропустить').hitTestable(), findsOneWidget);
+    expect(find.text('Далее').hitTestable(), findsOneWidget);
     await tester.tap(find.text('Пропустить'));
     await tester.pumpAndSettle();
     expect(tour, findsNothing);
+  });
+
+  testWidgets('Dark mode uses a dark crop and native glass', (tester) async {
+    SharedPreferences.setMockInitialValues({'appearance.themeMode': 'dark'});
+    await launch(tester);
+    final app = tester.element(find.byType(SteriaApp));
+    app.read<OnboardingCubit>().open();
+    await tester.pumpAndSettle();
+    final pane = find.descendant(of: tour, matching: find.byType(GlassSurface));
+    expect(pane, findsWidgets);
+    final image = tester.widget<Image>(
+      find.byKey(const ValueKey('onboarding-image-0')),
+    );
+    expect(
+      (image.image as AssetImage).assetName,
+      'lib/data/onboarding/dark-building.webp',
+    );
   });
 }

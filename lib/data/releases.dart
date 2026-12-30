@@ -3,6 +3,8 @@ class Release {
   const Release({
     this.app,
     this.server,
+    this.headline,
+    this.artwork,
     required this.date,
     required this.notes,
   }) : assert(app != null || server != null);
@@ -12,6 +14,10 @@ class Release {
 
   /// Null if the server did not change.
   final String? server;
+
+  /// The short announcement heading and a unique local illustration.
+  final String? headline;
+  final String? artwork;
 
   /// As 2026-12-30.
   final String date;
@@ -41,6 +47,20 @@ class Release {
 /// top; a test fails if the version in app_version.dart does not have one.
 /// A release of the server alone has an entry without `app`.
 const List<Release> releases = [
+  Release(
+    app: '2.21.0',
+    server: '0.12.2',
+    date: '2026-12-30',
+    headline: 'Откройте город со Steria',
+    artwork: 'lib/data/release_art/2.21.0.webp',
+    notes: [
+      'После обновления главные новинки теперь собраны в одной красивой карточке.',
+      'Новым пользователям поможет короткое знакомство с возможностями приложения. '
+          'Вернуться к нему можно в настройках.',
+      'В знакомстве появились реальные фрагменты интерфейса; шторки в новом дизайне используют жидкое стекло.',
+      'Для владельца появился защищённый журнал проблем генерации рисунков с фильтрами и историей повторов.',
+    ],
+  ),
   Release(
     app: '2.20.0',
     date: '2026-12-30',

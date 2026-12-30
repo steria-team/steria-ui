@@ -105,7 +105,7 @@ class GlassSettingsPage extends StatelessWidget {
                     _Item(
                       icon: CupertinoIcons.exclamationmark_circle,
                       title: illustrationNotesTitle,
-                      subtitle: 'Последние рисунки с ошибками: '
+                      subtitle: 'Журнал генерации · недавних заметок: '
                           '${notes.length}',
                       onTap: () => showIllustrationNotes(context, notes),
                     ),

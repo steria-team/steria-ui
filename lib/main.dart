@@ -10,8 +10,10 @@ import 'package:steriaf/ui/pages/pages.dart';
 
 import 'package:steriaf/ui/glass/glass_app.dart';
 import 'package:steriaf/ui/version/update_banner.dart';
+import 'package:steriaf/ui/version/release_sheet.dart';
 import 'package:steriaf/ui/onboarding/onboarding.dart';
 import 'package:steriaf/bloc/onboarding/onboarding_cubit.dart';
+import 'package:steriaf/bloc/release/release_cubit.dart';
 
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
@@ -24,13 +26,17 @@ Future<void> main() async {
   // Read before the first frame, so that the other design does not flash.
   final appearance = await AppearanceCubit.load();
   final account = await AccountCubit.load();
+  final release = await ReleaseCubit.load(Uri.base);
   final onboarding = await OnboardingCubit.load(Uri.base);
+  // An unfinished first-launch tour takes precedence over release notes.
+  if (onboarding.state) await release.dismiss();
   final houses = HouseBloc();
   runApp(
     MultiBlocProvider(
         providers: [
           BlocProvider.value(value: appearance),
           BlocProvider.value(value: onboarding),
+          BlocProvider.value(value: release),
           BlocProvider(
             create: (context) => NavigatorBloc(),
           ),
@@ -72,7 +78,7 @@ class ClassicApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: "Steria",
-      builder: (context, child) => AppUpdateBanner(child: OnboardingGate(child: child!)),
+      builder: (context, child) => AppUpdateBanner(child: OnboardingGate(child: ReleaseGate(child: child!))),
       theme: BlocProvider.of<ThemeBloc>(context).state.theme.themeData,
       // After a switch of design the same section stays open.
       initialRoute: pageNameByIndex(context.read<NavigatorBloc>().state),
