@@ -14,7 +14,15 @@ import 'package:steriaf/main.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 
 /// Starts the app the way a launch does.
-Future<void> launch(WidgetTester tester, {double width = 390, bool firstLaunch = false, bool releaseAnnouncements = false, Uri? address, bool loadCities = false}) async {
+Future<void> launch(
+  WidgetTester tester, {
+  double width = 390,
+  bool firstLaunch = false,
+  bool releaseAnnouncements = false,
+  Uri? address,
+  bool loadCities = false,
+  bool precacheFeaturedPhotos = true,
+}) async {
   tester.view.physicalSize = Size(width, 844);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -48,11 +56,13 @@ Future<void> launch(WidgetTester tester, {double width = 390, bool firstLaunch =
   );
   // Tests decode images only on request, and the loading indicators never stop
   // without them.
-  final context = tester.element(find.byType(SteriaApp));
-  await tester.runAsync(() async {
-    for (final house in featuredHouses) {
-      await precacheImage(houseImage(house.photo!), context);
-    }
-  });
+  if (precacheFeaturedPhotos) {
+    final context = tester.element(find.byType(SteriaApp));
+    await tester.runAsync(() async {
+      for (final house in featuredHouses) {
+        await precacheImage(houseImage(house.photo!), context);
+      }
+    });
+  }
   await tester.pumpAndSettle();
 }

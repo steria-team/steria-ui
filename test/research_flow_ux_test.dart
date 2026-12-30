@@ -144,7 +144,12 @@ void main() {
 
         await http.runWithClient(() async {
           final width = design == 'classic' ? 320.0 : 390.0;
-          await launch(tester, width: 390, loadCities: true);
+          await launch(
+            tester,
+            width: 390,
+            loadCities: true,
+            precacheFeaturedPhotos: false,
+          );
           Future<void> openCard({bool running = false}) async {
             final tile = find.text('Дом из каталога').first;
             await Scrollable.ensureVisible(
