@@ -1,0 +1,262 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import 'package:steriaf/app_version.dart';
+import 'package:steriaf/bloc/appearance/appearance.dart';
+
+import 'glass_surface.dart';
+import 'glass_theme.dart';
+import 'glass_widgets.dart';
+
+class GlassSettingsPage extends StatelessWidget {
+  const GlassSettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = GlassColors.of(context);
+    final cubit = context.read<AppearanceCubit>();
+    final appearance = context.watch<AppearanceCubit>().state;
+    final caption = TextStyle(color: colors.secondaryLabel, fontSize: 13);
+
+    return GlassPage(
+      title: 'Настройки',
+      children: [
+        _Group(
+          title: 'Тема',
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: GlassSegments<ThemeMode>(
+              options: const {
+                ThemeMode.system: 'Авто',
+                ThemeMode.light: 'Светлая',
+                ThemeMode.dark: 'Тёмная',
+              },
+              value: appearance.themeMode,
+              onChanged: cubit.setThemeMode,
+            ),
+          ),
+        ),
+        _Group(
+          title: 'Стекло',
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Semantics(
+                  label: 'Плотность стекла',
+                  child: CupertinoSlider(
+                    value: appearance.glassTint,
+                    activeColor: colors.accent,
+                    onChanged: cubit.setGlassTint,
+                    onChangeEnd: (_) => cubit.saveGlassTint(),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('Прозрачнее', style: caption),
+                      Text('Плотнее', style: caption),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        _Group(
+          title: 'Дизайн',
+          child: _Item(
+            icon: CupertinoIcons.arrow_uturn_left,
+            title: 'Вернуть прошлый дизайн',
+            subtitle: 'Новый можно снова включить в настройках',
+            onTap: () => cubit.setDesign(AppDesign.classic),
+          ),
+        ),
+        _Group(
+          title: 'О приложении',
+          child: Column(
+            children: [
+              _Item(
+                icon: CupertinoIcons.person_2,
+                title: 'Кто мы?',
+                onTap: () => _showSheet(context, 'Кто мы?', const [
+                  'Steria рассказывает о домах: введите адрес и узнайте '
+                      'архитектора, год постройки и стиль здания.',
+                ]),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(left: 54),
+                child: Container(height: 0.5, color: colors.separator),
+              ),
+              _Item(
+                icon: CupertinoIcons.sparkles,
+                title: 'Что нового?',
+                onTap: () => _showSheet(context, 'Версия $appVersion', const [
+                  'Новый дизайн из стекла в стиле iOS 27.',
+                  'Плавные переходы между экранами.',
+                  'Светлая и тёмная темы.',
+                  'Настройка прозрачности стекла.',
+                  'Прошлый дизайн остался в настройках.',
+                ]),
+              ),
+            ],
+          ),
+        ),
+        Text(
+          'Версия $appVersion',
+          textAlign: TextAlign.center,
+          style: caption,
+        ),
+      ],
+    );
+  }
+
+  static void _showSheet(
+    BuildContext context,
+    String title,
+    List<String> lines,
+  ) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      isScrollControlled: true,
+      builder: (context) {
+        final colors = GlassColors.of(context);
+        return SafeArea(
+          minimum: const EdgeInsets.all(10),
+          child: GlassSurface(
+            radius: 36,
+            minTint: 0.55,
+            padding: const EdgeInsets.fromLTRB(24, 10, 24, 24),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: colors.separator,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: colors.label,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  for (final line in lines)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(
+                        line,
+                        style: TextStyle(color: colors.label, fontSize: 17),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _Group extends StatelessWidget {
+  const _Group({required this.title, required this.child});
+
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+            child: Text(
+              title,
+              style: TextStyle(
+                color: GlassColors.of(context).secondaryLabel,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          GlassSurface(radius: 26, blur: false, child: child),
+        ],
+      ),
+    );
+  }
+}
+
+class _Item extends StatelessWidget {
+  const _Item({
+    required this.icon,
+    required this.title,
+    required this.onTap,
+    this.subtitle,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = GlassColors.of(context);
+    return Pressable(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+        child: Row(
+          children: [
+            Icon(icon, size: 22, color: colors.accent),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(color: colors.label, fontSize: 17),
+                  ),
+                  if (subtitle case final text?)
+                    Text(
+                      text,
+                      style: TextStyle(
+                        color: colors.secondaryLabel,
+                        fontSize: 13,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Icon(
+              CupertinoIcons.chevron_forward,
+              size: 16,
+              color: colors.secondaryLabel,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

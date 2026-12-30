@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import 'package:steriaf/app_version.dart';
+import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
 
 import 'package:steriaf/ui/style.dart' as style;
@@ -30,6 +34,26 @@ class SettingsPage extends StatelessWidget {
           )
         ]
       )
+    );
+  }
+
+  Widget _designButtonSelecter(BuildContext context){
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text('Дизайн', style: _textStyle),
+        OutlinedButton(
+          onPressed: () =>
+              context.read<AppearanceCubit>().setDesign(AppDesign.glass),
+          child: SizedBox(
+            width: 150,
+            height: 40,
+            child: Center(
+              child: Text('Новый', style: _textStyle.copyWith(color: Colors.white, fontSize: 25))
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -67,7 +91,7 @@ class SettingsPage extends StatelessWidget {
     return Container(
       child: Center(
           child: Text(
-              'Версия 0.2',
+              'Версия $appVersion',
               style: _textStyle.copyWith(fontSize: 15),
           )
       )
@@ -85,8 +109,10 @@ class SettingsPage extends StatelessWidget {
         ),
         child: Column(
           children: [
-            SizedBox(height: 200),
+            SizedBox(height: 120),
             _themeButtonSelecter(),
+            SizedBox(height: 24),
+            _designButtonSelecter(context),
             Spacer(),
             _menuItem('Кто мы?', Icons.people, themeData),
             _menuItem('Что нового?', Icons.web_rounded, themeData),

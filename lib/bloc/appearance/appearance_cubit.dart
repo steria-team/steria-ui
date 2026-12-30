@@ -1,0 +1,66 @@
+import 'package:flutter/material.dart' show ThemeMode;
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'appearance_state.dart';
+
+/// Holds the look of the app and remembers it between launches.
+class AppearanceCubit extends Cubit<AppearanceState> {
+  AppearanceCubit([this._prefs]) : super(_read(_prefs));
+
+  static const _designKey = 'appearance.design';
+  static const _themeKey = 'appearance.themeMode';
+  static const _tintKey = 'appearance.glassTint';
+
+  /// Null when the storage is unavailable; the choice then lasts until exit.
+  final SharedPreferences? _prefs;
+
+  /// Never throws: a blocked storage must not stop the app from starting.
+  static Future<AppearanceCubit> load() async {
+    try {
+      return AppearanceCubit(await SharedPreferences.getInstance());
+    } catch (_) {
+      return AppearanceCubit();
+    }
+  }
+
+  static AppearanceState _read(SharedPreferences? prefs) {
+    const defaults = AppearanceState();
+    if (prefs == null) return defaults;
+    final design = prefs.get(_designKey);
+    final theme = prefs.get(_themeKey);
+    final tint = prefs.get(_tintKey);
+    return AppearanceState(
+      design: AppDesign.values.asNameMap()[design] ?? defaults.design,
+      themeMode: ThemeMode.values.asNameMap()[theme] ?? defaults.themeMode,
+      glassTint:
+          tint is num ? tint.toDouble().clamp(0.0, 1.0) : defaults.glassTint,
+    );
+  }
+
+  void setDesign(AppDesign design) {
+    emit(state.copyWith(design: design));
+    _save((prefs) => prefs.setString(_designKey, design.name));
+  }
+
+  void setThemeMode(ThemeMode mode) {
+    emit(state.copyWith(themeMode: mode));
+    _save((prefs) => prefs.setString(_themeKey, mode.name));
+  }
+
+  /// Applies the tint at once; call [saveGlassTint] when the drag ends.
+  void setGlassTint(double tint) => emit(state.copyWith(glassTint: tint));
+
+  void saveGlassTint() =>
+      _save((prefs) => prefs.setDouble(_tintKey, state.glassTint));
+
+  Future<void> _save(Future<bool> Function(SharedPreferences) write) async {
+    final prefs = _prefs;
+    if (prefs == null) return;
+    try {
+      await write(prefs);
+    } catch (_) {
+      // The choice still applies until the app is closed.
+    }
+  }
+}

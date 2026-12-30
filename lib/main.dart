@@ -8,14 +8,21 @@ import 'package:steriaf/ui/pages/not_found_page.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/pages/pages.dart';
 
+import 'package:steriaf/ui/glass/glass_app.dart';
+
+import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/bloc/theme/theme.dart';
 import 'package:steriaf/bloc/house/house.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Read before the first frame, so that the other design does not flash.
+  final appearance = await AppearanceCubit.load();
   runApp(
     MultiBlocProvider(
         providers: [
+          BlocProvider.value(value: appearance),
           BlocProvider(
             create: (context) => NavigatorBloc(),
           ),
@@ -31,14 +38,31 @@ void main() {
   );
 }
 
+/// Shows the design chosen in the settings.
 class SteriaApp extends StatelessWidget {
+
+  @override
+  Widget build(BuildContext context) {
+    final design = context.select((AppearanceCubit cubit) => cubit.state.design);
+    return AnimatedSwitcher(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 450),
+      child: design == AppDesign.glass ? const GlassApp() : ClassicApp(),
+    );
+  }
+}
+
+/// The interface from before version 2.0.
+class ClassicApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: "Steria",
       theme: BlocProvider.of<ThemeBloc>(context).state.theme.themeData,
-      initialRoute: pages.home,
+      // After a switch of design the same section stays open.
+      initialRoute: pageNameByIndex(context.read<NavigatorBloc>().state),
       routes: {
         pages.home: (context) => HomePage(),
         pages.settings: (context) => SettingsPage(),
