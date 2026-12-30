@@ -8,9 +8,11 @@ import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/ui/widgets/architect_works.dart';
 import 'package:steriaf/ui/widgets/copy_address.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
+import 'package:steriaf/ui/widgets/photo_lookup_scope.dart';
 import 'package:steriaf/ui/widgets/house_purpose.dart';
 import 'package:steriaf/ui/widgets/feature_house_loader.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
+import 'package:steriaf/ui/widgets/fact_accuracy_badge.dart';
 import 'package:steriaf/ui/widgets/metropolis_house_loader.dart';
 
 import 'glass_architect_page.dart';
@@ -104,14 +106,18 @@ class GlassHousePage extends StatelessWidget {
           )
         : Appear(order: order, child: child);
     // Without a photo there is less to look at.
-    final photoHeight = house.metropolis && !HousePicture.offered(house)
+    final photoLookup =
+        PhotoLookupScope.of(context)?.showHeader == true && house.photo == null;
+    final photoHeight = photoLookup
+        ? 224.0 + _overlap + insets.top + 32
+        : house.metropolis && !HousePicture.offered(house)
         ? 146.0
         : MediaQuery.sizeOf(context).height *
               (HousePicture.offered(house) ? 0.42 : 0.3);
     final samui = house.cityId != 'spb';
     String show(String? value) => value?.isNotEmpty == true
         ? value!
-        : samui
+        : samui || house.hasCanonicalFacts
         ? 'Пока неизвестно'
         : '';
     final rows = [
@@ -209,7 +215,15 @@ class GlassHousePage extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                              if (house.fact('name')?.needsLabel == true)
+                              if (house.accuracy('name') case final accuracy?)
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: FactAccuracyBadge(
+                                    field: 'Название',
+                                    fact: accuracy,
+                                  ),
+                                )
+                              else if (house.fact('name')?.needsLabel == true)
                                 ResearchProvenance(fact: house.fact('name')),
                               const SizedBox(height: 14),
                               if (samui)
@@ -218,6 +232,7 @@ class GlassHousePage extends StatelessWidget {
                                   title: 'Назначение',
                                   value: show(house.purpose?.now),
                                   provenance: house.fact('purpose'),
+                                  accuracy: house.accuracy('purpose'),
                                 )
                               else
                                 HousePurposeView(
@@ -231,19 +246,38 @@ class GlassHousePage extends StatelessWidget {
                                     fontSize: 14,
                                   ),
                                   accent: colors.accent,
+                                  canonicalRow: (field, content, accuracy) =>
+                                      reveal(
+                                        1,
+                                        GlassHouseDetailRow(
+                                          icon: field == 'purpose'
+                                              ? CupertinoIcons.info
+                                              : CupertinoIcons.clock,
+                                          title: field == 'purpose'
+                                              ? 'Назначение'
+                                              : 'Первоначальное назначение',
+                                          value:
+                                              accuracy.value ??
+                                              'Пока неизвестно',
+                                          content: content,
+                                          accuracy: accuracy,
+                                        ),
+                                      ),
                                   row: (content) => reveal(
                                     1,
                                     GlassHouseDetailRow(
                                       icon: CupertinoIcons.info,
                                       title: 'Назначение',
                                       provenance: house.fact('purpose'),
+                                      accuracy: house.accuracy('purpose'),
                                       value: '',
                                       content: content,
                                     ),
                                   ),
                                 ),
                               if (samui &&
-                                  (house.purpose?.was.isNotEmpty == true ||
+                                  (house.hasCanonicalFacts ||
+                                      house.purpose?.was.isNotEmpty == true ||
                                       context
                                               .watch<CityCubit>()
                                               .state
@@ -254,6 +288,7 @@ class GlassHousePage extends StatelessWidget {
                                   title: 'Первоначальное назначение',
                                   value: show(house.purpose?.was),
                                   provenance: house.fact('original_purpose'),
+                                  accuracy: house.accuracy('original_purpose'),
                                 ),
                               for (final (i, row) in rows.indexed)
                                 reveal(
@@ -268,6 +303,7 @@ class GlassHousePage extends StatelessWidget {
                                             title: row.$2,
                                             value: row.$3,
                                             provenance: house.fact('address'),
+                                            accuracy: house.accuracy('address'),
                                             trailing: CupertinoIcons.doc_on_doc,
                                           ),
                                         )
@@ -276,6 +312,15 @@ class GlassHousePage extends StatelessWidget {
                                           title: row.$2,
                                           value: row.$3,
                                           provenance: house.fact(
+                                            switch (row.$2) {
+                                              'Год постройки' => 'years',
+                                              'Архитекторы' => 'architect',
+                                              'Стиль' => 'style',
+                                              'Адрес' => 'address',
+                                              _ => '',
+                                            },
+                                          ),
+                                          accuracy: house.accuracy(
                                             switch (row.$2) {
                                               'Год постройки' => 'years',
                                               'Архитекторы' => 'architect',

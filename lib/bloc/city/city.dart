@@ -24,6 +24,7 @@ class City {
     this.researchEnabled,
     this.illustrationEnabled,
     this.photoSearchEnabled,
+    this.autoPhotoEnabled,
     this.purposeSearchEnabled,
   });
 
@@ -52,6 +53,9 @@ class City {
     purposeSearchEnabled: json['purpose_search_enabled'] is bool
         ? json['purpose_search_enabled'] as bool
         : null,
+    autoPhotoEnabled: json['auto_photo_enabled'] is bool
+        ? json['auto_photo_enabled'] as bool
+        : null,
     photoSearchEnabled: json['photo_search_enabled'] is bool
         ? json['photo_search_enabled'] as bool
         : null,
@@ -70,6 +74,7 @@ class City {
   final bool? researchEnabled,
       illustrationEnabled,
       photoSearchEnabled,
+      autoPhotoEnabled,
       purposeSearchEnabled;
   bool get metropolis => isMetropolis(id);
   static bool isMetropolis(String id) => id == 'msk' || id == 'bangkok';
@@ -97,6 +102,7 @@ class City {
     if (purposeSearchEnabled != null)
       'purpose_search_enabled': purposeSearchEnabled,
     if (photoSearchEnabled != null) 'photo_search_enabled': photoSearchEnabled,
+    if (autoPhotoEnabled != null) 'auto_photo_enabled': autoPhotoEnabled,
     if (illustrationEnabled != null)
       'illustration_enabled': illustrationEnabled,
   };
@@ -195,6 +201,26 @@ class CityCubit extends Cubit<City> {
 
   List<HouseData>? samuiFeedCache;
   final _cityFeedCache = <String, List<HouseData>>{};
+
+  // One initial authenticated auto-photo hint per feature during this app
+  // session. The server owns durable attempts, deduplication and cooldown;
+  // this only avoids redundant flagged GETs on close/reopen.
+  final _autoPhotoOpened = <String>{};
+  bool claimAutoPhotoOpen(String city, String? featureId) {
+    if (!enabled ||
+        state.id != city ||
+        state.autoPhotoEnabled != true ||
+        city == 'spb' ||
+        featureId?.isNotEmpty != true)
+      return false;
+    final key = '$city/$featureId';
+    if (!_autoPhotoOpened.add(key)) return false;
+    if (_autoPhotoOpened.length > 512) {
+      _autoPhotoOpened.remove(_autoPhotoOpened.first);
+    }
+    return true;
+  }
+
   List<HouseData>? feedCache(String city) =>
       city == 'samui' ? samuiFeedCache : _cityFeedCache[city];
   void storeFeed(String city, List<HouseData> houses) {

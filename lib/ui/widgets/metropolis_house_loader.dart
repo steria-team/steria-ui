@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/city/city.dart';
+import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
 
 import 'feature_photo_panel.dart';
+import 'photo_lookup_scope.dart';
 
 import 'package:steriaf/ui/glass/glass_house_morph_route.dart';
 
@@ -39,11 +41,12 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
   bool _pollPaused = false;
   bool _photoBusy = false, _purposeBusy = false;
   bool _loading = true, _failed = false;
+  bool _initialReadStarted = false, _autoPhotoPending = false;
 
   @override
   void initState() {
     super.initState();
-    if (!widget.deferInitialLoad) _load();
+    if (!widget.deferInitialLoad) _initialRead();
   }
 
   bool _arrivalBound = false;
@@ -55,13 +58,28 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
     final route = ModalRoute.of(context);
     if (route is GlassHouseMorphRoute) {
       route.arrival.then((arrived) {
-        if (arrived && mounted) _load();
+        if (arrived && mounted) _initialRead();
       });
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _load();
+        if (mounted) _initialRead();
       });
     }
+  }
+
+  void _initialRead() {
+    if (_initialReadStarted || !mounted) return;
+    _initialReadStarted = true;
+    final cities = context.read<CityCubit>();
+    final session = context.read<AccountCubit>().state.session;
+    final autoSession =
+        session != null &&
+            widget.seed.photo == null &&
+            cities.claimAutoPhotoOpen(widget.seed.cityId, widget.seed.featureId)
+        ? session
+        : null;
+    if (autoSession != null) setState(() => _autoPhotoPending = true);
+    _load(autoPhotoSession: autoSession);
   }
 
   @override
@@ -81,6 +99,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
     setState(() {
       _house = detail.displayHouse(widget.seed);
       _detail = detail;
+      _autoPhotoPending = false;
       _photoBusy = detail.photoLookupRunning;
       _purposeBusy = detail.purposeLookupRunning;
       _loading = false;
@@ -96,7 +115,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
     if (ready) context.read<CityCubit>().notifyFeedChanged();
   }
 
-  Future<void> _load({bool poll = false}) async {
+  Future<void> _load({bool poll = false, String? autoPhotoSession}) async {
     final cities = context.read<CityCubit>();
     if (!mounted ||
         !cities.enabled ||
@@ -113,6 +132,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
       final detail = await CityFeatureRepository().detail(
         widget.seed.cityId,
         widget.seed.featureId!,
+        autoPhotoSession: autoPhotoSession,
       );
       if (!mounted ||
           generation != _generation ||
@@ -120,6 +140,25 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
           !cities.metropolises)
         return;
       _applyDetail(detail);
+    } on FeatureRequestFailure catch (failure) {
+      if (!mounted ||
+          generation != _generation ||
+          cities.state.id != widget.seed.cityId)
+        return;
+      if (failure.code == 401 && autoPhotoSession != null) {
+        if (context.read<AccountCubit>().state.session == autoPhotoSession) {
+          await context.read<AccountCubit>().expired();
+        }
+        if (!mounted || generation != _generation) return;
+        setState(() => _autoPhotoPending = false);
+        await _load();
+        return;
+      }
+      setState(() {
+        _loading = false;
+        _autoPhotoPending = false;
+        _failed = true;
+      });
     } catch (_) {
       if (!mounted ||
           generation != _generation ||
@@ -127,6 +166,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
         return;
       setState(() {
         _loading = false;
+        _autoPhotoPending = false;
         _failed = true;
       });
     }
@@ -222,26 +262,49 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
                 : 'site',
           ),
         ],
-        if (detail != null && detail.sources.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          const Text(
-            'Источники',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-          ),
-          for (final source in detail.sources)
-            if (_safeSource(source['url']) case final Uri uri)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: () => launchUrl(uri),
-                  child: Text(
-                    source['title'] is String &&
-                            (source['title'] as String).isNotEmpty
-                        ? source['title'] as String
-                        : uri.host,
+        if (_house.hasCanonicalFacts) ...[
+          if (detail != null && detail.sources.isNotEmpty)
+            ExpansionTile(
+              title: const Text('Другие источники'),
+              children: [
+                for (final source in detail.sources)
+                  if (_safeSource(source['url']) case final Uri uri)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        onPressed: () => launchUrl(uri),
+                        child: Text(
+                          source['title'] is String &&
+                                  (source['title'] as String).isNotEmpty
+                              ? source['title'] as String
+                              : uri.host,
+                        ),
+                      ),
+                    ),
+              ],
+            ),
+        ] else ...[
+          if (detail != null && detail.sources.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'Источники',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+            for (final source in detail.sources)
+              if (_safeSource(source['url']) case final Uri uri)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () => launchUrl(uri),
+                    child: Text(
+                      source['title'] is String &&
+                              (source['title'] as String).isNotEmpty
+                          ? source['title'] as String
+                          : uri.host,
+                    ),
                   ),
                 ),
-              ),
+          ],
         ],
         if (_house.lat != null && _house.lon != null)
           Text(
@@ -261,7 +324,16 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
             Navigator.maybePop(context);
         }
       },
-      child: widget.builder(context, _house, panel),
+      child: PhotoLookupScope(
+        enabled: metro?.autoPhotoEnabled == true && _house.photo == null,
+        pending: _autoPhotoPending,
+        running: detail?.photoLookupRunning == true,
+        paused: _pollPaused || _failed,
+        stage: detail?.photoStage ?? '',
+        child: Builder(
+          builder: (context) => widget.builder(context, _house, panel),
+        ),
+      ),
     );
   }
 

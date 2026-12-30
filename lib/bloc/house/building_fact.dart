@@ -1,0 +1,142 @@
+/// The server-owned current shared facts for this building, independently of
+/// a public place occupying it. Never derive confidence from a fact's value.
+enum BuildingFactConfidence {
+  verified,
+  sourceReported,
+  mapDerived,
+  aiFound,
+  conflict,
+  unknown;
+
+  static BuildingFactConfidence parse(Object? raw) => switch (raw) {
+    'verified' => verified,
+    'source_reported' => sourceReported,
+    'map_derived' => mapDerived,
+    'ai_found' => aiFound,
+    'conflict' => conflict,
+    _ => unknown,
+  };
+}
+
+class BuildingFactSource {
+  const BuildingFactSource({
+    this.value,
+    this.url,
+    this.title,
+    this.license,
+    this.licenseUrl,
+    this.match,
+    this.snapshot,
+    this.checkedAt,
+    this.confidence = BuildingFactConfidence.unknown,
+    this.evidence,
+    this.precision,
+  });
+
+  factory BuildingFactSource.fromJson(Map raw) {
+    final source = raw['source'] is Map ? raw['source'] as Map : const {};
+    return BuildingFactSource(
+      value: _text(raw['value']),
+      url: _safeUri(source['url']),
+      title: _text(source['title']),
+      license: _text(source['license']),
+      licenseUrl: _safeUri(source['license_url']),
+      match: _text(source['match']),
+      snapshot: _date(source['snapshot']),
+      checkedAt: _date(raw['checked_at']),
+      confidence: BuildingFactConfidence.parse(raw['confidence']),
+      evidence: _text(raw['evidence']),
+      precision: _text(raw['precision']),
+    );
+  }
+
+  final String? value, title, license, match, evidence, precision;
+  final BuildingFactConfidence confidence;
+  final Uri? url, licenseUrl;
+  final DateTime? snapshot, checkedAt;
+}
+
+class BuildingFact {
+  const BuildingFact({
+    this.value,
+    this.confidence = BuildingFactConfidence.unknown,
+    this.conflict = false,
+    this.checkedAt,
+    this.sources = const [],
+  });
+
+  factory BuildingFact.fromJson(Map raw) {
+    final confidence = BuildingFactConfidence.parse(raw['confidence']);
+    return BuildingFact(
+      // Unknown and tied contradictory claims must not regain a legacy value.
+      value:
+          confidence == BuildingFactConfidence.unknown ||
+              confidence == BuildingFactConfidence.conflict
+          ? null
+          : _text(raw['value']),
+      confidence: confidence,
+      conflict:
+          raw['conflict'] == true ||
+          confidence == BuildingFactConfidence.conflict,
+      checkedAt: _date(raw['checked_at']),
+      sources: List.unmodifiable([
+        for (final source
+            in raw['sources'] is List ? raw['sources'] as List : const [])
+          if (source is Map) BuildingFactSource.fromJson(source),
+      ]),
+    );
+  }
+
+  final String? value;
+  final BuildingFactConfidence confidence;
+
+  /// A preferred, higher-confidence value may survive with alternatives.
+  final bool conflict;
+  final DateTime? checkedAt;
+  final List<BuildingFactSource> sources;
+
+  BuildingFactConfidence get displayConfidence => conflict
+      ? BuildingFactConfidence.conflict
+      : value == null
+      ? BuildingFactConfidence.unknown
+      : confidence;
+
+  static const fields = {
+    'name',
+    'address',
+    'purpose',
+    'original_purpose',
+    'years',
+    'architect',
+    'style',
+  };
+  static String canonicalField(String field) => switch (field) {
+    'year' || 'construction_year' => 'years',
+    _ => field,
+  };
+  static Map<String, BuildingFact> parseMap(Object? raw) {
+    if (raw is! Map) return const {};
+    return Map.unmodifiable({
+      for (final entry in raw.entries)
+        if (entry.key is String &&
+            fields.contains(canonicalField(entry.key as String)) &&
+            entry.value is Map)
+          canonicalField(entry.key as String): BuildingFact.fromJson(
+            entry.value as Map,
+          ),
+    });
+  }
+}
+
+String? _text(Object? raw) =>
+    raw is String && raw.trim().isNotEmpty ? raw.trim() : null;
+DateTime? _date(Object? raw) => raw is String ? DateTime.tryParse(raw) : null;
+Uri? _safeUri(Object? raw) {
+  final uri = raw is String ? Uri.tryParse(raw) : null;
+  return uri != null &&
+          (uri.scheme == 'https' || uri.scheme == 'http') &&
+          uri.host.isNotEmpty &&
+          uri.userInfo.isEmpty
+      ? uri
+      : null;
+}

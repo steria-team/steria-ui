@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
+import 'package:steriaf/ui/widgets/fact_accuracy_badge.dart';
 
 import 'glass_theme.dart';
 
@@ -13,6 +14,7 @@ class GlassHouseDetailRow extends StatelessWidget {
     this.content,
     this.trailing,
     this.provenance,
+    this.accuracy,
   });
 
   final IconData icon;
@@ -25,6 +27,7 @@ class GlassHouseDetailRow extends StatelessWidget {
   /// Tells what a tap on the row does.
   final IconData? trailing;
   final ResearchFact? provenance;
+  final BuildingFact? accuracy;
 
   @override
   Widget build(BuildContext context) {
@@ -40,17 +43,40 @@ class GlassHouseDetailRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  style: TextStyle(color: colors.secondaryLabel, fontSize: 13),
-                ),
-                const SizedBox(height: 2),
+                if (accuracy case final evidence?)
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 6,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          color: colors.secondaryLabel,
+                          fontSize: 13,
+                        ),
+                      ),
+                      FactAccuracyBadge(field: title, fact: evidence),
+                    ],
+                  )
+                else ...[
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: colors.secondaryLabel,
+                      fontSize: 13,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                ],
                 content ??
                     Text(
-                      value,
+                      value.isNotEmpty || accuracy == null
+                          ? value
+                          : 'Пока неизвестно',
                       style: TextStyle(color: colors.label, fontSize: 17),
                     ),
-                if (provenance?.needsLabel == true)
+                if (accuracy == null && provenance?.needsLabel == true)
                   ResearchProvenance(fact: provenance),
               ],
             ),
@@ -63,7 +89,7 @@ class GlassHouseDetailRow extends StatelessWidget {
       ),
     );
     // The names to tap stay separate for screen readers.
-    return content == null && provenance?.needsLabel != true
+    return content == null && accuracy == null && provenance?.needsLabel != true
         ? MergeSemantics(child: row)
         : row;
   }
