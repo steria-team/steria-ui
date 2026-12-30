@@ -194,8 +194,25 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text('Ищу сведения'), findsOneWidget);
           expect(find.text('1891'), findsOneWidget);
+          expect(find.text('Архив'), findsNothing);
+          final disclosure = find.byKey(
+            const ValueKey('building-data-disclosure'),
+          );
+          if (disclosure.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(
+              disclosure,
+              150,
+              scrollable: find.byType(Scrollable).last,
+            );
+          }
+          await tester.ensureVisible(disclosure);
+          await tester.tap(find.text('Об источниках и данных'));
+          await tester.pumpAndSettle();
           expect(find.text('Архив'), findsOneWidget);
           expect(tester.state(desk), same(firstDesk));
+          await tester.tap(find.text('Об источниках и данных'));
+          await tester.pumpAndSettle();
+          expect(find.text('Архив'), findsNothing);
 
           await tester.pump(const Duration(seconds: 3));
           await tester.pumpAndSettle();
@@ -278,6 +295,17 @@ void main() {
           );
           await tester.pumpAndSettle();
           await tester.tap(purpose);
+          await tester.pumpAndSettle();
+          expect(find.text('Источник назначения'), findsNothing);
+          if (disclosure.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(
+              disclosure,
+              150,
+              scrollable: find.byType(Scrollable).last,
+            );
+          }
+          await tester.ensureVisible(disclosure);
+          await tester.tap(find.text('Об источниках и данных'));
           await tester.pumpAndSettle();
           expect(find.text('Источник назначения'), findsOneWidget);
           expect(purpose, findsNothing);

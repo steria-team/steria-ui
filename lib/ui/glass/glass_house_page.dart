@@ -341,16 +341,20 @@ class GlassHousePage extends StatelessWidget {
                                   i + 1,
                                   row.$1 == _addressIcon &&
                                           house.fullAddress.isNotEmpty
-                                      ? Pressable(
-                                          onTap: () =>
-                                              copyAddress(context, row.$3),
-                                          child: GlassHouseDetailRow(
-                                            icon: row.$1,
-                                            title: row.$2,
-                                            value: row.$3,
-                                            provenance: house.fact('address'),
-                                            accuracy: house.accuracy('address'),
-                                            trailing: CupertinoIcons.doc_on_doc,
+                                      ? GlassHouseDetailRow(
+                                          icon: row.$1,
+                                          title: row.$2,
+                                          value: row.$3,
+                                          provenance: house.fact('address'),
+                                          accuracy: house.accuracy('address'),
+                                          content: CopyAddressValue(
+                                            address: row.$3,
+                                            style: TextStyle(
+                                              color: colors.label,
+                                              fontSize: 17,
+                                            ),
+                                            icon: CupertinoIcons.doc_on_doc,
+                                            iconColor: colors.secondaryLabel,
                                           ),
                                         )
                                       : GlassHouseDetailRow(

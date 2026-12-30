@@ -15,6 +15,7 @@ import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
 
 import 'feature_photo_panel.dart';
+import 'building_data_disclosure.dart';
 import 'geometry_canary_panel.dart';
 import 'moscow_research_panel.dart';
 
@@ -434,21 +435,17 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
         ),
         if (metro != null)
           Text(
-            metro.coverageLabel,
+            '${metro.coverageLabel}. Полнота базы не подтверждена.',
             key: const ValueKey('metropolis-card-coverage'),
             style: TextStyle(color: muted),
           ),
-        if (metro?.coverageNote?.isNotEmpty == true)
-          Text(metro!.coverageNote!, style: TextStyle(color: muted)),
-        Text(
-          _moscowEnabled
-              ? 'Исторические сведения из указанных источников. Для подходящих зданий доступен отдельный управляемый поиск.'
-              : metro?.purposeSearchEnabled == true
-              ? 'Исторические сведения из указанных источников. Недостающее назначение можно поискать отдельно.'
-              : metro?.photoSearchEnabled == true
-              ? 'Исторические сведения из указанных источников, не независимая проверка. Поиск исторических сведений ИИ пока недоступен.'
-              : 'Данные из указанных источников, не независимая проверка. Поиск ИИ и создание рисунков пока недоступны.',
-        ),
+        const Text('Сведения из источников не заменяют независимую проверку.'),
+        if (!_moscowEnabled && metro?.purposeSearchEnabled != true)
+          Text(
+            metro?.photoSearchEnabled == true
+                ? 'Поиск исторических сведений ИИ пока недоступен.'
+                : 'Поиск ИИ и создание рисунков пока недоступны.',
+          ),
         if (metro?.photoSearchEnabled == true && detail != null)
           FeaturePhotoPanel(
             key: const ValueKey('city-photo-lookup'),
@@ -564,55 +561,38 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
                 : 'site',
           ),
         ],
-        if (_house.hasCanonicalFacts) ...[
-          if (detail != null && detail.sources.isNotEmpty)
-            ExpansionTile(
-              title: const Text('Другие источники'),
-              children: [
-                for (final source in detail.sources)
-                  if (_safeSource(source['url']) case final Uri uri)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton(
-                        onPressed: () => launchUrl(uri),
-                        child: Text(
-                          source['title'] is String &&
-                                  (source['title'] as String).isNotEmpty
-                              ? source['title'] as String
-                              : uri.host,
-                        ),
+        BuildingDataDisclosure(
+          children: [
+            if (metro?.coverageNote?.isNotEmpty == true)
+              Text(metro!.coverageNote!, style: TextStyle(color: muted)),
+            if (_moscowEnabled || metro?.purposeSearchEnabled == true)
+              Text(
+                _moscowEnabled
+                    ? 'Для подходящих зданий доступен отдельный управляемый поиск.'
+                    : 'Недостающее назначение можно поискать отдельно.',
+              ),
+            if (detail != null)
+              for (final source in detail.sources)
+                if (_safeSource(source['url']) case final Uri uri)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: () => launchUrl(uri),
+                      child: Text(
+                        source['title'] is String &&
+                                (source['title'] as String).isNotEmpty
+                            ? source['title'] as String
+                            : uri.host,
                       ),
                     ),
-              ],
-            ),
-        ] else ...[
-          if (detail != null && detail.sources.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            const Text(
-              'Источники',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-            ),
-            for (final source in detail.sources)
-              if (_safeSource(source['url']) case final Uri uri)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton(
-                    onPressed: () => launchUrl(uri),
-                    child: Text(
-                      source['title'] is String &&
-                              (source['title'] as String).isNotEmpty
-                          ? source['title'] as String
-                          : uri.host,
-                    ),
                   ),
-                ),
+            if (_house.lat != null && _house.lon != null)
+              Text(
+                'Координаты: ${_house.lat!.toStringAsFixed(5)}, ${_house.lon!.toStringAsFixed(5)}',
+                style: TextStyle(color: muted, fontSize: 13),
+              ),
           ],
-        ],
-        if (_house.lat != null && _house.lon != null)
-          Text(
-            'Координаты: ${_house.lat!.toStringAsFixed(5)}, ${_house.lon!.toStringAsFixed(5)}',
-            style: TextStyle(color: muted, fontSize: 13),
-          ),
+        ),
       ],
     );
     return BlocListener<AccountCubit, AccountState>(

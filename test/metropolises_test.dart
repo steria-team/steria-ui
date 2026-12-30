@@ -392,11 +392,20 @@ void main() {
             await tester.pumpAndSettle();
             expect(find.byType(MetropolisHouseLoader), findsOneWidget);
             expect(find.text(title('bangkok')), findsWidgets);
-            await reveal('Пять исторических районов у реки, не весь Бангкок');
+            await reveal(
+              'Пять исторических районов у реки, не весь Бангкок. Полнота базы не подтверждена.',
+            );
             expect(
               find.textContaining('Пять исторических районов'),
               findsWidgets,
             );
+            const coverage =
+                'Не весь Бангкок; полнота внутри районов не подтверждена.';
+            expect(find.text(coverage), findsNothing);
+            await reveal('Об источниках и данных');
+            await tester.tap(find.text('Об источниках и данных'));
+            await tester.pumpAndSettle();
+            expect(find.text(coverage), findsOneWidget);
             Navigator.of(tester.element(find.byType(MetropolisHouseLoader)))
                 .pop();
             await tester.pumpAndSettle();
