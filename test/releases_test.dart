@@ -32,7 +32,7 @@ void main() {
     final release = releases.singleWhere((r) => r.app == '5.3.4');
     expect(release.server, '0.21.3');
     expect(release.headline, 'Места острова');
-    expect(release.highlights, hasLength(3));
+    expect(release.highlights, hasLength(4));
     final notes = release.notes.join(' ');
     for (final phrase in [
       'Crystal Bay',
@@ -47,6 +47,9 @@ void main() {
       'рисунок ещё не создавался',
       'изменён масштаб или город',
       'не подтверждают точность 95%',
+      'без подтверждённого явного действия',
+      'Чтение готового результата и состояния сохраняется',
+      'новые обычные платные запросы также отклоняются',
     ]) {
       expect(notes, contains(phrase));
     }
