@@ -1387,6 +1387,158 @@ void main() {
     }
   }
 
+  test(
+    'temporal reviewed evidence cannot replace OSM identity or unlock search',
+    () {
+      final former = {
+        ...sameAddressEvidence,
+        'relationship': 'operator_confirmed_former_site_name',
+        'mapped_name_status': 'former_site_name',
+        'historical_name': 'Nora Chaweng',
+        'location_evidence_kind': 'published_plus_code_pointer',
+        'location_evidence_url': 'https://example.org/location',
+      };
+      final data = OsmEvidence.fromJson({...osm, 'site_evidence': former});
+      expect(data.name, osm['name']);
+      expect(data.siteEvidence?.historicalName, 'Nora Chaweng');
+      expect(data.siteEvidence?.unresolvedLabel, isTrue);
+      expect(data.siteEvidence?.locationEvidence?.host, 'example.org');
+      final sameAddress = OsmEvidence.fromJson({
+        ...osm,
+        'site_evidence': {
+          ...sameAddressEvidence,
+          'mapped_name_status': 'historical_site_label',
+          'historical_name': 'Samui Beach Resort',
+          'historical_name_source_url':
+              'https://www.oyster.com/thailand/hotels/samui-beach-resort/',
+        },
+      });
+      expect(sameAddress.siteEvidence?.historicalName, 'Samui Beach Resort');
+      expect(sameAddress.siteEvidence?.unresolvedLabel, isTrue);
+      expect(
+        sameAddress.siteEvidence?.historicalNameSource?.host,
+        'www.oyster.com',
+      );
+      expect(
+        OsmEvidence.fromJson({
+          ...osm,
+          'site_evidence': {
+            ...former,
+            'mapped_name_status': 'generic_site_descriptor',
+          },
+        }).siteEvidence,
+        isNull,
+      );
+      final blocked = FeatureDetail({
+        ..._detail(status: 'metadata_only'),
+        'research_block_reason': 'site_identity_label_unresolved',
+        'managed_refresh_available': true,
+        'managed_site_available': true,
+      });
+      expect(blocked.siteIdentityUnresolved, isTrue);
+      expect(blocked.managedRefreshAvailable, isFalse);
+      expect(blocked.managedSiteAvailable, isFalse);
+      expect(blocked.buildingStatus, 'metadata_only');
+      expect(blocked.house?.year, '1950');
+    },
+  );
+
+  for (final design in ['glass', 'classic']) {
+    for (final enabled in [true, false]) {
+      testWidgets(
+        '$design temporal site keeps building facts and blocks paid search (beta $enabled)',
+        (tester) async {
+          SharedPreferences.setMockInitialValues({
+            'appearance.design': design,
+            'appearance.animations': false,
+            if (enabled) 'account.session': 'owner',
+            'appearance.themeMode': enabled ? 'dark' : 'light',
+            'location.hidden_treasures_beta': enabled,
+            'location.cities': json.encode(_catalog),
+            'location.city': 'samui',
+          });
+          final requests = <http.Request>[];
+          await http.runWithClient(
+            () async {
+              await launch(
+                tester,
+                width: enabled ? 320 : 390,
+                loadCities: true,
+              );
+              await tester.tap(find.text('Fixture Research Hotel').first);
+              await tester.pumpAndSettle();
+              expect(find.text('1950'), findsOneWidget);
+              expect(find.text('Гостиница'), findsOneWidget);
+              expect(
+                find.textContaining(
+                  'Название места на карте требует уточнения',
+                ),
+                findsOneWidget,
+              );
+              expect(find.text('Найти сведения'), findsNothing);
+              expect(
+                find.text('Войдите, чтобы запустить поиск сведений.'),
+                findsNothing,
+              );
+              expect(find.text('Управляемый поиск · Бета'), findsNothing);
+              expect(
+                find.text('Исследовать объект в здании · Бета'),
+                findsNothing,
+              );
+              expect(
+                find.text('Местный источник'),
+                enabled ? findsOneWidget : findsNothing,
+              );
+              expect(find.text('Запись в реестре'), findsNothing);
+              expect(
+                requests.where((r) => r.url.path.endsWith('/osm')),
+                hasLength(enabled ? 1 : 0),
+              );
+              expect(requests.where((r) => r.method == 'POST'), isEmpty);
+              expect(tester.takeException(), isNull);
+            },
+            () => MockClient((r) async {
+              requests.add(r);
+              if (r.url.path == '/v1/cities') return _json(_catalog);
+              if (r.url.path == '/v1/city/houses')
+                return _json({
+                  'houses': [_house()],
+                  'total': 1,
+                });
+              if (r.url.path == '/v1/research/quota')
+                return _json({
+                  'enabled': true,
+                  'unlimited': true,
+                  'busy': false,
+                  'managed_retrieval_available': true,
+                  'pilot_remaining': 7,
+                  'reset_at': '2026-12-31T00:00:00Z',
+                });
+              if (r.url.path == '/v1/feature/$_id')
+                return _json({
+                  ..._detail(status: 'metadata_only'),
+                  'research_block_reason': 'site_identity_label_unresolved',
+                  'managed_refresh_available': true,
+                  'managed_site_available': true,
+                });
+              if (r.url.path == '/v1/feature/$_id/osm')
+                return _json({
+                  ...osm,
+                  'site_evidence': {
+                    ...registryEvidence,
+                    'relationship': 'reviewed_public_shrine_site',
+                    'mapped_name_status': 'generic_site_descriptor',
+                    'name': 'Reviewed Shrine Fixture',
+                  },
+                });
+              return http.Response('', 404);
+            }),
+          );
+        },
+      );
+    }
+  }
+
   for (final response in [
     _json({...osm, 'decision': 'rejected', 'reason': 'ambiguous_poi'}),
     http.Response('', 404),

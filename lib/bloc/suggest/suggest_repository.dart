@@ -43,9 +43,11 @@ class SuggestRepository {
             featureId: match.featureId,
             type: SuggestionType.house,
             title: match.identity.name,
-            subtitle: match.identity.scope == 'site'
-                ? 'OpenStreetMap · объект в здании'
-                : 'OpenStreetMap · контур здания',
+            subtitle:
+                match.identity.siteEvidence?.mapLabelNotice ??
+                (match.identity.scope == 'site'
+                    ? 'OpenStreetMap · объект в здании'
+                    : 'OpenStreetMap · контур здания'),
             query: match.identity.name,
             osmScope: match.identity.scope,
           ),
