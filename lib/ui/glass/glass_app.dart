@@ -7,6 +7,7 @@ import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 
 import 'package:steriaf/ui/version/update_banner.dart';
+import 'package:steriaf/ui/onboarding/onboarding.dart';
 
 import 'glass_home_page.dart';
 import 'glass_settings_page.dart';
@@ -41,7 +42,7 @@ class GlassApp extends StatelessWidget {
         value: Theme.of(context).brightness == Brightness.dark
             ? SystemUiOverlayStyle.light
             : SystemUiOverlayStyle.dark,
-        child: AppUpdateBanner(child: child!),
+        child: AppUpdateBanner(child: OnboardingGate(child: child!)),
       ),
     );
   }
