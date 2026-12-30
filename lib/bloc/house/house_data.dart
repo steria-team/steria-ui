@@ -45,7 +45,7 @@ class HouseData {
   final String? year;
   final HousePhoto? photo;
 
-  /// Path of a drawing by an AI on the backend, for buildings without a photo.
+  /// Path of a drawing by an AI on the backend.
   final String? illustration;
 
   /// Centre of the building, when known.
@@ -63,7 +63,9 @@ class HouseData {
       .replaceFirst(RegExp(r', литера \S+$'), '')
       // Some addresses lack the separator: «Парашютная улица61 к4».
       .replaceFirstMapped(
-          RegExp(r'([а-яё]{3})(\d)'), (match) => '${match[1]}, ${match[2]}');
+        RegExp(r'([а-яё]{3})(\d)'),
+        (match) => '${match[1]}, ${match[2]}',
+      );
 }
 
 /// A building and the ones closest to it.
@@ -91,6 +93,9 @@ enum IllustrationStatus {
   /// Ask again in a few seconds.
   drawing,
 
+  /// Nobody has asked for the drawing yet.
+  absent,
+
   /// Too little is known about the building to draw it.
   unknown,
 
@@ -99,14 +104,52 @@ enum IllustrationStatus {
   failed,
 }
 
+/// What the backend does to make a drawing, in this order. The names are those
+/// of the API.
+enum IllustrationStage { queued, searching, studying, reviewing, painting }
+
 class IllustrationAnswer {
-  const IllustrationAnswer(this.status, [this.picture]);
+  const IllustrationAnswer(
+    this.status, {
+    this.picture,
+    this.stage = IllustrationStage.queued,
+  });
 
   final IllustrationStatus status;
 
   /// Set when the drawing is ready.
   final Uint8List? picture;
+
+  /// Means something only while the backend is drawing.
+  final IllustrationStage stage;
 }
+
+/// How a drawing was made.
+class IllustrationStory {
+  const IllustrationStory({
+    required this.prompt,
+    required this.unique,
+    required this.photos,
+  });
+
+  factory IllustrationStory.fromJson(Map<String, dynamic> json) =>
+      IllustrationStory(
+        prompt: json['prompt'] as String,
+        unique: [...?(json['unique'] as List?)?.cast<String>()],
+        photos: json['photos'] as int? ?? 0,
+      );
+
+  final String prompt;
+
+  /// What sets the building apart from the others.
+  final List<String> unique;
+
+  /// Number of photos from the internet that the AI looked at.
+  final int photos;
+}
+
+/// Why the drawings were not removed.
+enum ResetProblem { wrongCode, turnedOff, failed }
 
 /// A photo from Wikimedia Commons.
 class HousePhoto {
@@ -116,16 +159,16 @@ class HousePhoto {
     required String file,
     required this.author,
     required this.license,
-  })  : url = null,
-        _page = 'https://commons.wikimedia.org/wiki/File:$file';
+  }) : url = null,
+       _page = 'https://commons.wikimedia.org/wiki/File:$file';
 
   /// A photo that the backend loads from Commons.
   HousePhoto.fromJson(Map<String, dynamic> json)
-      : asset = null,
-        url = json['url'] as String,
-        _page = json['page'] as String,
-        author = json['author'] as String,
-        license = json['license'] as String;
+    : asset = null,
+      url = json['url'] as String,
+      _page = json['page'] as String,
+      author = json['author'] as String,
+      license = json['license'] as String;
 
   /// Either this or [url] is set.
   final String? asset;

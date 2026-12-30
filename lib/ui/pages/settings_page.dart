@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/app_version.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/ui/version/versions_builder.dart';
+import 'package:steriaf/ui/widgets/reset_illustrations.dart';
 import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
 
 import 'package:steriaf/ui/style.dart' as style;
@@ -58,7 +59,7 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  Widget _menuItem(String text, IconData iconData, ThemeData theme){
+  Widget _menuItem(String text, IconData iconData, ThemeData theme, {VoidCallback? onTap}){
     return Container(
       decoration: BoxDecoration(
         border: Border.symmetric(horizontal: BorderSide(
@@ -69,7 +70,7 @@ class SettingsPage extends StatelessWidget {
       child: SizedBox(
         height: 70,
         child: InkWell(
-          onTap: () {
+          onTap: onTap ?? () {
             print('Tap on menu item');
           },
           splashColor: theme.colorScheme.onSurface.withOpacity(0.12),
@@ -77,8 +78,13 @@ class SettingsPage extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(text,
-              style: _textStyle.copyWith()),
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(text, style: _textStyle),
+                ),
+              ),
               Icon(iconData, size: 50),
             ]
           ),
@@ -124,6 +130,8 @@ class SettingsPage extends StatelessWidget {
             Spacer(),
             _menuItem('Кто мы?', Icons.people, themeData),
             _menuItem('Что нового?', Icons.web_rounded, themeData),
+            _menuItem(resetIllustrationsTitle, Icons.delete_outline, themeData,
+                onTap: () => resetIllustrations(context)),
             Spacer(),
             _versionInfo(),
             Text(

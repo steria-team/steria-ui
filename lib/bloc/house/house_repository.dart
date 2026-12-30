@@ -15,7 +15,9 @@ class HouseRepository {
 
   Future<HouseData> search(String address) async {
     // Backend route: GET /v1/house?address=<address> (query param, not path).
-    final uri = Uri.parse('$baseUrl/v1/house?address=${Uri.encodeQueryComponent(address.trim())}');
+    final uri = Uri.parse(
+      '$baseUrl/v1/house?address=${Uri.encodeQueryComponent(address.trim())}',
+    );
     final res = await http.get(uri).timeout(const Duration(seconds: 10));
     if (res.statusCode != 200) {
       throw Exception('house not found');
@@ -24,17 +26,72 @@ class HouseRepository {
     return HouseData.fromJson(json.decode(res.body) as Map<String, dynamic>);
   }
 
-  /// The drawing at [path]. The first request makes the backend draw it.
-  Future<IllustrationAnswer> illustration(String path) async {
-    final uri = Uri.parse(baseUrl).resolve(path);
-    final res = await http.get(uri).timeout(const Duration(seconds: 20));
+  /// The drawing at [path], if there is one. Never starts a new one.
+  Future<IllustrationAnswer> illustration(String path) =>
+      _illustration(path, http.get);
+
+  /// Asks to make the drawing at [path]. Each new drawing costs money.
+  Future<IllustrationAnswer> startIllustration(String path) =>
+      _illustration(path, http.post);
+
+  Future<IllustrationAnswer> _illustration(
+    String path,
+    Future<http.Response> Function(Uri uri) send,
+  ) async {
+    final res = await send(Uri.parse(baseUrl).resolve(path))
+        .timeout(const Duration(seconds: 20));
     return switch (res.statusCode) {
-      200 => IllustrationAnswer(IllustrationStatus.ready, res.bodyBytes),
-      202 => const IllustrationAnswer(IllustrationStatus.drawing),
+      200 => IllustrationAnswer(
+        IllustrationStatus.ready,
+        picture: res.bodyBytes,
+      ),
+      202 => IllustrationAnswer(
+        IllustrationStatus.drawing,
+        stage:
+            IllustrationStage.values.asNameMap()[(json.decode(res.body)
+                as Map<String, dynamic>)['stage']] ??
+            IllustrationStage.queued,
+      ),
+      204 => const IllustrationAnswer(IllustrationStatus.absent),
       404 => const IllustrationAnswer(IllustrationStatus.unknown),
       429 => const IllustrationAnswer(IllustrationStatus.limited),
       _ => const IllustrationAnswer(IllustrationStatus.failed),
     };
+  }
+
+  /// How the finished drawing at [path] was made.
+  Future<IllustrationStory> illustrationStory(String path) async {
+    final uri = Uri.parse(baseUrl).resolve(path);
+    final res = await http
+        .get(uri.replace(path: '${uri.path}/story'))
+        .timeout(const Duration(seconds: 10));
+    if (res.statusCode != 200) {
+      throw Exception('no story: ${res.statusCode}');
+    }
+    return IllustrationStory.fromJson(
+      json.decode(res.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Removes all drawings on the backend. Null means that they are gone.
+  Future<ResetProblem?> resetIllustrations(String code) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/v1/illustrations/reset'),
+            headers: {'Content-Type': 'application/json'},
+            body: json.encode({'code': code}),
+          )
+          .timeout(const Duration(seconds: 20));
+      return switch (res.statusCode) {
+        200 => null,
+        403 => ResetProblem.wrongCode,
+        404 => ResetProblem.turnedOff,
+        _ => ResetProblem.failed,
+      };
+    } catch (_) {
+      return ResetProblem.failed;
+    }
   }
 
   Future<HouseSurroundings> surroundings(HouseData house) async {
