@@ -32,6 +32,16 @@ Uri? _link(Object? value) {
       : null;
 }
 
+String? _choice(Object? value, List<String> allowed) =>
+    value is String && allowed.contains(value) ? value : null;
+
+Uri? _retrievalLink(Object? value) {
+  final uri = _link(value);
+  if (uri == null || uri.userInfo.isNotEmpty) return null;
+  // Never show session/query parameters or fragments in the managed trace.
+  return uri.replace(query: '', fragment: '');
+}
+
 /// Only the explicitly documented safe fields of the owner endpoint are read.
 /// No generic dump of unknown response fields, request headers or credentials.
 class ResearchTraceSummary {
@@ -41,6 +51,19 @@ class ResearchTraceSummary {
       city = _text(json['city']) ?? '',
       status = _text(json['status']),
       algorithm = _text(json['algorithm_version']),
+      researchAlgorithm = _choice(json['research_algorithm'], const [
+        'classic',
+        'managed',
+      ]),
+      researchScope = _choice(json['research_scope'], const [
+        'site',
+        'building',
+      ]),
+      researchAccuracy = _choice(json['research_accuracy'], const [
+        'strict',
+        'balanced',
+        'expanded',
+      ]),
       startedAt = _date(json['started_at']),
       finishedAt = _date(json['finished_at']),
       durationMs = _integer(json['duration_ms']),
@@ -49,7 +72,12 @@ class ResearchTraceSummary {
       refresh = json['refresh'] == true;
 
   final String id, featureId, city;
-  final String? status, algorithm, stage;
+  final String? status,
+      algorithm,
+      stage,
+      researchAlgorithm,
+      researchAccuracy,
+      researchScope;
   final DateTime? startedAt, finishedAt;
   final int? durationMs;
   final bool photoOnly, refresh;
@@ -126,6 +154,46 @@ class ResearchTraceSavedFact {
   final Uri? source;
 }
 
+class ResearchTraceRetrievalResult {
+  ResearchTraceRetrievalResult.fromJson(Map<String, dynamic> json)
+    : url = _retrievalLink(json['url']),
+      decision = _choice(json['decision'], const [
+        'selected',
+        'discovery_only',
+        'rejected',
+      ]),
+      reason = _text(json['reason']),
+      durationMs = _integer(json['duration_ms']);
+
+  final Uri? url;
+  final String? decision, reason;
+  final int? durationMs;
+}
+
+class ResearchTraceRetrieval {
+  ResearchTraceRetrieval.fromJson(Map<String, dynamic> json)
+    : language = _choice(json['language'], const ['en', 'th']),
+      query = _boundedQuery(json['query']),
+      durationMs = _integer(json['duration_ms']),
+      status = _choice(json['status'], const ['completed', 'failed']),
+      reason = _text(json['reason']),
+      results = [
+        for (final item in _objects(json['results']).take(20))
+          ResearchTraceRetrievalResult.fromJson(item),
+      ];
+
+  final String? language, query, status, reason;
+  final int? durationMs;
+  final List<ResearchTraceRetrievalResult> results;
+
+  static String? _boundedQuery(Object? raw) {
+    if (raw is! String || raw.trim().isEmpty) return null;
+    // Server stores a sanitized public-place query, not raw provider payload.
+    final clean = raw.replaceAll(RegExp(r'[\x00-\x1F\x7F]'), ' ').trim();
+    return clean.length <= 300 ? clean : clean.substring(0, 300);
+  }
+}
+
 class ResearchTraceRun {
   ResearchTraceRun.fromJson(Map<String, dynamic> json)
     : summary = ResearchTraceSummary.fromJson(json),
@@ -155,6 +223,21 @@ class ResearchTraceRun {
                   ),
             ]
           : null,
+      savedSiteFacts = json['saved_site_facts'] is Map<String, dynamic>
+          ? [
+              for (final entry in _object(json['saved_site_facts']).entries)
+                if (const ['name', 'purpose'].contains(entry.key) &&
+                    entry.value is Map<String, dynamic>)
+                  ResearchTraceSavedFact.fromJson(
+                    entry.key,
+                    entry.value as Map<String, dynamic>,
+                  ),
+            ]
+          : null,
+      retrieval = [
+        for (final item in _objects(json['retrieval']).take(12))
+          ResearchTraceRetrieval.fromJson(item),
+      ],
       rawStatus = _text(json['raw_status']),
       rawAnswer = json['raw_status'] == 'sanitized_projection'
           ? _text(json['raw_ai_answer'])
@@ -164,10 +247,11 @@ class ResearchTraceRun {
 
   final ResearchTraceSummary summary;
   final List<ResearchTraceEvent> events;
+  final List<ResearchTraceRetrieval> retrieval;
   final List<ResearchTraceFact> facts;
   final List<ResearchTracePhoto> photos;
   final List<ResearchTraceError> errors;
-  final List<ResearchTraceSavedFact>? savedFacts;
+  final List<ResearchTraceSavedFact>? savedFacts, savedSiteFacts;
   final String? rawAnswer, rawStatus, photoStatus;
   final bool rawTruncated;
 }

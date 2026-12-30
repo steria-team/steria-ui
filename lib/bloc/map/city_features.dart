@@ -82,6 +82,51 @@ class FeatureDetail {
   String get stage => json['stage'] as String? ?? '';
   String get photoStatus => json['photo_status'] as String? ?? '';
   ResearchQuota? get quota => ResearchQuota.tryParse(json['quota']);
+  bool get managedRefreshAvailable => json['managed_refresh_available'] == true;
+  bool get managedSiteAvailable => json['managed_site_available'] == true;
+  String? get siteStatus =>
+      json['site_status'] is String ? json['site_status'] as String : null;
+  String? get siteReason =>
+      json['site_reason'] is String ? json['site_reason'] as String : null;
+  String? get buildingStatus => json['building_status'] is String
+      ? json['building_status'] as String
+      : researchScope == 'site'
+      ? null
+      : status;
+  String? get buildingStage => json['building_stage'] is String
+      ? json['building_stage'] as String
+      : researchScope == 'site'
+      ? null
+      : stage;
+  String? get buildingReason => json['building_reason'] is String
+      ? json['building_reason'] as String
+      : researchScope == 'site'
+      ? null
+      : reason;
+
+  String? get siteSourceId => json['site_source_id'] is String
+      ? json['site_source_id'] as String
+      : null;
+  String? get researchScope => switch (json['research_scope']) {
+    'site' => 'site',
+    'building' => 'building',
+    _ => null,
+  };
+  Map<String, dynamic> get siteInfo => json['site_info'] is Map<String, dynamic>
+      ? json['site_info'] as Map<String, dynamic>
+      : const {};
+
+  String? get researchAlgorithm => switch (json['research_algorithm']) {
+    'classic' => 'classic',
+    'managed' => 'managed',
+    _ => null,
+  };
+  String? get researchAccuracy => switch (json['research_accuracy']) {
+    'strict' => 'strict',
+    'balanced' => 'balanced',
+    'expanded' => 'expanded',
+    _ => null,
+  };
   bool? get researchRefreshAvailable =>
       json['research_refresh_available'] is bool
       ? json['research_refresh_available'] as bool
@@ -262,9 +307,20 @@ class CityFeatureRepository {
     String city,
     String id, {
     String? session,
+    String? accuracy,
+    bool enrichment = false,
   }) async {
     final path = '/v1/feature/${Uri.encodeComponent(id)}';
-    final uri = _uri(session == null ? path : '$path/research', {'city': city});
+    final uri = _uri(session == null ? path : '$path/research', {
+      'city': city,
+      if (session == null && enrichment && city == 'samui') 'enrichment': '1',
+      if (session != null &&
+          city == 'samui' &&
+          ['strict', 'balanced', 'expanded'].contains(accuracy)) ...{
+        'algorithm': 'managed',
+        'accuracy': accuracy!,
+      },
+    });
     final response =
         await (session == null
                 ? http.get(uri)
@@ -281,7 +337,17 @@ class CityFeatureRepository {
       final reason = error?['reason'];
       throw FeatureRequestFailure(
         response.statusCode,
-        reason: reason == 'daily_limit' || reason == 'busy'
+        reason:
+            [
+              'daily_limit',
+              'managed_pilot_limit',
+              'managed_pilot_already_used',
+              'busy',
+              'managed_retrieval_disabled',
+              'managed_retrieval_owner_only',
+              'unsupported_research_accuracy',
+              'unsupported_research_algorithm',
+            ].contains(reason)
             ? reason as String
             : null,
         quota: ResearchQuota.tryParse(error?['quota']),
@@ -312,10 +378,12 @@ class ResearchQuota {
     required this.resetAt,
     this.personalRemaining,
     this.globalRemaining,
+    this.managedRetrievalAvailable = false,
+    this.pilotRemaining,
   });
 
-  final bool enabled, unlimited, busy;
-  final int? personalRemaining, globalRemaining;
+  final bool enabled, unlimited, busy, managedRetrievalAvailable;
+  final int? personalRemaining, globalRemaining, pilotRemaining;
   final DateTime resetAt;
 
   static ResearchQuota? tryParse(Object? raw) {
@@ -329,6 +397,7 @@ class ResearchQuota {
     if (reset == null) return null;
     final personal = raw['personal_remaining'];
     final global = raw['global_remaining'];
+    final pilot = raw['pilot_remaining'];
     final enabled = raw['enabled'] as bool;
     final unlimited = raw['unlimited'] as bool;
     if (enabled &&
@@ -339,7 +408,10 @@ class ResearchQuota {
     return ResearchQuota(
       enabled: enabled,
       unlimited: unlimited,
+      managedRetrievalAvailable:
+          unlimited && enabled && raw['managed_retrieval_available'] == true,
       busy: raw['busy'] as bool,
+      pilotRemaining: unlimited && pilot is int && pilot >= 0 ? pilot : null,
       resetAt: reset.toUtc(),
       personalRemaining: !unlimited && personal is int && personal >= 0
           ? personal

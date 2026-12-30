@@ -1,0 +1,240 @@
+import 'package:flutter/material.dart';
+import 'package:steriaf/bloc/map/osm_evidence.dart';
+import 'package:steriaf/bloc/house/house.dart';
+
+import 'research_provenance.dart';
+
+import 'package:steriaf/ui/glass/glass_surface.dart';
+import 'package:steriaf/ui/glass/glass_theme.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+/// Only mounted for an enabled Samui card, after any shared element flight.
+class OsmEvidencePanel extends StatefulWidget {
+  const OsmEvidencePanel({
+    super.key,
+    required this.feature,
+    this.siteSourceId,
+    this.siteInfo = const {},
+    this.siteStatus,
+    this.siteReason,
+    this.siteAction,
+    this.accuracyLabel,
+  });
+  final String feature;
+  final String? siteSourceId, accuracyLabel, siteStatus, siteReason;
+  final Map<String, dynamic> siteInfo;
+  final Widget? siteAction;
+
+  @override
+  State<OsmEvidencePanel> createState() => _OsmEvidencePanelState();
+}
+
+class _OsmEvidencePanelState extends State<OsmEvidencePanel> {
+  OsmEvidence? _evidence;
+  bool _loading = true, _error = false;
+  int _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(OsmEvidencePanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.feature != widget.feature) _load();
+  }
+
+  Future<void> _load() async {
+    final generation = ++_generation;
+    setState(() {
+      _loading = true;
+      _error = false;
+      _evidence = null;
+    });
+    try {
+      final evidence = await readOsmEvidence(widget.feature);
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _loading = false;
+        _evidence = evidence;
+      });
+    } catch (_) {
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _loading = false;
+        _error = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = _evidence;
+    final glass = Theme.of(context).extension<GlassColors>();
+    final theme = Theme.of(context);
+    final secondary = TextStyle(
+      color: glass?.secondaryLabel ?? theme.colorScheme.onSurfaceVariant,
+      fontSize: 13,
+    );
+    final title = data?.accepted == true && data?.scope == 'building'
+        ? 'Здание на OpenStreetMap'
+        : 'Объект в здании';
+    final content = Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 5),
+          Text('Спрятанные сокровища · бета', style: secondary),
+          if (_loading) ...[
+            const SizedBox(height: 8),
+            const Text('Проверяем данные карты…'),
+            if (!MediaQuery.disableAnimationsOf(context))
+              const LinearProgressIndicator(minHeight: 3)
+            else
+              Container(
+                height: 3,
+                color: theme.colorScheme.surfaceContainerHighest,
+              ),
+          ] else if (_error) ...[
+            const Text('Не удалось проверить данные карты.'),
+            TextButton(
+              onPressed: _load,
+              child: const Text('Повторить проверку карты'),
+            ),
+          ] else if (data == null)
+            const Text(
+              'Пока нет дополнительных сведений или сервер не поддерживает этот режим.',
+            )
+          else if (!data.accepted)
+            Text(switch (data.reason) {
+              'ambiguous_poi' || 'ambiguous_footprint' => 'В контуре несколько возможных объектов. Однозначное совпадение не найдено.',
+              'name_conflict' || 'address_conflict' =>
+                'Название или адрес не совпадают. Сведения не показаны.',
+              'private_or_residential' || 'incompatible_building_type' =>
+                'Подходящий публичный объект не определён.',
+              _ => 'Однозначный публичный объект в этом контуре не найден.',
+            })
+          else ...[
+            const SizedBox(height: 8),
+            Text(
+              data.name,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+            ),
+            if (data.category case final String category)
+              Text('Категория карты: $category'),
+            if (data.address.isNotEmpty) Text(data.address),
+            if (data.locality.isNotEmpty && data.locality != data.address)
+              Text(data.locality),
+            if (data.aliases.isNotEmpty)
+              Text(
+                'Другие названия: ${data.aliases.join(', ')}',
+                style: secondary,
+              ),
+            const SizedBox(height: 6),
+            Text(
+              data.scope == 'site'
+                  ? data.reason == 'explicit_named_public_footprint'
+                        ? 'Публичное место, указанное для контура на карте. Это не обязательно название или назначение каждого здания.'
+                        : 'Публичный объект внутри контура здания. Это не обязательно название или назначение всего здания.'
+                  : 'Название или тип, указанные для контура на карте. Это не подтверждённые исторические сведения.',
+              style: secondary,
+            ),
+            if (data.snapshot case final date?)
+              Text(
+                'Снимок карты: ${date.day}.${date.month}.${date.year} (UTC)',
+                style: secondary,
+              ),
+            if (data.source case final Uri source)
+              TextButton(
+                onPressed: () => launchUrl(source),
+                child: const Text('© OpenStreetMap · объект на карте'),
+              ),
+          ],
+          if (data?.accepted == true &&
+              data?.scope == 'site' &&
+              data?.sourceId == widget.siteSourceId) ...[
+            if (widget.siteInfo.isNotEmpty) _SiteFacts(info: widget.siteInfo),
+            if (widget.siteStatus == 'not_found')
+              const Text('Дополнительных сведений о месте пока не найдено.')
+            else if (widget.siteStatus == 'failed')
+              const Text('Исследование места не завершилось успешно.')
+            else if (widget.siteStatus == 'researching')
+              const Text('Идёт исследование публичного объекта.'),
+
+            if (widget.siteAction != null) ...[
+              const SizedBox(height: 8),
+              const Text(
+                'Исследование относится только к публичному объекту в здании.',
+              ),
+              if (widget.accuracyLabel != null)
+                Text('Точность: ${widget.accuracyLabel}'),
+              widget.siteAction!,
+            ],
+          ],
+          if (data?.accepted != true) Text('© OpenStreetMap', style: secondary),
+        ],
+      ),
+    );
+    return Padding(
+      key: const ValueKey('osm-evidence-panel'),
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: glass == null
+          ? Card(margin: EdgeInsets.zero, child: content)
+          : GlassSurface(
+              radius: 20,
+              blur: false,
+              minTint: .5,
+              shadow: false,
+              child: content,
+            ),
+    );
+  }
+}
+
+/// Site-only facts are constrained to name and purpose; never project them
+/// into HouseData, photo, architect, year, style, or building identity.
+class _SiteFacts extends StatelessWidget {
+  const _SiteFacts({required this.info});
+  final Map<String, dynamic> info;
+
+  @override
+  Widget build(BuildContext context) {
+    final facts = ResearchFact.parseMap(info);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 10),
+        const Text(
+          'Сведения об объекте в здании',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+        const Text('Не сведения о здании целиком.'),
+        for (final key in const ['name', 'purpose'])
+          if (info[key] case final Map raw)
+            if (raw['value'] case final String value when value.isNotEmpty)
+              if (facts[key]?.source case final Uri source
+                  when source.scheme == 'https' && source.userInfo.isEmpty) ...[
+                const SizedBox(height: 6),
+                Text(key == 'name' ? 'Название места' : 'Назначение места'),
+                Text(value),
+                if (facts[key]!.aiFound)
+                  ResearchProvenance(fact: facts[key])
+                else
+                  TextButton(
+                    onPressed: () => launchUrl(source),
+                    child: Text(
+                      'Источник: ${facts[key]?.sourceTitle ?? source.host}',
+                    ),
+                  ),
+              ],
+      ],
+    );
+  }
+}

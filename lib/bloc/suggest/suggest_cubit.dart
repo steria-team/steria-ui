@@ -33,9 +33,11 @@ class SuggestCubit extends Cubit<SuggestState> {
   Timer? _timer;
   String _wanted = '';
   String _city = 'spb';
+  bool _osm = false;
 
-  void changeCity(String city) {
-    if (city == _city) return;
+  void changeCity(String city, {bool osm = false}) {
+    if (city == _city && osm == _osm) return;
+    _osm = osm;
     _city = city;
     _timer?.cancel();
     _wanted = '';
@@ -50,26 +52,29 @@ class SuggestCubit extends Cubit<SuggestState> {
       emit(const SuggestState());
       return;
     }
-    if (_cache['$_city|$text'] case final items?) {
+    if (_cache['$_city|$_osm|$text'] case final items?) {
       emit(SuggestState(text: text, items: items));
       return;
     }
     // The previous list stays until the new one comes, so nothing flickers.
     emit(SuggestState(text: state.text, items: state.items, loading: true));
     final city = _city;
-    _timer = Timer(pause, () => _load(text, city));
+    final osm = _osm;
+    _timer = Timer(pause, () => _load(text, city, osm));
   }
 
-  Future<void> _load(String text, String city) async {
+  Future<void> _load(String text, String city, bool osm) async {
     var items = const <Suggestion>[];
     try {
-      items = await _repository.suggest(text, city: city);
-      _cache['$city|$text'] = items;
+      items = osm && city == 'samui'
+          ? await _repository.suggestWithOsm(text)
+          : await _repository.suggest(text, city: city);
+      _cache['$city|$osm|$text'] = items;
     } catch (_) {
       // Suggestions only help; the search itself reports its errors.
     }
     // An answer to an older text may come after a newer one.
-    if (!isClosed && text == _wanted && city == _city) {
+    if (!isClosed && text == _wanted && city == _city && osm == _osm) {
       emit(SuggestState(text: text, items: items));
     }
   }

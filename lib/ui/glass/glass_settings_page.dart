@@ -159,7 +159,16 @@ class GlassSettingsPage extends StatelessWidget {
           ),
           if (context.watch<CityCubit>().available ||
               !context.watch<CityCubit>().enabled)
-            const _Group(title: 'Города и карта', child: CityModeSwitch()),
+            const _Group(
+              title: 'Города и карта',
+              child: Column(
+                children: [
+                  CityModeSwitch(),
+                  HiddenTreasuresSwitch(),
+                  ResearchAccuracySettings(),
+                ],
+              ),
+            ),
           Text(dataCredit, textAlign: TextAlign.center, style: caption),
           const _Group(title: 'Движение', child: MotionSettings()),
           _Group(

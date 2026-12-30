@@ -54,10 +54,31 @@ class City {
   );
 }
 
+enum ResearchAccuracy {
+  strict('Строгая', 'Только независимо подтверждённые сведения.'),
+  balanced(
+    'Сбалансированная',
+    'Подтверждённые факты и отдельно отмеченные, найденные ИИ сведения.',
+  ),
+  expanded(
+    'Расширенная',
+    'Больше подходящих сведений с пометкой ИИ и источником; проверка идентичности остаётся строгой.',
+  );
+
+  const ResearchAccuracy(this.title, this.description);
+  final String title, description;
+}
+
 class CityCubit extends Cubit<City> {
   CityCubit([this._prefs]) : super(City.spb) {
     try {
       _enabled = _prefs?.getBool(_enabledKey) ?? true;
+      _hiddenTreasures = _prefs?.getBool(_treasuresKey) ?? false;
+      _accuracy =
+          ResearchAccuracy.values.asNameMap()[_prefs?.getString(
+            _accuracyKey,
+          )] ??
+          ResearchAccuracy.balanced;
       _remembered = _prefs?.getString(_cityKey) ?? 'spb';
       final raw = _prefs?.getString(_catalogKey);
       if (raw != null) {
@@ -74,11 +95,17 @@ class CityCubit extends Cubit<City> {
   static const _cityKey = 'location.city';
   static const _catalogKey = 'location.cities';
   static const _enabledKey = 'location.enabled';
+  static const _treasuresKey = 'location.hidden_treasures_beta';
+  static const _accuracyKey = 'location.research_accuracy';
   final SharedPreferences? _prefs;
   List<City> _cities = const [City.spb];
   List<City> get cities => List.unmodifiable(_cities);
   bool _available = false;
   bool _enabled = true;
+  bool _hiddenTreasures = false;
+  bool get hiddenTreasures => _hiddenTreasures;
+  ResearchAccuracy _accuracy = ResearchAccuracy.balanced;
+  ResearchAccuracy get accuracy => _accuracy;
   String _remembered = 'spb';
   bool get enabled => _enabled;
   bool get showControls => _enabled && _available;
@@ -182,6 +209,26 @@ class CityCubit extends Cubit<City> {
       await _prefs?.setBool(_enabledKey, enabled);
     } catch (_) {}
     if (enabled) await refresh();
+  }
+
+  Future<void> setHiddenTreasures(bool enabled) async {
+    if (_hiddenTreasures == enabled || isClosed) return;
+    _hiddenTreasures = enabled;
+    // Preserve selected city; changing this independent preference cannot
+    // start research or switch the old city/map mode on.
+    emit(City.fromJson(state.toJson()));
+    try {
+      await _prefs?.setBool(_treasuresKey, enabled);
+    } catch (_) {}
+  }
+
+  Future<void> setResearchAccuracy(ResearchAccuracy accuracy) async {
+    if (_accuracy == accuracy || isClosed) return;
+    _accuracy = accuracy;
+    emit(City.fromJson(state.toJson()));
+    try {
+      await _prefs?.setString(_accuracyKey, accuracy.name);
+    } catch (_) {}
   }
 
   Future<void> choose(City city) async {

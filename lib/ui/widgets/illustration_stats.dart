@@ -373,6 +373,14 @@ class _ProblemsSheetState extends State<_ProblemsSheet> {
                       Text('HTTP $status'),
                     if (problem.providerCode case final code?)
                       Text('Код сервиса: $code'),
+                    if (problem.providerParameter case final parameter?)
+                      Text('Параметр ошибки ART: $parameter'),
+                    if (problem.promptRunes != null ||
+                        problem.promptUtf8Bytes != null ||
+                        problem.promptUtf16Units != null)
+                      Text(
+                        'Длина запроса ART: ${[if (problem.promptRunes case final runes?) '$runes символов Unicode', if (problem.promptUtf8Bytes case final bytes?) '$bytes байт UTF-8', if (problem.promptUtf16Units case final units?) '$units единиц UTF-16'].join(' · ')}',
+                      ),
                     Text('${problem.status} · Повторов: ${problem.count}'),
                     Text('Здание: ${problem.houseId}'),
                     Text('Последний: ${_date(problem.lastAt)}'),

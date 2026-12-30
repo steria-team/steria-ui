@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'steria_cat.dart';
 
-import 'package:steriaf/ui/glass/glass_theme.dart';
+import 'steria_progress_caption.dart';
 
 /// A little investigator, matching the construction-site cat's palette.
 /// Only the actual backend stage controls the discrete progress indicators.
@@ -14,17 +14,32 @@ class ResearchDesk extends StatefulWidget {
     required this.stage,
     this.label,
     this.active = true,
+    this.algorithm,
+    this.awaitingStart = false,
   });
   final String stage;
   final String? label;
   final bool active;
+  final String? algorithm;
+  final bool awaitingStart;
   static const stages = <String, String>{
-    'identification': 'Определяем здание',
-    'research': 'Ищем сведения о здании',
-    'checking_sources': 'Сверяем источники',
-    'photos': 'Ищем фото с разрешением на использование',
-    'saving': 'Сохраняем найденные сведения',
+    'identification': 'Определяю здание',
+    'research': 'Ищу сведения',
+    'checking_sources': 'Сверяю источники',
+    'photos': 'Ищу лицензированное фото',
+    'saving': 'Сохраняю сведения',
   };
+  static const managedStages = <String, String>{
+    'identification': 'Определяю здание',
+    'searching_web': 'Ищу веб-источники',
+    'reading_sources': 'Читаю источники',
+    'extracting': 'Извлекаю сведения',
+    'checking_sources': 'Сверяю источники',
+    'photos': 'Ищу лицензированное фото',
+    'saving': 'Сохраняю сведения',
+  };
+  static String? stageLabel(String? stage) =>
+      managedStages[stage] ?? stages[stage];
   @override
   State<ResearchDesk> createState() => _ResearchDeskState();
 }
@@ -64,68 +79,81 @@ class _ResearchDeskState extends State<ResearchDesk>
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<GlassColors>();
-    final accent = colors?.accent ?? Theme.of(context).colorScheme.primary;
-    final inactive =
-        colors?.separator ??
-        Theme.of(context).colorScheme.surfaceContainerHighest;
-    final labels = ResearchDesk.stages;
+    final managed =
+        widget.algorithm == 'managed' ||
+        [
+          'searching_web',
+          'reading_sources',
+          'extracting',
+        ].contains(widget.stage);
+    final labels = managed ? ResearchDesk.managedStages : ResearchDesk.stages;
     final index = labels.keys.toList().indexOf(widget.stage);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          height: 116,
-          width: 180,
-          child: RepaintBoundary(
-            child: AnimatedBuilder(
-              animation: _motion,
-              builder: (_, _) =>
-                  CustomPaint(painter: _DeskPainter(_motion.value)),
-            ),
-          ),
-        ),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            widget.label ?? labels[widget.stage] ?? 'Ищем сведения…',
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-          ),
-        ),
-        const SizedBox(height: 10),
-        if (index >= 0)
-          Semantics(
-            label: 'Текущий этап: ${labels[widget.stage]}',
-            child: Row(
-              children: [
-                for (var i = 0; i < labels.length; i++)
-                  Expanded(
-                    child: Container(
-                      height: 6,
-                      margin: const EdgeInsets.symmetric(horizontal: 3),
-                      decoration: BoxDecoration(
-                        color: i <= index ? accent : inactive,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: SizedBox(
+          width: double.infinity,
+          height: 224,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xFF9CCBEA), Color(0xFFFDEBD3)],
                   ),
-              ],
-            ),
-          )
-        else if (widget.active && !MediaQuery.disableAnimationsOf(context))
-          const LinearProgressIndicator(minHeight: 4)
-        else
-          Container(height: 4, color: inactive),
-        const SizedBox(height: 8),
-        Text(
-          widget.active
-              ? 'Это может занять несколько минут.'
-              : 'Последний известный этап.',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12),
+                ),
+              ),
+              const Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: SteriaProgressCaption.height + 14,
+                child: ColoredBox(color: Color(0xFFCFE0B4)),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                bottom: SteriaProgressCaption.height,
+                child: RepaintBoundary(
+                  child: AnimatedBuilder(
+                    animation: _motion,
+                    builder: (_, _) =>
+                        CustomPaint(painter: _DeskPainter(_motion.value)),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 0,
+                height: SteriaProgressCaption.height - 8,
+                child: SteriaProgressCaption(
+                  title:
+                      widget.label ??
+                      ResearchDesk.stageLabel(widget.stage) ??
+                      'Ищу сведения…',
+                  help: widget.awaitingStart
+                      ? (widget.active
+                            ? 'Жду подтверждения'
+                            : 'Проверьте состояние')
+                      : !widget.active
+                      ? 'Последний известный этап'
+                      : 'Карточку можно закрыть',
+                  current: index,
+                  count: labels.length,
+                  highlightPast: !managed,
+                  active: widget.active,
+                ),
+              ),
+            ],
+          ),
         ),
-      ],
+      ),
     );
   }
 }

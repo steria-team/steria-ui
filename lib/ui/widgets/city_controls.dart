@@ -162,6 +162,142 @@ class CityModeSwitch extends StatelessWidget {
   }
 }
 
+/// Independent opt-in: unsupported servers leave classic data untouched.
+class HiddenTreasuresSwitch extends StatelessWidget {
+  const HiddenTreasuresSwitch({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.watch<CityCubit>();
+    const title = 'Спрятанные сокровища (бета)';
+    final description = cubit.enabled
+        ? 'Дополнительные сведения OpenStreetMap на Самуи. Если сервер поддерживает режим.'
+        : 'Доступно после включения нового режима городов и карты.';
+    final colors = Theme.of(context).extension<GlassColors>();
+    if (colors != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(color: colors.label, fontSize: 17),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    description,
+                    style: TextStyle(
+                      color: colors.secondaryLabel,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            CupertinoSwitch(
+              key: const ValueKey('hidden-treasures-switch'),
+              value: cubit.hiddenTreasures,
+              onChanged: cubit.enabled ? cubit.setHiddenTreasures : null,
+              activeTrackColor: colors.accent,
+            ),
+          ],
+        ),
+      );
+    }
+    return SwitchListTile(
+      key: const ValueKey('hidden-treasures-switch'),
+      title: const Text(title),
+      subtitle: Text(description),
+      value: cubit.hiddenTreasures,
+      onChanged: cubit.enabled ? cubit.setHiddenTreasures : null,
+    );
+  }
+}
+
+class ResearchAccuracySettings extends StatelessWidget {
+  const ResearchAccuracySettings({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.watch<CityCubit>();
+    if (!cubit.hiddenTreasures || !cubit.enabled)
+      return const SizedBox.shrink();
+    final glass = Theme.of(context).extension<GlassColors>();
+    final secondary = TextStyle(
+      color:
+          glass?.secondaryLabel ??
+          Theme.of(context).colorScheme.onSurfaceVariant,
+      fontSize: 13,
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Точность проверки (управляемый поиск)',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 10),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (glass != null) {
+                return SizedBox(
+                  width: double.infinity,
+                  child: CupertinoSlidingSegmentedControl<ResearchAccuracy>(
+                    groupValue: cubit.accuracy,
+                    children: {
+                      for (final value in ResearchAccuracy.values)
+                        value: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 8,
+                            horizontal: 2,
+                          ),
+                          child: Text(
+                            value.title,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                    },
+                    onValueChanged: (value) {
+                      if (value != null) cubit.setResearchAccuracy(value);
+                    },
+                  ),
+                );
+              }
+              return SegmentedButton<ResearchAccuracy>(
+                direction: constraints.maxWidth < 390
+                    ? Axis.vertical
+                    : Axis.horizontal,
+                segments: [
+                  for (final value in ResearchAccuracy.values)
+                    ButtonSegment(value: value, label: Text(value.title)),
+                ],
+                selected: {cubit.accuracy},
+                onSelectionChanged: (value) =>
+                    cubit.setResearchAccuracy(value.single),
+              );
+            },
+          ),
+          const SizedBox(height: 8),
+          Text(cubit.accuracy.description, style: secondary),
+          const SizedBox(height: 4),
+          Text(
+            'Только для экспериментального управляемого поиска, когда он доступен. Требования к идентичности объекта, году постройки и правам на фото не ослабляются.',
+            style: secondary,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _CityButton extends StatelessWidget {
   const _CityButton({
     super.key,
