@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/ui/widgets/research_provenance.dart';
 
 import 'glass_theme.dart';
 
@@ -10,6 +12,7 @@ class GlassHouseDetailRow extends StatelessWidget {
     required this.value,
     this.content,
     this.trailing,
+    this.provenance,
   });
 
   final IconData icon;
@@ -21,6 +24,7 @@ class GlassHouseDetailRow extends StatelessWidget {
 
   /// Tells what a tap on the row does.
   final IconData? trailing;
+  final ResearchFact? provenance;
 
   @override
   Widget build(BuildContext context) {
@@ -46,6 +50,8 @@ class GlassHouseDetailRow extends StatelessWidget {
                       value,
                       style: TextStyle(color: colors.label, fontSize: 17),
                     ),
+                if (provenance?.aiFound == true)
+                  ResearchProvenance(fact: provenance),
               ],
             ),
           ),
@@ -57,6 +63,8 @@ class GlassHouseDetailRow extends StatelessWidget {
       ),
     );
     // The names to tap stay separate for screen readers.
-    return content == null ? MergeSemantics(child: row) : row;
+    return content == null && provenance?.aiFound != true
+        ? MergeSemantics(child: row)
+        : row;
   }
 }

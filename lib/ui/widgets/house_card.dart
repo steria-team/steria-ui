@@ -5,6 +5,7 @@ import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
+import 'package:steriaf/ui/widgets/research_provenance.dart';
 
 class HouseCard extends StatelessWidget {
   const HouseCard({
@@ -29,7 +30,10 @@ class HouseCard extends StatelessWidget {
         child: Column(
           children: [
             SizedBox(
-              height: MediaQuery.sizeOf(context).width < 390 ? null : height,
+              height:
+                  MediaQuery.sizeOf(context).width < 390 || houseData.hasAiFound
+                  ? null
+                  : height,
               child: Card(
                 clipBehavior: Clip.antiAlias,
                 shape: shape,
@@ -115,6 +119,11 @@ class HouseCardItem extends StatelessWidget {
             ),
           ),
         ),
+        if (houseData.hasAiFound)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(14, 0, 14, 12),
+            child: AiFoundBadge(),
+          ),
       ],
     );
   }

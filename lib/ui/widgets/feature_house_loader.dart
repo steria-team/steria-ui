@@ -44,6 +44,10 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   late HouseData _house = widget.seed;
   FeatureDetail? _detail;
   bool _busy = true;
+  bool _submitting = false;
+  bool _awaitingStatus = false;
+  bool _pollPaused = false;
+  final _deskKey = GlobalKey();
   String? _error;
   int _generation = 0, _polls = 0;
   Timer? _timer;
@@ -136,6 +140,9 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     if (session != null) {
       setState(() {
         _busy = true;
+        _submitting = true;
+        _pollPaused = false;
+        _awaitingStatus = false;
         _error = null;
       });
     }
@@ -153,6 +160,9 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         _detail = detail;
         _house = data;
         _busy = false;
+        _submitting = false;
+        _awaitingStatus = false;
+        _pollPaused = false;
         _error = null;
       });
       if (completed &&
@@ -164,7 +174,10 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         if (++_polls <= 100)
           _timer = Timer(const Duration(seconds: 3), _load);
         else
-          setState(() => _error = 'Поиск ещё идёт. Проверьте состояние позже.');
+          setState(() {
+            _pollPaused = true;
+            _error = 'Поиск ещё идёт. Проверьте состояние позже.';
+          });
       }
     } on FeatureRequestFailure catch (failure) {
       if (!await _stableForUpdate() || !mounted || generation != _generation)
@@ -174,6 +187,10 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
       if (!mounted || generation != _generation) return;
       setState(() {
         _busy = false;
+        _submitting = false;
+        _pollPaused = _researching;
+        _awaitingStatus =
+            session != null && failure.code >= 500 || _awaitingStatus;
         _error = switch (failure.code) {
           401 => 'Войдите снова, чтобы начать поиск.',
           429 => 'Лимит поиска исчерпан. Попробуйте позже.',
@@ -186,7 +203,12 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         return;
       setState(() {
         _busy = false;
-        _error = 'Не удалось получить сведения. Повторите проверку.';
+        _submitting = false;
+        _pollPaused = _researching;
+        _awaitingStatus = session != null || _awaitingStatus;
+        _error = _awaitingStatus
+            ? 'Не удалось подтвердить запуск поиска. Проверьте состояние перед повторным запросом.'
+            : 'Не удалось получить сведения. Повторите проверку.';
       });
     }
   }
@@ -195,17 +217,36 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     _polls = 0;
     setState(() {
       _busy = true;
+      _pollPaused = false;
       _error = null;
     });
     _load();
   }
 
   void _research() {
-    if (_busy || _researching || _unidentified || _detail == null) return;
+    if (_busy ||
+        _researching ||
+        _awaitingStatus ||
+        _unidentified ||
+        _detail == null)
+      return;
     final session = context.read<AccountCubit>().state.session;
     if (session == null) return;
     _polls = 0;
     _load(session: session);
+    // The old button may have been at the bottom of a long card. Bring the
+    // actual progress panel into the viewport once, only while research is
+    // still active. A synchronous cached result doesn't cause a fake delay.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _deskKey.currentContext;
+      if (!mounted || target == null || !(_submitting || _researching)) return;
+      Scrollable.ensureVisible(
+        target,
+        alignment: .35,
+        duration: GlassMotion.of(context, 220),
+        curve: GlassMotion.curve,
+      );
+    });
   }
 
   @override
@@ -220,15 +261,15 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     final canResearch =
         !_busy &&
         !_researching &&
+        !_awaitingStatus &&
+        _error == null &&
         !_unidentified &&
         detail != null &&
         (photoOnly ||
-            [
-              'metadata_only',
-              'partial',
-              'not_found',
-              'failed',
-            ].contains(status));
+            status == 'metadata_only' ||
+            status == 'failed' ||
+            (detail.researchRefreshAvailable != false &&
+                ['partial', 'not_found'].contains(status)));
     Widget button(String title, VoidCallback action) {
       if (colors == null)
         return OutlinedButton(onPressed: action, child: Text(title));
@@ -261,8 +302,21 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 8),
-        if (_researching)
-          ResearchDesk(stage: detail?.stage ?? '')
+        if (_submitting || _researching || _awaitingStatus)
+          ResearchDesk(
+            key: _deskKey,
+            stage: _submitting ? '' : detail?.stage ?? '',
+            label: _submitting
+                ? 'Отправляем запрос на поиск…'
+                : _awaitingStatus
+                ? (_busy
+                      ? 'Проверяем, был ли запущен поиск'
+                      : 'Запуск поиска не подтверждён')
+                : _pollPaused
+                ? 'Последний известный этап: ${ResearchDesk.stages[detail?.stage] ?? 'поиск'}'
+                : null,
+            active: !_pollPaused && (!_awaitingStatus || _busy),
+          )
         else if (_busy)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 12),
@@ -276,19 +330,33 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           const Text(
             'Объект нельзя однозначно определить по названию или адресу. Чтобы не перепутать здания, поиск сведений пока недоступен.',
           )
-        else if (status == 'metadata_only')
+        else if (!_submitting &&
+            !_researching &&
+            !_awaitingStatus &&
+            status == 'metadata_only')
           const Text('Дополнительных сведений пока нет.')
-        else if (status == 'partial')
-          const Text(
-            'Найдены подтверждённые сведения. Остальное пока неизвестно.',
+        else if (!_submitting &&
+            !_researching &&
+            !_awaitingStatus &&
+            status == 'partial')
+          Text(
+            _house.hasAiFound
+                ? 'Найдены сведения. Данные с пометкой ИИ требуют проверки.'
+                : 'Найдены подтверждённые сведения. Остальное пока неизвестно.',
           )
-        else if (status == 'not_found')
-          const Text('Подтверждённой информации пока не найдено.')
-        else if (status == 'failed')
+        else if (!_submitting &&
+            !_researching &&
+            !_awaitingStatus &&
+            status == 'not_found')
+          const Text('Сведений пока не найдено.')
+        else if (!_submitting &&
+            !_researching &&
+            !_awaitingStatus &&
+            status == 'failed')
           const Text(
             'Поиск не завершился успешно. Можно проверить состояние повторно.',
           ),
-        if (photo == null && !_busy && !_researching)
+        if (photo == null && !_busy && !_researching && !_awaitingStatus)
           const Padding(
             padding: EdgeInsets.only(top: 8),
             child: Text(
@@ -303,6 +371,9 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
                   ? 'Найти фото'
                   : status == 'partial'
                   ? 'Дополнить сведения'
+                  : status == 'not_found' &&
+                        detail.researchRefreshAvailable == true
+                  ? 'Повторить поиск сведений'
                   : 'Найти сведения',
               _research,
             )
@@ -330,7 +401,9 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
                   source: source,
                   label: switch (entry.key) {
                     'purpose' => 'Назначение',
-                    'year' || 'construction_year' => 'Год постройки',
+                    'year' || 'years' || 'construction_year' => 'Год постройки',
+                    'name' => 'Название',
+                    'address' => 'Адрес',
                     'architect' => 'Архитектор',
                     'style' => 'Стиль',
                     _ => 'Сведения',

@@ -17,6 +17,7 @@ class HouseData {
     this.purposeUrl,
     this.lat,
     this.lon,
+    this.researchFacts = const {},
   });
 
   /// Reads the answer of the backend, a flat object of dataset columns.
@@ -92,6 +93,12 @@ class HouseData {
         _ => null,
       },
       purposeUrl: cityId == 'spb' ? json['purpose_url'] as String? : null,
+      researchFacts:
+          cityId == 'samui' &&
+              json['city_id'] == cityId &&
+              featureId?.isNotEmpty == true
+          ? ResearchFact.parseMap(json['research_info'])
+          : const {},
     );
   }
 
@@ -105,6 +112,10 @@ class HouseData {
   final String? architect;
   final String? style;
   final String? year;
+  final Map<String, ResearchFact> researchFacts;
+  bool get hasAiFound => researchFacts.values.any((fact) => fact.aiFound);
+  ResearchFact? fact(String field) =>
+      researchFacts[ResearchFact.canonicalField(field)];
   final HousePhoto? photo;
 
   /// Path of a drawing by an AI on the backend.
@@ -154,6 +165,59 @@ class HouseData {
         RegExp(r'([а-яё]{3})(\d)'),
         (match) => '${match[1]}, ${match[2]}',
       );
+}
+
+/// Provenance is independent of the fact's displayed value. The backend can
+/// supply facts found by AI that were not independently verified. Unknown or
+/// legacy provenance is never inferred from the value or purpose.ai flag.
+class ResearchFact {
+  const ResearchFact({required this.aiFound, this.source, this.sourceTitle});
+  final bool aiFound;
+  final Uri? source;
+  final String? sourceTitle;
+  static String canonicalField(String key) => switch (key) {
+    'year' || 'construction_year' => 'years',
+    _ => key,
+  };
+  static Map<String, ResearchFact> parseMap(dynamic raw) {
+    if (raw is! Map) return const {};
+    final facts = <String, ResearchFact>{};
+    for (final entry in raw.entries) {
+      if (entry.key is! String || entry.value is! Map) continue;
+      final field = canonicalField(entry.key as String);
+      if (!const {
+        'name',
+        'address',
+        'purpose',
+        'architect',
+        'years',
+        'style',
+      }.contains(field))
+        continue;
+      final data = entry.value as Map;
+      final confidence = data['confidence'];
+      final aiFound = confidence == 'ai_found' || data['verified'] == false;
+      // An explicit unrecognised confidence is not a verified claim.
+      final uncertain =
+          aiFound || (confidence is String && confidence != 'verified');
+      final source = data['source'];
+      final uri = source is Map
+          ? Uri.tryParse(source['url']?.toString() ?? '')
+          : null;
+      final valid =
+          uri != null &&
+          (uri.scheme == 'https' || uri.scheme == 'http') &&
+          uri.host.isNotEmpty;
+      facts[field] = ResearchFact(
+        aiFound: uncertain,
+        source: valid ? uri : null,
+        sourceTitle: source is Map && source['title'] is String
+            ? source['title'] as String
+            : null,
+      );
+    }
+    return Map.unmodifiable(facts);
+  }
 }
 
 /// What a building is used for.

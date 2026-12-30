@@ -6,14 +6,21 @@ import 'package:steriaf/ui/glass/glass_theme.dart';
 /// A little investigator, matching the construction-site cat's palette.
 /// Only the actual backend stage controls the discrete progress indicators.
 class ResearchDesk extends StatefulWidget {
-  const ResearchDesk({super.key, required this.stage});
+  const ResearchDesk({
+    super.key,
+    required this.stage,
+    this.label,
+    this.active = true,
+  });
   final String stage;
+  final String? label;
+  final bool active;
   static const stages = <String, String>{
     'identification': 'Определяем здание',
     'research': 'Ищем сведения о здании',
     'checking_sources': 'Сверяем источники',
     'photos': 'Ищем фото с разрешением на использование',
-    'saving': 'Сохраняем подтверждённые сведения',
+    'saving': 'Сохраняем найденные сведения',
   };
   @override
   State<ResearchDesk> createState() => _ResearchDeskState();
@@ -28,7 +35,17 @@ class _ResearchDeskState extends State<ResearchDesk>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
+    _syncMotion();
+  }
+
+  @override
+  void didUpdateWidget(ResearchDesk old) {
+    super.didUpdateWidget(old);
+    if (old.active != widget.active) _syncMotion();
+  }
+
+  void _syncMotion() {
+    if (!widget.active || MediaQuery.disableAnimationsOf(context)) {
       _motion.stop();
       _motion.value = 0;
     } else if (!_motion.isAnimating) {
@@ -68,7 +85,7 @@ class _ResearchDeskState extends State<ResearchDesk>
         Semantics(
           liveRegion: true,
           child: Text(
-            labels[widget.stage] ?? 'Ищем сведения…',
+            widget.label ?? labels[widget.stage] ?? 'Ищем сведения…',
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
           ),
@@ -93,11 +110,15 @@ class _ResearchDeskState extends State<ResearchDesk>
               ],
             ),
           )
+        else if (widget.active && !MediaQuery.disableAnimationsOf(context))
+          const LinearProgressIndicator(minHeight: 4)
         else
-          const LinearProgressIndicator(minHeight: 4),
+          Container(height: 4, color: inactive),
         const SizedBox(height: 8),
-        const Text(
-          'Показываем этапы поиска, не проценты готовности.',
+        Text(
+          widget.active
+              ? 'Это может занять несколько минут.'
+              : 'Последний известный этап.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 12),
         ),

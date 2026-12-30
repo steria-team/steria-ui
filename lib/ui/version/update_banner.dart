@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/semantics.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -172,33 +173,44 @@ class AppUpdateBanner extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            if (glass == null)
-              FilledButton(
-                onPressed: state.installing ? null : state.onInstall,
-                child: const Text('Обновить'),
-              )
-            else
-              CupertinoButton(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                minimumSize: const Size(44, 44),
-                onPressed: state.installing ? null : state.onInstall,
-                child: Text(
-                  'Обновить',
-                  style: TextStyle(
-                    color: state.installing
-                        ? glass.secondaryLabel
-                        : glass.accent,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
+            // Give this action its own AX node and explicit callback. A
+            // transparent visual overlay must not share the semantics node
+            // of a button on the Navigator underneath.
+            Semantics(
+              key: const ValueKey('global-update-action'),
+              container: true,
+              button: true,
+              enabled: !state.installing,
+              label: 'Обновить',
+              onTap: state.installing ? null : state.onInstall,
+              excludeSemantics: true,
+              child: glass == null
+                  ? FilledButton(
+                      onPressed: state.installing ? null : state.onInstall,
+                      child: const Text('Обновить'),
+                    )
+                  : CupertinoButton(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      minimumSize: const Size(44, 44),
+                      onPressed: state.installing ? null : state.onInstall,
+                      child: Text(
+                        'Обновить',
+                        style: TextStyle(
+                          color: state.installing
+                              ? glass.secondaryLabel
+                              : glass.accent,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+            ),
           ],
         ),
       );
-      banner = glass == null
+      final card = glass == null
           ? Material(
               key: const ValueKey('global-update-banner'),
               color: colors.surfaceContainerHighest,
@@ -216,6 +228,18 @@ class AppUpdateBanner extends StatelessWidget {
               // transparent Material for correct typography and semantics.
               child: Material(type: MaterialType.transparency, child: content),
             );
+      banner = Semantics(
+        key: const ValueKey('global-update-overlay'),
+        container: true,
+        explicitChildNodes: true,
+        sortKey: const OrdinalSortKey(0, name: 'app-overlay-order'),
+        child: Listener(
+          // Consume hits in the exact card bounds, including title and
+          // padding. The surrounding page remains fully interactive.
+          behavior: HitTestBehavior.opaque,
+          child: card,
+        ),
+      );
     }
     final motion = glass != null && !MediaQuery.disableAnimationsOf(context);
     return Stack(
@@ -223,7 +247,12 @@ class AppUpdateBanner extends StatelessWidget {
       children: [
         KeyedSubtree(
           key: const ValueKey('global-update-navigator'),
-          child: child,
+          child: Semantics(
+            container: true,
+            explicitChildNodes: true,
+            sortKey: const OrdinalSortKey(1, name: 'app-overlay-order'),
+            child: child,
+          ),
         ),
         Positioned(
           top: 0,
@@ -237,27 +266,30 @@ class AppUpdateBanner extends StatelessWidget {
                 alignment: Alignment.topCenter,
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 480),
-                  child: IgnorePointer(
-                    ignoring: update == null,
-                    child: motion
-                        ? AnimatedSwitcher(
-                            duration: GlassMotion.of(context, 240),
-                            switchInCurve: GlassMotion.curve,
-                            switchOutCurve: Curves.easeInCubic,
-                            transitionBuilder: (child, animation) =>
-                                FadeTransition(
-                                  opacity: animation,
-                                  child: SlideTransition(
-                                    position: Tween<Offset>(
-                                      begin: const Offset(0, -.24),
-                                      end: Offset.zero,
-                                    ).animate(animation),
-                                    child: child,
+                  child: ExcludeSemantics(
+                    excluding: update == null,
+                    child: IgnorePointer(
+                      ignoring: update == null,
+                      child: motion
+                          ? AnimatedSwitcher(
+                              duration: GlassMotion.of(context, 240),
+                              switchInCurve: GlassMotion.curve,
+                              switchOutCurve: Curves.easeInCubic,
+                              transitionBuilder: (child, animation) =>
+                                  FadeTransition(
+                                    opacity: animation,
+                                    child: SlideTransition(
+                                      position: Tween<Offset>(
+                                        begin: const Offset(0, -.24),
+                                        end: Offset.zero,
+                                      ).animate(animation),
+                                      child: child,
+                                    ),
                                   ),
-                                ),
-                            child: banner,
-                          )
-                        : banner,
+                              child: banner,
+                            )
+                          : banner,
+                    ),
                   ),
                 ),
               ),

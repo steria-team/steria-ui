@@ -16,6 +16,9 @@ import 'package:steriaf/ui/glass/glass_house_morph.dart';
 import 'package:steriaf/ui/widgets/feature_house_loader.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/widgets/research_desk.dart';
+import 'package:steriaf/ui/widgets/research_provenance.dart';
+import 'package:steriaf/ui/glass/glass_house_detail_row.dart';
+import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
 import 'package:steriaf/ui/widgets/house_picture_switch.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 
@@ -559,4 +562,310 @@ void main() {
       }),
     );
   });
+  test(
+    'Mixed provenance only marks explicitly AI-found or unverified fields',
+    () {
+      final facts = ResearchFact.parseMap({
+        'name': {
+          'confidence': 'ai_found',
+          'verified': false,
+          'source': _source,
+        },
+        'year': {'verified': false, 'source': _source},
+        'purpose': {
+          'confidence': 'verified',
+          'verified': true,
+          'source': _source,
+        },
+        'style': {'source': _source},
+        'architect': {'confidence': 'future_unknown', 'source': _source},
+      });
+      expect(facts['name']!.aiFound, isTrue);
+      expect(facts['years']!.aiFound, isTrue);
+      expect(facts['purpose']!.aiFound, isFalse);
+      expect(facts['style']!.aiFound, isFalse);
+      expect(facts['architect']!.aiFound, isTrue);
+      expect(facts['name']!.source?.host, 'example.org');
+    },
+  );
+
+  for (final design in ['glass', 'classic']) {
+    testWidgets(
+      '$design: cat appears while POST is pending, survives delayed polling, and provenance is adjacent to each uncertain field',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'appearance.design': design,
+          'appearance.themeMode': 'dark',
+          'appearance.animations': true,
+          'account.session': 'signed-in',
+          'location.cities': json.encode(_catalog),
+          'location.city': 'samui',
+        });
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        final posts = Completer<http.Response>();
+        final poll = Completer<http.Response>();
+        final calls = <http.Request>[];
+        var requested = false, finalReady = false, polls = 0;
+        final ai = {
+          'value': '1950',
+          'source': {
+            'url': 'https://example.org/year',
+            'title': 'Источник года',
+          },
+          'confidence': 'ai_found',
+          'verified': false,
+        };
+        final mixed = {
+          'name': {
+            'value': 'Fixture Research Hotel',
+            'source': {
+              'url': 'https://example.org/name',
+              'title': 'Источник названия',
+            },
+            'confidence': 'ai_found',
+            'verified': false,
+          },
+          'years': ai,
+          'purpose': {
+            'value': 'Гостиница',
+            'source': {
+              'url': 'https://example.org/purpose',
+              'title': 'Источник назначения',
+            },
+            'verified': false,
+          },
+          'architect': {
+            'value': 'Fixture architect',
+            'source': _source,
+            'verified': true,
+            'confidence': 'verified',
+          },
+          'style': {'value': 'Fixture style', 'source': _source},
+        };
+        Map<String, dynamic> current({
+          String status = 'not_found',
+          String stage = '',
+          bool refresh = true,
+        }) => {
+          ..._detail(status: status),
+          'stage': stage,
+          'research_refresh_available': refresh,
+          'photo_status': 'not_found',
+          'house': {..._house(), if (finalReady) 'research_info': mixed},
+          if (finalReady) 'info': mixed,
+        };
+        Future<void> reveal(Finder finder) async {
+          if (finder.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(
+              finder,
+              -180,
+              scrollable: find.byType(Scrollable).last,
+            );
+          }
+          await tester.ensureVisible(finder);
+          await tester.pumpAndSettle();
+        }
+
+        await http.runWithClient(
+          () async {
+            await launch(tester, width: 600, loadCities: true);
+            await tester.tap(find.text('Fixture Research Hotel').first);
+            await tester.pumpAndSettle();
+            final button = find.text('Повторить поиск сведений');
+            await tester.scrollUntilVisible(
+              button,
+              170,
+              scrollable: find.byType(Scrollable).last,
+            );
+            await tester.tap(button);
+            await tester.pumpAndSettle();
+            expect(find.text('Отправляем запрос на поиск…'), findsOneWidget);
+            expect(find.text('Сведений пока не найдено.'), findsNothing);
+            final cat = find.byType(ResearchDesk);
+            expect(cat, findsOneWidget);
+            final firstCat = tester.state(cat);
+            expect(calls.where((r) => r.method == 'POST'), hasLength(1));
+            // Actual network latency, not an artificial delay or a timer.
+            await tester.pump(const Duration(seconds: 2));
+            expect(find.byType(ResearchDesk), findsOneWidget);
+            posts.complete(
+              _json(
+                current(status: 'researching', stage: 'identification'),
+                202,
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(find.text('Определяем здание'), findsOneWidget);
+            expect(identical(tester.state(cat), firstCat), isTrue);
+            await tester.pump(const Duration(seconds: 3));
+            await tester.pumpAndSettle();
+            expect(polls, 1);
+            expect(find.text('Определяем здание'), findsOneWidget);
+            expect(identical(tester.state(cat), firstCat), isTrue);
+            poll.complete(
+              _json(current(status: 'researching', stage: 'photos'), 202),
+            );
+            await tester.pumpAndSettle();
+            expect(find.text(ResearchDesk.stages['photos']!), findsOneWidget);
+            expect(identical(tester.state(cat), firstCat), isTrue);
+            finalReady = true;
+            await tester.pump(const Duration(seconds: 3));
+            await tester.pumpAndSettle();
+            expect(find.byType(ResearchDesk), findsNothing);
+            expect(calls.where((r) => r.method == 'POST'), hasLength(1));
+            expect(
+              find.text(
+                'Найдены сведения. Данные с пометкой ИИ требуют проверки.',
+              ),
+              findsOneWidget,
+            );
+            expect(find.text('Дополнить сведения'), findsNothing);
+            // Not just one global disclaimer: adjacent field-specific provenance.
+            final rowType = design == 'glass'
+                ? GlassHouseDetailRow
+                : ClassicHouseDetailRow;
+            Finder field(String title) => find.byWidgetPredicate(
+              (w) =>
+                  (w is GlassHouseDetailRow && w.title == title) ||
+                  (w is ClassicHouseDetailRow && w.title == '$title:'),
+            );
+            for (final (label, expected) in [
+              ('Назначение', true),
+              ('Год постройки', true),
+              ('Архитекторы', false),
+              ('Стиль', false),
+            ]) {
+              final row = field(label);
+              await reveal(row);
+              expect(
+                find.descendant(of: row, matching: find.text(aiFoundLabel)),
+                expected ? findsOneWidget : findsNothing,
+              );
+            }
+            expect(find.byType(rowType), findsWidgets);
+            final yearRow = field('Год постройки');
+            expect(
+              find.descendant(
+                of: yearRow,
+                matching: find.text('Источник: Источник года'),
+              ),
+              findsOneWidget,
+            );
+            final context = tester.element(yearRow);
+            Navigator.of(context).pop();
+            await tester.pumpAndSettle();
+            expect(find.byType(AiFoundBadge), findsOneWidget);
+            expect(calls.where((r) => r.method == 'POST'), hasLength(1));
+          },
+          () => MockClient((r) async {
+            calls.add(r);
+            if (r.url.path == '/v1/cities') return _json(_catalog);
+            if (r.url.path == '/v1/city/houses')
+              return _json({
+                'houses': [
+                  {..._house(), if (finalReady) 'research_info': mixed},
+                ],
+                'total': 1,
+              });
+            if (r.url.path == '/v1/feature/$_id/research') {
+              requested = true;
+              return posts.future;
+            }
+            if (r.url.path == '/v1/feature/$_id') {
+              if (finalReady)
+                return _json(current(status: 'partial', refresh: false));
+              if (requested) {
+                polls++;
+                return poll.future;
+              }
+              return _json(current());
+            }
+            return http.Response('', 404);
+          }),
+        );
+      },
+    );
+  }
+
+  testWidgets(
+    'Research 429 and immediate cached response do not fake progress or submit twice',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.animations': false,
+        'account.session': 'signed-in',
+        'location.cities': json.encode(_catalog),
+        'location.city': 'samui',
+      });
+      final calls = <http.Request>[];
+      var posts = 0;
+      var refresh = true;
+      final first = Completer<http.Response>();
+      await http.runWithClient(
+        () async {
+          await launch(tester, width: 600, loadCities: true);
+          await tester.tap(find.text('Fixture Research Hotel').first);
+          await tester.pumpAndSettle();
+          final action = find.text('Повторить поиск сведений');
+          await tester.scrollUntilVisible(
+            action,
+            160,
+            scrollable: find.byType(Scrollable).last,
+          );
+          await tester.tap(action);
+          await tester.pumpAndSettle();
+          expect(find.text('Отправляем запрос на поиск…'), findsOneWidget);
+          expect(find.text('Сведений пока не найдено.'), findsNothing);
+          first.complete(http.Response('', 429));
+          await tester.pumpAndSettle();
+          expect(find.byType(ResearchDesk), findsNothing);
+          expect(
+            find.text('Лимит поиска исчерпан. Попробуйте позже.'),
+            findsOneWidget,
+          );
+          expect(posts, 1);
+          expect(action, findsNothing);
+          await tester.tap(find.text('Проверить состояние'));
+          await tester.pumpAndSettle();
+          expect(posts, 1);
+          expect(action, findsOneWidget);
+          await tester.tap(action);
+          await tester.pumpAndSettle();
+          expect(posts, 2);
+          expect(find.byType(ResearchDesk), findsNothing);
+          expect(find.text('Сведений пока не найдено.'), findsOneWidget);
+          expect(action, findsNothing);
+        },
+        () => MockClient((r) async {
+          calls.add(r);
+          if (r.url.path == '/v1/cities') return _json(_catalog);
+          if (r.url.path == '/v1/city/houses')
+            return _json({
+              'houses': [_house()],
+              'total': 1,
+            });
+          if (r.url.path == '/v1/feature/$_id')
+            return _json({
+              ..._detail(status: 'not_found'),
+              'research_refresh_available': refresh,
+              'photo_status': 'not_found',
+            });
+          if (r.url.path == '/v1/feature/$_id/research') {
+            posts++;
+            if (posts == 1) return first.future;
+            refresh = false;
+            return _json({
+              ..._detail(status: 'not_found'),
+              'research_refresh_available': false,
+              'photo_status': 'not_found',
+            });
+          }
+          return http.Response('', 404);
+        }),
+      );
+    },
+  );
 }

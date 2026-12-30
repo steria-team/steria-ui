@@ -11,6 +11,7 @@ import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/house_map.dart';
 import 'package:steriaf/ui/widgets/house_purpose.dart';
 import 'package:steriaf/ui/widgets/feature_house_loader.dart';
+import 'package:steriaf/ui/widgets/research_provenance.dart';
 import 'package:steriaf/ui/widgets/house_surroundings.dart';
 import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
 
@@ -60,6 +61,8 @@ class HousePage extends StatelessWidget {
             houseData.name,
             style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
           ),
+          if (houseData.fact('name')?.aiFound == true)
+            ResearchProvenance(fact: houseData.fact('name')),
           SizedBox(height: 20),
           if (samui &&
               (houseData.purpose == null ||
@@ -78,6 +81,7 @@ class HousePage extends StatelessWidget {
               row: (content) => ClassicHouseDetailRow(
                 title: 'Назначение:',
                 value: '-',
+                provenance: houseData.fact('purpose'),
                 content: content,
               ),
             ),
@@ -87,6 +91,7 @@ class HousePage extends StatelessWidget {
               child: ClassicHouseDetailRow(
                 title: 'Адрес:',
                 value: address,
+                provenance: houseData.fact('address'),
                 content: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -110,6 +115,7 @@ class HousePage extends StatelessWidget {
           ClassicHouseDetailRow(
             title: 'Архитекторы:',
             value: show(houseData.architect),
+            provenance: houseData.fact('architect'),
             content: houseData.architect?.isNotEmpty != true
                 ? null
                 : ArchitectNames(
@@ -128,8 +134,13 @@ class HousePage extends StatelessWidget {
           ClassicHouseDetailRow(
             title: 'Год постройки:',
             value: show(houseData.year),
+            provenance: houseData.fact('years'),
           ),
-          ClassicHouseDetailRow(title: 'Стиль:', value: show(houseData.style)),
+          ClassicHouseDetailRow(
+            title: 'Стиль:',
+            value: show(houseData.style),
+            provenance: houseData.fact('style'),
+          ),
           if (houseData.photo case final photo?)
             InkWell(
               onTap: () => launchUrl(photo.page),

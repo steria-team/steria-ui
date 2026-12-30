@@ -8,6 +8,7 @@ import 'package:steriaf/ui/widgets/copy_address.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/house_purpose.dart';
 import 'package:steriaf/ui/widgets/feature_house_loader.dart';
+import 'package:steriaf/ui/widgets/research_provenance.dart';
 
 import 'glass_architect_page.dart';
 import 'glass_house_detail_row.dart';
@@ -180,6 +181,8 @@ class GlassHousePage extends StatelessWidget {
                                   ),
                                 ),
                               ),
+                              if (house.fact('name')?.aiFound == true)
+                                ResearchProvenance(fact: house.fact('name')),
                               const SizedBox(height: 14),
                               if (samui &&
                                   (house.purpose == null ||
@@ -207,6 +210,7 @@ class GlassHousePage extends StatelessWidget {
                                     GlassHouseDetailRow(
                                       icon: CupertinoIcons.info,
                                       title: 'Назначение',
+                                      provenance: house.fact('purpose'),
                                       value: '',
                                       content: content,
                                     ),
@@ -224,6 +228,7 @@ class GlassHousePage extends StatelessWidget {
                                             icon: row.$1,
                                             title: row.$2,
                                             value: row.$3,
+                                            provenance: house.fact('address'),
                                             trailing: CupertinoIcons.doc_on_doc,
                                           ),
                                         )
@@ -231,6 +236,15 @@ class GlassHousePage extends StatelessWidget {
                                           icon: row.$1,
                                           title: row.$2,
                                           value: row.$3,
+                                          provenance: house.fact(
+                                            switch (row.$2) {
+                                              'Год постройки' => 'years',
+                                              'Архитекторы' => 'architect',
+                                              'Стиль' => 'style',
+                                              'Адрес' => 'address',
+                                              _ => '',
+                                            },
+                                          ),
                                           content:
                                               morph &&
                                                   row.$2 == 'Год постройки' &&
