@@ -13,6 +13,7 @@ import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/glass/glass_widgets.dart';
 
 import 'research_desk.dart';
+import 'feature_photo_panel.dart';
 import 'osm_evidence_panel.dart';
 
 import 'package:steriaf/ui/research/owner_research_trace_button.dart';
@@ -47,6 +48,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   late HouseData _house = widget.seed;
   FeatureDetail? _detail;
   bool _busy = true;
+  bool _photoBusy = false;
   bool _submitting = false;
   bool _awaitingStatus = false;
   bool _pollPaused = false;
@@ -217,9 +219,12 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         return;
       final data = detail.displayHouse(widget.seed);
       final completed = _researching || session != null;
+      final photoCompleted =
+          _detail?.photoLookupRunning == true && detail.photoStatus == 'ready';
       setState(() {
         _detail = detail;
         _house = data;
+        _photoBusy = detail.photoLookupRunning;
         _busy = false;
         _submitting = false;
         _awaitingStatus = false;
@@ -240,7 +245,8 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           ['partial', 'known'].contains(detail.status)) {
         context.read<CityCubit>().notifyFeedChanged();
       }
-      if (_researching) {
+      if (photoCompleted) context.read<CityCubit>().notifyFeedChanged();
+      if (_researching || detail.photoLookupRunning) {
         if (++_polls <= 100)
           _timer = Timer(const Duration(seconds: 3), _load);
         else
@@ -327,6 +333,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
 
   void _research({bool managed = false}) {
     if (_busy ||
+        _photoBusy ||
         _researching ||
         _awaitingStatus ||
         (!managed && _unidentified) ||
@@ -364,6 +371,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
 
   bool get _managedEligible =>
       !_busy &&
+      !_photoBusy &&
       !_researching &&
       !_awaitingStatus &&
       _error == null &&
@@ -373,6 +381,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           _detail!.managedRefreshAvailable);
   bool get _managedSiteEligible =>
       !_busy &&
+      !_photoBusy &&
       !_researching &&
       !_awaitingStatus &&
       _error == null &&
@@ -386,11 +395,16 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     final colors = Theme.of(context).extension<GlassColors>();
     final detail = _detail;
     final status = detail?.buildingStatus;
-    final photoOnly = detail?.photoStatus == 'not_tried' && status == 'partial';
+    final photoEnabled = city.state.photoSearchEnabled == true;
+    final photoOnly =
+        city.state.photoSearchEnabled == null &&
+        detail?.photoStatus == 'not_tried' &&
+        status == 'partial';
     final info = detail?.json['info'];
     final photo = _house.photo;
     final canResearch =
         !_busy &&
+        !_photoBusy &&
         !_researching &&
         !_awaitingStatus &&
         (_error == null || _pilotLimitHit) &&
@@ -542,7 +556,33 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           const Text(
             'Поиск не завершился успешно. Можно проверить состояние повторно.',
           ),
-        if (photo == null && !_busy && !_researching && !_awaitingStatus)
+        if (photoEnabled && detail != null)
+          FeaturePhotoPanel(
+            house: _house,
+            detail: detail,
+            blocked: _busy || _researching || _awaitingStatus,
+            pollPaused:
+                _pollPaused || (_error != null && detail.photoLookupRunning),
+            onBusy: (value) {
+              if (_photoBusy != value) setState(() => _photoBusy = value);
+            },
+            onChanged: (value) {
+              _timer?.cancel();
+              setState(() {
+                _detail = value;
+                _house = value.displayHouse(widget.seed);
+                _photoBusy = value.photoLookupRunning;
+              });
+              _polls = 0;
+              if (value.photoLookupRunning)
+                _timer = Timer(const Duration(seconds: 3), _load);
+            },
+          ),
+        if (!photoEnabled &&
+            photo == null &&
+            !_busy &&
+            !_researching &&
+            !_awaitingStatus)
           const Padding(
             padding: EdgeInsets.only(top: 8),
             child: Text(

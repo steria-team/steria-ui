@@ -10,13 +10,27 @@ class MyDrawing {
   });
 
   factory MyDrawing.fromJson(Map<String, dynamic> json) => MyDrawing(
-    house: HouseData.fromJson(json['house'] as Map<String, dynamic>),
+    house: _house(json['house'] as Map<String, dynamic>),
     status:
         IllustrationStatus.values.asNameMap()[json['status']] ??
         IllustrationStatus.failed,
     stage: IllustrationStage.values.asNameMap()[json['stage']],
     at: DateTime.parse(json['at'] as String),
   );
+
+  static HouseData _house(Map<String, dynamic> data) {
+    final city = data['city_id'] ?? 'spb';
+    if (!['spb', 'samui', 'msk', 'bangkok'].contains(city)) {
+      throw const FormatException('unsupported drawing city');
+    }
+    if (city != 'spb' &&
+        (data['feature_id'] is! String ||
+            !RegExp('^$city-osm-(way|relation)-[0-9]+\$')
+                .hasMatch(data['feature_id'] as String))) {
+      throw const FormatException('invalid drawing feature identity');
+    }
+    return HouseData.fromJson(data, cityId: city as String);
+  }
 
   final HouseData house;
 

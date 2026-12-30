@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/ui/widgets/architect_works.dart';
 import 'package:steriaf/ui/widgets/copy_address.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
@@ -73,6 +75,7 @@ class GlassHousePage extends StatelessWidget {
     if (house.metropolis && house.featureId != null) {
       return MetropolisHouseLoader(
         seed: house,
+        deferInitialLoad: houseMorphEnabled(context, heroTag),
         builder: (context, data, panel) => _content(context, data, panel),
       );
     }
@@ -101,7 +104,7 @@ class GlassHousePage extends StatelessWidget {
           )
         : Appear(order: order, child: child);
     // Without a photo there is less to look at.
-    final photoHeight = house.metropolis
+    final photoHeight = house.metropolis && !HousePicture.offered(house)
         ? 146.0
         : MediaQuery.sizeOf(context).height *
               (HousePicture.offered(house) ? 0.42 : 0.3);
@@ -156,6 +159,20 @@ class GlassHousePage extends StatelessWidget {
                   bottomInset: _overlap + 12,
                   overlap: _overlap,
                   drawingFirst: drawingFirst,
+                  allowDrawings:
+                      house.cityId == 'spb' ||
+                      (context.watch<CityCubit>().state.id == house.cityId &&
+                          (house.metropolis
+                              ? context
+                                        .watch<CityCubit>()
+                                        .state
+                                        .illustrationEnabled ==
+                                    true
+                              : context
+                                        .watch<CityCubit>()
+                                        .state
+                                        .illustrationEnabled !=
+                                    false)),
                   panel: Padding(
                     padding: EdgeInsets.fromLTRB(
                       16 + insets.left,
@@ -304,7 +321,7 @@ class GlassHousePage extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (house.cityId == 'spb')
+                if (house.cityId == 'spb' || house.featureId != null)
                   Padding(
                     padding: EdgeInsets.fromLTRB(
                       16 + insets.left,

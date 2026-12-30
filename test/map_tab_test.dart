@@ -107,6 +107,8 @@ void main() {
             await tester.tap(find.byKey(const ValueKey('feature-$featureId')));
             await tester.pumpAndSettle();
             expect(find.text('Bonny hotel'), findsWidgets);
+            await tester.tap(find.text('Подробнее'));
+            await tester.pumpAndSettle();
             final details = design == 'glass'
                 ? find.byType(GlassHousePage)
                 : find.byType(HousePage);

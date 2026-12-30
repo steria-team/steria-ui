@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/city/city.dart';
@@ -5,6 +7,11 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
+
+import 'feature_photo_panel.dart';
+
+import 'package:steriaf/ui/glass/glass_house_morph_route.dart';
+
 import 'package:url_launcher/url_launcher.dart';
 
 /// The metropolises MVP is deliberately data-only. This loader can read one
@@ -14,8 +21,10 @@ class MetropolisHouseLoader extends StatefulWidget {
     super.key,
     required this.seed,
     required this.builder,
+    this.deferInitialLoad = false,
   });
   final HouseData seed;
+  final bool deferInitialLoad;
   final Widget Function(BuildContext, HouseData, Widget) builder;
 
   @override
@@ -25,22 +34,63 @@ class MetropolisHouseLoader extends StatefulWidget {
 class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
   late HouseData _house = widget.seed;
   FeatureDetail? _detail;
-  int _generation = 0;
+  int _generation = 0, _polls = 0;
+  Timer? _timer;
+  bool _pollPaused = false;
   bool _loading = true, _failed = false;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    if (!widget.deferInitialLoad) _load();
+  }
+
+  bool _arrivalBound = false;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!widget.deferInitialLoad || _arrivalBound) return;
+    _arrivalBound = true;
+    final route = ModalRoute.of(context);
+    if (route is GlassHouseMorphRoute) {
+      route.arrival.then((arrived) {
+        if (arrived && mounted) _load();
+      });
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _load();
+      });
+    }
   }
 
   @override
   void dispose() {
     _generation++;
+    _timer?.cancel();
     super.dispose();
   }
 
-  Future<void> _load() async {
+  void _applyDetail(FeatureDetail detail) {
+    final ready =
+        _detail?.photoLookupRunning == true && detail.photoStatus == 'ready';
+    _timer?.cancel();
+    setState(() {
+      _house = detail.displayHouse(widget.seed);
+      _detail = detail;
+      _loading = false;
+      _failed = false;
+      _pollPaused = false;
+      if (detail.photoLookupRunning) {
+        if (++_polls <= 100)
+          _timer = Timer(const Duration(seconds: 3), () => _load(poll: true));
+        else
+          _pollPaused = true;
+      }
+    });
+    if (ready) context.read<CityCubit>().notifyFeedChanged();
+  }
+
+  Future<void> _load({bool poll = false}) async {
     final cities = context.read<CityCubit>();
     if (!mounted ||
         !cities.enabled ||
@@ -50,7 +100,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
       return;
     final generation = ++_generation;
     setState(() {
-      _loading = true;
+      if (!poll) _loading = true;
       _failed = false;
     });
     try {
@@ -63,11 +113,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
           cities.state.id != widget.seed.cityId ||
           !cities.metropolises)
         return;
-      setState(() {
-        _house = detail.displayHouse(widget.seed);
-        _detail = detail;
-        _loading = false;
-      });
+      _applyDetail(detail);
     } catch (_) {
       if (!mounted ||
           generation != _generation ||
@@ -107,9 +153,21 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
           ),
         if (metro?.coverageNote?.isNotEmpty == true)
           Text(metro!.coverageNote!, style: TextStyle(color: muted)),
-        const Text(
-          'Данные из указанных источников, не независимая проверка. Поиск ИИ и создание рисунков пока недоступны.',
+        Text(
+          metro?.photoSearchEnabled == true
+              ? 'Исторические сведения из указанных источников, не независимая проверка. Поиск исторических сведений ИИ пока недоступен.'
+              : 'Данные из указанных источников, не независимая проверка. Поиск ИИ и создание рисунков пока недоступны.',
         ),
+        if (metro?.photoSearchEnabled == true && detail != null)
+          FeaturePhotoPanel(
+            house: _house,
+            detail: detail,
+            pollPaused: _pollPaused || _failed,
+            onChanged: (value) {
+              _polls = 0;
+              _applyDetail(value);
+            },
+          ),
         if (_loading)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 10),
@@ -169,6 +227,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
             !cities.metropolises ||
             city.id != widget.seed.cityId) {
           _generation++;
+          _timer?.cancel();
           if (ModalRoute.of(context)?.isCurrent == true)
             Navigator.maybePop(context);
         }

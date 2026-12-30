@@ -1,4 +1,7 @@
 import 'dart:typed_data';
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 
 class HouseData {
   const HouseData({
@@ -31,31 +34,32 @@ class HouseData {
     final address = text('r_adress');
     final featureId = json['feature_id'] as String?;
     // A newly supported city must never reuse a legacy SPB drawing or
-    // external unlicensed photo. Samui supplies one backend-proxied Commons
+    // external unlicensed photo. City features supply backend-proxied Commons
     // photo with a matching, city-prefixed drawing identity.
     HousePhoto? photo;
     String? imageId;
     if (json['photo'] case final Map<String, dynamic> raw) {
       if (cityId == 'spb') {
         photo = HousePhoto.fromJson(raw);
-      } else if (cityId == 'samui' &&
+      } else if (['samui', 'msk', 'bangkok'].contains(cityId) &&
           json['city_id'] == cityId &&
           featureId?.isNotEmpty == true) {
         final url = raw['url'];
-        final match = url is String
-            ? RegExp(r'^/v1/photo/(samui-[0-9a-f]{16})$').firstMatch(url)
-            : null;
+        final exactId =
+            '$cityId-${sha256.convert(utf8.encode('$cityId/$featureId')).toString().substring(0, 16)}';
+        final match = url == '/v1/photo/$exactId';
         final page = Uri.tryParse(raw['page']?.toString() ?? '');
-        if (match != null &&
+        if (match &&
             page != null &&
             page.scheme == 'https' &&
             page.host == 'commons.wikimedia.org' &&
+            page.userInfo.isEmpty &&
             raw['author'] is String &&
             (raw['author'] as String).trim().isNotEmpty &&
             raw['license'] is String &&
             (raw['license'] as String).trim().isNotEmpty) {
           photo = HousePhoto.fromJson(raw);
-          imageId = match.group(1);
+          imageId = exactId;
         }
       }
     }
