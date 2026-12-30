@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/data/featured_houses.dart';
+import 'package:steriaf/ui/widgets/house_image.dart';
 
 import 'frosted_photo.dart';
 import 'glass_house_page.dart';
@@ -13,21 +15,16 @@ import 'glass_widgets.dart';
 class GlassHomePage extends StatelessWidget {
   const GlassHomePage({super.key});
 
-  // The same sample cards as on the classic home page.
-  static const _houses = [
-    HouseData(
-      name: 'Test',
-      distance: '100',
-      assetPath: 'lib/data/house_photo_empty.jpg',
-      address: 'Москва, Красная площадь',
-    ),
-    HouseData(
-      name: 'Test2',
-      distance: '100500',
-      assetPath: 'lib/data/house_photo_empty.jpg',
-      address: 'Москва, Красная площадь',
-    ),
-  ];
+  /// Cards that come in with an animation; the others are scrolled to.
+  static const _onFirstScreen = 3;
+
+  static Widget _card(int i, HouseData house) => RepaintBoundary(
+        child: _HouseCard(
+          house: house,
+          photo: house.photo!,
+          heroTag: 'house-$i',
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -43,14 +40,25 @@ class GlassHomePage extends StatelessWidget {
         children: [
           const RepaintBoundary(child: _SearchField()),
           const _SearchStatus(),
-          const SizedBox(height: 20),
-          for (final (i, house) in _houses.indexed)
-            Appear(
-              order: i,
-              child: RepaintBoundary(
-                child: _HouseCard(house: house, heroTag: 'house-$i'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 26, 4, 12),
+            child: Semantics(
+              header: true,
+              child: Text(
+                'Здания Петербурга',
+                style: TextStyle(
+                  color: GlassColors.of(context).label,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
+          ),
+          for (final (i, house) in featuredHouses.indexed)
+            if (i < _onFirstScreen)
+              Appear(order: i, child: _card(i, house))
+            else
+              _card(i, house),
         ],
       ),
     );
@@ -64,7 +72,12 @@ class _SearchField extends StatefulWidget {
   State<_SearchField> createState() => _SearchFieldState();
 }
 
-class _SearchFieldState extends State<_SearchField> {
+class _SearchFieldState extends State<_SearchField>
+    with AutomaticKeepAliveClientMixin {
+  /// Keeps the typed text when the list is scrolled down.
+  @override
+  bool get wantKeepAlive => true;
+
   final _controller = TextEditingController();
   final _focus = FocusNode();
 
@@ -87,6 +100,7 @@ class _SearchFieldState extends State<_SearchField> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final colors = GlassColors.of(context);
     return ListenableBuilder(
       listenable: _focus,
@@ -186,9 +200,14 @@ class _SearchStatus extends StatelessWidget {
 }
 
 class _HouseCard extends StatelessWidget {
-  const _HouseCard({required this.house, required this.heroTag});
+  const _HouseCard({
+    required this.house,
+    required this.photo,
+    required this.heroTag,
+  });
 
   final HouseData house;
+  final HousePhoto photo;
   final String heroTag;
 
   static const _height = 280.0;
@@ -212,7 +231,7 @@ class _HouseCard extends StatelessWidget {
                 transitionOnUserGestures: true,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(32),
-                  child: Image.asset(house.assetPath, fit: BoxFit.cover),
+                  child: HouseImage(photo: photo),
                 ),
               ),
               Positioned(
@@ -224,7 +243,7 @@ class _HouseCard extends StatelessWidget {
                   shadow: false,
                   minTint: _minTint,
                   backdrop: FrostedPhoto(
-                    assetPath: house.assetPath,
+                    image: houseImage(photo),
                     photoHeight: _height,
                     inset: _inset,
                     minTint: _minTint,
@@ -261,14 +280,8 @@ class _HouseCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 10),
-                      Icon(
-                        CupertinoIcons.location_solid,
-                        size: 16,
-                        color: colors.label,
-                      ),
-                      const SizedBox(width: 4),
                       Text(
-                        house.distance,
+                        house.year ?? '',
                         style: TextStyle(
                           color: colors.label,
                           fontSize: 15,

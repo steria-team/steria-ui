@@ -6,7 +6,9 @@ import 'package:steriaf/ui/glass/frosted_photo.dart';
 import 'package:steriaf/ui/glass/glass_shadow.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/glass/glass_tab_bar.dart';
+import 'package:steriaf/ui/widgets/house_image.dart';
 
+import 'fake_photos.dart';
 import 'launch.dart';
 
 // These tests count work instead of timing it, so they give the same answer on
@@ -14,6 +16,7 @@ import 'launch.dart';
 
 /// Launches with the photos on the screen: tests decode images only on request.
 Future<void> launchWithPhotos(WidgetTester tester) async {
+  useFakePhotos();
   await launch(tester);
   await tester.runAsync(() async {
     for (final photo in find.byType(Image).evaluate()) {
@@ -84,14 +87,17 @@ void main() {
     expect(shadows, greaterThan(0));
     expect(photos, greaterThan(0));
 
+    // Cards that scroll into sight are built then; the others must rest.
+    final panes = find.byWidgetPredicate(
+        (widget) => widget is GlassSurface || widget is FrostedPhoto,
+        skipOffstage: false);
+    final known = panes.evaluate().toSet();
     var rebuilt = 0;
     debugOnRebuildDirtyWidget = (element, _) {
-      if (element.widget is GlassSurface || element.widget is FrostedPhoto) {
-        rebuilt++;
-      }
+      if (known.contains(element)) rebuilt++;
     };
     try {
-      await tester.timedDrag(find.text('Test'), const Offset(0, -200),
+      await tester.timedDrag(find.text('Дом Зингера'), const Offset(0, -200),
           const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
     } finally {
@@ -99,14 +105,18 @@ void main() {
     }
     expect(rebuilt, 0);
     expect(GlassShadowPainter.renders, shadows);
-    expect(FrostedPhoto.renders, photos);
+    final added = panes
+        .evaluate()
+        .where((pane) => pane.widget is FrostedPhoto && !known.contains(pane))
+        .length;
+    expect(FrostedPhoto.renders, lessThanOrEqualTo(photos + added));
   });
 
   testWidgets('Pressing a card and opening it reuse the ready pictures',
       (tester) async {
     await launchWithPhotos(tester);
     final photos = FrostedPhoto.renders;
-    await tester.tap(find.text('Test'));
+    await tester.tap(find.text('Дом Зингера'));
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(CupertinoIcons.chevron_back));
     await tester.pumpAndSettle();
@@ -121,5 +131,11 @@ void main() {
     await tester.tap(find.text('Тёмная'));
     await tester.pumpAndSettle();
     expect(GlassShadowPainter.renders, shadows);
+  });
+
+  testWidgets('Photos below the screen are not loaded', (tester) async {
+    await launchWithPhotos(tester);
+    expect(find.byType(HouseImage, skipOffstage: false).evaluate().length,
+        lessThan(5));
   });
 }

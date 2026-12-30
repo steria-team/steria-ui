@@ -178,14 +178,25 @@ class _PressableState extends State<Pressable> {
 }
 
 /// Fades and lifts [child] into place once; a higher [order] starts later.
-class Appear extends StatelessWidget {
+/// In a list it stays alive, so scrolling back does not play it again.
+class Appear extends StatefulWidget {
   const Appear({super.key, this.order = 0, required this.child});
 
   final int order;
   final Widget child;
 
   @override
+  State<Appear> createState() => _AppearState();
+}
+
+class _AppearState extends State<Appear> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
   Widget build(BuildContext context) {
+    super.build(context);
+    final order = widget.order;
     final total = 480 + 80 * order;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
@@ -198,7 +209,7 @@ class Appear extends StatelessWidget {
           child: child,
         ),
       ),
-      child: child,
+      child: widget.child,
     );
   }
 }
@@ -242,30 +253,30 @@ class _GlassPageState extends State<GlassPage> {
             // Room for the floating tab bar, or for the keyboard.
             insets.bottom + 110 + MediaQuery.viewInsetsOf(context).bottom,
           ),
+          // Separate items, so that a long page only builds what is in sight.
           children: [
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: glassContentWidth),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        widget.title,
-                        style: TextStyle(
-                          color: colors.label,
-                          fontSize: 34,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    ...widget.children,
-                  ],
+            for (final child in [
+              Semantics(
+                header: true,
+                child: Text(
+                  widget.title,
+                  style: TextStyle(
+                    color: colors.label,
+                    fontSize: 34,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-            ),
+              const SizedBox(height: 16),
+              ...widget.children,
+            ])
+              Center(
+                child: ConstrainedBox(
+                  constraints:
+                      const BoxConstraints(maxWidth: glassContentWidth),
+                  child: SizedBox(width: double.infinity, child: child),
+                ),
+              ),
           ],
         ),
         Positioned(

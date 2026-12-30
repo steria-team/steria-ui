@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/app_version.dart';
+import 'package:steriaf/data/featured_houses.dart';
 import 'package:steriaf/main.dart';
 import 'package:steriaf/ui/glass/glass_app.dart';
 import 'package:steriaf/ui/glass/glass_house_page.dart';
 import 'package:steriaf/ui/glass/glass_tab_bar.dart';
+import 'package:steriaf/ui/pages/house_page.dart';
 
 import 'launch.dart';
 
@@ -45,9 +47,10 @@ void main() {
       (tester) async {
     await launch(tester);
 
-    await tester.tap(find.text('Test'));
+    await tester.tap(find.text('Дом Зингера'));
     await tester.pumpAndSettle();
     expect(find.byType(GlassHousePage), findsOneWidget);
+    expect(find.textContaining('CC BY-SA'), findsOneWidget);
 
     await tester.tap(find.byIcon(CupertinoIcons.chevron_back));
     await tester.pumpAndSettle();
@@ -103,5 +106,30 @@ void main() {
       File('pubspec.yaml').readAsStringSync(),
       contains(RegExp('^version: ${RegExp.escape(appVersion)}\$', multiLine: true)),
     );
+  });
+
+  testWidgets('In the previous design a card opens more than once',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({'appearance.design': 'classic'});
+    await launch(tester, width: 600);
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.text('Дом Зингера'));
+      await tester.pumpAndSettle();
+      expect(find.byType(HousePage), findsOneWidget);
+      expect(find.textContaining('CC BY-SA'), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.byType(HousePage), findsNothing);
+    }
+  });
+
+  test('Every building on the home page has a photo with a credit', () {
+    for (final house in featuredHouses) {
+      final photo = house.photo!;
+      expect(photo.author, isNotEmpty, reason: house.name);
+      expect(photo.license, isNotEmpty, reason: house.name);
+      expect(Uri.parse(photo.url).pathSegments, hasLength(7),
+          reason: house.name);
+    }
   });
 }
