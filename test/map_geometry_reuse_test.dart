@@ -1,3 +1,4 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -23,6 +24,7 @@ const _city = City(
   lon: 100,
   zoom: 16,
   bounds: [99.8, 9.3, 100.2, 9.7],
+  footprints: true,
 );
 
 List<List<double>> _ring(double x, double y, double radius, int sides) => [
@@ -73,7 +75,12 @@ void main() {
         readOnly: true,
       );
       final boundary = GlobalKey();
-      final cities = CityCubit();
+      SharedPreferences.setMockInitialValues({
+        'location.cities': json.encode({'cities':[City.spb.toJson(),_city.toJson()]}),
+        'location.city':'samui',
+      });
+      final cities = await CityCubit.load();
+      expect(cities.state.id, 'samui');
       addTearDown(cities.close);
       // Transparent tiles keep asynchronous decoding out of raster comparisons.
       final tile = base64Decode(

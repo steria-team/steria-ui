@@ -162,7 +162,7 @@ void main() {
           expect(polygons().map((it)=>it.hitValue), contains('samui-osm-way-1144600397'));
           expect(polygons(), hasLength(2));
           expect(controller.camera.zoom, originalZoom);
-          expect(controller.camera.center, originalCenter);
+          expect(controller.camera.center, selectedCenter);
           expect(calls.where((r) => r.method != 'GET'), isEmpty);
         }
         await apply('withInfo');

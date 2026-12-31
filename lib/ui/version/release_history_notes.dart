@@ -29,6 +29,9 @@ class _ReleaseHistoryNotesState extends State<ReleaseHistoryNotes>
   bool get wantKeepAlive => _expanded;
 
   void _toggle() {
+    // Anchor before changing a lazy sliver's height as well as after it.
+    // Otherwise the old card may be recycled before the post-frame callback.
+    Scrollable.ensureVisible(context, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart);
     setState(() => _expanded = !_expanded);
     updateKeepAlive();
     // The two text lists can have very different heights. Anchor the same

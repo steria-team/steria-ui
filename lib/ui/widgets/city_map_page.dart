@@ -274,6 +274,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _cameraMotion.forward(from: 0);
   }
   void _zoomBy(int delta) {
+    if (!_mapReady) return;
     final camera = _controller.camera;
     _animateCamera(camera.center, (_zoomTarget ?? camera.zoom) + delta, zoomStep: true);
   }
@@ -1161,7 +1162,6 @@ class _LoadedMapObjects extends StatefulWidget {
 }
 
 class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
-  double _drag = 0;
   late final ScrollController _scroll;
 
   @override
@@ -1191,28 +1191,6 @@ class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
     final color = glass?.label ?? Theme.of(context).colorScheme.onSurface;
     final secondary =
         glass?.secondaryLabel ?? Theme.of(context).colorScheme.onSurfaceVariant;
-    // Flutter's no-animation bottom sheet may not advance its route's
-    // drag animation. Keep the exact downward-dismiss affordance functional
-    // under Reduce Motion without adding decorative movement.
-    Widget headerGesture(Widget child) =>
-        MediaQuery.disableAnimationsOf(context)
-        ? GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onVerticalDragStart: (_) => _drag = 0,
-            onVerticalDragUpdate: (event) => _drag += event.delta.dy,
-            onVerticalDragCancel: () => _drag = 0,
-            onVerticalDragEnd: (event) {
-              final dismiss =
-                  _drag > 84 ||
-                  (_drag > 20 &&
-                      event.primaryVelocity != null &&
-                      event.primaryVelocity! > 650);
-              _drag = 0;
-              if (dismiss && mounted) Navigator.of(context).maybePop();
-            },
-            child: child,
-          )
-        : child;
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * .66,
@@ -1221,33 +1199,10 @@ class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          headerGesture(
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 8, 10, 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        'Объекты в этой области',
-                        style: TextStyle(
-                          color: color,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (glass == null)
-                    IconButton(
-                      tooltip: 'Закрыть',
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.close),
-                    ),
-                ],
-              ),
-            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 8, 10, 4),
+            child: Semantics(header: true, child: Text('Объекты в этой области',
+              style: TextStyle(color: color, fontSize: 20, fontWeight: FontWeight.w700))),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),

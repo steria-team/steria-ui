@@ -19,10 +19,10 @@ const _c = 'msk-osm-way-770003';
 const _d = 'msk-osm-way-770004';
 const _e = 'msk-osm-way-770005';
 final _center = LatLng(fixture.lat('msk'), fixture.lon('msk'));
-final _upperA = LatLng(_center.latitude + .00036, _center.longitude - .00035);
-final _upperB = LatLng(_center.latitude + .00032, _center.longitude + .00035);
+final _upperA = LatLng(_center.latitude + .00022, _center.longitude - .00035);
+final _upperB = LatLng(_center.latitude + .00020, _center.longitude + .00035);
 final _lower = LatLng(_center.latitude - .00022, _center.longitude);
-final _marker = LatLng(_center.latitude + .00037, _center.longitude);
+final _marker = LatLng(_center.latitude + .00023, _center.longitude);
 Map<String,dynamic> _polygon(String id, String name, LatLng point, bool info) => {
   'type':'Feature','id':id,
   'properties':{'name':name,'address':'Адрес $name','source':'OpenStreetMap','has_meaningful_info':info},
@@ -87,6 +87,8 @@ void main() {
         expect(find.byKey(const ValueKey('map-preview-details')),findsOneWidget);
         expect(sheet.detent,SteriaSheetDetent.half);
         expect(sheet.heightFraction,closeTo(.5,.03));
+        expect(tester.getRect(find.byKey(const ValueKey('map-credit-osm'))).bottom, lessThan(tester.getRect(header).top));
+        expect(find.byKey(const ValueKey('map-zoom-in')).hitTestable(), findsOneWidget);
         expect(reads(),initialReads,reason:'Visible selected building needs no camera move/read');
         await tapPoint(_upperB); await settle();
         expect(find.text('Верхний Б'),findsOneWidget);
@@ -123,11 +125,13 @@ void main() {
         expect(controller.camera.center,isNot(oldCenter));
         expect(reads(),beforeLower+1);
         // Real map can be dragged while the nonmodal panel stays selected.
+        final beforeDrag = reads();
         final gestureMap=await tester.startGesture(tester.getTopLeft(map)+Offset(width*.4,250));
         await gestureMap.moveBy(const Offset(65,0)); await tester.pump();
         await gestureMap.up(); await settle();
         expect(find.text('Нижний В'),findsOneWidget);
         expect(sheet.detent,SteriaSheetDetent.half);
+        expect(reads(), inInclusiveRange(beforeDrag, beforeDrag+1));
         await tester.tap(close); await settle();
         final beforeZoom=reads(); final zoom=controller.camera.zoom;
         await tester.tap(find.byKey(const ValueKey('map-zoom-in')));
