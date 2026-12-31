@@ -81,7 +81,9 @@ class _SteriaOverlaySheetMotionState extends State<SteriaOverlaySheetMotion>
   }
 
   bool _catch() {
-    if (!_canDrag() || !_motion.isAnimating) return false;
+    // A close may have reached its last visual frame but not yet committed.
+    // Catch the outstanding dismissal as well as an actively ticking spring.
+    if (!_canDrag() || (!_motion.isAnimating && !_settlingDismiss)) return false;
     _stop();
     if (_settlingDismiss) setState(() => _settlingDismiss = false);
     return true;

@@ -153,7 +153,7 @@ void main() {
             expect(requests.where((r) => r.method == 'POST'), isEmpty);
             // The sheet's real downward gesture closes it without a request.
             await tester.drag(
-              find.bySemanticsLabel('Потяните вниз, чтобы закрыть').first,
+              find.byKey(const ValueKey('steria-sheet-handle')).hitTestable().first,
               const Offset(0, 220),
             );
             await tester.pumpAndSettle();

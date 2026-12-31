@@ -454,6 +454,8 @@ void main() {
   testWidgets('Onboarding title area at scroll top dismisses; practice area retains its gesture', (tester) async {
     SharedPreferences.setMockInitialValues({'appearance.animations': false});
     await launch(tester, width: 320, firstLaunch: true);
+    tester.element(find.byType(SteriaApp)).read<OnboardingCubit>().open();
+    await tester.pumpAndSettle();
     final title = find.text('Узнайте историю здания');
     final scroll = find.byKey(const ValueKey('onboarding-scroll-0'));
     final controller = tester.widget<SingleChildScrollView>(scroll).controller!;
