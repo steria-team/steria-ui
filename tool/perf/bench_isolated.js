@@ -8,6 +8,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
 const { PNG } = require('pngjs');
+const { createHash } = require('node:crypto');
 const { performance } = require('node:perf_hooks');
 const zlib=require('node:zlib');
 
@@ -44,6 +45,22 @@ const building = i => ({
   r_style:'Классицизм', lat:city.lat+i*0.0003, lon:city.lon+i*0.0003,
   distance_m:i*40, purpose:{now:'Музей и действующий храм',was:'Собор',ai:false},
 });
+const lateAddress='Тестовая улица, дом 42';
+const lateBuilding={r_name:'Тестовый дом',r_adress:lateAddress,r_years_string:'1900',r_architect:'Тестовый архитектор',r_style:'Классицизм',lat:59.9345,lon:30.3075};
+const lateId=createHash('sha256').update(lateAddress+'|'+lateBuilding.lat.toFixed(6)+'|'+lateBuilding.lon.toFixed(6)).digest('hex').slice(0,16);
+const classicPath='/v1/illustration/46c21a0ced64be76';
+const betaPath=classicPath+'/beta';
+const syntheticDrawing=(beta)=>{
+  // Synthetic, clearly distinct flat geometric color bands; no real AI work.
+  const p=new PNG({width:960,height:640});
+  for(let y=0;y<p.height;y++)for(let x=0;x<p.width;x++){
+    const k=(y*p.width+x)*4,band=(Math.floor(x/160)+Math.floor(y/160))%2;
+    const rgb=beta?(band?[135,28,170]:[245,153,40]):(band?[10,150,130]:[225,236,150]);
+    p.data[k]=rgb[0];p.data[k+1]=rgb[1];p.data[k+2]=rgb[2];p.data[k+3]=255;
+  }
+  return PNG.sync.write(p);
+};
+const classicBytes=syntheticDrawing(false),betaBytes=syntheticDrawing(true);
 const featureId='spb-osm-way-42';
 const fixtureFeatureTitle='Тестовый контур';
 const fixtureFeatureAddress='Тестовая улица, дом 42';
@@ -70,8 +87,8 @@ function jsonFixture(u) {
     city:'spb',id:featureId,name:'Тестовый контур',address:'Тестовая улица, дом 42',
     status:'known',lat:city.lat,lon:city.lon,house:{...building(0),r_name:fixtureFeatureTitle,r_adress:fixtureFeatureAddress},info:{},sources:[],
   };
-  if(p==='/v1/house') return building(0);
-  if(p==='/v1/suggest')return {suggestions:['Исаакиевская','Исаакиевский'].includes(u.searchParams.get('q'))?[{
+  if(p==='/v1/house') return u.searchParams.get('address')===lateAddress?lateBuilding:building(0);
+  if(p==='/v1/suggest')return {suggestions:u.searchParams.get('q')==='Тестовый дом'?[{type:'house',title:lateAddress,subtitle:'Тестовый дом',query:lateAddress}]:['Исаакиевская','Исаакиевский'].includes(u.searchParams.get('q'))?[{
     type:'house',title:'Исаакиевская площадь, 4',subtitle:'Исаакиевский собор',query:'Исаакиевская площадь, 4'
   }]:[]};
   if(p==='/v1/illustrations/stats')return {drawn:41,failed:3,drawn_today:7,left_today:13,per_day:20,owner:{spent_usd:1.234,since:'2026-12-30',notes:[]}};
@@ -126,7 +143,8 @@ async function run({label,root},runIndex,short){
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
   });
   const phaseOnly=process.env.PERF_PHASE1_ONLY==='1';
-  const report={label,version,runIndex,phaseOnly,chrome:browser.version(),rows:[],requests:{},blocked:[],mutations:[],auth:false,routeProof:[],errors:[],viewportGets:[],detailGets:[],behavior:[],suggestGets:[],houseGets:[],researchGets:[]};
+  const report={label,version,runIndex,phaseOnly,chrome:browser.version(),rows:[],requests:{},blocked:[],mutations:[],auth:false,routeProof:[],errors:[],viewportGets:[],detailGets:[],behavior:[],suggestGets:[],houseGets:[],researchGets:[],drawingGets:[]};
+  let readyFixture=false,lateEnabled=false,latePending=false,lateRelease=null,lateGate=null;
   const context=await browser.newContext({
     viewport:{width:390,height:844},deviceScaleFactor:3,isMobile:true,hasTouch:true,locale:'ru-RU',
     colorScheme:'light',reducedMotion:'no-preference',serviceWorkers:'block',
@@ -198,7 +216,25 @@ async function run({label,root},runIndex,short){
         return route.fulfill({status:401,headers:cors});
       }
       if(p==='/test')return route.fulfill({status:200,headers:cors,body:'OK'});
-      const f=jsonFixture(u);
+      let f=jsonFixture(u);
+      if(method==='GET'&&readyFixture&&[classicPath,betaPath].includes(p)){
+        report.drawingGets.push({at:Date.now(),path:p});
+        await sleep(160);
+        return route.fulfill({status:200,headers:cors,contentType:'image/png',body:p===classicPath?classicBytes:betaBytes});
+      }
+      if(p==='/v1/house'&&readyFixture&&u.searchParams.get('address')!==lateAddress)
+        f={...f,illustration:classicPath+'?v=2',illustration_beta:betaPath+'?v=2'};
+      if(method==='GET'&&lateEnabled&&p==='/v1/building-research/'+lateId){
+        latePending=true;report.behavior.push({kind:'late fact mock GET pending',path:p,at:Date.now()});
+        await Promise.race([lateGate,sleep(10000)]);
+        f={city:'spb',requested_id:lateId,id:lateId,status:'partial',stage:'done',
+          search_available:false,entry_available:false,free_status:'known',auto_status:'disabled',auto_image_status:'disabled',
+          accuracy:'balanced',facts_revision:'synthetic-late-purpose',
+          building_facts:{purpose:{value:'Тестовое назначение',confidence:'source_reported',
+            sources:[{value:'Тестовое назначение',confidence:'source_reported',source:{url:'https://example.org/mock/archive',title:'Synthetic fixture'}}]}},
+          found_fields:['purpose'],missing_fields:[],filtered_fields:[],quota:{owner:true}};
+        report.behavior.push({kind:'late mock fact response sent',at:Date.now(),field:'purpose'});
+      }
       if(f!==null){
         if(method==='GET'&&p==='/v1/suggest'){
           report.suggestGets.push({at:Date.now(),query:u.searchParams.get('q')});
@@ -357,15 +393,20 @@ async function run({label,root},runIndex,short){
       // One deterministic response after the normal application's debounce.
       const start=Date.now();
       while(report.suggestGets.length===count&&Date.now()-start<3000)await sleep(100);
-      await settleUI();
+      // The focused caret is intentionally animated. Do not mistake it for
+      // decorative idle redraw: wait for deterministic160ms response +
+      // ample panel transition instead of requiring zero draw quiescence.
+      await sleep(800);
       const reads=report.suggestGets.slice(count);
       report.behavior.push({kind:'suggestion request',query,typedAt,reads,afterTypingMs:reads.map(r=>r.at-typedAt)});
       if(reads.length!==1||reads[0].query!==query)report.errors.push('Expected one exact suggestion GET for '+query);
     };
     await measure('search focus and suggestion',()=>typeSearch('Исаакиевская'));
     await shot('search-suggestion-first');
-    await measure('search cancel',async()=>{await page.touchscreen.tap(195,45);await settleUI();});
+    await measure('search cancel',async()=>{await page.touchscreen.tap(325,610);await settleUI();});
     await shot('search-cancelled');
+    report.idle_search_closed_stable=await waitQuiet();
+    await measure('idle search unfocused',()=>sleep(4000));
     await typeSearch('Исаакиевский');await shot('search-suggestion-second');
     const beforeHouse=report.houseGets.length;
     // One-row suggestions panel sits immediately above the search input
@@ -379,11 +420,65 @@ async function run({label,root},runIndex,short){
     report.behavior.push({kind:'named suggestion selection GET',reads:picked});
     if(picked.length!==1)report.errors.push('Expected one selected house GET');
     await shot('search-selected-card');
+    if(version.startsWith('7.2.')){
+      await page.touchscreen.tap(39,37);await settleUI();await shot('new-home-before-candidate-only');
+      readyFixture=true;
+      await tap(await photoTarget('home'));await settleUI();await shot('new-ready-card-top');
+      const beginDrag=async(x,y)=>cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:0,radiusX:2,radiusY:2}]});
+      const moveDrag=async(x,y)=>cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y,id:0,radiusX:2,radiusY:2}]});
+      const endDrag=async(cancel=false)=>cdp.send('Input.dispatchTouchEvent',{type:cancel?'touchCancel':'touchEnd',touchPoints:[]});
+      const drag=async(x,y,dx,dy,cancel=false,heldShot=null,onMove=null)=>{
+        await beginDrag(x,y);
+        for(let j=1;j<=7;j++){
+          await moveDrag(x+dx*j/7,y+dy*j/7);
+          if(onMove)onMove(j);
+          await sleep(40);
+        }
+        if(heldShot)await shot(heldShot); // visual proof, NOT timed.
+        await sleep(120);await endDrag(cancel);
+      };
+      // New-only card stretch, sticky title and return-to-top. Screenshot
+      // held gesture outside timed windows; no old comparative ratio.
+      await drag(195,150,0,100,false,'new-card-stretch-held');await settleUI();await shot('new-card-stretch-returned');
+      await cardScroll(-420);await settleUI();await shot('new-card-sticky-title');
+      await cardScroll(1000);await settleUI();await shot('new-card-top-restored');
+      await tap(await photoTarget('card'));await settleUI();await shot('new-photo-fit');
+      await drag(195,420,0,70,true,'new-photo-drag-cancel-held');await settleUI();await shot('new-photo-cancel-restored');
+      await drag(195,420,0,50,false,'new-photo-short-drag-held');await settleUI();await shot('new-photo-short-drag-restored');
+      await measure('new only photo swipe close',async()=>{await drag(195,420,0,190);await settleUI();});
+      await shot('new-photo-swipe-return-card');
+      // Only already-ready synthetic GET bytes, never create/draw. First
+      // explicit mode switch discovers optional beta path, then mount it.
+      const drawStart=report.drawingGets.length;
+      await page.touchscreen.tap(344,40);await settleUI();await shot('new-ready-classic');
+      await page.touchscreen.tap(330,40);await settleUI();await shot('new-ready-beta');
+      const draws=report.drawingGets.slice(drawStart);
+      report.behavior.push({kind:'ready drawing reads',reads:draws});
+      if(!draws.some(d=>d.path===classicPath)||!draws.some(d=>d.path===betaPath))report.errors.push('Both ready drawing variants not explicitly mounted');
+      await page.touchscreen.tap(205,40);await settleUI();await shot('new-ready-photo');
+      const beforeSwipe=report.drawingGets.length;
+      await measure('new only ready picture swipe left',async()=>{await drag(285,180,-125,0);await settleUI();});await shot('new-ready-swipe-next');
+      await measure('new only ready picture swipe right',async()=>{await drag(105,180,125,0);await settleUI();});await shot('new-ready-swipe-back');
+      report.behavior.push({kind:'ready picture swipe additional drawing GETs',count:report.drawingGets.length-beforeSwipe});
+      if(report.drawingGets.length!==beforeSwipe)report.errors.push('Ready swipe caused another drawing GET');
+      await page.touchscreen.tap(39,37);await settleUI();await shot('new-home-after-ready-modes');
+      // Separate late-purpose exact synthetic building, initially no purpose;
+      // release deterministic read during active physical scroll. No entry.
+      readyFixture=false;lateEnabled=true;lateGate=new Promise(resolve=>{lateRelease=resolve});
+      await typeSearch('Тестовый дом');await shot('new-late-suggestion');
+      await page.touchscreen.tap(195,660);
+      const lateStart=Date.now();while(!latePending&&Date.now()-lateStart<4000)await sleep(100);
+      assert(latePending,'Late exact fixture read did not start');
+      await sleep(600);await shot('new-late-seed-before');
+      await drag(195,600,0,-190,false,'new-late-fact-while-scrolling',j=>{if(j===3){report.behavior.push({kind:'late fact released during active scroll',at:Date.now(),move:j});lateRelease();}});
+      await settleUI();await shot('new-late-fact-after-idle');
+      report.behavior.push({kind:'late purpose visual sequence complete'});
+    }
     assert(report.mutations.length===0,'Unexpected write attempted in map benchmark');
   }catch(e){report.errors.push(e.stack||String(e));await shot('failure').catch(()=>{});}
   finally{
     fs.writeFileSync(path.join(out,label+'-'+runIndex+'.json'),JSON.stringify(report,null,2));
-    console.log(JSON.stringify({label,version,runIndex,rows:report.rows,auth:report.auth,idle_home_stable:report.idle_home_stable,idle_house_stable:report.idle_house_stable,idle_photo_stable:report.idle_photo_stable,behavior:report.behavior,suggestGets:report.suggestGets,houseGets:report.houseGets,researchGets:report.researchGets,routeProof:report.routeProof,errors:report.errors,blocked:report.blocked,mutations:report.mutations}));
+    console.log(JSON.stringify({label,version,runIndex,rows:report.rows,auth:report.auth,idle_home_stable:report.idle_home_stable,idle_house_stable:report.idle_house_stable,idle_photo_stable:report.idle_photo_stable,idle_search_closed_stable:report.idle_search_closed_stable,behavior:report.behavior,suggestGets:report.suggestGets,houseGets:report.houseGets,researchGets:report.researchGets,drawingGets:report.drawingGets,routeProof:report.routeProof,errors:report.errors,blocked:report.blocked,mutations:report.mutations}));
     await browser.close();await new Promise(r=>server.close(r));
   }
   return report;
@@ -394,6 +489,7 @@ async function run({label,root},runIndex,short){
  const reports=[];
  for(let i=0;i<order.length;i++)reports.push(await run(order[i],i,short));
  fs.writeFileSync(path.join(out,'all.json'),JSON.stringify(reports,null,2));
- const required=['idle home','open known card','idle card','scroll known card','open photo viewer','idle photo viewer','photo double zoom in','photo double zoom out','close photo viewer','close known card','search focus and suggestion','search cancel','search named suggestion select'];
- if(reports.some(r=>!r.auth||r.mutations.length||r.blocked.length||r.errors.length||required.some(name=>!r.rows.some(x=>x.scenario===name))))process.exitCode=1;
+ const required=['idle home','open known card','idle card','scroll known card','open photo viewer','idle photo viewer','photo double zoom in','photo double zoom out','close photo viewer','close known card','search focus and suggestion','search cancel','idle search unfocused','search named suggestion select'];
+ const newOnly=['new only photo swipe close','new only ready picture swipe left','new only ready picture swipe right'];
+ if(reports.some(r=>!r.auth||r.mutations.length||r.blocked.length||r.errors.length||[...required,...(r.version.startsWith('7.2.')?newOnly:[])].some(name=>!r.rows.some(x=>x.scenario===name))||(r.version.startsWith('7.2.')&&!r.behavior.some(b=>b.kind==='late purpose visual sequence complete'))))process.exitCode=1;
 })().catch(e=>{console.error(e);process.exitCode=1});

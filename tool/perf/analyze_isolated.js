@@ -22,7 +22,7 @@ for(const s of scenarioSet){
  for(const label of labels){
   const runs=reports.filter(r=>r.label===label);
   const rows=runs.map(r=>r.rows.find(x=>x.scenario===s)).filter(Boolean);
-  groups[label]={runs:runs.length,rows:rows.length,stable:runs.every(r=>s==='idle home'?r.idle_home_stable:s==='idle house'?r.idle_house_stable:s==='idle map'?r.idle_map_stable:s==='idle selected map'?r.idle_sheet_stable:true)};
+  groups[label]={runs:runs.length,rows:rows.length,stable:runs.every(r=>s==='idle home'?r.idle_home_stable:(s==='idle house'||s==='idle card')?r.idle_house_stable:s==='idle map'?r.idle_map_stable:s==='idle selected map'?r.idle_sheet_stable:s==='idle photo viewer'?r.idle_photo_stable:s==='idle search unfocused'?r.idle_search_closed_stable:true)};
   for(const k of [...metrics,...extras])groups[label][k]=stats(rows.map(r=>r[k]));
   groups[label].idleZero=rows.length===runs.length&&rows.every(r=>r.frames===0);
   groups[label].auth=runs.every(r=>r.auth);

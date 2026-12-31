@@ -1,12 +1,12 @@
-name: steria phase3 narrow photo card search context (research only)
+name: steria phase3 exact final ordinary photo card search (research only)
 on:
   push:
-    branches: [research/ui-perf-phase3-context]
+    branches: [research/ui-perf-phase3-final]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: steria-ui-perf-phase3-context
+  group: steria-ui-perf-phase3-final
   cancel-in-progress: true
 jobs:
   compare:
@@ -19,14 +19,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/steria-perf"/{v62,v71,results}
+          mkdir -p "$RUNNER_TEMP/steria-perf"/{v62,v72,results}
           cd "$RUNNER_TEMP/steria-perf"
           gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/18321498630/zip" > 6.2.0.zip
-          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/18335575209/zip" > 7.1.0.zip
-          printf '%s\n' '847d686fe077060a22ba1c6dd91069ac1f5248eb37a871bcf926097029135387  6.2.0.zip' '741f8f3df7a8244c3d9b0825cd7f5dacb7a91b0b1fcf9b2856643f65d2e3b76c  7.1.0.zip' | sha256sum -c -
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/18337830603/zip" > 7.2.0.zip
+          printf '%s\n' '847d686fe077060a22ba1c6dd91069ac1f5248eb37a871bcf926097029135387  6.2.0.zip' 'ba35d6ac89d75f5abcdd87782edb244bb7d991cbd4e67ad30c07125c87e76344  7.2.0.zip' | sha256sum -c -
           unzip -q 6.2.0.zip -d v62
-          unzip -q 7.1.0.zip -d v71
-          node -e "const a=require('./v62/version.json'),b=require('./v71/version.json');if(a.version!=='6.2.0'||b.version!=='7.1.0')process.exit(1);console.log(a,b)"
+          unzip -q 7.2.0.zip -d v72
+          node -e "const a=require('./v62/version.json'),b=require('./v72/version.json');if(a.version!=='6.2.0'||b.version!=='7.2.0')process.exit(1);console.log(a,b)"
       - name: Prepare pinned Playwright API and preinstalled Chrome
         run: |
           set -euo pipefail
@@ -41,13 +41,18 @@ jobs:
           lscpu | grep -E 'Model name|CPU\(s\)' | head -6 || true
       - name: Compare paired exact release fixtures without live requests
         env:
-          PERF_SHORT: '1'
+          PERF_SHORT: '0'
         run: |
           base="$RUNNER_TEMP/steria-perf"
-          node tool/perf/bench_isolated.js "$base/results" "6.2.0=$base/v62" "7.1.0=$base/v71"
+          node tool/perf/bench_isolated.js "$base/results" "6.2.0=$base/v62" "7.2.0=$base/v72"
+      - name: Analyze paired scenario deltas
+        if: always()
+        run: |
+          base="$RUNNER_TEMP/steria-perf/results"
+          if [ -s "$base/all.json" ]; then node tool/perf/analyze_isolated.js "$base/all.json" 6.2.0 "$base/compare.json"; fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: steria-phase3-context
+          name: steria-phase3-final
           path: ${{ runner.temp }}/steria-perf/results/
           if-no-files-found: warn
