@@ -462,6 +462,8 @@ void main() {
     controller.jumpTo(0);
     await tester.pump();
     final start = await tester.startGesture(tester.getCenter(title));
+    // A pointer held across a frame is not a horizontal swipe.
+    await tester.pump(const Duration(milliseconds: 16));
     await start.moveBy(const Offset(0, 40));
     await tester.pump();
     final offset = tester.widget<Transform>(dragOffset).transform.getTranslation().y;

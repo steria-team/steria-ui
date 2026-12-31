@@ -83,6 +83,7 @@ class _OnboardingTourState extends State<_OnboardingTour> {
   int _index = 0;
   double _horizontal = 0;
   bool _draggingHorizontal = false;
+  bool _horizontalCandidate = false;
   final _bodyScroll = ScrollController(keepScrollOffset: false);
   final _practiceKey = GlobalKey();
   SteriaOverlayDrag? _activeDrag;
@@ -117,24 +118,39 @@ class _OnboardingTourState extends State<_OnboardingTour> {
       _index = next;
       _horizontal = 0;
       _draggingHorizontal = false;
+      _horizontalCandidate = false;
     });
   }
 
   void _horizontalStart(DragStartDetails _) {
     if (_activeDrag?.settlingDismiss == true || _activeDrag?.dragging == true) return;
-    setState(() {
-      _horizontal = 0;
-      _draggingHorizontal = true;
-    });
+    // Flutter may resolve the horizontal recognizer by default when the
+    // outer ScrollView has no extent, even on a purely vertical pointer.
+    // A recognizer start is not horizontal user intent. Only an actual
+    // horizontal delta owns the page swipe; a top body drag can still
+    // acquire vertical ownership in the meantime.
+    _horizontalCandidate = true;
+    _horizontal = 0;
   }
 
   void _horizontalUpdate(DragUpdateDetails details) {
-    if (!_draggingHorizontal || _activeDrag?.settlingDismiss == true) return;
-    setState(() => _horizontal += details.primaryDelta ?? 0);
+    if (!_horizontalCandidate || _activeDrag?.settlingDismiss == true ||
+        _activeDrag?.dragging == true) return;
+    final delta = details.primaryDelta ?? 0;
+    if (delta.abs() < .5) return;
+    setState(() {
+      _draggingHorizontal = true;
+      _horizontal += delta;
+    });
   }
 
   void _horizontalEnd(DragEndDetails details) {
-    if (!_draggingHorizontal || _activeDrag?.settlingDismiss == true) return;
+    _horizontalCandidate = false;
+    if (!_draggingHorizontal || _activeDrag?.settlingDismiss == true ||
+        _activeDrag?.dragging == true) {
+      _cancelHorizontal();
+      return;
+    }
     final speed = details.primaryVelocity ?? 0;
     final distance = _horizontal;
     if (distance.abs() >= _swipeThreshold ||
@@ -148,6 +164,7 @@ class _OnboardingTourState extends State<_OnboardingTour> {
   }
 
   void _cancelHorizontal() {
+    _horizontalCandidate = false;
     if (!_draggingHorizontal) return;
     setState(() {
       _draggingHorizontal = false;

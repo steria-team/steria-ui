@@ -85,7 +85,7 @@ class _SteriaOverlaySheetMotionState extends State<SteriaOverlaySheetMotion>
   double _extent = 1, _raw = 1;
   bool _dragging = false, _settlingDismiss = false, _closed = false;
 
-  bool _canDrag() => widget.dragEnabled && !_closed;
+  bool _canDrag() => !_closed && (widget.dragEnabled || _dragging);
 
   void _stop() {
     _limit?.cancel();
