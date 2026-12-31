@@ -124,6 +124,7 @@ class _HouseCard extends StatelessWidget {
       context,
       house,
       heroTag: photo != null ? heroTag : null,
+      allowEntry: true,
     );
     if (house.cityId != 'spb') cities.notifyFeedChanged();
   }
@@ -194,7 +195,6 @@ class _HouseCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = GlassColors.of(context);
-    final factStatus = discoveryEvidence(context, house);
     final semanticLabel = [
       house.name,
       if (house.address.isNotEmpty && house.address != house.name)
@@ -237,10 +237,6 @@ class _HouseCard extends StatelessWidget {
                           fontSize: 12,
                         ),
                       ),
-                      if (factStatus != null) ...[
-                        const SizedBox(height: 4),
-                        factStatus,
-                      ],
                     ],
                   ),
                 ),
@@ -317,15 +313,6 @@ class _HouseCard extends StatelessWidget {
                 ),
                 if (separate)
                   Padding(padding: const EdgeInsets.only(top: 6), child: panel),
-                if (factStatus != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 5, 10, 0),
-                    child: GlassHouseMorphReveal(
-                      identity: morphIdentity,
-                      source: true,
-                      child: factStatus,
-                    ),
-                  ),
               ],
             );
           },

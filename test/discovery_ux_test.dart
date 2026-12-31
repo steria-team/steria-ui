@@ -260,11 +260,7 @@ void main() {
                 matching: find.byType(SourceReportedBadge),
               );
               expect(image, findsOneWidget);
-              expect(status, findsOneWidget);
-              expect(
-                tester.getTopLeft(status).dy,
-                greaterThan(tester.getRect(image).bottom),
-              );
+              expect(status, findsNothing);
               expect(find.text('9999'), findsNothing);
             }
             final initial = calls();

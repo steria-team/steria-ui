@@ -500,10 +500,14 @@ class CityAdditionalInformation extends StatelessWidget {
     required this.cities,
     this.total,
     this.initiallyExpanded = false,
+    this.searchHome = false,
   });
   final List<City> cities;
   final int? total;
   final bool initiallyExpanded;
+  // The ordinary search home shows geographic scope and attributions only;
+  // building confidence and source assessment belong in the building card.
+  final bool searchHome;
 
   @override
   Widget build(BuildContext context) => ExpansionTile(
@@ -526,15 +530,18 @@ class CityAdditionalInformation extends StatelessWidget {
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
             Text(city.coverageLabel, key: ValueKey('city-coverage-${city.id}')),
-            if (city.coverageNote?.isNotEmpty == true) Text(city.coverageNote!),
+            if (!searchHome && city.coverageNote?.isNotEmpty == true)
+              Text(city.coverageNote!),
             if (city.buildingCount != null)
               Text('Контуров в снимке: ${city.buildingCount}'),
-            if (total != null) Text('Карточек с источниками: $total'),
+            if (total != null)
+              Text(searchHome ? 'Карточек в каталоге: $total' : 'Карточек с источниками: $total'),
             if (city.snapshot case final snapshot?)
               Text(
                 'Снимок: ${snapshot.day}.${snapshot.month}.${snapshot.year}',
               ),
-            Text(
+            if (!searchHome)
+              Text(
               city.id == 'msk' && city.researchEnabled == true
                   ? 'История из открытых источников. Управляемый поиск включён для владельца.'
                   : city.photoSearchEnabled == true
@@ -542,12 +549,13 @@ class CityAdditionalInformation extends StatelessWidget {
                   : 'Сведения из открытых источников. Поиск ИИ и рисунки пока недоступны.',
             ),
             if (city.id == 'nyc') ...[
-              if (city.researchEnabled != true &&
+              if (!searchHome &&
+                  city.researchEnabled != true &&
                   city.illustrationEnabled != true)
                 const Text('Поиск сведений ИИ и рисунки пока недоступны.'),
-              const NycDataAttribution(),
+              NycDataAttribution(searchHome: searchHome),
             ] else
-              const Text('© OpenStreetMap · данные из открытых источников'),
+              Text(searchHome ? '© OpenStreetMap' : '© OpenStreetMap · данные из открытых источников'),
             const SizedBox(height: 8),
           ],
         ),
@@ -558,16 +566,18 @@ class CityAdditionalInformation extends StatelessWidget {
 /// Shared attribution for the city selector, feed and building card; sources
 /// describe historical facts and geometry separately, not verified history.
 class NycDataAttribution extends StatelessWidget {
-  const NycDataAttribution({super.key});
+  const NycDataAttribution({super.key, this.searchHome = false});
+  final bool searchHome;
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       const Text(NycSources.scope),
       const Text(NycSources.credit),
-      const Text(
-        'Данные города отфильтрованы и сопоставлены Steria; город не подтверждает результаты.',
-      ),
+      if (!searchHome)
+        const Text(
+          'Данные города отфильтрованы и сопоставлены Steria; город не подтверждает результаты.',
+        ),
       Wrap(
         children: [
           TextButton(

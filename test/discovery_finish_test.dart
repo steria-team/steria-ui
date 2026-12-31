@@ -135,13 +135,8 @@ void main() {
       expect(address.style?.color, theme.colorScheme.onSurfaceVariant);
       expect(find.text('1902–1904'), findsOneWidget);
       expect(find.text('STALE'), findsNothing);
-      final evidence = find.byType(SourceReportedBadge);
-      expect(evidence, findsOneWidget);
-      expect(find.text(sourceReportedLabel), findsOneWidget);
-      expect(
-        tester.getRect(evidence).top,
-        greaterThan(tester.getRect(photo).bottom),
-      );
+      expect(find.byType(SourceReportedBadge), findsNothing);
+      expect(find.text(sourceReportedLabel), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }
@@ -170,79 +165,50 @@ void main() {
     });
   }
 
-  testWidgets(
-    'Canonical snippets, map-derived and conflicts are explicitly distinct',
-    (tester) async {
-      final snippet = BuildingFact(
-        value: '1910',
-        confidence: BuildingFactConfidence.aiFound,
-        sources: [
-          BuildingFactSource(
-            value: '1910',
-            confidence: BuildingFactConfidence.aiFound,
-            match: 'yandex_search_snippet',
-            url: Uri.parse('https://example.org/snippet'),
-          ),
-        ],
-      );
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => Column(
-                children: [
-                  discoveryEvidence(
-                    context,
-                    cardHouse(facts: {'years': snippet}),
-                  )!,
-                  discoveryEvidence(
-                    context,
-                    cardHouse(
-                      facts: const {
-                        'address': BuildingFact(
-                          value: 'Address',
-                          confidence: BuildingFactConfidence.mapDerived,
-                        ),
-                      },
-                    ),
-                  )!,
-                  discoveryEvidence(
-                    context,
-                    cardHouse(
-                      facts: const {
-                        'years': BuildingFact(
-                          confidence: BuildingFactConfidence.conflict,
-                          conflict: true,
-                        ),
-                      },
-                    ),
-                  )!,
-                ],
-              ),
+  test('Canonical dates preserve accepted values and hide conflicts', () {
+    expect(
+      discoveryYear(
+        cardHouse(
+          year: '8888',
+          facts: const {
+            'years': BuildingFact(
+              confidence: BuildingFactConfidence.conflict,
+              conflict: true,
             ),
-          ),
+          },
         ),
-      );
-      expect(find.text('В выдаче Яндекса · не проверено'), findsOneWidget);
-      expect(find.text('Данные карты · не проверено'), findsOneWidget);
-      expect(find.text('Есть разночтения в сведениях'), findsOneWidget);
-      expect(find.byType(SourceReportedBadge), findsNothing);
-      expect(
-        discoveryYear(
-          cardHouse(
-            year: '8888',
-            facts: const {
-              'years': BuildingFact(
-                confidence: BuildingFactConfidence.conflict,
-                conflict: true,
-              ),
-            },
-          ),
+      ),
+      isEmpty,
+    );
+    expect(
+      discoveryYear(
+        cardHouse(
+          facts: const {
+            'years': BuildingFact(
+              value: '1910',
+              confidence: BuildingFactConfidence.verified,
+              conflict: true,
+            ),
+          },
         ),
-        isEmpty,
-      );
-    },
-  );
+      ),
+      isEmpty,
+    );
+    expect(
+      discoveryYear(
+        cardHouse(
+          year: 'STALE',
+          facts: const {
+            'years': BuildingFact(
+              value: '1910',
+              confidence: BuildingFactConfidence.aiFound,
+            ),
+          },
+        ),
+      ),
+      '1910',
+    );
+  });
 
   for (final design in ['glass', 'classic']) {
     testWidgets(

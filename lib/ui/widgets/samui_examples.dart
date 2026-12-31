@@ -25,7 +25,7 @@ class SamuiExamples extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           const Text(
-            'Ищите по названию (часто на английском). Не у всех зданий есть сведения.',
+            'Ищите по названию (часто на английском).',
           ),
           const SizedBox(height: 10),
           for (final (id, name, address) in const [

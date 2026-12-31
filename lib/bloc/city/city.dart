@@ -222,10 +222,18 @@ class CityCubit extends Cubit<City> {
 
   List<HouseData>? samuiFeedCache;
   final _cityFeedCache = <String, List<HouseData>>{};
+  final _cityFeaturedFeedCache = <String, Set<String>>{};
 
   List<HouseData>? feedCache(String city) =>
       city == 'samui' ? samuiFeedCache : _cityFeedCache[city];
-  void storeFeed(String city, List<HouseData> houses) {
+  Set<String> featuredFeedCache(String city) =>
+      _cityFeaturedFeedCache[city] ?? const {};
+  void storeFeed(
+    String city,
+    List<HouseData> houses, {
+    Set<String> featuredIds = const {},
+  }) {
+    _cityFeaturedFeedCache[city] = Set.unmodifiable(featuredIds);
     if (city == 'samui')
       samuiFeedCache = List.unmodifiable(houses);
     else
@@ -265,6 +273,7 @@ class CityCubit extends Cubit<City> {
     } catch (_) {}
     samuiFeedCache = null;
     _cityFeedCache.clear();
+    _cityFeaturedFeedCache.clear();
     _cities = const [City.spb];
     await clearPersistedCatalogue();
   }
