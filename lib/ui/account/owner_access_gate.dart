@@ -45,6 +45,7 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
   String? _legacyReturn, _notice, _observedSession;
   bool _booting = true, _checking = true;
   int _generation = 0;
+  Future<void> _catalogueCleanup = Future.value();
 
   @override
   void initState() {
@@ -129,9 +130,9 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
     _pendingShared ??= SharedBuildingLaunch.fromUri(Uri.base);
     PaintingBinding.instance.imageCache.clear();
     PaintingBinding.instance.imageCache.clearLiveImages();
-    if (old == null) {
-      unawaited(CityCubit.clearPersistedCatalogue());
-    } else {
+    final cleanup = old?.cities.retireOwnerScope() ?? CityCubit.clearPersistedCatalogue();
+    _catalogueCleanup = Future.wait([_catalogueCleanup, cleanup]).then((_) {});
+    if (old != null) {
       // Allow route disposal to cancel private work before closing its blocs.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         unawaited(old.close());
@@ -193,16 +194,20 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
     }
 
     // A fresh scope avoids stale detail/feed/map data across auth lifetimes.
+    // A revoked scope must finish local catalogue cleanup before another
+    // verified session reads it. Network reads are independently cancelled.
+    await _catalogueCleanup;
+    if (!_stillCurrent(attempt, session) || !widget.transport.isOpen) return;
     final cities = await CityCubit.load();
     if (!_stillCurrent(attempt, session) || !widget.transport.isOpen) {
-      await cities.closeOwnerScope();
+      // This unpublished controller never owns the active cache. A later
+      // verified scope may already be using it.
+      await cities.close();
       return;
     }
-    if (cities.enabled) await cities.refresh();
-    if (!_stillCurrent(attempt, session) || !widget.transport.isOpen) {
-      await cities.closeOwnerScope();
-      return;
-    }
+    // Start the one authenticated catalogue GET without holding the shell.
+    // The exact shared route can join it; cached city controls work now.
+    final startup = cities.beginStartupRefresh();
     final shared = _pendingShared;
     _pendingShared = null;
     final scope = _PrivateOwnerScope(
@@ -219,12 +224,17 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
     // Old explicitly initiated OAuth return is restored only after the owner
     // is authenticated and the private navigator is mounted.
     if (scope.legacyReturn != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && identical(_scope, scope) &&
-            widget.transport.isOpen) {
-          scope.houses.add(SearchHouseEvent(scope.legacyReturn!, allowEntry: false));
-        }
-      });
+      unawaited(startup.then((_) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && identical(_scope, scope) &&
+              widget.transport.isOpen && scope.cities.state.id == 'spb') {
+            scope.houses.add(SearchHouseEvent(scope.legacyReturn!, allowEntry: false));
+          }
+        });
+        // The catalogue may finish without changing a cached city; ensure
+        // the post-frame restore still runs in that case.
+        WidgetsBinding.instance.ensureVisualUpdate();
+      }));
     }
   }
 
@@ -290,7 +300,9 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
           ? glassThemeData(Brightness.dark)
           : ThemeData.dark(),
       themeMode: appearance.themeMode,
-      home: Scaffold(
+      // The public verifier has no Navigator and cannot resolve private
+      // platform routes. The verified scope restores the exact destination.
+      builder: (_, _) => Scaffold(
         body: SafeArea(
           child: Center(
             child: ConstrainedBox(

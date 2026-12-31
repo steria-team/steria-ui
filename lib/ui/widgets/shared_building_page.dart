@@ -57,9 +57,9 @@ Future<void> chooseSharedBuildingCity(
   String id, {
   required bool Function() active,
 }) async {
-  if (id == 'spb' && cities.state.id == id) return;
+  if (id == 'spb' && cities.state.id == id && !cities.awaitingInitialCatalogue) return;
   if (!active() || !cities.enabled) throw const SharedCityUnavailable();
-  final catalog = await cities.refresh();
+  final catalog = await cities.catalogueForSharedLaunch();
   final target = catalog.where((city) => city.id == id).firstOrNull;
   if (!active() || target == null || !cities.enabled)
     throw const SharedCityUnavailable();
