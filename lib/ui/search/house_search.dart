@@ -334,16 +334,19 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
         },
         builder: (context, house) => BlocBuilder<SuggestCubit, SuggestState>(
           bloc: suggest,
-          builder: (context, state) => ListenableBuilder(
+          builder: (context, _) => ListenableBuilder(
             listenable: Listenable.merge([text, focus, _panelFocus, _fieldControlsFocus]),
             builder: (context, _) {
-              final panel = _panel(house, state);
+              // BlocBuilder may still hold an emitted old snapshot for the
+              // current frame; city/type reset is synchronous in the Cubit.
+              final current = suggest.state;
+              final panel = _panel(house, current);
               return builder(
                 context,
                 panel,
                 panel == SearchPanel.suggestions ||
                         (retainLoadingSuggestions && panel == SearchPanel.loading)
-                    ? state.items
+                    ? current.items
                     : const [],
               );
             },

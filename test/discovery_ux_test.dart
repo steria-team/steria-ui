@@ -280,6 +280,11 @@ void main() {
               await tester.ensureVisible(filter);
               await tester.pumpAndSettle();
               await tester.tap(filter);
+              await tester.pump();
+              // Count changes in the same first frame as the local projection,
+              // not after a fade or a new server response.
+              expect(find.text(expected[i]), findsOneWidget);
+              expect(calls(), initial);
               await tester.pumpAndSettle();
               expect(
                 find.text(expected[i]),

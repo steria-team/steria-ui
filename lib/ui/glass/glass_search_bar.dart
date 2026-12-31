@@ -376,7 +376,7 @@ class _GlassSearchBarState extends State<GlassSearchBar>
           excluding: inactive,
           child: IgnorePointer(
             ignoring: inactive,
-            child: inactive && dim ? Opacity(opacity: .55, child: child) : child,
+            child: Opacity(opacity: inactive && dim ? .55 : 1, child: child),
           ),
         ),
       );
@@ -406,6 +406,7 @@ class _GlassSearchBarState extends State<GlassSearchBar>
   Widget _row(Suggestion item) {
     final colors = GlassColors.of(context);
     final street = item.type == SuggestionType.street;
+    final lines = MediaQuery.textScalerOf(context).scale(17) > 24 ? 2 : 1;
     return retainSuggestionDuringPress(
       child: Pressable(
         key: ValueKey('suggestion-${item.featureId ?? item.query}'),
@@ -428,14 +429,14 @@ class _GlassSearchBarState extends State<GlassSearchBar>
                     children: [
                       Text(
                         item.title,
-                        maxLines: 1,
+                        maxLines: lines,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: colors.label, fontSize: 17),
                       ),
                       if (item.subtitle.isNotEmpty)
                         Text(
                           item.subtitle,
-                          maxLines: 1,
+                          maxLines: lines,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: colors.secondaryLabel,
@@ -481,7 +482,12 @@ class _SearchPanelRevealState extends State<_SearchPanelReveal>
   @override
   void initState() {
     super.initState();
-    _motion = AnimationController(vsync: this);
+    _motion = AnimationController(
+      vsync: this,
+      // Reduced motion is explicitly opacity-only and 120 ms, not an
+      // accelerated geometry transition.
+      animationBehavior: AnimationBehavior.preserve,
+    );
     if (widget.open) _lastPane = widget.child;
   }
 
