@@ -373,7 +373,13 @@ void main() {
               );
               expect(photoCredit, findsOneWidget);
               final open = find.byKey(const ValueKey('open-drawing-viewer'));
-              expect(open.hitTestable(), findsOneWidget);
+              await reveal(open);
+              expect(
+                open.hitTestable(),
+                findsOneWidget,
+                reason:
+                    'viewer center ${tester.getCenter(open)}; size ${tester.getSize(open)}',
+              );
               await tester.tap(open);
               await tester.pump();
               await tester.pump(const Duration(milliseconds: 300));

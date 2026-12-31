@@ -1184,6 +1184,12 @@ class _IllustrationState extends State<_Illustration> {
                             : 'Рисунок ИИ'}: ${widget.house.name}',
                     caption: _caption,
                   ),
+                  Positioned(
+                    left: 16 + MediaQuery.paddingOf(context).left,
+                    right: 16 + MediaQuery.paddingOf(context).right,
+                    bottom: widget.bottomInset,
+                    child: _caption(context),
+                  ),
                   // In a compact preview the source and provenance captions
                   // can occupy part of the picture. Give the viewer its own
                   // visible, reachable control rather than making the user
@@ -1216,12 +1222,6 @@ class _IllustrationState extends State<_Illustration> {
                         ),
                       ),
                     ),
-                  ),
-                  Positioned(
-                    left: 16 + MediaQuery.paddingOf(context).left,
-                    right: 16 + MediaQuery.paddingOf(context).right,
-                    bottom: widget.bottomInset,
-                    child: _caption(context),
                   ),
                 ],
               )
