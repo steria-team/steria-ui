@@ -31,6 +31,7 @@ Map<String, dynamic> point(String id, String name, String address, bool info) =>
         'address': address,
         'source': 'OpenStreetMap',
         'has_info': info,
+        'has_meaningful_info': info,
       },
     };
 

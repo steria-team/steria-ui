@@ -39,7 +39,10 @@ Map<String, dynamic> _feature(int i) {
   return {
     'type': 'Feature',
     'id': 'building-$i',
-    'properties': {'name': 'Building $i', 'has_info': i.isEven},
+    'properties': {
+      'name': 'Building $i', 'has_info': i.isEven,
+      'has_meaningful_info': i.isEven,
+    },
     'geometry': i % 5 == 0
         ? {
             'type': 'Point',
@@ -269,21 +272,21 @@ void main() {
           (markers().single.child as IconButton).key,
           const ValueKey('feature-building-315'),
         );
-        expect(find.byTooltip('Building 315'), findsOneWidget);
+        expect(find.byTooltip('Building 315 · Контур без сведений'), findsOneWidget);
         await tester.pump(const Duration(seconds: 1));
         if (benchmark)
           debugPrintSynchronously('MAP pixels replaced=${await pixels()}');
         final dark = ThemeData.dark();
         await show(dark);
         await tester.pumpAndSettle();
-        expect(polygons().single.borderColor, dark.colorScheme.primary);
+        expect(polygons().single.borderColor, const Color(0xff5ee5c4));
         expect(
           polygons().single.color,
-          dark.colorScheme.primary.withValues(alpha: .42),
+          const Color(0xff5ee5c4).withValues(alpha: .55),
         );
         expect(
           ((markers().single.child as IconButton).icon as Icon).color,
-          dark.colorScheme.primary,
+          const Color(0xffb4bfcc),
         );
         if (benchmark)
           debugPrintSynchronously('MAP pixels dark=${await pixels()}');
@@ -304,7 +307,7 @@ void main() {
         expect(find.text('Building 312'), findsOneWidget);
         Navigator.of(tester.element(find.text('Подробнее'))).pop();
         await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Building 315'));
+        await tester.tap(find.byTooltip('Building 315 · Контур без сведений'));
         await tester.pumpAndSettle();
         expect(find.text('Подробнее'), findsOneWidget);
         expect(find.text('Building 315'), findsOneWidget);

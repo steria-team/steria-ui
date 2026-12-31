@@ -13,11 +13,15 @@ class CityFeature {
     required this.hasInfo,
     required this.rings,
     this.point,
+    this.hasMeaningfulInfo,
     this.address = '',
   });
 
   final String id, name, address, source;
   final bool hasInfo;
+  // Canonical server classification; absent on older responses means unknown,
+  // never treat legacy has_info, names, address or geometry as substantive.
+  final bool? hasMeaningfulInfo;
   // Multipolygon parts, each with outer ring followed by any holes.
   final List<List<List<LatLng>>> rings;
   final LatLng? point;
@@ -57,6 +61,9 @@ class CityFeature {
       address: props['address'] as String? ?? '',
       source: props['source'] as String? ?? '',
       hasInfo: props['has_info'] == true,
+      hasMeaningfulInfo: props['has_meaningful_info'] is bool
+          ? props['has_meaningful_info'] as bool
+          : null,
       point: type == 'Point' ? _point(coords) : null,
       rings: switch (type) {
         'Polygon' => [polygon(coords)],

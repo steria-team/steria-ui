@@ -40,6 +40,40 @@ class CityMapPage extends StatefulWidget {
 
 enum _MapLoadStatus { ready, loading, failed }
 
+enum _MapInfoFilter {
+  all, withInfo, outlines;
+
+  bool includes(CityFeature feature) => switch (this) {
+    all => true,
+    withInfo => feature.hasMeaningfulInfo == true,
+    outlines => feature.hasMeaningfulInfo == false,
+  };
+
+  String label(String city) => switch (this) {
+    all => 'Все здания',
+    withInfo => 'Со сведениями',
+    outlines => ['msk', 'samui', 'bangkok'].contains(city)
+        ? 'Только OSM' : 'Только контуры',
+  };
+}
+
+String _infoLabel(CityFeature feature) => switch (feature.hasMeaningfulInfo) {
+  true => 'Есть сведения',
+  false => 'Контур без сведений',
+  null => 'Наличие сведений неизвестно',
+};
+
+({Color color, double fill, double stroke, IconData icon}) _mapStyle(
+  bool? info, bool dark,
+) => switch (info) {
+  true => (color: dark ? const Color(0xff5ee5c4) : const Color(0xff00796b),
+      fill: .55, stroke: 2.6, icon: Icons.location_on),
+  false => (color: dark ? const Color(0xffb4bfcc) : const Color(0xff536373),
+      fill: .18, stroke: 1.4, icon: Icons.location_on_outlined),
+  null => (color: dark ? const Color(0xffd8b883) : const Color(0xff806342),
+      fill: .10, stroke: 1.2, icon: Icons.help_outline),
+};
+
 class _CityMapPageState extends State<CityMapPage> {
   final _controller = MapController();
   final _repository = CityFeatureRepository();
@@ -47,6 +81,11 @@ class _CityMapPageState extends State<CityMapPage> {
   final _cache = <String, FeaturePage>{};
   static final _viewports = <String, (LatLng, double)>{};
   Timer? _debounce;
+  Timer? _factDebounce;
+  StreamSubscription<({String city, String id, String revision})>? _factChanges;
+  final _pendingFactIds = <String>{};
+  int? _activeGeneration;
+  bool _mapReady = false;
   int _generation = 0;
   String? _wanted;
   FeaturePage? _page;
@@ -54,11 +93,72 @@ class _CityMapPageState extends State<CityMapPage> {
   bool _showing = false;
   ({FeaturePage page, String city, String? viewport, double offset})?
   _loadedListScroll;
-  List<CityFeature> get _features => _page?.features ?? const [];
+  _MapInfoFilter _filter = _MapInfoFilter.all;
+  List<CityFeature> get _allFeatures => _page?.features ?? const [];
+  List<CityFeature> get _features => _filter == _MapInfoFilter.all
+      ? _allFeatures : _allFeatures.where(_filter.includes).toList(growable: false);
+
+  void _changeFilter(_MapInfoFilter value) {
+    if (_filter == value) return;
+    setState(() {
+      _filter = value;
+      _loadedListScroll = null;
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _factChanges = context.read<CityCubit>().committedBuildingFacts.listen(_onCommittedFacts);
+  }
+
+  // Only a real committed revision on an exact building invalidates a cached
+  // viewport that included it. Ordinary navigation and filter changes do not.
+  void _onCommittedFacts(({String city, String id, String revision}) event) {
+    if (!mounted || event.city != widget.city.id) return;
+    _cache.removeWhere((key, page) => key.startsWith('${event.city}|') &&
+        page.features.any((it) => it.id == event.id));
+    if (_activeGeneration != null || _allFeatures.any((it) => it.id == event.id)) {
+      _pendingFactIds.add(event.id);
+      _scheduleFactRefresh();
+    }
+  }
+
+  void _scheduleFactRefresh() {
+    _factDebounce?.cancel();
+    if (!_mapReady || _pendingFactIds.isEmpty) return;
+    _factDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted || _activeGeneration != null || _debounce?.isActive == true) return;
+      // The user may have moved away while waiting; never refresh a viewport
+      // that no longer includes an affected building.
+      _pendingFactIds.removeWhere((id) => !_allFeatures.any((it) => it.id == id));
+      if (_pendingFactIds.isNotEmpty) {
+        _cache.remove(_wanted);
+        _load(retry: true);
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant CityMapPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.city.id != widget.city.id) {
+      _filter = _MapInfoFilter.all;
+      _loadedListScroll = null;
+      _generation++;
+      _activeGeneration = null;
+      _factDebounce?.cancel();
+      _pendingFactIds.clear();
+      _wanted = null;
+      _page = null;
+    }
+  }
 
   @override
   void dispose() {
     _debounce?.cancel();
+    _factDebounce?.cancel();
+    _factChanges?.cancel();
     _status.dispose();
     _hits.dispose();
     _controller.dispose();
@@ -96,13 +196,19 @@ class _CityMapPageState extends State<CityMapPage> {
     if (bounds[0] >= bounds[2] || bounds[1] >= bounds[3] || zoom < 15) {
       if (_wanted == null) return;
       _generation++;
+      _activeGeneration = null;
+      _pendingFactIds.clear();
+      _factDebounce?.cancel();
       _wanted = null;
       _showPage(null, _MapLoadStatus.ready);
       return;
     }
     final key =
         '${city.id}|$zoom|${bounds.map((it) => it.toStringAsFixed(4)).join(',')}';
-    if (key == _wanted && !retry) return;
+    if (key == _wanted && !retry) {
+      _scheduleFactRefresh();
+      return;
+    }
     _wanted = key;
     final generation = ++_generation;
     final cached = _cache[key];
@@ -110,7 +216,14 @@ class _CityMapPageState extends State<CityMapPage> {
       cached ?? _page,
       cached == null ? _MapLoadStatus.loading : _MapLoadStatus.ready,
     );
-    if (cached != null && !retry) return;
+    if (cached != null && !retry) {
+      _scheduleFactRefresh();
+      return;
+    }
+    // Every bulk request started after these notifications already sees the
+    // committed data. A newer notification during flight waits for settlement.
+    _pendingFactIds.clear();
+    _activeGeneration = generation;
     try {
       final page = await _repository.features(city.id, bounds, zoom);
       if (!mounted || generation != _generation) return;
@@ -120,6 +233,11 @@ class _CityMapPageState extends State<CityMapPage> {
     } catch (_) {
       if (!mounted || generation != _generation) return;
       _status.value = _MapLoadStatus.failed;
+    } finally {
+      if (mounted && _activeGeneration == generation) {
+        _activeGeneration = null;
+        _scheduleFactRefresh();
+      }
     }
   }
 
@@ -191,7 +309,7 @@ class _CityMapPageState extends State<CityMapPage> {
 
     // A local snapshot, not a new request or map-camera update. Named and
     // addressed objects are more useful first; the stable ID breaks ties.
-    final items = List<CityFeature>.of(page.features);
+    final items = List<CityFeature>.of(_features);
     int rank(CityFeature feature) => feature.name.trim().isNotEmpty
         ? 0
         : feature.address.trim().isNotEmpty
@@ -297,7 +415,6 @@ class _CityMapPageState extends State<CityMapPage> {
               ));
     final theme = Theme.of(context);
     final glassColors = theme.extension<GlassColors>();
-    final accent = glassColors?.accent ?? theme.colorScheme.primary;
     final insets = MediaQuery.paddingOf(context);
     final top = insets.top;
     final size = MediaQuery.sizeOf(context);
@@ -308,6 +425,8 @@ class _CityMapPageState extends State<CityMapPage> {
     final left = insets.left;
     final right = insets.right;
     final dark = theme.brightness == Brightness.dark;
+    final visibleFeatures = _features;
+    final hasUnknownInfo = _allFeatures.any((it) => it.hasMeaningfulInfo == null);
     final bottom = widget.embedded && glassColors != null
         ? math.max(
                 MediaQuery.paddingOf(context).bottom,
@@ -350,7 +469,10 @@ class _CityMapPageState extends State<CityMapPage> {
                     LatLng(city.bounds[3], city.bounds[2]),
                   ),
                 ),
-                onMapReady: _schedule,
+                onMapReady: () {
+                  _mapReady = true;
+                  _schedule();
+                },
                 onTap: (_, point) => _tapMap(point),
                 onPositionChanged: (camera, _) {
                   _viewports[city.id] = (camera.center, camera.zoom);
@@ -376,16 +498,15 @@ class _CityMapPageState extends State<CityMapPage> {
                   child: PolygonLayer<String>(
                     hitNotifier: _hits,
                     polygons: [
-                      for (final feature in _features)
+                      for (final feature in visibleFeatures)
                         for (final part in feature.rings)
                           Polygon<String>(
                             points: part.first,
                             holePointsList: part.skip(1).toList(),
-                            color: accent.withValues(
-                              alpha: feature.hasInfo ? 0.42 : 0.20,
-                            ),
-                            borderColor: accent,
-                            borderStrokeWidth: 1.6,
+                            color: _mapStyle(feature.hasMeaningfulInfo, dark).color
+                                .withValues(alpha: _mapStyle(feature.hasMeaningfulInfo, dark).fill),
+                            borderColor: _mapStyle(feature.hasMeaningfulInfo, dark).color,
+                            borderStrokeWidth: _mapStyle(feature.hasMeaningfulInfo, dark).stroke,
                             hitValue: feature.id,
                           ),
                     ],
@@ -393,7 +514,7 @@ class _CityMapPageState extends State<CityMapPage> {
                 ),
                 MarkerLayer(
                   markers: [
-                    for (final feature in _features)
+                    for (final feature in visibleFeatures)
                       if (feature.point case final point?)
                         Marker(
                           point: point,
@@ -401,10 +522,11 @@ class _CityMapPageState extends State<CityMapPage> {
                           height: 42,
                           child: IconButton(
                             key: ValueKey('feature-${feature.id}'),
-                            tooltip: feature.name.isEmpty
-                                ? 'Объект'
-                                : feature.name,
-                            icon: Icon(Icons.location_on, color: accent),
+                            tooltip: '${feature.name.isEmpty ? 'Объект' : feature.name} · ${_infoLabel(feature)}',
+                            icon: Icon(
+                              _mapStyle(feature.hasMeaningfulInfo, dark).icon,
+                              color: _mapStyle(feature.hasMeaningfulInfo, dark).color,
+                            ),
                             onPressed: () => _select(feature.id),
                           ),
                         ),
@@ -580,13 +702,19 @@ class _CityMapPageState extends State<CityMapPage> {
                                     : status == _MapLoadStatus.loading
                                     ? 'Загружаем объекты…'
                                     : _page?.truncated == true &&
-                                          _features.isEmpty
+                                          _allFeatures.isEmpty
                                     ? 'Увеличьте масштаб, чтобы появились контуры.'
-                                    : _page?.truncated == true
-                                    ? 'Нажмите на контур. Увеличьте масштаб для остальных объектов.'
                                     : _page == null
                                     ? 'Приблизьте карту, чтобы увидеть объекты.'
-                                    : _features.isEmpty
+                                    : _filter != _MapInfoFilter.all && visibleFeatures.isEmpty
+                                    ? (_allFeatures.isNotEmpty && _allFeatures.every((it) => it.hasMeaningfulInfo == null)
+                                        ? 'Наличие сведений пока неизвестно. Выберите «Все здания».'
+                                        : _page?.truncated == true
+                                        ? 'В загруженной части нет совпадений. Приблизьте карту.'
+                                        : 'Нет совпадений в загруженной области. Смените фильтр или район.')
+                                    : _page?.truncated == true
+                                    ? 'Нажмите на контур. Увеличьте масштаб для остальных объектов.'
+                                    : _allFeatures.isEmpty
                                     ? 'Здесь нет контуров в базе. Попробуйте соседний район.'
                                     : 'Нажмите на выделенный контур здания или отметку.',
                               ),
@@ -598,8 +726,15 @@ class _CityMapPageState extends State<CityMapPage> {
                               ),
                           ],
                         ),
+                        _MapInformationControls(
+                          city: city.id,
+                          selection: _filter,
+                          onChanged: _changeFilter,
+                          dark: dark,
+                          hasUnknown: hasUnknownInfo,
+                        ),
                         if (status == _MapLoadStatus.ready &&
-                            _features.isNotEmpty)
+                            visibleFeatures.isNotEmpty)
                           Align(
                             alignment: Alignment.centerLeft,
                             child: TextButton.icon(
@@ -624,7 +759,7 @@ class _CityMapPageState extends State<CityMapPage> {
               child: _MapPane(
                 child: Wrap(
                   children: [
-                    if (_features.any(
+                    if (_allFeatures.any(
                       (feature) =>
                           feature.source.contains('how-old-is-this.house'),
                     ))
@@ -666,6 +801,79 @@ class _CityMapPageState extends State<CityMapPage> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _MapInformationControls extends StatelessWidget {
+  const _MapInformationControls({
+    required this.city, required this.selection, required this.onChanged,
+    required this.dark, required this.hasUnknown,
+  });
+  final String city;
+  final _MapInfoFilter selection;
+  final ValueChanged<_MapInfoFilter> onChanged;
+  final bool dark, hasUnknown;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget symbol(bool? info, String label) {
+      final style = _mapStyle(info, dark);
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ExcludeSemantics(child: Container(
+            width: 16, height: 13,
+            decoration: BoxDecoration(
+              color: style.color.withValues(alpha: style.fill),
+              border: Border.all(color: style.color, width: style.stroke),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          )),
+          const SizedBox(width: 4),
+          Flexible(child: Text(label, style: Theme.of(context).textTheme.labelSmall)),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        PopupMenuButton<_MapInfoFilter>(
+          key: const ValueKey('map-information-filter'),
+          tooltip: 'Фильтр зданий: ${selection.label(city)}',
+          initialValue: selection,
+          onSelected: onChanged,
+          itemBuilder: (context) => [
+            for (final item in _MapInfoFilter.values)
+              PopupMenuItem<_MapInfoFilter>(
+                key: ValueKey('map-information-filter-${item.name}'),
+                value: item,
+                child: Row(children: [
+                  Expanded(child: Text(item.label(city))),
+                  if (item == selection) const Icon(Icons.check, size: 20),
+                ]),
+              ),
+          ],
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.filter_alt_outlined, size: 20),
+              const SizedBox(width: 8),
+              Flexible(child: Text(selection.label(city),
+                style: Theme.of(context).textTheme.labelLarge)),
+              const Icon(Icons.arrow_drop_down),
+            ]),
+          ),
+        ),
+        Wrap(
+          spacing: 12, runSpacing: 4,
+          children: [
+            symbol(true, 'Со сведениями'),
+            symbol(false, 'Без сведений'),
+            if (hasUnknown) symbol(null, 'Неизвестно'),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -814,9 +1022,7 @@ class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
                       if (feature.address.isNotEmpty &&
                           feature.address != title)
                         feature.address,
-                      feature.hasInfo
-                          ? 'Есть сведения'
-                          : 'Сведения пока отсутствуют',
+                      _infoLabel(feature),
                     ].join(' · '),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
