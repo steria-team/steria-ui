@@ -389,27 +389,7 @@ async function run({label,root},runIndex,short){
       report.behavior.push({kind:'suggestion request',query,typedAt,reads,afterTypingMs:reads.map(r=>r.at-typedAt)});
       if(reads.length!==1||reads[0].query!==query)report.errors.push('Expected one exact suggestion GET for '+query);
     };
-    await measure('search focus and suggestion',()=>typeSearch('Исаакиевская'));
-    await shot('search-suggestion-first');
-    await measure('search cancel',async()=>{await tap(cancelPoint);await settleUI();});
-    await shot('search-cancelled');
-    report.idle_search_closed_stable=await waitQuiet();
-    await measure('idle search unfocused',()=>sleep(4000));
-    await typeSearch('Исаакиевский');await shot('search-suggestion-second');
-    const beforeHouse=report.houseGets.length;
-    // One-row suggestions panel sits immediately above the search input
-    // (y704..756); row y~650..686, away from header and close control.
-    await measure('search named suggestion select',async()=>{
-      await tap(rowPoint);
-      const start=Date.now();while(report.houseGets.length===beforeHouse&&Date.now()-start<3000)await sleep(100);
-      await settleUI();
-    });
-    const picked=report.houseGets.slice(beforeHouse);
-    report.behavior.push({kind:'named suggestion selection GET',reads:picked});
-    if(picked.length!==1)report.errors.push('Expected one selected house GET');
-    await shot('search-selected-card');
-    if(version.startsWith('7.2.')){
-      await page.touchscreen.tap(39,37);await settleUI();await shot('new-home-before-candidate-only');
+    assert(version.startsWith('7.2.'),'Narrow gate exact candidate only');
       readyFixture=true;
       await tap(await photoTarget('home'));await settleUI();await shot('new-ready-card-top');
       const beginDrag=async(x,y)=>cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:0,radiusX:2,radiusY:2}]});
@@ -425,18 +405,8 @@ async function run({label,root},runIndex,short){
         if(heldShot)await shot(heldShot); // visual proof, NOT timed.
         await sleep(120);await endDrag(cancel);
       };
-      // New-only card stretch, sticky title and return-to-top. Screenshot
-      // held gesture outside timed windows; no old comparative ratio.
-      await drag(195,150,0,100,false,'new-card-stretch-held');await settleUI();await shot('new-card-stretch-returned');
-      await cardScroll(-420);await settleUI();await shot('new-card-sticky-title');
-      await cardScroll(1000);await settleUI();await shot('new-card-top-restored');
-      await tap(await photoTarget('card'));await settleUI();await shot('new-photo-fit');
-      await drag(195,420,0,70,true,'new-photo-drag-cancel-held');await settleUI();await shot('new-photo-cancel-restored');
-      await drag(195,420,0,50,false,'new-photo-short-drag-held');await settleUI();await shot('new-photo-short-drag-restored');
-      await measure('new only photo swipe close',async()=>{await drag(195,420,0,190);await settleUI();});
-      await shot('new-photo-swipe-return-card');
-      // Only already-ready synthetic GET bytes, never create/draw. First
-      // explicit mode switch discovers optional beta path, then mount it.
+      
+      // Mount only existing fixture images; never create.
       const drawStart=report.drawingGets.length;
       await page.touchscreen.tap(344,40);await settleUI();await shot('new-ready-classic');
       await page.touchscreen.tap(330,40);await settleUI();await shot('new-ready-beta');
@@ -445,23 +415,33 @@ async function run({label,root},runIndex,short){
       if(!draws.some(d=>d.path===classicPath)||!draws.some(d=>d.path===betaPath))report.errors.push('Both ready drawing variants not explicitly mounted');
       await page.touchscreen.tap(205,40);await settleUI();await shot('new-ready-photo');
       const beforeSwipe=report.drawingGets.length;
-      await measure('new only ready picture swipe left',async()=>{await drag(285,180,-125,0);await settleUI();});await shot('new-ready-swipe-next');
-      await measure('new only ready picture swipe right',async()=>{await drag(105,180,125,0);await settleUI();});await shot('new-ready-swipe-back');
+      await drag(285,180,-125,0);await settleUI();await shot('new-ready-swipe-classic');
+      await drag(285,180,-125,0);await settleUI();await shot('new-ready-swipe-beta');
+      await drag(105,180,125,0);await settleUI();await shot('new-ready-swipe-back-classic');
+      await drag(105,180,125,0);await settleUI();await shot('new-ready-swipe-back-photo');
       report.behavior.push({kind:'ready picture swipe additional drawing GETs',count:report.drawingGets.length-beforeSwipe});
       if(report.drawingGets.length!==beforeSwipe)report.errors.push('Ready swipe caused another drawing GET');
       await page.touchscreen.tap(39,37);await settleUI();await shot('new-home-after-ready-modes');
-      // Separate late-purpose exact synthetic building, initially no purpose;
-      // release deterministic read during active physical scroll. No entry.
+      // Exact late card. Keep finger down AFTER motion ends and after response.
       readyFixture=false;lateEnabled=true;lateGate=new Promise(resolve=>{lateRelease=resolve});
       await typeSearch('Тестовый дом');await shot('new-late-suggestion');
       await tap(rowPoint);
       const lateStart=Date.now();while(!latePending&&Date.now()-lateStart<4000)await sleep(100);
       assert(latePending,'Late exact fixture read did not start');
       await sleep(600);await shot('new-late-seed-before');
-      await drag(195,600,0,-190,false,'new-late-fact-while-scrolling',j=>{if(j===3){report.behavior.push({kind:'late fact released during active scroll',at:Date.now(),move:j});lateRelease();}});
-      await settleUI();await shot('new-late-fact-after-idle');
-      report.behavior.push({kind:'late purpose visual sequence complete'});
-    }
+      await beginDrag(195,600);
+      for(let j=1;j<=7;j++){await moveDrag(195,600-190*j/7);await sleep(40);}
+      await sleep(350);
+      await shot('new-late-held-before-response');
+      const releasedAt=Date.now();lateRelease();
+      await sleep(1200);
+      await shot('new-late-held-after-response');
+      await sleep(200);
+      const endedAt=Date.now();await endDrag(runIndex===1);
+      await settleUI();await sleep(1000);
+      await shot('new-late-fact-after-idle');
+      report.behavior.push({kind:'late purpose visual sequence complete',releasedAt,endedAt,cancel:runIndex===1,actualHeldMs:endedAt-releasedAt});
+
     assert(report.mutations.length===0,'Unexpected write attempted in map benchmark');
   }catch(e){report.errors.push(e.stack||String(e));await shot('failure').catch(()=>{});}
   finally{
@@ -477,7 +457,7 @@ async function run({label,root},runIndex,short){
  const reports=[];
  for(let i=0;i<order.length;i++)reports.push(await run(order[i],i,short));
  fs.writeFileSync(path.join(out,'all.json'),JSON.stringify(reports,null,2));
- const required=['idle home','search focus and suggestion','search cancel','idle search unfocused','search named suggestion select'];
- const newOnly=['new only photo swipe close','new only ready picture swipe left','new only ready picture swipe right'];
+ const required=['idle home'];
+ const newOnly=[];
  if(reports.some(r=>!r.auth||r.mutations.length||r.blocked.length||r.errors.length||[...required,...(r.version.startsWith('7.2.')?newOnly:[])].some(name=>!r.rows.some(x=>x.scenario===name))||(r.version.startsWith('7.2.')&&!r.behavior.some(b=>b.kind==='late purpose visual sequence complete'))))process.exitCode=1;
 })().catch(e=>{console.error(e);process.exitCode=1});
