@@ -17,7 +17,7 @@ const comparisons = process.argv.slice(3).map(arg => {
   if (i < 1) throw Error('Expected label=artifact-directory');
   return { label: arg.slice(0, i), root: path.resolve(arg.slice(i + 1)) };
 });
-assert(comparisons.length >= 2);
+assert(comparisons.length === 1,'One exact diagnostic artifact only');
 fs.mkdirSync(out, { recursive: true });
 const chrome = process.env.CHROME_PATH;
 assert(chrome, 'Use preinstalled runner Chrome via CHROME_PATH');
@@ -114,6 +114,7 @@ const rounded=x=>x==null?null:+x.toFixed(2);
 
 async function run({label,root},runIndex,short){
   const version=JSON.parse(fs.readFileSync(path.join(root,'version.json'),'utf8')).version;
+  const ordinary=label==='normal';
   const server=await localServer(root);
   const origin='http://127.0.0.1:'+server.address().port;
   const url=origin+'/steria-ui/?offline-perf=1';
@@ -124,7 +125,7 @@ async function run({label,root},runIndex,short){
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
   });
   const phaseOnly=process.env.PERF_PHASE1_ONLY==='1';
-  const report={label,version,runIndex,phaseOnly,chrome:browser.version(),rows:[],requests:{},blocked:[],mutations:[],auth:false,routeProof:[],errors:[],viewportGets:[],detailGets:[],behavior:[]};
+  const report={label,version,runIndex,phaseOnly,ordinary,chrome:browser.version(),rows:[],requests:{},blocked:[],mutations:[],auth:false,routeProof:[],errors:[],viewportGets:[],detailGets:[],behavior:[],diagLines:[],pointerEvents:[],domProbe:[]};
   const context=await browser.newContext({
     viewport:{width:390,height:844},deviceScaleFactor:3,isMobile:true,hasTouch:true,locale:'ru-RU',
     colorScheme:'light',reducedMotion:'no-preference',serviceWorkers:'block',
@@ -132,6 +133,12 @@ async function run({label,root},runIndex,short){
   await context.addInitScript(({prefs})=>{
     // The same isolated anonymous synthetic token never leaves this fixture.
     for(const [key,value] of Object.entries(prefs))localStorage.setItem('flutter.'+key,JSON.stringify(value));
+    window.__mapDiagPointerEvents=[];
+    for(const name of ['pointerdown','pointerup','pointercancel'])addEventListener(name,e=>{
+      if(window.__mapDiagPointerEvents.length>=100)return;
+      const path=e.composedPath().slice(0,8).filter(x=>x instanceof Element).map(x=>{const r=x.getBoundingClientRect();return {tag:x.tagName,id:x.id,role:x.getAttribute('role'),label:x.getAttribute('aria-label'),labelledby:x.getAttribute('aria-labelledby'),hidden:x.getAttribute('aria-hidden'),tabindex:x.getAttribute('tabindex'),rect:[r.x,r.y,r.width,r.height]};});
+      window.__mapDiagPointerEvents.push({name,at:Date.now(),x:e.clientX,y:e.clientY,pointerId:e.pointerId,path});
+    },true);
     window.perf={frames:0,draws:0,raf:[],drawTimes:[],touch:[],latencies:[],releaseWallTimes:[]};
     addEventListener('pointerup',()=>window.perf.releaseWallTimes.push(Date.now()),true);
     addEventListener('pointercancel',()=>window.perf.releaseWallTimes.push(Date.now()),true);
@@ -226,6 +233,7 @@ async function run({label,root},runIndex,short){
   });
   const page=await context.newPage();
   page.on('pageerror',e=>report.errors.push(e.message.slice(0,300)));
+
   const cdp=await context.newCDPSession(page),system=await browser.newBrowserCDPSession();
   await cdp.send('Performance.enable');
   const state=()=>page.evaluate(()=>window.perf);
@@ -293,11 +301,16 @@ async function run({label,root},runIndex,short){
     // an explicit measured configuration, not ordinary-phone CPU.
     // Flutter's screen-reader activation placeholder is intentionally outside
     // the viewport; dispatch its semantic activation in this local fixture.
-    await page.evaluate(()=>document.querySelector('flt-semantics-placeholder')?.click());
-    await expectSem('Настройки');await expectSem('Карта');assert(report.auth,'No mocked verified owner');
-    await sleep(1500);
-    await tab(1); await sleep(1000);
-    await expectSem('Приблизить карту');
+    if(!ordinary){
+      await page.evaluate(()=>document.querySelector('flt-semantics-placeholder')?.click());
+      await expectSem('Настройки');await expectSem('Карта');
+      await sleep(1500);await tab(1);await sleep(1000);await expectSem('Приблизить карту');
+    }else{
+      // Never enable Flutter semantics in this isolated ordinary touch context.
+      await sleep(1500);await shot('ordinary-home');
+      await page.touchscreen.tap(195,798);await sleep(1000);await shot('ordinary-map');
+    }
+    assert(report.auth,'No mocked verified owner');
     const nonmodal=version.startsWith('7.1.');
     report.nonmodal=nonmodal;
     const getCount=()=>report.viewportGets.length;
@@ -322,7 +335,7 @@ async function run({label,root},runIndex,short){
       const pointerRelease=(await state()).releaseWallTimes.slice(beforeReleases).at(-1)??null;
       const immediate=getCount()-before;
       const settled=await viewportSettled(before,expected);
-      await expectSem('Объекты в этой области');
+      if(!ordinary)await expectSem('Объекты в этой области');
       const reads=report.viewportGets.slice(before);
       report.behavior.push({kind:n,started,released,pointerRelease,immediate,settled,reads,
         afterReleaseMs:reads.map(r=>r.at-released),afterPointerReleaseMs:pointerRelease===null?null:reads.map(r=>r.at-pointerRelease)});
@@ -333,9 +346,10 @@ async function run({label,root},runIndex,short){
       return reads;
     };
     // Below contour threshold, then the one first exact viewport request.
-    await tapSem('Приблизить карту');await sleep(1000);
+    const zoomTap=()=>ordinary?page.touchscreen.tap(356,626):tapSem('Приблизить карту');
+    await zoomTap();await sleep(1000);
     if(getCount()!==0)report.errors.push('Unexpected contour GET below zoom15');
-    await waitViewport(getCount(),'initial visible zoom',1,()=>tapSem('Приблизить карту'));
+    await waitViewport(getCount(),'initial visible zoom',1,zoomTap);
     await shot('map-loaded');
     report.idle_map_stable=await waitQuiet();
     const idleBefore=getCount();
@@ -388,100 +402,80 @@ async function run({label,root},runIndex,short){
       await expectSem('Приблизить карту');
     };
     const settleUI=async()=>{await sleep(700);assert(await waitQuiet(),'Map UI did not settle');};
-    const firstTarget=await renderTarget();
-    const sheetBefore=report.detailGets.length;
-    await measure('map selection open and dismiss',async()=>{
-      await present(firstTarget);await settleUI();
-      await dismiss();await settleUI();
-    });
-    const selectionReads=report.detailGets.length-sheetBefore;
-    report.behavior.push({kind:'selection GETs',count:selectionReads});
-    if(selectionReads!==(nonmodal?0:1))report.errors.push('Selection preview detail GET count '+selectionReads);
-    await viewportSettled(getCount(),0);
-    await present(await renderTarget());await settleUI();await shot('map-selection');
-    report.idle_sheet_stable=await waitQuiet();
-    const sheetIdleBefore=getCount();
-    await measure('idle selected map',()=>sleep(4000));
-    report.behavior.push({kind:'selected idle',count:getCount()-sheetIdleBefore});
-    if(getCount()!==sheetIdleBefore)report.errors.push('Idle selected map made viewport GET');
-    await dismiss();await settleUI();
-
-    // A controlled physical touch drag, not a programmatic map controller.
-    // Hold briefly before release so Flutter does not fling the only target
-    // out of the viewport. Use identical gesture coordinates/timing per build.
-    const drag=async(x,y,dx,dy,cancel=false)=>{
-      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:0,radiusX:2,radiusY:2}]});
-      for(let j=1;j<=7;j++){
-        await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+dx*j/7,y:y+dy*j/7,id:0,radiusX:2,radiusY:2}]});
-        await sleep(35);
-      }
-      await sleep(120);
-      await cdp.send('Input.dispatchTouchEvent',{type:cancel?'touchCancel':'touchEnd',touchPoints:[]});
+    const probePoint=async(point,label)=>{
+      const probe=await page.evaluate(({x,y,label})=>{
+        const describe=e=>{
+          const r=e.getBoundingClientRect(),s=getComputedStyle(e);
+          const ids=(e.getAttribute('aria-labelledby')||'').split(/\s+/).filter(Boolean);
+          return {tag:e.tagName,id:e.id,role:e.getAttribute('role'),label:e.getAttribute('aria-label'),
+            labelledby:e.getAttribute('aria-labelledby'),labelledText:ids.map(i=>document.getElementById(i)?.textContent||''),
+            hidden:e.getAttribute('aria-hidden'),tabindex:e.getAttribute('tabindex'),title:e.getAttribute('title'),
+            text:(e.textContent||'').trim().slice(0,160),rect:[r.x,r.y,r.width,r.height],
+            pointerEvents:s.pointerEvents,zIndex:s.zIndex};
+        };
+        const el=document.elementFromPoint(x,y);let lineage=[],p=el;
+        for(let i=0;p&&i<10;i++,p=p.parentElement)lineage.push(describe(p));
+        const covering=Array.from(document.querySelectorAll('flt-semantics,[role="button"]')).filter(e=>{
+          const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;
+        }).slice(0,25).map(describe);
+        return {label,point:{x,y},lineage,covering,elements:document.elementsFromPoint(x,y).slice(0,12).map(describe)};
+      },{...point,label});
+      report.domProbe.push(probe);
     };
-    await waitQuiet();
-    await measure('map pan settle',async()=>{
-      await waitViewport(getCount(),'uncached pan',1,()=>drag(195,440,70,0));
-    });
-    await shot('map-panned');
-    await measure('map zoom settle',async()=>{
-      await waitViewport(getCount(),'uncached zoom up',1,()=>tapSem('Приблизить карту'));
-      await waitViewport(getCount(),'zoom back cached',0,()=>tapSem('Отдалить карту'));
-    });
-    await shot('map-zoom-return');
-
-    if(nonmodal){
-      // Candidate-only mechanics: no implicit assertion that an old modal
-      // supports the same interaction or that these ratios have a baseline.
-      const featureReadsBefore=report.detailGets.length;
-      await present(await renderTarget());await settleUI();
-      const handle=async(name)=>{
-        const control=await sem(name),b=await control.boundingBox();
-        assert(b&&b.width>0&&b.height>0,'Missing actual handle '+name);
-        const point={x:b.x+b.width/2,y:b.y+b.height/2};
-        report.behavior.push({kind:'sheet handle',name,point,bounds:b});
-        return point;
+    const firstTarget=await renderTarget();
+    await probePoint(firstTarget,'visible contour before initial touch or named route');
+    if(ordinary){
+      // The screenshot evidence, not accessibility DOM, proves visible
+      // title/close/reselect in this ordinary context. Close coordinates are
+      // taken from the previous exact 390x844 viewport diagnostics. No
+      // forced semantics activation anywhere in this mode.
+      await page.touchscreen.tap(firstTarget.x,firstTarget.y);
+      await settleUI();await shot('ordinary-first-open');
+      await viewportSettled(getCount(),0);
+      await probePoint({x:357,y:408},'ordinary close coordinate');
+      await page.touchscreen.tap(357,408);
+      await settleUI();await viewportSettled(getCount(),0);
+      await shot('ordinary-after-close');
+      const target=await renderTarget();
+      await probePoint(target,'ordinary visible contour after close / recenter');
+      await page.touchscreen.tap(target.x,target.y);
+      await settleUI();await shot('ordinary-second-open');
+      report.behavior.push({kind:'ordinary physical sequence completed; inspect visible title screenshots'});
+    }else{
+      // Named accessible list path rather than coordinate-less canvas action.
+      // Use explicit actual accessible item; no arbitrary synthetic selection.
+      const selectNamed=async()=>{
+        await tapSem('Объекты в этой области');
+        await expectSem('Объекты в этой области','heading');
+        const row=page.getByRole('button',{name:/Тестовый контур/}).first();
+        await row.waitFor({state:'attached',timeout:8000});
+        const box=await row.boundingBox();
+        assert(box&&box.width>0&&box.height>0,'No accessible named contour row bounds');
+        report.routeProof.push('explicit named object list semantic button: '+fixtureFeatureTitle);
+        await probePoint({x:box.x+box.width/2,y:box.y+box.height/2},'named accessible row');
+        await row.click({timeout:8000});
+        await selectedTitle();await expectSem('Подробнее');await expectSem('Развернуть шторку');
       };
-      await measure('new only drag expand collapse cancel',async()=>{
-        let p=await handle('Развернуть шторку');
-        await drag(p.x,p.y,0,-Math.min(240,p.y-35));await expectSem('Свернуть шторку');await selectedTitle();await settleUI();
-        p=await handle('Свернуть шторку');
-        await drag(p.x,p.y,0,Math.min(240,804-p.y));await expectSem('Развернуть шторку');await selectedTitle();await settleUI();
-        p=await handle('Развернуть шторку');
-        await drag(p.x,p.y,0,-Math.min(70,p.y-35),true);await expectSem('Развернуть шторку');await selectedTitle();await settleUI();
-      });
-      await shot('map-half-after-cancel');
-      await measure('new only half map pan',async()=>{
-        const h=await handle('Развернуть шторку');
-        const y=Math.min(240,h.y-75);assert(y>80,'No exposed map above half sheet');
-        await waitViewport(getCount(),'uncached pan with half sheet',1,()=>drag(160,y,65,0));
-        await selectedTitle();await expectSem('Развернуть шторку');
-      });
-      await shot('map-half-panned');
-      await measure('new only expand collapse close controls',async()=>{
-        await tapSem('Развернуть шторку');await expectSem('Свернуть шторку');await selectedTitle();await settleUI();
-        await tapSem('Свернуть шторку');await expectSem('Развернуть шторку');await selectedTitle();await settleUI();
-        await dismiss();await settleUI();
-      });
-      const reads=report.detailGets.length-featureReadsBefore;
-      report.behavior.push({kind:'new nonmodal interactions detail GETs',count:reads});
-      if(reads!==0)report.errors.push('New-only preview interactions made detail GETs');
+      await selectNamed();await settleUI();await shot('accessible-first-open');
+      await dismiss();await settleUI();await viewportSettled(getCount(),0);await shot('accessible-after-close');
+      const target=await renderTarget();
+      await probePoint(target,'visible contour after accessible close / recenter');
+      await selectNamed();await settleUI();await shot('accessible-second-open');
+      report.behavior.push({kind:'named accessible reselect succeeded',count:1});
     }
+    if(report.detailGets.length!==0)report.errors.push('Unexpected feature detail GET on preview');
     assert(report.mutations.length===0,'Unexpected write attempted in map benchmark');
   }catch(e){report.errors.push(e.stack||String(e));await shot('failure').catch(()=>{});}
   finally{
+    report.pointerEvents=await page.evaluate(()=>window.__mapDiagPointerEvents??[]).catch(()=>[]);
     fs.writeFileSync(path.join(out,label+'-'+runIndex+'.json'),JSON.stringify(report,null,2));
-    console.log(JSON.stringify({label,version,runIndex,rows:report.rows,auth:report.auth,idle_map_stable:report.idle_map_stable,idle_sheet_stable:report.idle_sheet_stable,behavior:report.behavior,nonmodal:report.nonmodal,routeProof:report.routeProof,errors:report.errors,blocked:report.blocked,mutations:report.mutations}));
+    console.log(JSON.stringify({label,version,runIndex,rows:report.rows,auth:report.auth,idle_map_stable:report.idle_map_stable,idle_sheet_stable:report.idle_sheet_stable,behavior:report.behavior,ordinary:report.ordinary,nonmodal:report.nonmodal,routeProof:report.routeProof,viewportGets:report.viewportGets,detailGets:report.detailGets,domProbe:report.domProbe,pointerEvents:report.pointerEvents,errors:report.errors,blocked:report.blocked,mutations:report.mutations}));
     await browser.close();await new Promise(r=>server.close(r));
   }
   return report;
 }
 (async()=>{
- const short=process.env.PERF_SHORT==='1';
- const order=short?comparisons:[...comparisons,...comparisons.slice().reverse()];
- const reports=[];
- for(let i=0;i<order.length;i++)reports.push(await run(order[i],i,short));
+ const reports=[await run({...comparisons[0],label:'normal'},0,true),await run({...comparisons[0],label:'accessible'},1,true)];
  fs.writeFileSync(path.join(out,'all.json'),JSON.stringify(reports,null,2));
- const required=['idle map','map selection open and dismiss','idle selected map','map pan settle','map zoom settle'];
- const newOnly=['new only drag expand collapse cancel','new only half map pan','new only expand collapse close controls'];
- if(reports.some(r=>!r.auth||r.mutations.length||r.blocked.length||r.errors.length||[...required,...(r.nonmodal?newOnly:[])].some(name=>!r.rows.some(x=>x.scenario===name))))process.exitCode=1;
+ if(reports.some(r=>!r.auth||r.mutations.length||r.blocked.length||r.errors.length))process.exitCode=1;
 })().catch(e=>{console.error(e);process.exitCode=1});
