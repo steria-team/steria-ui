@@ -80,6 +80,22 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> tapVisible(WidgetTester tester, Finder target) async {
+    await tester.ensureVisible(target);
+    await tester.pumpAndSettle();
+    if (target.hitTestable().evaluate().isEmpty) {
+      await tester.scrollUntilVisible(
+        target.hitTestable(),
+        100,
+        scrollable: find.byType(Scrollable).hitTestable().first,
+      );
+      await tester.pumpAndSettle();
+    }
+    expect(target.hitTestable(), findsOneWidget);
+    await tester.tap(target.hitTestable());
+    await tester.pumpAndSettle();
+  }
+
   final panel = find.byKey(const ValueKey('owner-expense-summary'));
   for (final design in ['glass', 'classic']) {
     testWidgets('$design: owner sees estimates separately and only GET requests', (tester) async {
@@ -98,19 +114,13 @@ void main() {
           expect(find.text('Не получен'), findsOneWidget);
           expect(find.textContaining('Более ранние расходы не восстановлены'), findsOneWidget);
           final all = find.text('Всё учтённое');
-          await tester.ensureVisible(all);
-          await tester.tap(all);
-          await tester.pumpAndSettle();
+          await tapVisible(tester, all);
           expect(find.text('Весь журнал'), findsOneWidget);
           final history = find.text('История обращений');
-          await tester.ensureVisible(history);
-          await tester.tap(history);
-          await tester.pumpAndSettle();
+          await tapVisible(tester, history);
           expect(find.textContaining('Итог неизвестен'), findsWidgets);
           final next = find.text('Дальше');
-          await tester.ensureVisible(next);
-          await tester.tap(next);
-          await tester.pumpAndSettle();
+          await tapVisible(tester, next);
           final requests = calls.where((r) => r.url.path == '/v1/admin/ai-expenses');
           expect(requests.any((r) => r.url.queryParameters['day'] == 'all'), isTrue);
           expect(requests.any((r) => r.url.queryParameters['offset'] == '1'), isTrue);
