@@ -9,6 +9,7 @@ import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/widgets/owner_msk_photo_experiment.dart';
+import 'package:steriaf/ui/widgets/owner_msk_smart_experiment.dart';
 import 'package:steriaf/bloc/account/msk_photo_experiment.dart';
 import 'package:steriaf/ui/widgets/owner_research_job_diagnostics.dart';
 
@@ -255,6 +256,7 @@ class _OwnerExpenseSettingsState extends State<OwnerExpenseSettings> {
           if (visible && _page != null && account.session != null) ...[
             OwnerMskPhotoExperiment(key: const ValueKey('owner-msk-photo-v1'), session: account.session!),
             OwnerMskPhotoExperiment(key: const ValueKey('owner-msk-photo-v2'), session: account.session!, stage: MskPhotoStage.second),
+            OwnerMskSmartExperiment(key: const ValueKey('owner-msk-smart'), session: account.session!),
           ],
         ],
       ),

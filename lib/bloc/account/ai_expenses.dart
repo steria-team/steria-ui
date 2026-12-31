@@ -36,6 +36,7 @@ String expenseOperationLabel(String operation) => switch (operation) {
   'web_research' => 'Поиск сведений',
   'photo_search' => 'Поиск фото',
   'web_search' || 'direct_web' => 'Веб-поиск',
+  'smart_web_search' => 'SMART-поиск',
   'flash_extract' => 'Извлечение сведений',
   _ => 'Другая операция',
 };
@@ -43,6 +44,7 @@ String expenseOperationLabel(String operation) => switch (operation) {
 String? expenseWorkflowLabel(String? workflow) => switch (workflow) {
   'msk_photo_experiment' => 'Фото Москвы · эксперимент 1',
   'msk_photo_experiment_v2' => 'Фото Москвы · эксперимент 2',
+  'msk_smart_experiment' => 'SMART · эксперимент Москвы',
   'classic' || 'drawing_classic' => 'ИИ',
   'beta' || 'drawing_beta' => 'ИИ Бета',
   'approx' || 'approximate' || 'drawing_approximate' => 'ИИ по описанию',
