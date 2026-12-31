@@ -12,8 +12,9 @@ import 'package:url_launcher/url_launcher.dart';
 /// Child of the backend-authorized expense settings; the photo ledger itself
 /// must also return an authorized status before any action can be rendered.
 class OwnerMskPhotoExperiment extends StatefulWidget {
-  const OwnerMskPhotoExperiment({super.key, required this.session});
+  const OwnerMskPhotoExperiment({super.key, required this.session, this.stage = MskPhotoStage.first});
   final String session;
+  final MskPhotoStage stage;
 
   @override
   State<OwnerMskPhotoExperiment> createState() => _OwnerMskPhotoExperimentState();
@@ -28,8 +29,11 @@ class _OwnerMskPhotoExperimentState extends State<OwnerMskPhotoExperiment> {
   String? _pending;
   bool _loading = true, _failed = false, _launching = false, _storageReady = false;
   int _request = 0;
+  MskPhotoStage get _stage => widget.stage;
+  bool get _second => _stage == MskPhotoStage.second;
+  String get _prefix => _second ? 'msk-photo-v2' : 'msk-photo';
 
-  bool _current(String session) => mounted && widget.session == session &&
+  bool _current(String session, MskPhotoStage stage) => mounted && widget.session == session && widget.stage == stage &&
       context.read<AccountCubit>().state.session == session;
 
   @override
@@ -41,7 +45,7 @@ class _OwnerMskPhotoExperimentState extends State<OwnerMskPhotoExperiment> {
   @override
   void didUpdateWidget(covariant OwnerMskPhotoExperiment oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.session != widget.session) {
+    if (oldWidget.session != widget.session || oldWidget.stage != widget.stage) {
       _status = null;
       _pending = null;
       _storageReady = false;
@@ -57,29 +61,31 @@ class _OwnerMskPhotoExperimentState extends State<OwnerMskPhotoExperiment> {
 
   Future<void> _read() async {
     final session = widget.session;
+    final stage = _stage;
     final request = ++_request;
     setState(() { _loading = true; _failed = false; });
     MskPhotoExperiment? status;
     String? pending;
     bool failed = false, storageReady = false;
     try {
-      status = await MskPhotoExperiment.fetch(session);
+      status = await MskPhotoExperiment.fetch(session, stage: stage);
     } catch (_) { failed = true; }
-    if (!_current(session) || request != _request) return;
+    if (!_current(session, stage) || request != _request) return;
     if (status != null) {
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.reload();
-        final raw = prefs.get(mskPhotoPendingKey);
+        if (!_current(session, stage) || request != _request) return;
+        final raw = prefs.get(stage.pendingKey);
         pending = raw == null ? null : raw is String ? raw : 'unknown';
         // Only a matching terminal observed row releases the local ambiguity.
         if (pending != null && status.attempts[pending]?.state == MskPhotoAttemptState.completeUnverified) {
-          if (await prefs.remove(mskPhotoPendingKey)) pending = null;
+          if (await prefs.remove(stage.pendingKey)) pending = null;
         }
         storageReady = true;
       } catch (_) { storageReady = false; }
     }
-    if (!_current(session) || request != _request) return;
+    if (!_current(session, stage) || request != _request) return;
     setState(() {
       _status = status;
       _pending = pending;
@@ -95,12 +101,13 @@ class _OwnerMskPhotoExperimentState extends State<OwnerMskPhotoExperiment> {
   Future<void> _confirm(String id) async {
     if (!_available(id)) return;
     final session = widget.session;
-    final address = mskPhotoTargets[id]!;
+    final stage = _stage;
+    final address = stage.targets[id]!;
     final confirmed = await showDialog<bool>(context: context, builder: (dialog) =>
       BlocBuilder<AccountCubit, AccountState>(builder: (context, account) => AlertDialog(
         title: const Text('Запустить платный поиск?'),
         content: SingleChildScrollView(child: Text(account.session == session
-            ? 'Москва, $address\nВариант 1 · резерв 1 ₽. Только непроверенные ссылки на возможные источники; фото не будет добавлено. Повтор запрещён.'
+            ? 'Москва, $address\nВариант ${stage.variant} · резерв 1 ₽. Только непроверенные ссылки на возможные источники; фото не будет добавлено. Повтор запрещён.'
             : 'Аккаунт изменился. Запуск недоступен.')),
         actions: [
           TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: const Text('Отмена')),
@@ -108,27 +115,27 @@ class _OwnerMskPhotoExperimentState extends State<OwnerMskPhotoExperiment> {
         ],
       )),
     );
-    if (confirmed != true || !_current(session) || !_available(id)) return;
+    if (confirmed != true || !_current(session, stage) || stage != _stage || !_available(id)) return;
     _claimInFlight = true;
     setState(() => _launching = true);
     try {
       // Revalidate exact current server permission immediately before reserving.
-      final fresh = await MskPhotoExperiment.fetch(session);
-      if (!_current(session) || fresh == null || !fresh.canStart(id)) return;
+      final fresh = await MskPhotoExperiment.fetch(session, stage: stage);
+      if (!_current(session, stage) || fresh == null || !fresh.canStart(id)) return;
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
-      if (!_current(session) || prefs.get(mskPhotoPendingKey) != null) return;
+      if (!_current(session, stage) || prefs.get(stage.pendingKey) != null) return;
       // Persist no credential, only the already public ID. If storage fails,
       // do not send a request whose unknown result could be retried on restart.
-      if (!await prefs.setString(mskPhotoPendingKey, id) || !_current(session)) return;
-      try { await MskPhotoExperiment.start(session, id); } catch (_) {}
+      if (!await prefs.setString(stage.pendingKey, id) || !_current(session, stage)) return;
+      try { await MskPhotoExperiment.start(session, id, stage: stage); } catch (_) {}
       // All responses, incl 409, timeout and success, are status GET only.
     } catch (_) {
       // Fail closed; the read below is the only possible recovery.
     } finally {
-      if (_current(session)) await _read();
+      if (_current(session, stage)) await _read();
       _claimInFlight = false;
-      if (_current(session)) setState(() => _launching = false);
+      if (_current(session, stage)) setState(() => _launching = false);
     }
   }
 
@@ -145,25 +152,31 @@ class _OwnerMskPhotoExperimentState extends State<OwnerMskPhotoExperiment> {
     final status = _status;
     if (status == null && !_failed) return const SizedBox.shrink();
     return ExpansionTile(
-      key: const PageStorageKey('owner-msk-photo-experiment'),
+      key: PageStorageKey(_second ? 'owner-msk-photo-experiment-v2' : 'owner-msk-photo-experiment'),
       tilePadding: EdgeInsets.zero,
-      title: const Text('Москва · эксперимент поиска фото'),
+      title: Text(_second ? 'Москва · эксперимент поиска фото · этап 2' : 'Москва · эксперимент поиска фото'),
       subtitle: Text(status == null ? 'Статус недоступен' : status.enabled
-          ? 'Включён · ${formatExpenseRub(status.reserved)} из 5 ₽ зарезервировано'
-          : 'Выключен · ${formatExpenseRub(status.reserved)} из 5 ₽ зарезервировано'),
+          ? 'Включён · ${formatExpenseRub(status.reserved)} из ${formatExpenseRub(_stage.cap)} зарезервировано'
+          : 'Выключен · ${formatExpenseRub(status.reserved)} из ${formatExpenseRub(_stage.cap)} зарезервировано'),
       children: [
         if (_loading || _launching) const LinearProgressIndicator(semanticsLabel: 'Читаю состояние эксперимента'),
         if (_failed) const Text('Нет достоверного состояния. Новые запуски запрещены.'),
         if (status != null) ...[
-          const Text('Первый этап: пять точных зданий, один вариант для каждого. 1 ₽ резерв на запрос, общий лимит 5 ₽. Резерв не является фактическим счётом.'),
+          Text(_second
+              ? 'Второй отдельный этап: четыре точных здания, вариант 2 на каждое. Резерв 1 ₽ за запрос, лимит этого этапа 4 ₽. Первый этап не изменяется; общий резерв двух этапов не более 9 ₽. Это не фактический счёт.'
+              : 'Первый этап: пять точных зданий, один вариант для каждого. 1 ₽ резерв на запрос, общий лимит 5 ₽. Резерв не является фактическим счётом.'),
           if (!_storageReady) const Text('Локальная защита недоступна. Новые запуски запрещены.'),
           if (_pending != null || status.blocked) const Text('Есть незавершённая или неопределённая попытка. Только проверка состояния, без повторов.'),
-          for (final entry in mskPhotoTargets.entries) ...[
+          for (final entry in _stage.targets.entries) ...[
             const Divider(),
             Align(alignment: Alignment.centerLeft, child: Text(entry.value, style: const TextStyle(fontWeight: FontWeight.w600))),
             Align(alignment: Alignment.centerLeft, child: Text(entry.key, style: Theme.of(context).textTheme.bodySmall)),
             Align(alignment: Alignment.centerLeft, child: Text(_pending == entry.key && status.attempts[entry.key] == null
                 ? 'Исход неизвестен · повтор запрещён' : _label(status.attempts[entry.key]))),
+            if (status.attempts[entry.key]?.diagnostics case final counts?) ...[
+              Align(alignment: Alignment.centerLeft, child: Text('Получено: ${counts.returned} · просмотрено: ${counts.inspected} · оставлено кандидатов: ${counts.retained}')),
+              Align(alignment: Alignment.centerLeft, child: Text('Повторы: ${counts.duplicates} · небезопасные: ${counts.unsafe} · неподходящий сайт: ${counts.host} · конфликт номера или корпуса: ${counts.identityHint} · за пределами лимита: ${counts.truncated}')),
+            ],
             for (final source in status.attempts[entry.key]?.sources ?? <Uri>[]) ...[
               Align(alignment: Alignment.centerLeft, child: TextButton(
                 onPressed: () => launchUrl(source, mode: LaunchMode.externalApplication),
@@ -174,7 +187,7 @@ class _OwnerMskPhotoExperimentState extends State<OwnerMskPhotoExperiment> {
                   ? source.pathSegments.last.replaceAll('_', ' ')
                   : source.toString()),
               Align(alignment: Alignment.centerLeft, child: TextButton.icon(
-                key: ValueKey('msk-photo-copy-${entry.key}-$source'),
+                key: ValueKey('$_prefix-copy-${entry.key}-$source'),
                 icon: const Icon(Icons.copy),
                 label: const Text('Копировать ссылку'),
                 onPressed: () async {
@@ -191,15 +204,15 @@ class _OwnerMskPhotoExperimentState extends State<OwnerMskPhotoExperiment> {
                 },
               )),
             ],
-            Align(alignment: Alignment.centerLeft, child: Semantics(label: 'Вариант 1, ${entry.value}, резерв 1 ₽', child: OutlinedButton(
-              key: ValueKey('msk-photo-start-${entry.key}'),
+            Align(alignment: Alignment.centerLeft, child: Semantics(label: 'Вариант ${_stage.variant}, ${entry.value}, резерв 1 ₽', child: OutlinedButton(
+              key: ValueKey('$_prefix-start-${entry.key}'),
               onPressed: _available(entry.key) ? () => _confirm(entry.key) : null,
-              child: const Text('Запустить вариант 1 · 1 ₽'),
+              child: Text('Запустить вариант ${_stage.variant} · 1 ₽'),
             ))),
           ],
         ],
         Align(alignment: Alignment.centerLeft, child: TextButton(
-          key: const ValueKey('msk-photo-refresh'),
+          key: ValueKey('$_prefix-refresh'),
           onPressed: _loading || _launching ? null : _read,
           child: const Text('Проверить состояние'),
         )),

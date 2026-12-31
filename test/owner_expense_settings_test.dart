@@ -169,6 +169,8 @@ void main() {
         await tapVisible(tester, button);
         expect(find.text('Диагностика поиска'), findsWidgets);
         expect(find.text('Кандидатов из поиска'), findsOneWidget);
+        expect(find.text('Содержимое страницы не прошло проверку'), findsOneWidget);
+        expect(find.textContaining('private.example/path'), findsNothing);
         expect(find.text('do not render private query'), findsNothing);
         expect(requests.where((r) => r.url.path.contains('/building-research/jobs/')).length, 1);
         expect(requests.where((r) => r.method == 'POST'), isEmpty);
@@ -176,6 +178,7 @@ void main() {
         await account.signOut();
         await tester.pumpAndSettle();
         expect(find.text('Кандидатов из поиска'), findsNothing);
+        expect(find.text('Содержимое страницы не прошло проверку'), findsNothing);
         expect(find.text('Доступ закрыт.'), findsOneWidget);
         expect(tester.takeException(), isNull);
       }, () => MockClient((request) async {

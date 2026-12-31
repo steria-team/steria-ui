@@ -129,6 +129,13 @@ class _ResearchJobDiagnosticsSheetState extends State<ResearchJobDiagnosticsShee
                     else
                       for (final entry in trace.counters!.entries)
                         _counter(diagnosticCounterLabels[entry.key]!, entry.value),
+                    if (trace.readReasons.isNotEmpty) ...[
+                      const Divider(),
+                      const Text('Почему источники не прочитаны', style: TextStyle(fontWeight: FontWeight.w600)),
+                      const Text('Уточнение уже учтённых отказов и ошибок; это не дополнительные обращения.'),
+                      for (final entry in trace.readReasons.entries)
+                        _counter(diagnosticReadReasonLabels[entry.key]!, entry.value),
+                    ],
                     if (trace.hosts.isNotEmpty)
                       ExpansionTile(
                         tilePadding: EdgeInsets.zero,
@@ -139,6 +146,11 @@ class _ResearchJobDiagnosticsSheetState extends State<ResearchJobDiagnosticsShee
                             Text(host.hostname, style: const TextStyle(fontWeight: FontWeight.w600)),
                             for (final entry in host.counters.entries)
                               _counter(diagnosticHostLabels[entry.key]!, entry.value),
+                            if (host.readReasons.isNotEmpty) ...[
+                              const Text('Причины отказов и ошибок'),
+                              for (final entry in host.readReasons.entries)
+                                _counter(diagnosticReadReasonLabels[entry.key]!, entry.value),
+                            ],
                           ],
                         ],
                       ),

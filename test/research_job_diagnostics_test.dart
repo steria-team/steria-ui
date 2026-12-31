@@ -17,10 +17,11 @@ Map<String, dynamic> trace() => {
     'search_queries': 0,
     'candidate_results': 3,
     'read_failed': 1,
+    'read_reasons': {'page_content': 1, 'raw_url': 'https://private.example/path'},
     'extracted_claims': -1,
     'query': 'do not render private query',
     'hosts': [
-      {'host': 'example.org', 'results': 3, 'no_exact_evidence': 2},
+      {'host': 'example.org', 'results': 3, 'no_exact_evidence': 2, 'read_failed': 1, 'read_reasons': {'page_content': 1}},
       {'host': 'https://unsafe.example/path', 'results': 1},
     ],
   },
@@ -32,12 +33,28 @@ void main() {
     expect(result.counters, {'search_queries': 0, 'candidate_results': 3, 'read_failed': 1});
     expect(result.hosts.single.hostname, 'example.org');
     expect(result.hosts.single.counters['no_exact_evidence'], 2);
+    expect(result.readReasons, {'page_content': 1});
+    expect(result.hosts.single.readReasons, {'page_content': 1});
     expect(result.calls, 1);
     expect(result.reserved, 3000);
     expect(() => ResearchJobDiagnostics.parse(trace(), '00000000000000000000000000000000'),
         throwsFormatException);
     final old = trace()..remove('diagnostics');
     expect(ResearchJobDiagnostics.parse(old, job).counters, isNull);
+  });
+
+  test('optional reason counts are bounded and never inflate the denial/read-failure subtotal', () {
+    final missing = trace();
+    (missing['diagnostics'] as Map).remove('read_reasons');
+    expect(ResearchJobDiagnostics.parse(missing, job).readReasons, isEmpty);
+    for (final invalid in [
+      {'page_content': 2}, {'page_content': 6}, {'page_content': -1},
+      {'page_content': 0}, {'page_content': 1, 'robots_fetch': 1},
+    ]) {
+      final data = trace();
+      (data['diagnostics'] as Map)['read_reasons'] = invalid;
+      expect(ResearchJobDiagnostics.parse(data, job).readReasons, isEmpty);
+    }
   });
 
   test('explicit owner job trace is GET only, denial cannot expose trace', () async {
