@@ -14,13 +14,17 @@ import 'package:steriaf/main.dart' show SteriaApp;
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/widgets/catalogue_loading.dart';
 import 'package:steriaf/ui/widgets/steria_feedback.dart';
+import 'package:steriaf/ui/widgets/samui_feed.dart';
 import 'featured_city_home_test.dart' as fixture;
 import 'metropolises_test.dart' as metro;
 import 'nyc_manhattan_test.dart' as nyc;
 import 'owner_access_gate_test.dart' as auth;
 
 Finder get _skeleton => find.byType(CatalogueSkeletonCards);
-Finder get _delayed => find.byKey(const ValueKey('feed-skeleton-1'));
+Finder get _delayed => find.descendant(
+  of: find.byType(SamuiFeed),
+  matching: find.byType(DelayedStaticLoading),
+);
 Finder get _photos => find.descendant(
   of: _skeleton,
   matching: find.byKey(const ValueKey('catalogue-skeleton-photo')),
@@ -36,7 +40,11 @@ Future<void> _waitForSkeleton(WidgetTester tester) async {
     await tester.pump(const Duration(milliseconds: 16));
   }
   expect(find.byType(SteriaApp), findsOneWidget);
-  expect(_delayed, findsOneWidget);
+  final city = tester.element(find.byType(SteriaApp)).read<CityCubit>();
+  expect(find.byType(SamuiFeed), findsOneWidget,
+      reason: 'city=${city.state.id}, waiting=${city.awaitingInitialCatalogue}');
+  expect(_delayed, findsOneWidget,
+      reason: 'city=${city.state.id}, feedCache=${city.feedCache(city.state.id)?.length}, delayed keys=${tester.widgetList<DelayedStaticLoading>(find.byType(DelayedStaticLoading, skipOffstage: false)).map((it) => it.key).toList()}');
 }
 
 void main() {
@@ -60,6 +68,9 @@ void main() {
     expect(tester.widget<Visibility>(visible).visible, isFalse);
     await tester.pump(const Duration(milliseconds: 1));
     expect(tester.widget<Visibility>(visible).visible, isTrue);
+    await tester.pumpAndSettle(const Duration(milliseconds: 16), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 2));
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    await tester.pump(const Duration(seconds: 1));
     expect(tester.binding.hasScheduledFrame, isFalse);
   });
 
