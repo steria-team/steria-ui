@@ -281,6 +281,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _animateCamera(camera.center, (_zoomTarget ?? camera.zoom) + delta, zoomStep: true);
   }
   void _mapDown(PointerDownEvent event) {
+    debugPrint('STERIA_MAP_DIAG down screen=${event.localPosition} detent=${_sheet.detent} selected=${_selected != null}');
     _pointerRevision++;
     _pointerOffset = event.localPosition;
     _mapPointers.add(event.pointer);
@@ -288,6 +289,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _debounce?.cancel();
   }
   void _mapUp(PointerEvent event) {
+    debugPrint('STERIA_MAP_DIAG up screen=${event.localPosition}');
     _mapPointers.remove(event.pointer);
     final revision = _pointerRevision;
     _pointerOffset = event.localPosition;
@@ -370,9 +372,11 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
       _cities.state.id == widget.city.id && CityIdentity.acceptsFeature(widget.city.id, feature.id);
 
   void _select(String id, {CityFeature? snapshot, String? snapshotCity, LatLng? anchor}) {
+    debugPrint('STERIA_MAP_DIAG select showing=$_showing mounted=$mounted current=${ModalRoute.of(context)?.isCurrent}');
     if (_showing || !mounted || ModalRoute.of(context)?.isCurrent == false) return;
     if (snapshot != null && (snapshotCity != widget.city.id || snapshot.id != id)) return;
     final feature = snapshot ?? _features.where((it) => it.id == id).firstOrNull;
+    debugPrint('STERIA_MAP_DIAG select found=${feature != null} valid=${feature != null && _validSelection(feature)}');
     if (feature == null || !_validSelection(feature)) return;
     if (_selectionCamera) { _stopCamera(); _schedule(); }
     _selectionGeneration++;
@@ -434,6 +438,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   }
 
   void _clearSelection() {
+    debugPrint("STERIA_MAP_DIAG clear detent=${_sheet.detent}");
     if (_selectionCamera) { _stopCamera(); _schedule(); }
     _selectionGeneration++;
     if (!mounted || (_selected == null && _ambiguous.isEmpty && !_opening)) return;
@@ -567,6 +572,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
 
   /// Prefer the smallest containing outline, excluding holes.
   void _tapMap(LatLng point, {Set<String>? hitIds}) {
+    debugPrint('STERIA_MAP_DIAG tapMap showing=$_showing filtered=${_features.length} hits=${hitIds?.length}');
     if (_showing) return;
     final best = <CityFeature>[];
     double smallest = double.infinity;
@@ -608,6 +614,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
         }
       }
     }
+    debugPrint('STERIA_MAP_DIAG best=${best.length}');
     if (best.length > 1) _chooseAmbiguous(best);
     else if (best.isNotEmpty) _select(best.single.id, anchor: point);
   }
@@ -716,7 +723,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                   _mapReady = true;
                   _schedule();
                 },
-                onTap: (_, point) => _tapMap(point),
+                onTap: (_, point) { debugPrint('STERIA_MAP_DIAG map onTap'); _tapMap(point); },
                 onPositionChanged: (camera, _) {
                   if (!_cameraMoving) {
                     _invalidateMovingRead();
@@ -737,6 +744,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                   behavior: HitTestBehavior.deferToChild,
                   onTap: () {
                     final hit = _hits.value;
+                    debugPrint('STERIA_MAP_DIAG layer onTap hits=${hit?.hitValues.length}');
                     if (hit != null) {
                       _tapMap(hit.coordinate, hitIds: hit.hitValues.toSet());
                     }

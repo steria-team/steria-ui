@@ -203,6 +203,18 @@ void main() {
         expect(find.text('Нижний В'),findsOneWidget);
         expect(controller.camera.center,isNot(oldCenter));
         expect(reads(),beforeLower+1);
+        // After automatic camera correction, close and physically hit the
+        // same now-visible polygon, not its old screen position or list row.
+        await tester.tap(close); await settle();
+        expect(sheet.detent,SteriaSheetDetent.closed);
+        expect(poly(_c).borderStrokeWidth,oldA.borderStrokeWidth);
+        final afterClose=reads(); final correctedCenter=controller.camera.center;
+        await tapPoint(lower); await settle();
+        expect(find.text('Нижний В'),findsOneWidget);
+        expect(sheet.detent,SteriaSheetDetent.half);
+        expect(poly(_c).borderStrokeWidth,greaterThan(oldA.borderStrokeWidth));
+        expect(controller.camera.center, correctedCenter);
+        expect(reads(),afterClose);
         // Real map can be dragged while the nonmodal panel stays selected.
         final beforeDrag = reads();
         final gestureMap=await tester.startGesture(tester.getTopLeft(map)+Offset(width*.4,250));
