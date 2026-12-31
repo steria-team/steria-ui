@@ -47,6 +47,7 @@ class _GlassPictureViewerState extends State<GlassPictureViewer> with TickerProv
   late final ValueNotifier<_PicturePose> _pose;
   _PicturePose? _from, _to, _dragStart;
   Matrix4Tween? _zoomTween;
+  bool _zoomSpring=false;
   Size _screen = Size.zero;
   ImageStream? _stream;
   ImageInfo? _info;
@@ -226,18 +227,20 @@ class _GlassPictureViewerState extends State<GlassPictureViewer> with TickerProv
     _settleZoom();
   }
   void _zoomTick() {
-    if(_zoomTween case final tween?) _view.setExact(tween.transform(SteriaMotion.curve.transform(_zoomMotion.value)));
+    if(_zoomTween case final tween?) _view.setExact(tween.transform(_zoomSpring ? _zoomMotion.value.clamp(0.0,1.0).toDouble() : SteriaMotion.curve.transform(_zoomMotion.value)));
   }
-  void _animateZoom(double scale,Offset move) {
+  void _animateZoom(double scale,Offset move,{bool spring=false}) {
+    _zoomSpring=spring;
     _zoomTween=Matrix4Tween(begin:_view.value.clone(),end:_view.bounded(scale,move));
     if(SteriaMotion.reduced(context)) { _zoomMotion.value=1; _zoomTick(); }
+    else if(spring) { _zoomMotion.value=0; _zoomMotion.animateWith(SpringSimulation(SteriaMotion.flingSpring,0,1,0)); }
     else { _zoomMotion.forward(from:0); }
   }
   void _settleZoom() {
     final scale=_view.scale.clamp(1.0,6.0).toDouble();
     if((scale-_view.scale).abs()<.001) return;
     final center=_screen.center(Offset.zero);
-    _animateZoom(scale,center-_view.toScene(center)*scale);
+    _animateZoom(scale,center-_view.toScene(center)*scale,spring:true);
   }
   void _toggleZoom() {
     _restore();

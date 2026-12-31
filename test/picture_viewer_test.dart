@@ -148,8 +148,15 @@ void main() {
     expect(viewer,findsNothing);
   });
 
-  testWidgets('Reduced Glass still follows finger, then settles without a geometry flight', (tester) async {
-    SharedPreferences.setMockInitialValues({'appearance.design':'glass','appearance.animations':false});
+  for(final osReduce in [false,true]) {
+  testWidgets('Reduced Glass follows finger with app/OS precedence: $osReduce', (tester) async {
+    SharedPreferences.setMockInitialValues({'appearance.design':'glass','appearance.themeMode':osReduce?'dark':'light','appearance.animations':osReduce});
+    if(osReduce) {
+      tester.platformDispatcher.accessibilityFeaturesTestValue=const FakeAccessibilityFeatures(disableAnimations:true);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    }
+    tester.platformDispatcher.textScaleFactorTestValue=1.35;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await openHouse(tester,width:320);
     await tester.tapAt(tester.getTopLeft(find.byType(HousePicture))+const Offset(160,160));
     await tester.pump(); await tester.pump(const Duration(milliseconds:140)); await tester.pumpAndSettle();
@@ -165,6 +172,24 @@ void main() {
     expect(viewer,findsOneWidget);
     await tester.tap(find.byIcon(CupertinoIcons.xmark)); await tester.pumpAndSettle();
     expect(viewer,findsNothing);
+  });
+  }
+
+  testWidgets('Glass zoom has a soft limit then settles to the legal maximum', (tester) async {
+    await openPicture(tester);
+    await doubleTap(tester,const Offset(195,422));
+    final a=await tester.startGesture(const Offset(180,422));
+    final b=await tester.startGesture(const Offset(210,422));
+    for(var i=0;i<7;i++){
+      await a.moveBy(const Offset(-13,0)); await b.moveBy(const Offset(13,0));
+      await tester.pump(const Duration(milliseconds:16));
+    }
+    expect(view(tester).scale,greaterThan(6));
+    expect(view(tester).scale,lessThanOrEqualTo(6.5));
+    await a.up(); await b.up(); await tester.pumpAndSettle();
+    expect(view(tester).scale,closeTo(6,.02));
+    expect(viewer,findsOneWidget);
+    await tester.tap(find.byIcon(CupertinoIcons.xmark)); await tester.pumpAndSettle();
   });
 
   for (final design in ['glass', 'classic']) {

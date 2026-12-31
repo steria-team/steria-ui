@@ -518,7 +518,7 @@ class _HousePictureState extends State<HousePicture> {
                   bottomInset: widget.bottomInset,
                   overlap: widget.overlap,
                   onDrawn: () => setState(() => _drawn.add(entry.key)),
-                  onDecoded:(){if(mounted && !_decodedChoices.contains(entry.key)) setState(()=>_decodedChoices.add(entry.key));},
+                  onDecoded:(ready){if(mounted && _decodedChoices.contains(entry.key)!=ready) setState((){if(ready)_decodedChoices.add(entry.key);else _decodedChoices.remove(entry.key);});},
                   onProgress: (progress) => _progressed(entry.key, progress),
                 ),
               )),
@@ -793,7 +793,7 @@ class _Illustration extends StatefulWidget {
 
   /// Called when there is a drawing to look at.
   final VoidCallback onDrawn;
-  final VoidCallback onDecoded;
+  final ValueChanged<bool> onDecoded;
   final ValueChanged<DrawingProgress> onProgress;
 
   @override
@@ -939,6 +939,7 @@ class _IllustrationState extends State<_Illustration> {
   }) {
     if (!mounted) return;
     _timer?.cancel();
+    final previousPicture=_picture;
     setState(() {
       _submitting = false;
       _canStart = false;
@@ -1019,6 +1020,7 @@ class _IllustrationState extends State<_Illustration> {
           }
       }
     });
+    if (!identical(previousPicture,_picture)) widget.onDecoded(false);
     if (_pictureVisible) widget.onDrawn();
     _report();
   }
@@ -1196,7 +1198,7 @@ class _IllustrationState extends State<_Illustration> {
                           final bytes=picture;
                           WidgetsBinding.instance.addPostFrameCallback((_) {
                             if(mounted && !_decoded && identical(_picture,bytes)) {
-                              _decoded=true; widget.onDecoded();
+                              _decoded=true; widget.onDecoded(true);
                             }
                           });
                         }
