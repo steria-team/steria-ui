@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/app_version.dart';
 import 'package:steriaf/ui/widgets/motion_settings.dart';
+import 'package:steriaf/ui/widgets/owner_expense_settings.dart';
 import 'package:steriaf/ui/widgets/night_pilot_panel.dart';
 import 'package:steriaf/ui/widgets/city_controls.dart';
 import 'package:steriaf/bloc/city/city.dart';
@@ -220,6 +221,7 @@ class SettingsPage extends StatelessWidget {
             SizedBox(height: 24),
             _designButtonSelecter(context),
             _account(context),
+            const OwnerExpenseSettings(),
             if (compact) const SizedBox(height: 14) else const Spacer(),
             _menuItem('Кто мы?', Icons.people, themeData),
             _menuItem(
