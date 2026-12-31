@@ -225,10 +225,14 @@ class GlassPage extends StatefulWidget {
     required this.children,
     this.bottomSpace = 0,
     this.onBack,
+    this.contentSlivers,
   });
 
   final String title;
   final List<Widget> children;
+
+  /// Optional lazy collection after the ordinary bounded page header.
+  final List<Widget>? contentSlivers;
 
   /// Height of what floats above the tab bar.
   final double bottomSpace;
@@ -255,6 +259,7 @@ class _GlassPageState extends State<GlassPage> {
     final insets = MediaQuery.paddingOf(context);
     return Stack(
       children: [
+        if (widget.contentSlivers == null)
         ListView(
           controller: _scroll,
           physics: const BouncingScrollPhysics(
@@ -296,6 +301,54 @@ class _GlassPageState extends State<GlassPage> {
                   child: SizedBox(width: double.infinity, child: child),
                 ),
               ),
+          ],
+        )
+        else
+        CustomScrollView(
+          controller: _scroll,
+          physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics(),
+          ),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                16 + insets.left,
+                insets.top + (widget.onBack == null ? 28 : 78),
+                16 + insets.right,
+                0,
+              ),
+              sliver: SliverMainAxisGroup(slivers: [
+                SliverList.list(children: [
+                  for (final child in [
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        widget.title,
+                        style: TextStyle(
+                          color: colors.label,
+                          fontSize: 34,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    ...widget.children,
+                  ])
+                    Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: glassContentWidth),
+                        child: SizedBox(width: double.infinity, child: child),
+                      ),
+                    ),
+                ]),
+                ...?widget.contentSlivers,
+              ]),
+            ),
+            SliverToBoxAdapter(child: SizedBox(
+              height: insets.bottom + (widget.onBack == null ? 110 : 32) +
+                  widget.bottomSpace + MediaQuery.viewInsetsOf(context).bottom,
+            )),
           ],
         ),
         Positioned(

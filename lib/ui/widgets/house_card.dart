@@ -1,6 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:steriaf/bloc/city/city.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
@@ -36,15 +34,11 @@ class HouseCard extends StatelessWidget {
                 shape: shape,
                 child: InkWell(
                   onTap: () async {
-                    final cities = houseData.cityId != 'spb'
-                        ? context.read<CityCubit>()
-                        : null;
                     await Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => HousePage(houseData: houseData, allowEntry: true),
                       ),
                     );
-                    cities?.notifyFeedChanged();
                   },
                   splashColor: Theme.of(context).colorScheme.onSurface
                       .withValues(alpha: 0.12),
