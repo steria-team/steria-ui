@@ -1,3 +1,5 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
@@ -18,7 +20,7 @@ void main() {
         final theme = glass ? glassThemeData(brightness) : withClassicResponse(ThemeData(brightness: brightness));
         final chosen = <PictureChoice>[];
         final architects = <String>[];
-        await tester.pumpWidget(MaterialApp(theme: theme,
+        await tester.pumpWidget(BlocProvider(create: (_) => AppearanceCubit(), child: MaterialApp(theme: theme,
           home: Scaffold(body: MediaQuery(data: const MediaQueryData(size: Size(320,844), textScaler: TextScaler.linear(1.65)),
             child: Center(child: SizedBox(width: 240, child: Column(mainAxisSize: MainAxisSize.min, children: [
               HousePictureSwitch(choices: PictureChoice.values, selected: PictureChoice.photo, onChanged: chosen.add),
@@ -27,7 +29,7 @@ void main() {
                 style: const TextStyle(fontSize: 16), noteStyle: const TextStyle(fontSize: 13), accent: Colors.blue),
             ]))),
           )),
-        ));
+        )));
         for (final choice in PictureChoice.values) {
           final target = find.byKey(ValueKey('picture-choice-${choice.name}'));
           final rect = tester.getRect(target);

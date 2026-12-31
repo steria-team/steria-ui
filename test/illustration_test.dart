@@ -819,7 +819,7 @@ void main() {
         await tester.tap(find.text('Исаакиевский собор'));
         await tester.pumpAndSettle();
         expect(calls, isEmpty);
-        for (final choice in ['photo','classic','beta']) {
+        for (final choice in ['photo','classic']) {
           final target = find.byKey(ValueKey('picture-choice-$choice'));
           expect(tester.getSize(target).height, greaterThanOrEqualTo(44));
           expect(tester.getSize(target).width, greaterThanOrEqualTo(44));
@@ -829,6 +829,9 @@ void main() {
         await tester.pump();
         expect(calls, ['GET $old']);
         expect(find.text('ИИ Бета'), findsOneWidget);
+        final betaTarget = find.byKey(const ValueKey('picture-choice-beta'));
+        expect(tester.getRect(betaTarget).height, greaterThanOrEqualTo(44));
+        expect(tester.getRect(betaTarget).width, greaterThanOrEqualTo(44));
         await _create(tester);
         expect(calls, ['GET $old', 'POST $old']);
         await tester.ensureVisible(find.text('ИИ Бета'));
