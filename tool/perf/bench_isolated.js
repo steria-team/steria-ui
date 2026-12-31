@@ -44,6 +44,8 @@ const building = i => ({
   distance_m:i*40, purpose:{now:'Музей и действующий храм',was:'Собор',ai:false},
 });
 const featureId='spb-osm-way-42';
+const fixtureFeatureTitle='Тестовый контур';
+const fixtureFeatureAddress='Тестовая улица, дом 42';
 const polygon = {
   type:'FeatureCollection',truncated:false,features:[{
     type:'Feature',id:featureId,
@@ -65,7 +67,7 @@ function jsonFixture(u) {
   if(p==='/v1/map/features')return polygon;
   if(p==='/v1/feature/'+featureId)return {
     city:'spb',id:featureId,name:'Тестовый контур',address:'Тестовая улица, дом 42',
-    status:'known',lat:city.lat,lon:city.lon,house:building(0),info:{},sources:[],
+    status:'known',lat:city.lat,lon:city.lon,house:{...building(0),r_name:fixtureFeatureTitle,r_adress:fixtureFeatureAddress},info:{},sources:[],
   };
   if(p==='/v1/house') return building(0);
   if(p==='/v1/suggest')return {suggestions:[]};
@@ -121,7 +123,7 @@ async function run({label,root},runIndex,short){
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
   });
   const phaseOnly=process.env.PERF_PHASE1_ONLY==='1';
-  const report={label,version,runIndex,phaseOnly,chrome:browser.version(),rows:[],requests:{},blocked:[],mutations:[],auth:false,routeProof:[],errors:[]};
+  const report={label,version,runIndex,phaseOnly,chrome:browser.version(),rows:[],requests:{},blocked:[],mutations:[],auth:false,routeProof:[],errors:[],viewportGets:[],detailGets:[],behavior:[]};
   const context=await browser.newContext({
     viewport:{width:390,height:844},deviceScaleFactor:3,isMobile:true,hasTouch:true,locale:'ru-RU',
     colorScheme:'light',reducedMotion:'no-preference',serviceWorkers:'block',
@@ -192,7 +194,17 @@ async function run({label,root},runIndex,short){
       }
       if(p==='/test')return route.fulfill({status:200,headers:cors,body:'OK'});
       const f=jsonFixture(u);
-      if(f!==null)return route.fulfill({status:200,headers:cors,json:f});
+      if(f!==null){
+        if(method==='GET'&&p==='/v1/map/features'){
+          report.viewportGets.push({at:Date.now(),query:u.search});
+          await sleep(160);
+        }
+        if(method==='GET'&&p==='/v1/feature/'+featureId){
+          report.detailGets.push({at:Date.now(),query:u.search});
+          await sleep(160);
+        }
+        return route.fulfill({status:200,headers:cors,json:f});
+      }
       // Absent drawings are normal and no button is ever tapped to start.
       if(p.startsWith('/v1/illustration/')||p.startsWith('/v1/purpose/'))
         return route.fulfill({status:204,headers:cors});
@@ -280,107 +292,92 @@ async function run({label,root},runIndex,short){
     // the viewport; dispatch its semantic activation in this local fixture.
     await page.evaluate(()=>document.querySelector('flt-semantics-placeholder')?.click());
     await expectSem('Настройки');await expectSem('Карта');assert(report.auth,'No mocked verified owner');
-    await sleep(1500);await shot('home');
-    report.idle_home_stable=await waitQuiet();
-    await measure('idle home',()=>sleep(short?1000:4000));
-    if(phaseOnly)await scrolls();else await measure('scroll home',scrolls);await sleep(800);
-    await measure('switch tabs',async()=>{
-      for(const i of (short?[1,2,0]:[1,2,0,1,2,0])){
-        await tab(i);await sleep(900);
-        if(i===1)await expectSem('Приблизить карту');
-        if(i===2)await expectSem('Настройки','heading');
-        if(i===0)await expectSem(/Исаакиевский собор/);
-      }
-    });
-    await tab(2);await sleep(1000);await shot('settings');await measure('scroll settings',scrolls);
-    await tab(0);await sleep(1000);
-    if(phaseOnly){
-      if(runIndex<comparisons.length&&process.env.PERF_DIAGNOSTIC_TRACE==='1'){
-        // Separate untimed diagnostics. Never enable tracing in the primary
-        // measured windows; Chrome event durations are software trace data,
-        // not physical GPU time. No network or account events are collected.
-        const events=[];let truncated=false,started=false;
-        const data=e=>{const room=100000-events.length;if(room>0)events.push(...e.value.slice(0,room));if(e.value.length>room)truncated=true;};
-        cdp.on('Tracing.dataCollected',data);
-        const complete=new Promise(resolve=>cdp.once('Tracing.tracingComplete',resolve));
-        try{
-          await tab(2);await sleep(1000);await waitQuiet();
-          await cdp.send('Tracing.start',{
-            categories:'cc,viz,gpu,devtools.timeline,disabled-by-default-devtools.timeline.frame',
-            options:'record-until-full',transferMode:'ReportEvents',
-          });
-          started=true;
-          const start=performance.now();
-          let scrollGestures=0;
-          for(let i=0;i<4;i++){
-            if(performance.now()-start>25000)break;
-            await sw(-300);scrollGestures++;
-            await sw(300);scrollGestures++;
-          }
-          await cdp.send('Tracing.end');started=false;
-          await Promise.race([complete,sleep(10000).then(()=>{throw Error('trace completion timed out')})]);
-          const summary={scrollGestures,events:events.length,truncated,counts:{},duration_us:{}};
-          for(const e of events){
-            if(!/BeginFrame|DrawFrame|RasterTask|Paint|UpdateLayer|Commit|Composite|Animation|SubmitCompositorFrame|SwapBuffers|PipelineReporter|Layout/i.test(e.name||''))continue;
-            summary.counts[e.name]=(summary.counts[e.name]||0)+1;
-            if(Number.isFinite(e.dur))summary.duration_us[e.name]=(summary.duration_us[e.name]||0)+e.dur;
-          }
-          report.traceDiagnostic=summary;
-          fs.writeFileSync(path.join(out,label+'-'+runIndex+'-settings-trace.json.gz'),zlib.gzipSync(JSON.stringify({traceEvents:events})));
-        }catch(e){report.errors.push('untimed trace unavailable: '+String(e.message).slice(0,200));}
-        finally{
-          if(started)await cdp.send('Tracing.end').catch(()=>{});
-          cdp.off('Tracing.dataCollected',data);
-        }
-      }
-      return report;
-    }
-    const house=/Исаакиевский собор/;
-    const open=async()=>{await tapSem(house);await expectSem('Открыть целиком')};
-    const close=async()=>{await page.touchscreen.tap(39,37);await expectSem('Поиск','heading')};
-    await measure('open and close house',async()=>{
-      for(let i=0;i<(short?1:3);i++){await open();await sleep(1100);await close();await sleep(1100)}
-    });
-    await open();await sleep(900);await shot('house');
-    await measure('scroll house',scrolls);
-    await sw(-300);await sleep(500);report.idle_house_stable=await waitQuiet();
-    await measure('idle house',()=>sleep(short?1000:3000));
-    // Optional photo and map-sheet scenes must be visibly validated, not
-    // silently counted as navigation when semantics are missing.
-    try{
-      await sw(300);await sleep(300);
-      await measure('photo viewer',async()=>{
-        await tapSem('Открыть целиком');await sleep(500);await expectSem('Закрыть');
-        await tapSem('Закрыть','button',true);await sleep(500);
-        await expectSem('Открыть целиком');
-      });
-      // Capture outside measurement; screenshot encoding is not frame cost.
-      await tapSem('Открыть целиком');await sleep(300);await shot('photo');
-      await tapSem('Закрыть','button',true);await sleep(300);
-    }catch(e){report.errors.push('photo scene not verified: '+e.message.slice(0,200))}
-    await close();await sleep(700);
-    try{
-      await tab(1);await sleep(900);
-      // Original SPB overview zoom is 13; contours render from zoom 15.
-      for(let i=0;i<2;i++){await tapSem('Приблизить карту');await sleep(1200)}
-      // Polygon features have no separate semantics marker; the viewport
-      // list proves loaded contours, then the exact center tap opens its sheet.
+    await sleep(1500);
+    await tab(1); await sleep(1000);
+    await expectSem('Приблизить карту');
+    const getCount=()=>report.viewportGets.length;
+    const waitViewport=async(before,n,action)=>{
+      const started=Date.now();
+      await action();
+      const released=Date.now();
+      const immediate=getCount()-before;
+      await sleep(1300);
       await expectSem('Объекты в этой области');
-      assert(Object.keys(report.requests).some(k=>k.endsWith('/v1/map/features')),'No contour fixture request');
-      await shot('map');
-      const openSheet=async()=>{await page.touchscreen.tap(195,420);await expectSem('Подробнее');await sleep(500)};
-      const closeSheet=async()=>{await page.touchscreen.tap(195,135);await sleep(500);await expectSem('Приблизить карту')};
-      await measure('map sheet',async()=>{await openSheet();await closeSheet()});
-      await openSheet();await shot('map-sheet');await closeSheet();
-    }catch(e){report.errors.push('map sheet not verified: '+e.message.slice(0,200))}
-    await tab(0);await sleep(700);
-    await page.touchscreen.tap(195,730);await sleep(900);await expectSem('Отмена');await shot('search');
-    await measure('search field focused',()=>sleep(short?1000:4000));
-    assert(report.mutations.length===0,'Unexpected write attempted in benchmark');
+      const reads=report.viewportGets.slice(before);
+      report.behavior.push({kind:n,started,released,immediate,reads,
+        afterReleaseMs:reads.map(r=>r.at-released)});
+      return reads.length;
+    };
+    // Zoom 13→14 is below the contour threshold; 14→15 loads one
+    // exact synthetic response. Do not infer equivalent visual gestures on
+    // future devices; every route is validated from actual semantics.
+    await tapSem('Приблизить карту');await sleep(1000);
+    const preZoom=getCount();
+    await tapSem('Приблизить карту');await sleep(1300);
+    await expectSem('Объекты в этой области');
+    report.behavior.push({kind:'initial visible zoom',reads:report.viewportGets.slice(preZoom)});
+    await shot('map-loaded');
+    report.idle_map_stable=await waitQuiet();
+    const idleBefore=getCount();
+    await measure('idle map',()=>sleep(4000));
+    report.behavior.push({kind:'map idle',count:getCount()-idleBefore});
+
+    const selectedTitle=async()=>{
+      await page.waitForFunction(title=>Array.from(document.querySelectorAll('[aria-label],flt-semantics'))
+        .some(e=>{
+          const label=(e.getAttribute('aria-label')||e.textContent||'');
+          const b=e.getBoundingClientRect();
+          return label.includes(title)&&b.width>0&&b.height>0&&b.bottom>0&&b.top<844;
+        }),fixtureFeatureTitle,{timeout:8000});
+      report.routeProof.push('exact fixture title: '+fixtureFeatureTitle);
+    };
+    const present=async()=>{await page.touchscreen.tap(195,420);await selectedTitle();await expectSem('Подробнее');};
+    const dismiss=async()=>{
+      await page.touchscreen.tap(195,135);
+      await page.getByRole('button',{name:'Подробнее',exact:true}).waitFor({state:'detached',timeout:8000});
+      await expectSem('Приблизить карту');
+    };
+    const sheetBefore=report.detailGets.length;
+    await measure('map selection open and dismiss',async()=>{
+      for(let i=0;i<2;i++){
+        await present();await sleep(700);
+        await dismiss();await sleep(700);
+      }
+    });
+    report.behavior.push({kind:'selection GETs',count:report.detailGets.length-sheetBefore});
+    await present();await sleep(600);await shot('map-selection');
+    report.idle_sheet_stable=await waitQuiet();
+    const sheetIdleBefore=getCount();
+    await measure('idle selected map',()=>sleep(4000));
+    report.behavior.push({kind:'selected idle',count:getCount()-sheetIdleBefore});
+    await dismiss();await sleep(700);
+
+    // Uncached physical pan at zoom15; no native fling. Exactly one new
+    // viewport request after the movement has settled is evaluated separately
+    // from browser CPU proxy. Then zoom to a new zoom and back (cache).
+    const pan=()=>cdp.send('Input.synthesizeScrollGesture',{
+      x:195,y:440,xDistance:70,yDistance:0,speed:900,
+      preventFling:true,gestureSourceType:'touch',
+    });
+    await waitQuiet();
+    await measure('map pan settle',async()=>{
+      const count=await waitViewport(getCount(),'uncached pan',pan);
+      if(count!==1)report.errors.push('Uncached pan expected one viewport GET, observed '+count);
+    });
+    await shot('map-panned');
+    await measure('map zoom settle',async()=>{
+      const count=await waitViewport(getCount(),'uncached zoom up',()=>tapSem('Приблизить карту'));
+      if(count!==1)report.errors.push('Uncached zoom expected one viewport GET, observed '+count);
+      const back=await waitViewport(getCount(),'zoom back cached',()=>tapSem('Отдалить карту'));
+      if(back!==0)report.errors.push('Cached zoom return expected zero viewport GET, observed '+back);
+    });
+    await shot('map-zoom-return');
+    await waitQuiet();
+    assert(report.mutations.length===0,'Unexpected write attempted in map benchmark');
   }catch(e){report.errors.push(e.stack||String(e));await shot('failure').catch(()=>{});}
   finally{
     fs.writeFileSync(path.join(out,label+'-'+runIndex+'.json'),JSON.stringify(report,null,2));
-    console.log(JSON.stringify({label,version,runIndex,rows:report.rows,traceDiagnostic:report.traceDiagnostic,errors:report.errors,blocked:report.blocked,mutations:report.mutations}));
+    console.log(JSON.stringify({label,version,runIndex,rows:report.rows,auth:report.auth,idle_map_stable:report.idle_map_stable,idle_sheet_stable:report.idle_sheet_stable,behavior:report.behavior,routeProof:report.routeProof,errors:report.errors,blocked:report.blocked,mutations:report.mutations}));
     await browser.close();await new Promise(r=>server.close(r));
   }
   return report;
@@ -391,6 +388,6 @@ async function run({label,root},runIndex,short){
  const reports=[];
  for(let i=0;i<order.length;i++)reports.push(await run(order[i],i,short));
  fs.writeFileSync(path.join(out,'all.json'),JSON.stringify(reports,null,2));
- const required=process.env.PERF_PHASE1_ONLY==='1'?['idle home','switch tabs','scroll settings']:['idle home','scroll home','switch tabs','scroll settings','open and close house'];
- if(reports.some(r=>!r.auth||r.mutations.length||required.some(name=>!r.rows.some(x=>x.scenario===name))))process.exitCode=1;
+ const required=['idle map','map selection open and dismiss','idle selected map','map pan settle','map zoom settle'];
+ if(reports.some(r=>!r.auth||r.mutations.length||r.blocked.length||r.errors.length||required.some(name=>!r.rows.some(x=>x.scenario===name))))process.exitCode=1;
 })().catch(e=>{console.error(e);process.exitCode=1});
