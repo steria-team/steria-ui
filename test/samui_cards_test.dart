@@ -1190,6 +1190,9 @@ void main() {
             await tester.pumpAndSettle();
             await tester.tap(find.text('Fixture Research Hotel').first);
             await tester.pumpAndSettle();
+            // Verify the building fact before scrolling to the separate
+            // site-evidence panel; virtualized card rows needn't remain built.
+            expect(find.text('Гостиница'), findsOneWidget);
             await tester.scrollUntilVisible(
               find.text('Объект в здании'),
               120,
@@ -1206,10 +1209,6 @@ void main() {
               findsOneWidget,
             );
             expect(
-              find.text('Гостиница'),
-              findsOneWidget,
-            ); // verified building purpose unchanged
-            expect(
               requests.where((r) => r.url.path.endsWith('/osm')),
               hasLength(1),
             );
@@ -1221,6 +1220,13 @@ void main() {
               find.byKey(const ValueKey('osm-evidence-panel')),
               findsNothing,
             );
+            expect(find.text('Public Cafe Fixture'), findsNothing);
+            await tester.scrollUntilVisible(
+              find.text('Гостиница'),
+              -120,
+              scrollable: find.byType(Scrollable).last,
+            );
+            await tester.pumpAndSettle();
             expect(find.text('Гостиница'), findsOneWidget);
             expect(cubit.state.id, 'samui');
           },
