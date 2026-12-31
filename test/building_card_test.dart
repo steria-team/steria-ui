@@ -113,11 +113,12 @@ Future<List<String>> _card(
           },
       ];
       card.addAll(rows());
+      final actions = find.byKey(const ValueKey('building-card-after-primary'));
+      final actionTexts = find.descendant(of: actions, matching: find.byType(Text)).evaluate().toSet();
       card.addAll([
-        for (final text in tester.widgetList<Text>(
-          find.descendant(of: facts, matching: find.byType(Text)),
-        ))
-          if (text.data case final data?) data,
+        for (final element in find.descendant(of: facts, matching: find.byType(Text)).evaluate())
+          if (!actionTexts.contains(element))
+            if ((element.widget as Text).data case final data?) data,
       ]);
       final fold = find.byKey(const ValueKey('unknown-building-disclosure'));
       await tester.ensureVisible(fold);
@@ -159,7 +160,7 @@ void main() {
   for (final design in ['glass', 'classic']) {
     testWidgets('$design: the card is the same in every city', (tester) async {
       final reference = await _card(tester, 'spb', design);
-      expect(reference.take(3), ['Год постройки', 'Назначение', 'Адрес']);
+      expect(reference.take(3), ['Год постройки', 'Адрес', 'Назначение']);
       expect(
         reference,
         contains('Пока не знаем: стиль, первоначальное назначение, архитектор'),
@@ -174,7 +175,7 @@ void main() {
       expect(reference.any((t) => t.contains('Разночтения')), isTrue);
       expect(
         reference.last,
-        'открыто: Год постройки, Назначение, Адрес, '
+        'открыто: Год постройки, Адрес, Назначение, '
         'Стиль, Первоначальное назначение, Архитекторы',
       );
       for (final city in _cities.skip(1)) {

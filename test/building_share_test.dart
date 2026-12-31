@@ -190,12 +190,13 @@ void main() {
     expect((await bare.load(msk)).featureId, msk.id);
   });
 
-  test('summary preserves dates and uncertainty; route uses only stored coordinate', () {
+  test('primary year preserves dates and uncertainty; route uses only stored coordinate', () {
     final legacy = HouseData.fromJson(legacyRaw);
-    expect(
-      buildingAtAGlance(buildingCardFacts(legacy, null)),
-      '1900–1910 · Модерн · А. Архитектор',
-    );
+    final legacyFacts = buildingCardFacts(legacy, null);
+    expect(primaryYearText(legacyFacts.first), '1900–1910');
+    expect(legacyFacts.where((f) => f.field == 'style').single.value, 'Модерн');
+    expect(legacyFacts.where((f) => f.field == 'architect').single.value, 'А. Архитектор');
+    expect(primaryYearText(const CardFact(field:'years',title:'Год',value:'неизвестно')), '');
     final house = HouseData.fromJson({
       ...legacyRaw,
       'building_facts': {
@@ -208,10 +209,12 @@ void main() {
         'architect': {'confidence': 'ai_found', 'value': 'А. Архитектор'},
       },
     });
-    expect(
-      buildingAtAGlance(buildingCardFacts(house, null)),
-      'Стиль: разночтения · А. Архитектор (Найдено ИИ, не проверено)',
-    );
+    final facts = buildingCardFacts(house, null);
+    expect(primaryYearText(facts.first), isEmpty);
+    expect(facts.where((f) => f.field == 'style').single.accuracy?.displayConfidence,
+        BuildingFactConfidence.conflict);
+    expect(facts.where((f) => f.field == 'architect').single.accuracy?.displayConfidence,
+        BuildingFactConfidence.aiFound);
     final directions = buildingDirections(legacy)!;
     expect(directions.host, 'www.google.com');
     expect(directions.queryParameters, {
@@ -233,7 +236,7 @@ void main() {
   for (final glass in [false, true]) {
     for (final brightness in [Brightness.light, Brightness.dark]) {
       testWidgets(
-        'common actions and summary fit 320px with large text $glass $brightness',
+        'common actions and primary year fit 320px with large text $glass $brightness',
         (tester) async {
           tester.view.physicalSize = const Size(320, 844);
           tester.view.devicePixelRatio = 1;
@@ -255,9 +258,7 @@ void main() {
                     padding: const EdgeInsets.all(20),
                     child: Column(
                       children: [
-                        BuildingAtAGlance(
-                          facts: buildingCardFacts(house, null),
-                        ),
+                        Text(primaryYearText(buildingCardFacts(house, null).first)),
                         BuildingCardActions(
                           house: house,
                           appBase: base,
@@ -344,14 +345,11 @@ void main() {
             width: 320,
             address: BuildingShareTarget.exact('spb', exactLegacy)!.link(base),
           );
-          expect(
-            find.byKey(const ValueKey('building-at-a-glance')),
-            findsOneWidget,
-          );
-          expect(
-            find.text('1900–1910 · Модерн · А. Архитектор'),
-            findsOneWidget,
-          );
+          expect(find.byKey(const ValueKey('building-primary-year')), findsOneWidget);
+          expect(find.text('1900–1910'), findsOneWidget);
+          expect(find.text('Модерн'), findsOneWidget);
+          expect(find.text('А. Архитектор'), findsOneWidget);
+          expect(find.textContaining('1900–1910 ·'), findsNothing);
           expect(find.byKey(const ValueKey('building-share')), findsOneWidget);
           expect(find.byKey(const ValueKey('building-route')), findsOneWidget);
           expect(
