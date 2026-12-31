@@ -85,7 +85,7 @@ void main() {
           expect(calls.length, session == null ? 0 : 1);
           expect(calls.where((r) => r.method == 'POST'), isEmpty);
           if (session == 'owner') {
-            await account.expired();
+            await account.signOut();
             await tester.pumpAndSettle();
             expect(entry, findsNothing);
           }
