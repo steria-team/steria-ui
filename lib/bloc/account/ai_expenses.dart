@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:steriaf/bloc/house/house_repository.dart';
+import 'research_job_diagnostics.dart';
 
 /// Owner-only ledger data. All amounts are RUB thousandths; null means that
 /// the provider's invoice or applicable tariff is not known, never zero.
@@ -111,6 +112,7 @@ class AiExpenseCall {
     required this.startedAt,
     required this.outcome,
     this.workflow,
+    this.unifiedJobId,
     this.result,
     this.priceStatus,
     this.reserved,
@@ -123,6 +125,8 @@ class AiExpenseCall {
     startedAt: _date(json['started_at']),
     outcome: json['outcome'] is String ? json['outcome'] as String : '',
     workflow: json['workflow'] is String ? json['workflow'] as String : null,
+    unifiedJobId: validUnifiedJobId(json['unified_job_id'])
+        ? json['unified_job_id'] as String : null,
     result: json['result'] is String ? json['result'] as String : null,
     priceStatus: json['price_status'] is String ? json['price_status'] as String : null,
     reserved: _amount(json['reserved_milli_rub']),
@@ -131,7 +135,7 @@ class AiExpenseCall {
   );
 
   final String operation, outcome;
-  final String? workflow, result, priceStatus;
+  final String? workflow, result, priceStatus, unifiedJobId;
   final DateTime startedAt;
   final int? reserved, estimated, actual;
 }

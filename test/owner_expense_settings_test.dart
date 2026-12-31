@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/account/ai_expenses.dart';
+import 'research_job_diagnostics_test.dart' as diagnostics;
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -151,6 +152,45 @@ void main() {
           return http.Response('', 404);
         }),
       );
+    });
+
+    testWidgets('$design: owner opens exact job trace only on explicit tap', (tester) async {
+      final requests = <http.Request>[];
+      await http.runWithClient(() async {
+        await open(tester, design, 'owner');
+        if (panel.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(panel, 100,
+              scrollable: find.byType(Scrollable).hitTestable().first);
+        }
+        expect(requests.where((r) => r.url.path.contains('/building-research/jobs/')), isEmpty);
+        await tapVisible(tester, find.text('История обращений'));
+        final button = find.byKey(const ValueKey('owner-research-diagnostics-${diagnostics.job}'));
+        expect(button, findsOneWidget);
+        await tapVisible(tester, button);
+        expect(find.text('Диагностика поиска'), findsWidgets);
+        expect(find.text('Кандидатов из поиска'), findsOneWidget);
+        expect(find.text('do not render private query'), findsNothing);
+        expect(requests.where((r) => r.url.path.contains('/building-research/jobs/')).length, 1);
+        expect(requests.where((r) => r.method == 'POST'), isEmpty);
+        final account = tester.element(find.text('Кандидатов из поиска')).read<AccountCubit>();
+        await account.signOut();
+        await tester.pumpAndSettle();
+        expect(find.text('Кандидатов из поиска'), findsNothing);
+        expect(find.text('Доступ закрыт.'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }, () => MockClient((request) async {
+        requests.add(request);
+        if (request.url.path == '/v1/admin/ai-expenses') {
+          final result = ledger(request.url.queryParameters['day']!);
+          (result['calls'] as List).first['unified_job_id'] = diagnostics.job;
+          return jsonResponse(result);
+        }
+        if (request.url.path.endsWith('/jobs/${diagnostics.job}')) {
+          expect(request.method, 'GET');
+          return jsonResponse(diagnostics.trace());
+        }
+        return http.Response('', 404);
+      }));
     });
 
     testWidgets('$design: guest and non-owner cannot see ledger', (tester) async {

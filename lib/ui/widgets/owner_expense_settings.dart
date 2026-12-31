@@ -9,6 +9,7 @@ import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/widgets/owner_msk_photo_experiment.dart';
+import 'package:steriaf/ui/widgets/owner_research_job_diagnostics.dart';
 
 /// The same authenticated, read-only section in both settings designs.
 /// An owner is determined only by an authenticated backend response, never
@@ -167,6 +168,14 @@ class _OwnerExpenseSettingsState extends State<OwnerExpenseSettings> {
               _amountRow('Резерв', formatExpenseRub(call.reserved!)),
             if (call.actual != null)
               _amountRow('Фактический счёт', formatExpenseRub(call.actual!)),
+            if (call.unifiedJobId case final jobId?)
+              TextButton(
+                key: ValueKey('owner-research-diagnostics-$jobId'),
+                onPressed: _checkedSession == null ? null : () =>
+                    showResearchJobDiagnostics(context,
+                      session: _checkedSession!, jobId: jobId),
+                child: const Text('Диагностика поиска'),
+              ),
           ],
           if (_offset > 0 || page.nextOffset != null)
             Wrap(
