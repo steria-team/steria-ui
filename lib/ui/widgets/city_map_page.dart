@@ -991,7 +991,13 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                           dark: dark,
                           hasUnknown: hasUnknownInfo,
                           listAction: status == _MapLoadStatus.ready && visibleFeatures.isNotEmpty
-                            ? (compactControls ? IconButton(
+                            ? Semantics(
+                              container: true,
+                              button: true,
+                              label: 'Объекты в этой области',
+                              onTap: _openLoadedObjects,
+                              excludeSemantics: true,
+                              child: compactControls ? IconButton(
                               key: const ValueKey('map-loaded-objects'),
                               onPressed: _openLoadedObjects,
                               tooltip: 'Объекты в этой области',

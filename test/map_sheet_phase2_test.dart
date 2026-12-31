@@ -109,8 +109,6 @@ void main() {
         tester.platformDispatcher.textScaleFactorTestValue=1.35;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       }
-      final semanticsHandle = tester.ensureSemantics();
-      addTearDown(semanticsHandle.dispose);
       final requests=<http.Request>[];
       var supplied = _data;
       await http.runWithClient(() async {
