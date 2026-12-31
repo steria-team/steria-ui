@@ -49,8 +49,8 @@ class HousePicture extends StatefulWidget {
 
   final HouseData house;
 
-  /// The height of the photo. A finished drawing takes more, because it is a
-  /// square and must be seen whole.
+  /// Stable height for photo and drawing previews. The full drawing uses
+  /// contain and opens at full size through the existing picture viewer.
   final double height;
 
   /// The height while there is neither a photo nor a drawing to look at.
@@ -321,7 +321,9 @@ class _HousePictureState extends State<HousePicture> {
       );
       return TweenAnimationBuilder<double>(
         tween: Tween(
-          end: _showDrawing && _drawn.contains(_choice)
+          end: widget.house.photo != null
+              ? widget.height
+              : _drawn.isNotEmpty
               ? math.max(whole, widget.height)
               : widget.house.photo == null &&
                     !_showDrawing &&

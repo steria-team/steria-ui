@@ -1,12 +1,8 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/house/illustration_stats.dart';
 import 'package:steriaf/bloc/map/research_trace.dart';
-import 'package:steriaf/ui/glass/glass_surface.dart';
-import 'package:steriaf/ui/glass/glass_theme.dart';
-import 'package:steriaf/ui/glass/glass_widgets.dart';
 
 import 'research_trace_page.dart';
 
@@ -81,7 +77,6 @@ class _OwnerResearchTraceButtonState extends State<OwnerResearchTraceButton> {
   @override
   Widget build(BuildContext context) {
     final session = context.watch<AccountCubit>().state.session;
-    final glass = Theme.of(context).extension<GlassColors>();
     void open() async {
       await ResearchTracePage.open(
         context,
@@ -98,51 +93,18 @@ class _OwnerResearchTraceButtonState extends State<OwnerResearchTraceButton> {
       listener: (_, __) => _check(),
       child: session == null || session != _authorizedSession
           ? const SizedBox.shrink()
-          : Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: glass == null
-                  ? OutlinedButton.icon(
-                      key: const ValueKey('owner-research-trace'),
-                      onPressed: open,
-                      icon: const Icon(Icons.manage_search),
-                      label: const Text('Как найдено · Ход поиска'),
-                    )
-                  : Pressable(
-                      key: const ValueKey('owner-research-trace'),
-                      onTap: open,
-                      child: GlassSurface(
-                        radius: 22,
-                        blur: false,
-                        minTint: .68,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 12,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              CupertinoIcons.doc_text_search,
-                              color: glass.accent,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                'Как найдено · Ход поиска',
-                                style: TextStyle(
-                                  color: glass.accent,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            Icon(
-                              CupertinoIcons.chevron_forward,
-                              size: 16,
-                              color: glass.accent,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
+          : Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const ValueKey('owner-research-trace'),
+                onPressed: open,
+                icon: const Icon(Icons.manage_search, size: 19),
+                label: const Text('Как найдено · Ход поиска'),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(44, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+              ),
             ),
     );
   }

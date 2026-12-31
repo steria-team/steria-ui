@@ -921,26 +921,17 @@ class _ResearchQuotaStatus extends StatelessWidget {
             style: TextStyle(color: text),
           ),
         ],
-        if (showManaged && value.pilotRemaining != null) ...[
-          Text(
-            'Осталось запусков экспериментального пилота: ${value.pilotRemaining}',
-            style: TextStyle(color: text),
-          ),
-          if (value.pilotRemaining == 0)
-            Text(
-              'Пилот исчерпан. Обычный поиск остаётся доступным.',
-              style: TextStyle(color: text),
-            ),
-        ],
+
         if (value.busy && showBusy)
           Text(
             'Сейчас выполняются два поиска. Попробуйте позже.',
             style: TextStyle(color: text),
           ),
-        TextButton(
-          onPressed: checking ? null : refresh,
-          child: Text(checking ? 'Проверяем лимит…' : 'Обновить лимит'),
-        ),
+        if (!value.unlimited || !value.enabled || value.busy)
+          TextButton(
+            onPressed: checking ? null : refresh,
+            child: Text(checking ? 'Проверяем лимит…' : 'Обновить лимит'),
+          ),
       ],
     );
   }
