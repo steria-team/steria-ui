@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
@@ -483,6 +484,7 @@ class _SheetHeaderState extends State<_SheetHeader> {
                         ),
                 ],
               ),
+            ),
             if (widget.child case final header?) header,
           ],
         ),
