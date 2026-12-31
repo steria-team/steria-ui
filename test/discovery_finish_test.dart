@@ -469,7 +469,9 @@ void main() {
                             ? 'Replacement ${i.toString().padLeft(2, '0')}'
                             : name(i),
                         center.longitude,
-                        center.latitude,
+                        // The selected row is already above the half sheet;
+                        // the same viewport/list snapshot must survive return.
+                        center.latitude + (i == 25 ? .0007 : 0),
                       ),
                 ],
                 'truncated': false,

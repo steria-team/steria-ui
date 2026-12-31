@@ -153,7 +153,7 @@ void main() {
             expect(requests.where((r) => r.method == 'POST'), isEmpty);
             // The sheet's real downward gesture closes it without a request.
             await tester.drag(
-              find.text('Объекты в этой области').hitTestable().first,
+              find.byKey(const ValueKey('steria-sheet-handle')).hitTestable().first,
               const Offset(0, 220),
             );
             await tester.pumpAndSettle();
@@ -164,14 +164,17 @@ void main() {
             );
             await tester.tap(open);
             await tester.pumpAndSettle();
+            final oldCenter = controller.camera.center;
             await tester.tap(row(named));
+            await tester.pumpAndSettle();
+            await tester.pump(const Duration(milliseconds: 350));
             await tester.pumpAndSettle();
             expect(list, findsNothing);
             expect(find.text('Подробнее'), findsOneWidget);
             expect(find.text('Named fixture'), findsOneWidget);
             expect(
-              requests.where((r) => r.url.path == '/v1/map/features'),
-              hasLength(before),
+              requests.where((r) => r.url.path == '/v1/map/features').length,
+              inInclusiveRange(before, before + (controller.camera.center == oldCenter ? 0 : 1)),
             );
             expect(requests.where((r) => r.method == 'POST'), isEmpty);
             expect(tester.takeException(), isNull);

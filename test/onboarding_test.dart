@@ -400,7 +400,10 @@ void main() {
     expect(scroll, findsOneWidget);
     await tester.drag(scroll, const Offset(0, -100));
     await tester.pumpAndSettle();
-    await tester.drag(scroll, const Offset(0, 100));
+    final example = find.byKey(const ValueKey('onboarding-example-0'));
+    final practice = tester.getRect(example).intersect(tester.getRect(scroll));
+    expect(practice.height, greaterThan(0));
+    await tester.dragFrom(practice.center, const Offset(0, 100));
     await tester.pumpAndSettle();
     expect(tour, findsOneWidget);
     expect(find.text('Далее').hitTestable(), findsOneWidget);
@@ -410,7 +413,7 @@ void main() {
   });
 
   testWidgets(
-    'Reduced motion: gestures and keyboard still work without decorative movement',
+    'Reduced motion: direct drag follows the finger and settles without decoration',
     (tester) async {
       SharedPreferences.setMockInitialValues({'appearance.animations': false});
       await launch(tester);
@@ -421,12 +424,17 @@ void main() {
       final gesture = await tester.startGesture(tester.getCenter(handle));
       await gesture.moveBy(const Offset(0, 65));
       await tester.pump();
-      expect(
-        tester.widget<Transform>(dragOffset).transform.getTranslation().y,
-        0,
-      );
+      final moved = tester.widget<Transform>(dragOffset).transform.getTranslation().y;
+      expect(moved, greaterThan(0));
+      await gesture.moveBy(const Offset(0, 30));
+      await tester.pump();
+      expect(tester.widget<Transform>(dragOffset).transform.getTranslation().y,
+          closeTo(moved + 30, 3));
       await gesture.cancel();
       await tester.pumpAndSettle();
+      expect(tester.widget<Transform>(dragOffset).transform.getTranslation().y, closeTo(0, 1));
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      expect(tester.getSize(handle).height, greaterThanOrEqualTo(44));
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pumpAndSettle();
       expect(find.text('Познакомьтесь с архитекторами'), findsOneWidget);
@@ -443,4 +451,45 @@ void main() {
       expect(tour, findsNothing);
     },
   );
+  testWidgets('Onboarding title area at scroll top dismisses; practice area retains its gesture', (tester) async {
+    SharedPreferences.setMockInitialValues({'appearance.animations': false});
+    await launch(tester, width: 320, firstLaunch: true);
+    tester.element(find.byType(SteriaApp)).read<OnboardingCubit>().open();
+    await tester.pumpAndSettle();
+    final title = find.text('Узнайте историю здания');
+    final scroll = find.byKey(const ValueKey('onboarding-scroll-0'));
+    final controller = tester.widget<SingleChildScrollView>(scroll).controller!;
+    controller.jumpTo(0);
+    await tester.pump();
+    final start = await tester.startGesture(tester.getCenter(title));
+    // A pointer held across a frame is not a horizontal swipe.
+    await tester.pump(const Duration(milliseconds: 16));
+    await start.moveBy(const Offset(0, 40));
+    await tester.pump();
+    final offset = tester.widget<Transform>(dragOffset).transform.getTranslation().y;
+    expect(offset, greaterThan(0));
+    await start.moveBy(const Offset(0, 30));
+    await tester.pump();
+    expect(tester.widget<Transform>(dragOffset).transform.getTranslation().y, closeTo(offset + 30, 3));
+    await start.cancel();
+    await tester.pumpAndSettle();
+    expect(tour, findsOneWidget);
+    expect(tester.widget<Transform>(dragOffset).transform.getTranslation().y, closeTo(0, 1));
+    // The actual demo has its own interactions. A pointer starting there
+    // cannot trigger sheet dismissal, including when the outer list is top.
+    final example = find.byKey(const ValueKey('onboarding-example-0'));
+    final practice = tester.getRect(example).intersect(tester.getRect(scroll));
+    expect(practice.height, greaterThan(0));
+    await tester.dragFrom(practice.center, const Offset(0, 180));
+    await tester.pumpAndSettle();
+    expect(tour, findsOneWidget);
+    controller.jumpTo(0);
+    await tester.pump();
+    await tester.dragFrom(tester.getCenter(title), const Offset(0, 180));
+    await tester.pumpAndSettle();
+    expect(tour, findsNothing);
+    expect((await SharedPreferences.getInstance()).getBool(OnboardingCubit.seenKey), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
 }

@@ -654,6 +654,17 @@ void main() {
           Navigator.of(tester.element(find.text('Архитектор · Источник факта')))
               .pop();
           await tester.pumpAndSettle();
+          // The map may pan to reveal the selected contour. Locate the exact
+          // POI again after returning, rather than assuming the old camera.
+          if (find.byType(HousePage).evaluate().isNotEmpty) {
+            Navigator.of(tester.element(find.byType(HousePage))).pop();
+            await tester.pumpAndSettle();
+          }
+          final map = tester.widget<FlutterMap>(find.byType(FlutterMap));
+          map.mapController!.move(const LatLng(9.551, 100.062), map.mapController!.camera.zoom);
+          await tester.pumpAndSettle();
+          await tester.pump(const Duration(milliseconds: 350));
+          await tester.pumpAndSettle();
           await tester.tap(find.byKey(const ValueKey('feature-poi-1')));
           await tester.pumpAndSettle();
           expect(find.text('Test POI'), findsWidgets);

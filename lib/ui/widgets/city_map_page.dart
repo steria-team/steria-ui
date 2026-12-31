@@ -22,6 +22,10 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 
 import 'osm_tiles.dart';
+import 'map_hit_target.dart';
+import 'steria_motion.dart';
+import 'steria_sheet.dart';
+import 'press_feedback.dart';
 
 class CityMapPage extends StatefulWidget {
   const CityMapPage({
@@ -74,10 +78,9 @@ String _infoLabel(CityFeature feature) => switch (feature.hasMeaningfulInfo) {
       fill: .10, stroke: 1.2, icon: Icons.help_outline),
 };
 
-class _CityMapPageState extends State<CityMapPage> {
+class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStateMixin {
   final _controller = MapController();
   final _repository = CityFeatureRepository();
-  final LayerHitNotifier<String> _hits = ValueNotifier(null);
   final _cache = <String, FeaturePage>{};
   late final CityCubit _cities;
   Timer? _debounce;
@@ -91,6 +94,30 @@ class _CityMapPageState extends State<CityMapPage> {
   FeaturePage? _page;
   final _status = ValueNotifier(_MapLoadStatus.ready);
   bool _showing = false;
+  final _sheet = SteriaSheetController();
+  final _mapLayoutKey = GlobalKey();
+  final _statusPaneKey = GlobalKey();
+  CityFeature? _selected;
+  List<CityFeature> _ambiguous = const [];
+  int _selectionGeneration = 0;
+  bool _opening = false;
+  String? _previewError;
+  Size _viewport = Size.zero;
+  double _sheetBottom = 0;
+  double get _sheetHeight => math.max(0.0, _viewport.height - _sheetBottom - MediaQuery.paddingOf(context).top - 12);
+  double get _sheetWidth => math.min(640.0, _viewport.width);
+  late final _cameraMotion = AnimationController(vsync: this, duration: const Duration(milliseconds: 300))
+    ..addListener(_cameraTick)
+    ..addStatusListener((status) { if (status == AnimationStatus.completed) _cameraFinished(); });
+  bool _cameraMoving = false, _selectionCamera = false;
+  LatLng? _cameraFrom, _cameraTo;
+  double _zoomFrom = 0, _zoomTo = 0;
+  double? _zoomTarget;
+  final _mapPointers = <int>{};
+  Offset? _pointerOffset;
+  int _pointerRevision = 0;
+  bool _mapTapEligible = false;
+
   ({FeaturePage page, String city, String? viewport, double offset})?
   _loadedListScroll;
   _MapInfoFilter _filter = _MapInfoFilter.all;
@@ -105,6 +132,8 @@ class _CityMapPageState extends State<CityMapPage> {
       _filter = value;
       _loadedListScroll = null;
     });
+    if (_selected case final selected? when !value.includes(selected)) _dismissSelection();
+    if (_ambiguous.isNotEmpty) _dismissSelection();
   }
 
   @override
@@ -129,9 +158,9 @@ class _CityMapPageState extends State<CityMapPage> {
 
   void _scheduleFactRefresh() {
     _factDebounce?.cancel();
-    if (!_mapReady || _pendingFactIds.isEmpty) return;
+    if (!_mapReady || _pendingFactIds.isEmpty || _cameraMoving || _mapPointers.isNotEmpty) return;
     _factDebounce = Timer(const Duration(milliseconds: 300), () {
-      if (!mounted || _activeGeneration != null || _debounce?.isActive == true) return;
+      if (!mounted || _activeGeneration != null || _debounce?.isActive == true || _cameraMoving || _mapPointers.isNotEmpty) return;
       // The user may have moved away while waiting; never refresh a viewport
       // that no longer includes an affected building.
       _pendingFactIds.removeWhere((id) => !_allFeatures.any((it) => it.id == id));
@@ -147,6 +176,9 @@ class _CityMapPageState extends State<CityMapPage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.city.id != widget.city.id) {
       _filter = _MapInfoFilter.all;
+      _dismissSelection();
+      _stopCamera();
+      _debounce?.cancel();
       _loadedListScroll = null;
       _generation++;
       _activeGeneration = null;
@@ -162,8 +194,9 @@ class _CityMapPageState extends State<CityMapPage> {
     _debounce?.cancel();
     _factDebounce?.cancel();
     _factChanges?.cancel();
+    _cameraMotion.dispose();
+    _sheet.dispose();
     _status.dispose();
-    _hits.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -180,11 +213,103 @@ class _CityMapPageState extends State<CityMapPage> {
 
   void _schedule() {
     _debounce?.cancel();
+    if (!_mapReady || _cameraMoving || _mapPointers.isNotEmpty) return;
     _debounce = Timer(const Duration(milliseconds: 300), _load);
   }
 
+  void _rememberCamera() {
+    if (!_mapReady || !mounted) return;
+    final camera = _controller.camera;
+    _cities.rememberMapPosition(widget.city.id, camera.center.latitude, camera.center.longitude, camera.zoom);
+  }
+  void _cameraTick() {
+    if (!_cameraMoving || _cameraFrom == null || _cameraTo == null) return;
+    final t = SteriaMotion.curve.transform(_cameraMotion.value);
+    final from = _cameraFrom!, to = _cameraTo!;
+    final center = LatLng(from.latitude + (to.latitude-from.latitude)*t,
+        from.longitude + (to.longitude-from.longitude)*t);
+    _controller.move(center, _zoomFrom + (_zoomTo-_zoomFrom)*t);
+  }
+  void _cameraFinished() {
+    _cameraMoving = false;
+    _selectionCamera = false;
+    _zoomTarget = null;
+    _rememberCamera();
+    _schedule();
+  }
+  void _stopCamera() {
+    if (!_cameraMoving) return;
+    _cameraMoving = false;
+    _selectionCamera = false;
+    _cameraMotion.stop();
+    _zoomTarget = null;
+    _rememberCamera();
+  }
+  void _invalidateMovingRead() {
+    if (_activeGeneration == null) return;
+    _generation++;
+    _activeGeneration = null;
+    _wanted = null;
+  }
+  void _animateCamera(LatLng center, double zoom, {bool zoomStep = false, bool selectionPan = false}) {
+    if (!_mapReady || !mounted) return;
+    final camera = _controller.camera;
+    final targetZoom = zoom.clamp(10.0, 19.0).toDouble();
+    if (camera.center == center && camera.zoom == targetZoom && !_cameraMoving) return;
+    _stopCamera();
+    _invalidateMovingRead();
+    _debounce?.cancel();
+    _factDebounce?.cancel();
+    _selectionCamera = selectionPan;
+    if (SteriaMotion.reduced(context)) {
+      _cameraMoving = true;
+      _controller.move(center, targetZoom);
+      _cameraFinished();
+      return;
+    }
+    _cameraFrom = camera.center;
+    _cameraTo = center;
+    _zoomFrom = camera.zoom;
+    _zoomTo = targetZoom;
+    _zoomTarget = zoomStep ? targetZoom : null;
+    _cameraMoving = true;
+    _cameraMotion.forward(from: 0);
+  }
+  void _zoomBy(int delta) {
+    if (!_mapReady) return;
+    final camera = _controller.camera;
+    _animateCamera(camera.center, (_zoomTarget ?? camera.zoom) + delta, zoomStep: true);
+  }
+  void _mapDown(PointerDownEvent event) {
+    _mapTapEligible = _mapPointers.isEmpty;
+    _pointerRevision++;
+    _pointerOffset = event.localPosition;
+    _mapPointers.add(event.pointer);
+    _stopCamera();
+    _debounce?.cancel();
+  }
+  void _mapUp(PointerEvent event) {
+    _mapPointers.remove(event.pointer);
+    final revision = _pointerRevision;
+    _pointerOffset = event.localPosition;
+    // Keep the exact pointer location only for this tap's marker callback.
+    scheduleMicrotask(() { if (_pointerRevision == revision) _pointerOffset = null; });
+    _schedule();
+  }
+  void _markerTap(CityFeature marker) {
+    final tap = _pointerOffset;
+    if (tap == null) { _select(marker.id); return; } // keyboard/accessibility
+    if (!_mapTapEligible || _mapPointers.length > 1) return;
+    _mapTapEligible = false;
+    final camera = _controller.camera;
+    final nearest = nearestMapTargets(tap, _features.where((feature) => feature.point != null),
+        (feature) => camera.latLngToScreenOffset(feature.point!));
+    if (nearest.length > 1) { _chooseAmbiguous(nearest); return; }
+    _select(nearest.isEmpty ? marker.id : nearest.single.id);
+  }
+
   Future<void> _load({bool retry = false}) async {
-    if (!mounted) return;
+    if (!mounted || !_mapReady || _cameraMoving || _mapPointers.isNotEmpty) return;
     final camera = _controller.camera;
     final visible = camera.visibleBounds;
     final city = widget.city;
@@ -197,7 +322,7 @@ class _CityMapPageState extends State<CityMapPage> {
     ];
     final zoom = camera.zoom.floor();
     if (bounds[0] >= bounds[2] || bounds[1] >= bounds[3] || zoom < 15) {
-      if (_wanted == null) return;
+      if (_wanted == null && _page == null) return;
       _generation++;
       _activeGeneration = null;
       _pendingFactIds.clear();
@@ -244,32 +369,112 @@ class _CityMapPageState extends State<CityMapPage> {
     }
   }
 
-  Future<void> _select(
-    String id, {
-    CityFeature? snapshot,
-    String? snapshotCity,
-  }) async {
-    if (_showing || !mounted || ModalRoute.of(context)?.isCurrent == false)
+  bool _validSelection(CityFeature feature) => mounted && _cities.enabled &&
+      _cities.state.id == widget.city.id && CityIdentity.acceptsFeature(widget.city.id, feature.id);
+
+  void _select(String id, {CityFeature? snapshot, String? snapshotCity, LatLng? anchor}) {
+    if (_showing || !mounted || ModalRoute.of(context)?.isCurrent == false) return;
+    if (snapshot != null && (snapshotCity != widget.city.id || snapshot.id != id)) return;
+    final feature = snapshot ?? _features.where((it) => it.id == id).firstOrNull;
+    if (feature == null || !_validSelection(feature)) return;
+    if (_selectionCamera) { _stopCamera(); _schedule(); }
+    _selectionGeneration++;
+    setState(() {
+      _selected = feature;
+      _ambiguous = const [];
+      _opening = false;
+      _previewError = null;
+    });
+    if (_sheet.detent == SteriaSheetDetent.closed) _sheet.showHalf();
+    _revealSelection(feature, anchor);
+  }
+
+  void _chooseAmbiguous(List<CityFeature> features) {
+    if (_showing || !mounted || ModalRoute.of(context)?.isCurrent == false) return;
+    final valid = features.where(_validSelection).toList(growable: false);
+    if (valid.length <= 1) {
+      if (valid.isNotEmpty) _select(valid.single.id);
       return;
-    // A list row was actually rendered from a read-only snapshot. A late
-    // viewport response cannot invalidate that selection or substitute a
-    // different object. Reject cross-city snapshots explicitly.
-    if (snapshot != null) {
-      final cities = context.read<CityCubit>();
-      if (!cities.enabled ||
-          snapshotCity != widget.city.id ||
-          snapshotCity != cities.state.id ||
-          snapshot.id != id)
-        return;
     }
-    final feature =
-        snapshot ?? _features.where((it) => it.id == id).firstOrNull;
-    if (feature == null) return;
-    _showing = true;
+    if (_selectionCamera) { _stopCamera(); _schedule(); }
+    _selectionGeneration++;
+    setState(() {
+      _selected = null;
+      _ambiguous = valid;
+      _opening = false;
+      _previewError = null;
+    });
+    if (_sheet.detent == SteriaSheetDetent.closed) _sheet.showHalf();
+  }
+
+  static LatLng? _anchor(CityFeature feature) {
+    if (feature.point != null) return feature.point;
+    if (feature.rings.isEmpty) return null;
+    final points = feature.rings.first.first;
+    return LatLng(points.map((p) => p.latitude).reduce((a,b) => a+b) / points.length,
+        points.map((p) => p.longitude).reduce((a,b) => a+b) / points.length);
+  }
+  void _revealSelection(CityFeature feature, LatLng? anchor) {
+    if (!_mapReady || _viewport.isEmpty || _sheet.detent == SteriaSheetDetent.full) return;
+    final point = anchor ?? _anchor(feature);
+    if (point == null) return;
+    final camera = _controller.camera;
+    final screen = camera.latLngToScreenOffset(point);
+    final sheetTop = _viewport.height - _sheetBottom - _sheetHeight * .5;
+    final left = (_viewport.width - _sheetWidth) / 2;
+    final sheet = Rect.fromLTWH(left, sheetTop, _sheetWidth, _sheetHeight * .5);
+    final pane = _statusPaneKey.currentContext?.findRenderObject();
+    final map = _mapLayoutKey.currentContext?.findRenderObject();
+    Rect? topControls;
+    if (pane is RenderBox && map is RenderBox && pane.hasSize) {
+      topControls = map.globalToLocal(pane.localToGlobal(Offset.zero)) & pane.size;
+    }
+    final visible = mapPreviewVisibleTarget(viewport: _viewport, sheet: sheet,
+      target: screen, topControls: topControls, clearance: widget.city.id == 'samui' ? 145 : 120);
+    if (visible == null) return;
+    final center = camera.screenOffsetToLatLng(_viewport.center(Offset.zero) + screen - visible);
+    _animateCamera(center, camera.zoom, selectionPan: true);
+  }
+
+  void _clearSelection() {
+    if (_selectionCamera) { _stopCamera(); _schedule(); }
+    _selectionGeneration++;
+    if (!mounted || (_selected == null && _ambiguous.isEmpty && !_opening)) return;
+    setState(() {
+      _selected = null;
+      _ambiguous = const [];
+      _opening = false;
+      _previewError = null;
+    });
+  }
+  void _dismissSelection() { _clearSelection(); _sheet.dismiss(); }
+
+  Future<void> _openSelected() async {
+    final feature = _selected;
+    if (_opening || feature == null || !_validSelection(feature)) return;
+    final city = widget.city.id;
+    final generation = _selectionGeneration;
+    final point = _anchor(feature);
+    var house = HouseData(name: feature.name.isNotEmpty ? feature.name : 'Здание без названия',
+        address: feature.address, cityId: city, featureId: feature.id,
+        lat: point?.latitude, lon: point?.longitude);
+    setState(() { _opening = true; _previewError = null; });
     try {
-      await openCityFeature(context, widget.city, feature, widget.onOpen);
-    } finally {
-      _showing = false;
+      // The Petersburg legacy ID is established by an exact detail GET only
+      // after the deliberate Details action. Merely previewing never calls it.
+      if (city == 'spb') {
+        final detail = await _repository.detail(city, feature.id);
+        if (detail.json['city'] != city || detail.json['id'] != feature.id) {
+          throw const FormatException('mismatched feature identity');
+        }
+        if (detail.house case final known?) house = known;
+      }
+      if (!mounted || generation != _selectionGeneration || !_validSelection(feature)) return;
+      _dismissSelection();
+      widget.onOpen(house);
+    } catch (_) {
+      if (!mounted || generation != _selectionGeneration) return;
+      setState(() { _opening = false; _previewError = 'Не удалось прочитать карточку. Повторите открытие.'; });
     }
   }
 
@@ -326,6 +531,7 @@ class _CityMapPageState extends State<CityMapPage> {
           .compareTo((b.name.isNotEmpty ? b.name : b.address).toLowerCase());
       return byName != 0 ? byName : a.id.compareTo(b.id);
     });
+    _dismissSelection();
     _showing = true;
     String? selected;
     try {
@@ -353,7 +559,7 @@ class _CityMapPageState extends State<CityMapPage> {
           .where((it) => it.id == selected)
           .firstOrNull;
       if (selectedFeature != null) {
-        await _select(
+        _select(
           selected,
           snapshot: selectedFeature,
           snapshotCity: snapshotCity,
@@ -362,10 +568,22 @@ class _CityMapPageState extends State<CityMapPage> {
     }
   }
 
+  // TapUpDetails is an actual pointer event, never a semantic action with
+  // a stale/null polygon hit. The map projection belongs to this frame.
+  void _tapContour(TapUpDetails details) {
+    if (!_mapReady || !_mapTapEligible || _mapPointers.length > 1) return;
+    _mapTapEligible = false;
+    final box = _mapLayoutKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return;
+    final point = box.globalToLocal(details.globalPosition);
+    if (!(Offset.zero & box.size).contains(point)) return;
+    _tapMap(_controller.camera.screenOffsetToLatLng(point));
+  }
+
   /// Prefer the smallest containing outline, excluding holes.
-  void _tapMap(LatLng point, {Set<String>? hitIds}) {
+  void _tapMap(LatLng point) {
     if (_showing) return;
-    CityFeature? best;
+    final best = <CityFeature>[];
     double smallest = double.infinity;
     bool inside(List<LatLng> ring) {
       var result = false;
@@ -384,7 +602,6 @@ class _CityMapPageState extends State<CityMapPage> {
     }
 
     for (final feature in _features) {
-      if (hitIds != null && !hitIds.contains(feature.id)) continue;
       for (final part in feature.rings) {
         if (!inside(part.first) || part.skip(1).any(inside)) continue;
         var area = 0.0;
@@ -396,13 +613,17 @@ class _CityMapPageState extends State<CityMapPage> {
               (ring[i].longitude - point.longitude) *
                   (ring[i - 1].latitude - point.latitude);
         }
-        if (area.abs() < smallest) {
-          smallest = area.abs();
-          best = feature;
+        final value = area.abs();
+        if (value < smallest - 1e-14) {
+          smallest = value;
+          best..clear()..add(feature);
+        } else if ((value - smallest).abs() <= 1e-14 && !best.contains(feature)) {
+          best.add(feature);
         }
       }
     }
-    if (best != null) _select(best.id);
+    if (best.length > 1) _chooseAmbiguous(best);
+    else if (best.isNotEmpty) _select(best.single.id, anchor: point);
   }
 
   @override
@@ -429,7 +650,16 @@ class _CityMapPageState extends State<CityMapPage> {
     final left = insets.left;
     final right = insets.right;
     final dark = theme.brightness == Brightness.dark;
+    // At narrow widths keep the map canvas usable with enlarged text.
+    final compactControls = size.width < 380;
     final visibleFeatures = _features;
+    final selected = _selected;
+    // One polygon layer; selected exact physical object draws last, while all
+    // other category colors/hole geometry and viewport catalogue remain intact.
+    final renderedFeatures = [
+      for (final feature in visibleFeatures) if (feature.id != selected?.id) feature,
+      if (selected != null && _filter.includes(selected)) selected,
+    ];
     final hasUnknownInfo = _allFeatures.any((it) => it.hasMeaningfulInfo == null);
     final bottom = widget.embedded && glassColors != null
         ? math.max(
@@ -454,13 +684,44 @@ class _CityMapPageState extends State<CityMapPage> {
           }
         }
       },
-      child: Scaffold(
+      child: PopScope(
+        canPop: _selected == null && _ambiguous.isEmpty,
+        onPopInvokedWithResult: (didPop, _) { if (!didPop) _dismissSelection(); },
+        child: Scaffold(
         appBar: glassColors == null && !widget.embedded
             ? AppBar(title: Text(city.name))
             : null,
-        body: Stack(
+        body: LayoutBuilder(builder: (context, constraints) {
+          final nextViewport = constraints.biggest;
+          if (_viewport != nextViewport && _selected != null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) { if (_selected case final current?) _revealSelection(current, null); }
+            });
+          }
+          _viewport = nextViewport;
+          _sheetBottom = bottom;
+          return Stack(
           children: [
-            FlutterMap(
+            Listener(
+              key: _mapLayoutKey,
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: _mapDown,
+              onPointerUp: _mapUp,
+              onPointerCancel: (event) {
+                _mapPointers.remove(event.pointer);
+                _mapTapEligible = false;
+                _pointerOffset = null;
+                _schedule();
+              },
+              onPointerSignal: (_) { _stopCamera(); _debounce?.cancel(); },
+              // flutter_map's internal positioned tap recognizer exposes an
+              // anonymous, full-screen semantic button with no real target.
+              // Keep its coordinate canvas visual/physical only. All exact
+              // loaded outlines AND point markers are available by name and
+              // address via the separate accessible object-list control.
+              child: ExcludeSemantics(
+                key: const ValueKey('map-coordinate-canvas'),
+                child: FlutterMap(
               mapController: _controller,
               options: MapOptions(
                 initialCenter: initial.$1,
@@ -477,10 +738,12 @@ class _CityMapPageState extends State<CityMapPage> {
                   _mapReady = true;
                   _schedule();
                 },
-                onTap: (_, point) => _tapMap(point),
                 onPositionChanged: (camera, _) {
-                  _cities.rememberMapPosition(city.id, camera.center.latitude, camera.center.longitude, camera.zoom);
-                  _schedule();
+                  if (!_cameraMoving) {
+                    _invalidateMovingRead();
+                    _cities.rememberMapPosition(city.id, camera.center.latitude, camera.center.longitude, camera.zoom);
+                    _schedule();
+                  }
                 },
               ),
               children: [
@@ -491,53 +754,63 @@ class _CityMapPageState extends State<CityMapPage> {
                   )
                 else
                   const OsmTiles(),
+                // One pointer-aware recognizer for the contour canvas.
+                // Exclude the full-canvas semantic button: a semantic tap has
+                // no trustworthy screen coordinate. Accessible named markers
+                // and the loaded-object list remain the keyboard paths.
                 GestureDetector(
-                  behavior: HitTestBehavior.deferToChild,
-                  onTap: () {
-                    final hit = _hits.value;
-                    if (hit != null) {
-                      _tapMap(hit.coordinate, hitIds: hit.hitValues.toSet());
-                    }
-                  },
-                  child: PolygonLayer<String>(
-                    hitNotifier: _hits,
-                    polygons: [
-                      for (final feature in visibleFeatures)
-                        for (final part in feature.rings)
-                          Polygon<String>(
-                            points: part.first,
-                            holePointsList: part.skip(1).toList(),
-                            color: _mapStyle(feature.hasMeaningfulInfo, dark).color
-                                .withValues(alpha: _mapStyle(feature.hasMeaningfulInfo, dark).fill),
-                            borderColor: _mapStyle(feature.hasMeaningfulInfo, dark).color,
-                            borderStrokeWidth: _mapStyle(feature.hasMeaningfulInfo, dark).stroke,
-                            hitValue: feature.id,
-                          ),
-                    ],
+                  key: const ValueKey('map-contour-tap'),
+                  excludeFromSemantics: true,
+                  behavior: HitTestBehavior.opaque,
+                  onTapUp: _tapContour,
+                  child: IgnorePointer(
+                    child: PolygonLayer<String>(
+                      polygons: [
+                        for (final feature in renderedFeatures)
+                          for (final part in feature.rings)
+                            Polygon<String>(
+                              points: part.first,
+                              holePointsList: part.skip(1).toList(),
+                              color: _mapStyle(feature.hasMeaningfulInfo, dark).color
+                                  .withValues(alpha: feature.id == selected?.id
+                                      ? math.min(.85, _mapStyle(feature.hasMeaningfulInfo, dark).fill + .33)
+                                      : _mapStyle(feature.hasMeaningfulInfo, dark).fill),
+                              borderColor: _mapStyle(feature.hasMeaningfulInfo, dark).color,
+                              borderStrokeWidth: _mapStyle(feature.hasMeaningfulInfo, dark).stroke + (feature.id == selected?.id ? 2.8 : 0),
+                              hitValue: feature.id,
+                            ),
+                      ],
+                    ),
                   ),
                 ),
                 MarkerLayer(
                   markers: [
-                    for (final feature in visibleFeatures)
+                    for (final feature in renderedFeatures)
                       if (feature.point case final point?)
                         Marker(
                           point: point,
-                          width: 42,
-                          height: 42,
+                          width: 44,
+                          height: 44,
                           child: IconButton(
                             key: ValueKey('feature-${feature.id}'),
-                            tooltip: '${feature.name.isEmpty ? 'Объект' : feature.name} · ${_infoLabel(feature)}',
+                            tooltip: '${feature.name.isEmpty ? 'Объект' : feature.name} · ${_infoLabel(feature)}${feature.id == selected?.id ? ' · Выбрано' : ''}',
+                            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                            style: IconButton.styleFrom(
+                              minimumSize: const Size(44,44),
+                              backgroundColor: feature.id == selected?.id ? _mapStyle(feature.hasMeaningfulInfo,dark).color.withValues(alpha:.28) : null,
+                              side: feature.id == selected?.id ? BorderSide(color:_mapStyle(feature.hasMeaningfulInfo,dark).color,width:2) : null,
+                            ),
                             icon: Icon(
                               _mapStyle(feature.hasMeaningfulInfo, dark).icon,
                               color: _mapStyle(feature.hasMeaningfulInfo, dark).color,
                             ),
-                            onPressed: () => _select(feature.id),
+                            onPressed: () => _markerTap(feature),
                           ),
                         ),
                   ],
                 ),
               ],
-            ),
+            ),)),
             if (widget.embedded)
               Positioned(
                 top: top + 6,
@@ -577,17 +850,18 @@ class _CityMapPageState extends State<CityMapPage> {
                   ],
                 ),
               ),
-            Positioned(
+            ValueListenableBuilder<double>(valueListenable: _sheet.height, builder: (context, fraction, controls) => Positioned(
               left: compactWide ? left + 12 : null,
               right: compactWide ? null : right + 12,
               bottom:
-                  bottom +
+                  bottom + _sheetHeight * math.min(.5, fraction) +
                   (compactWide
                       ? 8
                       : city.id == 'samui'
                       ? 130
                       : 66),
-              child: _MapPane(
+              child: controls!,
+            ), child: _MapPane(
                 child: Flex(
                   direction: compactWide ? Axis.horizontal : Axis.vertical,
                   mainAxisSize: MainAxisSize.min,
@@ -595,27 +869,13 @@ class _CityMapPageState extends State<CityMapPage> {
                     IconButton(
                       key: const ValueKey('map-zoom-in'),
                       tooltip: 'Приблизить карту',
-                      onPressed: () {
-                        final camera = _controller.camera;
-                        _controller.move(
-                          camera.center,
-                          (camera.zoom + 1).clamp(10, 19).toDouble(),
-                        );
-                        _schedule();
-                      },
+                      onPressed: () => _zoomBy(1),
                       icon: const Icon(CupertinoIcons.plus),
                     ),
                     IconButton(
                       key: const ValueKey('map-zoom-out'),
                       tooltip: 'Отдалить карту',
-                      onPressed: () {
-                        final camera = _controller.camera;
-                        _controller.move(
-                          camera.center,
-                          (camera.zoom - 1).clamp(10, 19).toDouble(),
-                        );
-                        _schedule();
-                      },
+                      onPressed: () => _zoomBy(-1),
                       icon: const Icon(CupertinoIcons.minus),
                     ),
                   ],
@@ -623,11 +883,12 @@ class _CityMapPageState extends State<CityMapPage> {
               ),
             ),
             if (city.metropolis)
-              Positioned(
+              ValueListenableBuilder<double>(valueListenable: _sheet.height, builder: (context, fraction, controls) => Positioned(
                 left: left + 12,
                 right: right + 68,
-                bottom: bottom + (city.id == 'nyc' ? 56 : 48),
-                child: Align(
+                bottom: bottom + _sheetHeight * math.min(.5, fraction) + (city.id == 'nyc' ? 56 : 48),
+                child: controls!,
+              ), child: Align(
                   alignment: Alignment.centerLeft,
                   child: _MapPane(
                     child: TextButton(
@@ -645,11 +906,12 @@ class _CityMapPageState extends State<CityMapPage> {
                 ),
               ),
             if (city.id == 'samui')
-              Positioned(
-                bottom: bottom + 58,
+              ValueListenableBuilder<double>(valueListenable: _sheet.height, builder: (context, fraction, controls) => Positioned(
+                bottom: bottom + _sheetHeight * math.min(.5, fraction) + 58,
                 left: left + 10,
                 right: right + 10,
-                child: _MapPane(
+                child: controls!,
+              ), child: _MapPane(
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
@@ -662,10 +924,7 @@ class _CityMapPageState extends State<CityMapPage> {
                         ])
                           TextButton(
                             key: ValueKey('samui-area-${area.$1}'),
-                            onPressed: () {
-                              _controller.move(area.$2, area.$3);
-                              _schedule();
-                            },
+                            onPressed: () => _animateCamera(area.$2, area.$3),
                             child: Text(area.$1),
                           ),
                       ],
@@ -677,7 +936,11 @@ class _CityMapPageState extends State<CityMapPage> {
               top: glassColors == null && !widget.embedded ? 12 : top + 66,
               left: left + 12,
               right: right + 12,
-              child: _MapPane(
+              child: Align(alignment: Alignment.topLeft, child: ConstrainedBox(
+                key: const ValueKey('map-status-pane'),
+                constraints: BoxConstraints(maxWidth: size.width >= 620 ? 520 : double.infinity),
+                child: _MapPane(
+                key: _statusPaneKey,
                 child: Padding(
                   padding: const EdgeInsets.all(8),
                   child: ValueListenableBuilder<_MapLoadStatus>(
@@ -686,17 +949,9 @@ class _CityMapPageState extends State<CityMapPage> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if ((!compactControls && _selected == null) || status != _MapLoadStatus.ready || _page?.truncated == true || visibleFeatures.isEmpty)
                         Row(
                           children: [
-                            if (status == _MapLoadStatus.loading)
-                              const SizedBox.square(
-                                dimension: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              ),
-                            if (status == _MapLoadStatus.loading)
-                              const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 status == _MapLoadStatus.failed
@@ -736,27 +991,76 @@ class _CityMapPageState extends State<CityMapPage> {
                           onChanged: _changeFilter,
                           dark: dark,
                           hasUnknown: hasUnknownInfo,
-                        ),
-                        if (status == _MapLoadStatus.ready &&
-                            visibleFeatures.isNotEmpty)
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: TextButton.icon(
+                          listAction: status == _MapLoadStatus.ready && visibleFeatures.isNotEmpty
+                            ? SteriaPressable(
                               key: const ValueKey('map-loaded-objects'),
-                              onPressed: _openLoadedObjects,
-                              icon: const Icon(
-                                CupertinoIcons.list_bullet,
-                                size: 18,
-                              ),
-                              label: const Text('Объекты в этой области'),
-                            ),
-                          ),
+                              label: 'Объекты в этой области',
+                              onTap: _openLoadedObjects,
+                              scale: 1,
+                              highlight: true,
+                              child: ExcludeSemantics(child: compactControls
+                                ? const Tooltip(
+                                  message: 'Объекты в этой области',
+                                  excludeFromSemantics: true,
+                                  child: SizedBox(width: 48, height: 48,
+                                    child: Icon(CupertinoIcons.list_bullet, size: 22)),
+                                )
+                                : Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                    Icon(CupertinoIcons.list_bullet, size: 18,
+                                      color: Theme.of(context).colorScheme.primary),
+                                    const SizedBox(width: 8),
+                                    Flexible(child: Text('Объекты в этой области',
+                                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                                        color: Theme.of(context).colorScheme.primary))),
+                                  ]),
+                                )),
+                            ) : null,
+                        ),
                       ],
                     ),
                   ),
                 ),
-              ),
+              ))),
             ),
+            Positioned.fill(child: Align(alignment: Alignment.bottomCenter,
+              child: SizedBox(width: _sheetWidth, height: _viewport.height,
+                child: SteriaSheetHost(
+                  key: const ValueKey('map-feature-preview'),
+                  controller: _sheet,
+                  contentIdentity: _selected?.id ?? _ambiguous.map((f) => f.id).join("|"),
+                  maxHeight: _sheetHeight,
+                  bottomInset: _sheetBottom,
+                  onDismissed: _clearSelection,
+                  builder: (context, scroll) => ListView(
+                    key: ValueKey('map-preview-content-${_selected?.id ?? "choices"}'),
+                    controller: scroll,
+                    physics: const ClampingScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(18, 6, 18, 72),
+                    children: [
+                      if (_selected case final feature?) ...[
+                        Semantics(header: true, child: Text(feature.name.isNotEmpty ? feature.name : 'Здание без названия', style: Theme.of(context).textTheme.titleLarge)),
+                        Text(feature.address.isNotEmpty ? feature.address : 'Адрес неизвестен'),
+                        const SizedBox(height: 8),
+                        FilledButton(key: const ValueKey('map-preview-details'), onPressed: _opening ? null : _openSelected,
+                          child: Text(_opening ? 'Открываю…' : 'Подробнее')),
+                        if (_previewError case final error?) Text(error),
+                        if (feature.source.isNotEmpty) Text('Источник: ${feature.source}'),
+                        Text(_infoLabel(feature)),
+                      ] else if (_ambiguous.isNotEmpty) ...[
+                        Text('Несколько объектов в этой точке', style: Theme.of(context).textTheme.titleLarge),
+                        for (final feature in _ambiguous)
+                          ListTile(key: ValueKey('map-choose-${feature.id}'),
+                            title: Text(feature.name.isNotEmpty ? feature.name : 'Здание без названия'),
+                            subtitle: Text([if (feature.address.isNotEmpty) feature.address, feature.id].join(' · ')),
+                            onTap: () => _select(feature.id, snapshot: feature, snapshotCity: city.id)),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            )),
             Positioned(
               bottom: bottom + 8,
               right: right + 8,
@@ -768,34 +1072,38 @@ class _CityMapPageState extends State<CityMapPage> {
                           feature.source.contains('how-old-is-this.house'),
                     ))
                       TextButton(
+                        key: const ValueKey('map-credit-dataset'),
                         onPressed: () => launchUrl(
                           Uri.parse('https://how-old-is-this.house/'),
                         ),
+                        style: TextButton.styleFrom(minimumSize: const Size(44,44)),
                         child: const Text('© how-old-is-this.house · ODbL'),
                       ),
                     if (city.id == 'nyc')
                       TextButton(
+                        key: const ValueKey('map-credit-nyc'),
                         onPressed: () => launchUrl(NycSources.footprints),
                         style: TextButton.styleFrom(
-                          minimumSize: const Size(0, 44),
+                          minimumSize: const Size(44, 44),
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                           textStyle: const TextStyle(fontSize: 11),
                         ),
                         child: const Text('NYC Open Data · OTI / LPC'),
                       ),
                     TextButton(
+                      key: const ValueKey('map-credit-osm'),
                       onPressed: () => launchUrl(
                         Uri.parse('https://www.openstreetmap.org/copyright'),
                       ),
                       style: city.id == 'nyc'
                           ? TextButton.styleFrom(
-                              minimumSize: const Size(0, 44),
+                              minimumSize: const Size(44, 44),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
                               ),
                               textStyle: const TextStyle(fontSize: 11),
                             )
-                          : null,
+                          : TextButton.styleFrom(minimumSize: const Size(44,44)),
                       child: const Text('© OpenStreetMap'),
                     ),
                   ],
@@ -803,8 +1111,8 @@ class _CityMapPageState extends State<CityMapPage> {
               ),
             ),
           ],
-        ),
-      ),
+        ); }),
+      )),
     );
   }
 }
@@ -812,12 +1120,13 @@ class _CityMapPageState extends State<CityMapPage> {
 class _MapInformationControls extends StatelessWidget {
   const _MapInformationControls({
     required this.city, required this.selection, required this.onChanged,
-    required this.dark, required this.hasUnknown,
+    required this.dark, required this.hasUnknown, this.listAction,
   });
   final String city;
   final _MapInfoFilter selection;
   final ValueChanged<_MapInfoFilter> onChanged;
   final bool dark, hasUnknown;
+  final Widget? listAction;
 
   @override
   Widget build(BuildContext context) {
@@ -842,6 +1151,7 @@ class _MapInformationControls extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
         PopupMenuButton<_MapInfoFilter>(
           key: const ValueKey('map-information-filter'),
           tooltip: 'Фильтр зданий: ${selection.label(city)}',
@@ -869,6 +1179,8 @@ class _MapInformationControls extends StatelessWidget {
             ]),
           ),
         ),
+        if (listAction != null) listAction!,
+        ]),
         Wrap(
           spacing: 12, runSpacing: 4,
           children: [
@@ -901,7 +1213,6 @@ class _LoadedMapObjects extends StatefulWidget {
 }
 
 class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
-  double _drag = 0;
   late final ScrollController _scroll;
 
   @override
@@ -931,28 +1242,6 @@ class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
     final color = glass?.label ?? Theme.of(context).colorScheme.onSurface;
     final secondary =
         glass?.secondaryLabel ?? Theme.of(context).colorScheme.onSurfaceVariant;
-    // Flutter's no-animation bottom sheet may not advance its route's
-    // drag animation. Keep the exact downward-dismiss affordance functional
-    // under Reduce Motion without adding decorative movement.
-    Widget headerGesture(Widget child) =>
-        MediaQuery.disableAnimationsOf(context)
-        ? GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onVerticalDragStart: (_) => _drag = 0,
-            onVerticalDragUpdate: (event) => _drag += event.delta.dy,
-            onVerticalDragCancel: () => _drag = 0,
-            onVerticalDragEnd: (event) {
-              final dismiss =
-                  _drag > 84 ||
-                  (_drag > 20 &&
-                      event.primaryVelocity != null &&
-                      event.primaryVelocity! > 650);
-              _drag = 0;
-              if (dismiss && mounted) Navigator.of(context).maybePop();
-            },
-            child: child,
-          )
-        : child;
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * .66,
@@ -961,33 +1250,10 @@ class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          headerGesture(
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 8, 10, 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        'Объекты в этой области',
-                        style: TextStyle(
-                          color: color,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (glass == null)
-                    IconButton(
-                      tooltip: 'Закрыть',
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.close),
-                    ),
-                ],
-              ),
-            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 8, 10, 4),
+            child: Semantics(container: true, header: true, child: Text('Объекты в этой области',
+              style: TextStyle(color: color, fontSize: 20, fontWeight: FontWeight.w700))),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
@@ -1014,25 +1280,31 @@ class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
                     : feature.address.trim().isNotEmpty
                     ? feature.address
                     : 'Здание без названия';
-                return ListTile(
+                final subtitle = [
+                  if (feature.address.isNotEmpty && feature.address != title)
+                    feature.address,
+                  _infoLabel(feature),
+                ].join(' · ');
+                void select() => Navigator.pop(context, feature.id);
+                return SteriaPressable(
                   key: ValueKey('map-list-${feature.id}'),
-                  title: Text(
-                    title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(
-                    [
-                      if (feature.address.isNotEmpty &&
-                          feature.address != title)
-                        feature.address,
-                      _infoLabel(feature),
-                    ].join(' · '),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: const Icon(CupertinoIcons.chevron_right, size: 18),
-                  onTap: () => Navigator.pop(context, feature.id),
+                  label: '$title · $subtitle',
+                  onTap: select,
+                  scale: 1,
+                  highlight: true,
+                  child: ExcludeSemantics(child: ListTile(
+                    title: Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: const Icon(CupertinoIcons.chevron_right, size: 18),
+                  )),
                 );
               },
             ),
@@ -1044,12 +1316,12 @@ class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
 }
 
 class _MapPane extends StatelessWidget {
-  const _MapPane({required this.child});
+  const _MapPane({super.key, required this.child});
   final Widget child;
   @override
   Widget build(BuildContext context) =>
       Theme.of(context).extension<GlassColors>() != null
-      ? GlassSurface(radius: 22, minTint: .78, child: child)
+      ? GlassSurface(radius: 22, minTint: .9, blur: false, child: child)
       : Card(child: child);
 }
 

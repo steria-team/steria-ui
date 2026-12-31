@@ -464,4 +464,89 @@ void main() {
       );
     },
   );
+  for (final design in ['glass', 'classic']) {
+    testWidgets('$design release body scroll first; reduced direct top drag and cancel/close', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.design': design, 'appearance.animations': false,
+        ReleaseCubit.seenKey: '5.2.2',
+      });
+      tester.platformDispatcher.textScaleFactorTestValue = 1.65;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await launch(tester, width: 320, firstLaunch: true, releaseAnnouncements: true);
+      tester.view.physicalSize = const Size(320, 480);
+      await tester.pumpAndSettle();
+      final sheet = find.byKey(const ValueKey('release-sheet'));
+      final body = find.byKey(const ValueKey('release-body'));
+      final transform = find.byKey(const ValueKey('release-drag-offset'));
+      final handle = find.byKey(const ValueKey('release-drag-handle'));
+      await tester.tap(find.byKey(const ValueKey('release-all-notes')));
+      await tester.pumpAndSettle();
+      final scroll = tester.widget<SingleChildScrollView>(body).controller!;
+      expect(scroll.position.maxScrollExtent, greaterThan(100));
+      scroll.jumpTo(100);
+      await tester.pump();
+      await tester.drag(body, const Offset(0, 40));
+      await tester.pumpAndSettle();
+      expect(scroll.offset, greaterThan(0));
+      expect(tester.widget<Transform>(transform).transform.getTranslation().y, 0);
+      scroll.jumpTo(0);
+      await tester.pump();
+      final gesture = await tester.startGesture(tester.getCenter(body));
+      await gesture.moveBy(const Offset(0, 40));
+      await tester.pump();
+      final moved = tester.widget<Transform>(transform).transform.getTranslation().y;
+      expect(moved, greaterThan(0));
+      await gesture.moveBy(const Offset(0, 30));
+      await tester.pump();
+      expect(tester.widget<Transform>(transform).transform.getTranslation().y, closeTo(moved + 30, 3));
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+      expect(sheet, findsOneWidget);
+      expect(tester.widget<Transform>(transform).transform.getTranslation().y, closeTo(0, 1));
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      expect(tester.getSize(handle).height, greaterThanOrEqualTo(44));
+      expect(find.text('Отлично').hitTestable(), findsOneWidget);
+      await tester.drag(body, const Offset(0, 175));
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+      expect((await SharedPreferences.getInstance()).getString(ReleaseCubit.seenKey), appVersion);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('release closing motion can be caught and cancelled before persistence', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'appearance.design': 'glass', 'appearance.animations': true,
+      ReleaseCubit.seenKey: '5.2.2',
+    });
+    await launch(tester, width: 390, firstLaunch: true, releaseAnnouncements: true);
+    final handle = find.byKey(const ValueKey('release-drag-handle'));
+    final transform = find.byKey(const ValueKey('release-drag-offset'));
+    final sheet = find.byKey(const ValueKey('release-sheet'));
+    final swipe = await tester.startGesture(tester.getCenter(handle));
+    await swipe.moveBy(const Offset(0, 135));
+    await tester.pump();
+    await swipe.up();
+    await tester.pump();
+    expect(sheet, findsOneWidget);
+    expect(handle.hitTestable(), findsOneWidget);
+    final catchGesture = await tester.startGesture(tester.getCenter(handle));
+    final caught = tester.widget<Transform>(transform).transform.getTranslation().y;
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(tester.widget<Transform>(transform).transform.getTranslation().y, closeTo(caught, 3));
+    // Reverse the caught sheet by a real pointer movement, then cancel it.
+    await catchGesture.moveBy(const Offset(0, -50));
+    await tester.pump();
+    expect(tester.widget<Transform>(transform).transform.getTranslation().y, lessThan(caught));
+    await catchGesture.cancel();
+    await tester.pumpAndSettle();
+    expect(sheet, findsOneWidget);
+    expect(tester.widget<Transform>(transform).transform.getTranslation().y, closeTo(0, 1));
+    expect((await SharedPreferences.getInstance()).getString(ReleaseCubit.seenKey), '5.2.2');
+    await tester.tap(find.byKey(const ValueKey('release-close')));
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
+    expect((await SharedPreferences.getInstance()).getString(ReleaseCubit.seenKey), appVersion);
+  });
+
 }

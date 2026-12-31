@@ -1,3 +1,4 @@
+import 'package:steriaf/ui/glass/adaptive_sheet.dart';
 import 'catalogue_loading.dart';
 import 'press_feedback.dart';
 import 'package:flutter/material.dart';
@@ -31,13 +32,8 @@ class CityControls extends StatelessWidget {
       // Refresh is a read-only background operation. The cached catalogue
       // is sufficient to paint the sheet on its very first frame.
       final refresh = cubit.refresh();
-      final picked = await showModalBottomSheet<City>(
+      final picked = await showSteriaSheet<City>(
         context: context,
-        useSafeArea: true,
-        backgroundColor: glass ? Colors.transparent : null,
-        sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
-            ? AnimationStyle.noAnimation
-            : null,
         builder: (sheetContext) {
           pickerRoute = ModalRoute.of<City>(sheetContext);
           void pick(City item) {
@@ -112,16 +108,7 @@ class CityControls extends StatelessWidget {
                       ),
                   ],
                 );
-                return glass
-                    ? Padding(
-                        padding: const EdgeInsets.all(10),
-                        child: GlassSurface(
-                          radius: 28,
-                          minTint: .85,
-                          child: list,
-                        ),
-                      )
-                    : list;
+                return list;
               },
             ),
           );

@@ -1,3 +1,4 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -23,6 +24,7 @@ const _city = City(
   lon: 100,
   zoom: 16,
   bounds: [99.8, 9.3, 100.2, 9.7],
+  footprints: true,
 );
 
 List<List<double>> _ring(double x, double y, double radius, int sides) => [
@@ -73,7 +75,12 @@ void main() {
         readOnly: true,
       );
       final boundary = GlobalKey();
-      final cities = CityCubit();
+      SharedPreferences.setMockInitialValues({
+        'location.cities': json.encode({'cities':[City.spb.toJson(),_city.toJson()]}),
+        'location.city':'samui',
+      });
+      final cities = await CityCubit.load();
+      expect(cities.state.id, 'samui');
       addTearDown(cities.close);
       // Transparent tiles keep asynchronous decoding out of raster comparisons.
       final tile = base64Decode(
@@ -143,6 +150,7 @@ void main() {
         expect(pins.length, 100);
         await tester.tap(find.byKey(const ValueKey('map-zoom-in')));
         await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
         await tester.pump(const Duration(milliseconds: 350));
         await tester.pump();
         expect(find.text('Загружаем объекты…'), findsOneWidget);
@@ -292,8 +300,8 @@ void main() {
           debugPrintSynchronously('MAP pixels dark=${await pixels()}');
 
         final map = find.byType(FlutterMap);
-        final camera = tester.widget<FlutterMap>(map).mapController!.camera;
         Future<void> tapPoint(LatLng point) async {
+          final camera = tester.widget<FlutterMap>(map).mapController!.camera;
           await tester.tapAt(
             tester.getTopLeft(map) + camera.latLngToScreenOffset(point),
           );
@@ -305,7 +313,7 @@ void main() {
         expect(find.text('Подробнее'), findsNothing);
         await tapPoint(const LatLng(9.50064, 100.00010)); // inside the outline
         expect(find.text('Building 312'), findsOneWidget);
-        Navigator.of(tester.element(find.text('Подробнее'))).pop();
+        await tester.tap(find.byKey(const ValueKey('steria-sheet-close')));
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Building 315 · Контур без сведений'));
         await tester.pumpAndSettle();
