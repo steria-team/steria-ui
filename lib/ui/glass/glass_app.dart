@@ -166,10 +166,7 @@ class _GlassShellState extends State<_GlassShell> {
                           city: city,
                           embedded: true,
                           onOpen: (house) async {
-                            final cities = context.read<CityCubit>();
                             await GlassHousePage.open(context, house);
-                            if (house.cityId != 'spb')
-                              cities.notifyFeedChanged();
                           },
                         ),
                       ),

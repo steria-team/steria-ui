@@ -157,6 +157,12 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
         unawaited(_refreshLegacyMedia(generation, session));
     }
     if (finished) {
+      // A newly published source photo changes the catalogue even if no
+      // textual fact revision was committed. Cached drawings do not.
+      if (answer?.autoImageStatus == 'ready_photo' &&
+          _answer?.autoImageStatus != 'ready_photo') {
+        context.read<CityCubit>().notifyFeedChanged();
+      }
       _sawActive = false;
       _mediaRevision++;
       if (widget.identity.city == 'spb')
