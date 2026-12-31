@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/building_fact.dart';
-import 'package:steriaf/bloc/house/house_data.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/widgets/building_card_facts.dart';
 import 'package:steriaf/ui/widgets/building_reliability.dart';

@@ -208,7 +208,7 @@ void main() {
     expect(projected.year, '1900');
     expect(projected.accuracy('years')?.confidence, BuildingFactConfidence.sourceReported);
     expect(projected.purpose?.now, isEmpty);
-    expect(projected.style, isEmpty);
+    expect(projected.style ?? '', isEmpty);
     expect(projected.architect, 'Проверенный архитектор');
     expect(projected.accuracy('purpose')?.sources, isEmpty);
     expect(projected.accuracy('style')?.sources, isEmpty);
@@ -509,14 +509,23 @@ void main() {
             scrollable: find.byType(Scrollable).first,
           );
           await tester.ensureVisible(action);
+          await tester.pumpAndSettle();
+          expect(action.hitTestable(), findsOneWidget);
           await tester.tap(action);
           await tester.pumpAndSettle();
           expect(action, findsNothing);
           final check = find.byKey(const ValueKey('unified-research-check'));
           await tester.ensureVisible(check);
+          await tester.pumpAndSettle();
           await tester.tap(check);
           await tester.pumpAndSettle();
           expect(action, findsNothing);
+          final cubit = tester.element(find.byType(BuildingCardFacts)).read<CityCubit>();
+          await cubit.setResearchAccuracy(ResearchAccuracy.strict);
+          await tester.pumpAndSettle();
+          expect(action, findsNothing);
+          expect(calls.where((r) => r.url.queryParameters['accuracy'] == 'strict' &&
+              r.method == 'GET'), isNotEmpty);
           expect(calls.where((r) => r.method == 'POST'), hasLength(1));
           expect(find.text('Найти назначение'), findsNothing);
           expect(tester.takeException(), isNull);

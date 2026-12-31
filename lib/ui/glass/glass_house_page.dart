@@ -189,8 +189,7 @@ class GlassHousePage extends StatelessWidget {
                               ),
                               if (nameAccuracy != null)
                                 FactStatusText(fact: nameAccuracy)
-                              else if (
-                                  house.fact('name')?.needsLabel == true)
+                              else if (house.fact('name')?.needsLabel == true)
                                 ResearchProvenance(fact: house.fact('name')),
                               if (card.loading)
                                 const CardReadStatus(loading: true)

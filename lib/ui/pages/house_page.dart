@@ -72,91 +72,91 @@ class HousePage extends StatelessWidget {
         controller: scroll,
         padding: EdgeInsets.all(20),
         children: [
-          HousePicture(
-            house: houseData,
-            height: 260,
-            emptyHeight: 180,
-            drawingFirst: drawingFirst,
-            approximateFirst: approximateFirst,
-            allowApproximate: cardAllowsApproximate(context, houseData),
-            allowDrawings: cardAllowsDrawings(context, houseData),
-          ),
-          SizedBox(height: 10),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          // Mount the card's completion with the facts even on a short
+          // screen. A running search can then reveal its real stage on reopen;
+          // the following nearby/map section stays a separate lazy child.
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Text(
-                  houseData.name,
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+              HousePicture(
+                house: houseData,
+                height: 260,
+                emptyHeight: 180,
+                drawingFirst: drawingFirst,
+                approximateFirst: approximateFirst,
+                allowApproximate: cardAllowsApproximate(context, houseData),
+                allowDrawings: cardAllowsDrawings(context, houseData),
+              ),
+              SizedBox(height: 10),
+              Text(
+                houseData.name,
+                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+              ),
+              if (nameAccuracy != null)
+                FactStatusText(fact: nameAccuracy)
+              else if (houseData.fact('name')?.needsLabel == true)
+                ResearchProvenance(fact: houseData.fact('name')),
+              if (card.loading)
+                const CardReadStatus(loading: true)
+              else
+                BuildingAtAGlance(facts: card.facts),
+              const ReviewedPlaceSummary(),
+              if (!card.loading) BuildingCardActions(house: houseData),
+              BuildingCardFacts(
+                house: houseData,
+                facts: card.facts,
+                mode: card.accuracy,
+                filteredFields: card.filteredFields,
+                row: (_, fact) => ClassicHouseDetailRow(
+                  title: '${fact.title}:',
+                  value: fact.value.isEmpty ? 'Пока неизвестно' : fact.value,
+                  stacked: fact.field == 'address',
+                  provenance: fact.provenance,
+                  accuracy: fact.accuracy,
+                  showAccuracyBadge: false,
+                  content: fact.value.isEmpty
+                      ? null
+                      : switch (fact.field) {
+                          'address' => CopyAddressValue(
+                            address: fact.value,
+                            style: valueStyle,
+                            icon: Icons.copy,
+                            iconColor: muted,
+                          ),
+                          'architect' => ArchitectNames(
+                            interactive: houseData.architectHasWorks,
+                            exactCredit: houseData.cityId != 'spb',
+                            architects: fact.value,
+                            style: valueStyle,
+                            // The colours of the themes are hard to read on the
+                            // grey page.
+                            accent: onPage,
+                            onOpen: (name) => ArchitectPage.open(
+                              context,
+                              name,
+                              house: houseData.fullAddress,
+                              city: houseData.cityId,
+                            ),
+                          ),
+                          'purpose' => CardFactText(
+                            fact: fact,
+                            style: valueStyle,
+                            noteStyle: TextStyle(color: muted, fontSize: 14),
+                            accent: onPage,
+                          ),
+                          _ => null,
+                        },
                 ),
               ),
-             ],
+              if (houseData.photo case final photo?)
+                ClassicHouseDetailRow(
+                  title: 'Фото:',
+                  value: photo.credit,
+                  content: PhotoAttribution(photo: photo),
+                ),
+              ?card.completion,
+            ],
           ),
-          if (nameAccuracy != null)
-            FactStatusText(fact: nameAccuracy)
-          else if (
-              houseData.fact('name')?.needsLabel == true)
-            ResearchProvenance(fact: houseData.fact('name')),
-          if (card.loading)
-            const CardReadStatus(loading: true)
-          else
-            BuildingAtAGlance(facts: card.facts),
-          const ReviewedPlaceSummary(),
-          if (!card.loading) BuildingCardActions(house: houseData),
-          BuildingCardFacts(
-            house: houseData,
-            facts: card.facts,
-            mode: card.accuracy,
-            filteredFields: card.filteredFields,
-            row: (_, fact) => ClassicHouseDetailRow(
-              title: '${fact.title}:',
-              value: fact.value.isEmpty ? 'Пока неизвестно' : fact.value,
-              stacked: fact.field == 'address',
-              provenance: fact.provenance,
-              accuracy: fact.accuracy,
-              showAccuracyBadge: false,
-              content: fact.value.isEmpty
-                  ? null
-                  : switch (fact.field) {
-                      'address' => CopyAddressValue(
-                        address: fact.value,
-                        style: valueStyle,
-                        icon: Icons.copy,
-                        iconColor: muted,
-                      ),
-                      'architect' => ArchitectNames(
-                        interactive: houseData.architectHasWorks,
-                        exactCredit: houseData.cityId != 'spb',
-                        architects: fact.value,
-                        style: valueStyle,
-                        // The colours of the themes are hard to read on the
-                        // grey page.
-                        accent: onPage,
-                        onOpen: (name) => ArchitectPage.open(
-                          context,
-                          name,
-                          house: houseData.fullAddress,
-                          city: houseData.cityId,
-                        ),
-                      ),
-                      'purpose' => CardFactText(
-                        fact: fact,
-                        style: valueStyle,
-                        noteStyle: TextStyle(color: muted, fontSize: 14),
-                        accent: onPage,
-                      ),
-                      _ => null,
-                    },
-            ),
-          ),
-          if (houseData.photo case final photo?)
-            ClassicHouseDetailRow(
-              title: 'Фото:',
-              value: photo.credit,
-              content: PhotoAttribution(photo: photo),
-            ),
-          ?card.completion,
           if (hasNearby)
             KeyedSubtree(
               key: nearbyAnchor,
