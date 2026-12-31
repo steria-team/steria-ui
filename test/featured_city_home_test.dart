@@ -179,7 +179,8 @@ void main() {
           await http.runWithClient(() async {
             await launch(tester, width: design == 'glass' ? 320 : 390, loadCities: true);
             expect(card(1), findsOneWidget);
-            expect(card(count), findsOneWidget);
+            expect(card(count), findsNothing,
+                reason: 'Offscreen curated rows must not mount initially.');
             expect(card(99), findsNothing);
             expect(card(51), findsNothing);
             expect(find.byType(GlassHousePage), findsNothing);
@@ -192,18 +193,25 @@ void main() {
             expect(find.text('Фото не загрузилось'), findsWidgets);
             final before = requests.where((r) => r.url.path == '/v1/city/houses').length;
             final more = find.byKey(ValueKey('$city-more'));
-            await tester.ensureVisible(more);
+            await tester.scrollUntilVisible(card(count), 300,
+                scrollable: find.byType(Scrollable).first);
+            expect(card(count), findsOneWidget);
+            expect(searchPhoto(card(count)), findsOneWidget);
+            await tester.scrollUntilVisible(more, 300,
+                scrollable: find.byType(Scrollable).first);
             await tester.pumpAndSettle();
             await tester.tap(more);
             await tester.pumpAndSettle();
+            await tester.scrollUntilVisible(card(99), 200,
+                scrollable: find.byType(Scrollable).first);
             expect(card(99), findsOneWidget);
-            expect(card(1), findsOneWidget);
-            expect(searchPhoto(card(1)), findsOneWidget);
             expect(searchPhoto(card(99)), findsNothing);
             expect(find.text('Candidate source only'), findsNothing);
             expect(find.text('Открыть оригинал'), findsNothing);
             expect(requests.where((r) => r.url.path == '/v1/city/houses').length, before);
-            await tester.ensureVisible(card(1));
+            await tester.scrollUntilVisible(card(1), -300,
+                scrollable: find.byType(Scrollable).first);
+            expect(searchPhoto(card(1)), findsOneWidget);
             await tester.pumpAndSettle();
             await tester.tap(card(1).hitTestable());
             await tester.pumpAndSettle();
@@ -219,6 +227,8 @@ void main() {
                 r.url.queryParameters['city'] == city), isTrue);
             Navigator.of(tester.element(find.byType(BuildingReliabilitySummary))).pop();
             await tester.pumpAndSettle();
+            expect(requests.where((r) => r.url.path == '/v1/city/houses').length,
+                before, reason: 'A read-only card return is not a catalogue commit.');
             final field = find.byType(EditableText);
             await tester.tap(field);
             await tester.enterText(field, 'Landmark $city 99');
@@ -292,14 +302,19 @@ void main() {
           expect(card(99), findsOneWidget);
         } else {
           expect(card(1), findsOneWidget);
+          await tester.scrollUntilVisible(card(2), 220,
+              scrollable: find.byType(Scrollable).first);
           expect(card(2), findsOneWidget);
           expect(card(3), findsNothing);
           expect(card(99), findsNothing);
           final more = find.byKey(ValueKey('$city-more'));
-          await tester.ensureVisible(more);
+          await tester.scrollUntilVisible(more, 200,
+              scrollable: find.byType(Scrollable).first);
           await tester.pumpAndSettle();
           await tester.tap(more);
           await tester.pumpAndSettle();
+          await tester.scrollUntilVisible(card(99), 200,
+              scrollable: find.byType(Scrollable).first);
           expect(card(99), findsOneWidget);
         }
         expect(card(51), findsNothing);

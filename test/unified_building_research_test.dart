@@ -960,6 +960,72 @@ void main() {
     });
   }
 
+  testWidgets('published photo without a new fact refreshes the city feed once, not on return', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'appearance.design': 'glass', 'appearance.animations': false,
+      'location.city': 'msk', 'location.cities': jsonEncode(catalog()),
+      'account.session': 'owner-fixture',
+    });
+    final id = fixture.id('msk');
+    final path = '/v1/building-research/$id';
+    final requests = <http.Request>[];
+    var admitted = false;
+    var published = false;
+    int feeds() => requests.where((r) => r.url.path == '/v1/city/houses').length;
+    await http.runWithClient(() async {
+      await launch(tester, loadCities: true);
+      final city = tester.element(find.text('Parity msk').first).read<CityCubit>();
+      final initial = feeds();
+      expect(city.feedCache('msk')!.first.photo, isNull);
+      await tester.tap(find.text('Parity msk').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump();
+      expect(admitted, isTrue);
+      expect(feeds(), initial);
+      published = true;
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(feeds(), initial + 1);
+      expect(city.feedCache('msk')!.first.photo, isNotNull);
+      Navigator.of(tester.element(find.byType(BuildingCardFacts))).pop();
+      await tester.pumpAndSettle();
+      expect(feeds(), initial + 1);
+      expect(requests.where((r) => r.method == 'POST').map((r) => r.url.path),
+          ['$path/entry']);
+      expect(tester.takeException(), isNull);
+    }, () => MockClient((r) async {
+      requests.add(r);
+      if (r.url.path == '/v1/cities') return fixture.jsonResponse(catalog());
+      if (r.url.path == '/v1/city/houses') return fixture.jsonResponse({
+        'houses': [photo.house('msk', photo: published)], 'total': 1,
+      });
+      if (r.url.path == '$path/entry') {
+        expect(r.method, 'POST');
+        admitted = true;
+        return fixture.jsonResponse({
+          ...answer('msk', id, 'not_tried'),
+          'quota': {'owner': true}, 'entry_available': false,
+          'free_status': 'not_found', 'auto_status': 'completed',
+          'auto_image_status': 'photo_searching',
+        }, 202);
+      }
+      if (r.url.path == path) return fixture.jsonResponse({
+        ...answer('msk', id, 'not_tried'),
+        'quota': {'owner': true}, 'entry_available': !admitted,
+        'free_status': 'not_found', 'auto_status': 'completed',
+        'auto_image_status': published ? 'ready_photo' :
+            admitted ? 'photo_searching' : 'photo_lookup_pending',
+      });
+      if (r.url.path == '/v1/feature/$id') return fixture.jsonResponse({
+        'id': id, 'city': 'msk', 'status': 'partial',
+        'house': photo.house('msk', photo: published),
+        'photo_status': published ? 'ready' : 'not_tried',
+      });
+      return http.Response('', 404);
+    }));
+  });
+
   test('auto evidence cannot replace established year and preserves a declared conflict', () {
     const known = HouseData(name:'Точный дом',address:'Адрес',year:'1890');
     final conflict = BuildingFact.parseMap({

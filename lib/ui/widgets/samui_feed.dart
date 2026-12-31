@@ -19,8 +19,9 @@ import 'samui_examples.dart';
 /// widgets as Saint Petersburg; a city with no verified records has examples,
 /// not invented history. A failed refresh retains the last confirmed page.
 class SamuiFeed extends StatefulWidget {
-  const SamuiFeed({super.key, required this.card, this.cityId = 'samui'});
+  const SamuiFeed({super.key, required this.card, this.cityId = 'samui', this.maxWidth});
   final String cityId;
+  final double? maxWidth;
   final Widget Function(BuildContext, HouseData) card;
   @override
   State<SamuiFeed> createState() => _SamuiFeedState();
@@ -56,8 +57,17 @@ bool _hasDetails(HouseData house) {
 }
 
 class _SamuiFeedState extends State<SamuiFeed> {
+  // Metadata only; the rows remain in the existing owner-scoped CityCubit.
+  // A new owner scope has a new cubit and cannot access this view state.
+  static final _viewState = Expando<Map<String, ({
+    int pages, int? next, int? total, bool showCatalogue, _FeedFilter filter,
+  })>>();
   final _repository = CityFeatureRepository();
   late final StreamSubscription<void> _changes;
+  late final StreamSubscription<({String city, String id, String revision})> _facts;
+  bool _refreshPending = false;
+  Timer? _refreshTimer;
+  int _loadedPages = 0;
   List<HouseData>? _houses;
   Set<String> _featuredIds = const {};
   bool _showCatalogue = false;
@@ -72,8 +82,19 @@ class _SamuiFeedState extends State<SamuiFeed> {
     final city = context.read<CityCubit>();
     _houses = city.feedCache(widget.cityId);
     _featuredIds = city.featuredFeedCache(widget.cityId);
+    final saved = _viewState[city]?[widget.cityId];
+    if (_houses != null && saved != null) {
+      _loadedPages = saved.pages;
+      _next = saved.next;
+      _total = saved.total;
+      _showCatalogue = saved.showCatalogue;
+      _filter = saved.filter;
+    }
     _changes = city.feedChanges.listen((_) {
-      _fetch();
+      _markDirty();
+    });
+    _facts = city.committedBuildingFacts.listen((event) {
+      if (event.city == widget.cityId) _markDirty();
     });
     _fetch();
   }
@@ -82,8 +103,45 @@ class _SamuiFeedState extends State<SamuiFeed> {
   void dispose() {
     _generation++;
     _changes.cancel();
+    _facts.cancel();
+    _refreshTimer?.cancel();
     super.dispose();
   }
+
+  void _rememberView() {
+    final city = context.read<CityCubit>();
+    final states = _viewState[city] ??= {};
+    states[widget.cityId] = (
+      pages: _loadedPages, next: _next, total: _total,
+      showCatalogue: _showCatalogue, filter: _filter,
+    );
+  }
+
+  void _markDirty() {
+    if (!mounted) return;
+    if (_busy) {
+      _refreshPending = true;
+      return;
+    }
+    _refreshTimer ??= Timer(Duration.zero, () {
+      _refreshTimer = null;
+      if (!mounted) return;
+      if (_busy) {
+        _refreshPending = true;
+      } else {
+        _fetch();
+      }
+    });
+  }
+
+  Widget _bounded(Widget child) => widget.maxWidth == null
+      ? child
+      : Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: widget.maxWidth!),
+            child: SizedBox(width: double.infinity, child: child),
+          ),
+        );
 
   Future<void> _fetch({int offset = 0}) async {
     if (!mounted) return;
@@ -96,34 +154,48 @@ class _SamuiFeedState extends State<SamuiFeed> {
         _failedOffset = null;
       });
     try {
-      final page = await _repository.houses(widget.cityId, offset: offset);
-      if (!mounted ||
-          generation != _generation ||
-          city.state.id != widget.cityId)
-        return;
+      var page = await _repository.houses(widget.cityId, offset: offset);
+      if (!mounted || generation != _generation ||
+          city.state.id != widget.cityId) return;
+      final first = page;
+      final ordinary = [...page.houses];
+      var loaded = 1;
+      if (offset == 0) {
+        // An actual commit invalidates the loaded window, not the user's
+        // pagination. Keep it visible and replace it atomically after reads.
+        final seenOffsets = <int>{0};
+        while (loaded < _loadedPages && page.nextOffset != null &&
+            seenOffsets.add(page.nextOffset!)) {
+          page = await _repository.houses(widget.cityId, offset: page.nextOffset!);
+          if (!mounted || generation != _generation ||
+              city.state.id != widget.cityId) return;
+          ordinary.addAll(page.houses);
+          loaded++;
+        }
+      }
       setState(() {
         if (offset == 0) {
-          if (_featuredIds.isEmpty && page.featured.isNotEmpty && !_showCatalogue) {
+          if (_featuredIds.isEmpty && first.featured.isNotEmpty && !_showCatalogue) {
             _filter = _FeedFilter.all;
           }
-          _featuredIds = page.featured.map((house) => house.featureId!).toSet();
+          _featuredIds = first.featured.map((house) => house.featureId!).toSet();
         }
-        // Keep each published curated card first and exactly once. If the
-        // same feature appears in the ordinary pagination, it cannot replace
-        // the curated row's already validated photo or move its morph identity.
+        // Keep each published curated card first and exactly once.
         final items = <String?, HouseData>{};
         for (final house in [
-          if (offset == 0) ...page.featured else ...?_houses,
-          ...page.houses,
+          if (offset == 0) ...first.featured else ...?_houses,
+          ...ordinary,
         ]) {
           items.putIfAbsent(house.featureId, () => house);
         }
         _houses = items.values.toList();
         city.storeFeed(widget.cityId, _houses!, featuredIds: _featuredIds);
+        _loadedPages = offset == 0 ? loaded : _loadedPages + 1;
         _next = page.nextOffset;
-        _total = page.total;
+        _total = first.total;
         _busy = false;
         _failedOffset = null;
+        _rememberView();
       });
     } catch (_) {
       if (!mounted ||
@@ -134,6 +206,11 @@ class _SamuiFeedState extends State<SamuiFeed> {
         _busy = false;
         _failedOffset = offset;
       });
+    } finally {
+      if (mounted && generation == _generation && _refreshPending) {
+        _refreshPending = false;
+        _markDirty();
+      }
     }
   }
 
@@ -157,7 +234,7 @@ class _SamuiFeedState extends State<SamuiFeed> {
             .toList() ??
         const <HouseData>[];
     final city = context.watch<CityCubit>().state;
-    if (city.id != widget.cityId) return const SizedBox.shrink();
+    if (city.id != widget.cityId) return const SliverToBoxAdapter();
     final metro = city.metropolis;
     final heading = switch (widget.cityId) {
       'msk' => 'Здания Москвы',
@@ -165,7 +242,7 @@ class _SamuiFeedState extends State<SamuiFeed> {
       'nyc' => 'Здания Нью-Йорка',
       _ => 'Здания Самуи',
     };
-    return Column(
+    final header = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (metro)
@@ -200,7 +277,10 @@ class _SamuiFeedState extends State<SamuiFeed> {
               (displayed!.length > 1 || _filter != _FeedFilter.all))
             _FeedFilters(
               selected: _filter,
-              onChanged: (value) => setState(() => _filter = value),
+              onChanged: (value) => setState(() {
+                _filter = value;
+                _rememberView();
+              }),
               shown: visible.length,
               loaded: displayed!.length,
             ),
@@ -211,12 +291,12 @@ class _SamuiFeedState extends State<SamuiFeed> {
                 'На загруженных страницах пока нет подходящих объектов.',
               ),
             ),
-          for (final house in visible)
-            KeyedSubtree(
-              key: ValueKey('feed-house-${house.cityId}-${house.featureId}'),
-              child: widget.card(context, house),
-            ),
         ],
+      ],
+    );
+    final footer = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         if (_busy)
           const Padding(
             padding: EdgeInsets.all(12),
@@ -251,11 +331,12 @@ class _SamuiFeedState extends State<SamuiFeed> {
             (!_busy && failedOffset == null && _next != null))
           TextButton(
             key: ValueKey('${widget.cityId}-more'),
-            onPressed: () {
+            onPressed: _busy ? null : () {
               if (curatedOnly) {
                 setState(() {
                   _showCatalogue = true;
                   _filter = _FeedFilter.all;
+                  _rememberView();
                 });
                 if ((houses?.length ?? 0) == _featuredIds.length && _next != null) {
                   _fetch(offset: _next!);
@@ -266,6 +347,27 @@ class _SamuiFeedState extends State<SamuiFeed> {
             },
             child: const Text('Показать ещё'),
           ),
+      ],
+    );
+    final indices = {
+      for (final (index, house) in visible.indexed)
+        ValueKey('feed-house-${house.cityId}-${house.featureId}'): index,
+    };
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverToBoxAdapter(child: _bounded(header)),
+        SliverList.builder(
+          itemCount: visible.length,
+          findChildIndexCallback: (key) => indices[key],
+          itemBuilder: (context, index) {
+            final house = visible[index];
+            return KeyedSubtree(
+              key: ValueKey('feed-house-${house.cityId}-${house.featureId}'),
+              child: _bounded(widget.card(context, house)),
+            );
+          },
+        ),
+        SliverToBoxAdapter(child: _bounded(footer)),
       ],
     );
   }

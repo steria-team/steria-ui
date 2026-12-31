@@ -45,9 +45,7 @@ class GlassHomePage extends StatelessWidget {
             context.read<CityCubit>().state.id == house.cityId) {
           if (house.cityId != 'spb') {
             openCitySearchResult(context, house, (value) async {
-              final cities = context.read<CityCubit>();
               await GlassHousePage.open(context, value, allowEntry: state.allowEntry);
-              cities.notifyFeedChanged();
             });
           } else {
             GlassHousePage.open(context, house, allowEntry: state.allowEntry);
@@ -59,6 +57,7 @@ class GlassHomePage extends StatelessWidget {
   }
 
   Widget _houses(BuildContext context) => GlassPage(
+    key: PageStorageKey('glass-search-catalogue-${context.watch<CityCubit>().state.id}'),
     title: 'Поиск',
     bottomSpace: GlassSearchBar.fieldHeight(context) + GlassSearchBar.gap,
     children: [
@@ -80,8 +79,11 @@ class GlassHomePage extends StatelessWidget {
             ),
           ),
         ),
+    ],
+    contentSlivers: [
       if (context.watch<CityCubit>().state.id != 'spb')
         SamuiFeed(
+          maxWidth: glassContentWidth,
           key: ValueKey('feed-${context.watch<CityCubit>().state.id}'),
           cityId: context.watch<CityCubit>().state.id,
           card: (context, house) => _HouseCard(
@@ -90,13 +92,22 @@ class GlassHomePage extends StatelessWidget {
             heroTag: houseMorphIdentity(house),
             key: ValueKey(house.featureId),
           ),
+        )
+      else
+        SliverList.builder(
+          itemCount: featuredHouses.length,
+          itemBuilder: (context, i) => Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: glassContentWidth),
+              child: SizedBox(
+                width: double.infinity,
+                child: i < _onFirstScreen
+                    ? Appear(order: i, child: _card(i, featuredHouses[i]))
+                    : _card(i, featuredHouses[i]),
+              ),
+            ),
+          ),
         ),
-      if (context.watch<CityCubit>().state.id == 'spb')
-        for (final (i, house) in featuredHouses.indexed)
-          if (i < _onFirstScreen)
-            Appear(order: i, child: _card(i, house))
-          else
-            _card(i, house),
     ],
   );
 }
@@ -119,14 +130,12 @@ class _HouseCard extends StatelessWidget {
   String get _year => discoveryYear(house);
 
   Future<void> _open(BuildContext context) async {
-    final cities = context.read<CityCubit>();
     await GlassHousePage.open(
       context,
       house,
       heroTag: photo != null ? heroTag : null,
       allowEntry: true,
     );
-    if (house.cityId != 'spb') cities.notifyFeedChanged();
   }
 
   Widget _metadata(BuildContext context, {required bool stacked}) {

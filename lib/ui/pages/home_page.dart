@@ -35,11 +35,9 @@ class HomePage extends StatelessWidget {
           final house = state.houseData!;
           if (house.cityId != 'spb') {
             openCitySearchResult(context, house, (value) async {
-              final cities = context.read<CityCubit>();
               await Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => HousePage(houseData: value, allowEntry: state.allowEntry)),
               );
-              cities.notifyFeedChanged();
             });
           } else {
             Navigator.pushNamed(context, pages.house);
@@ -49,26 +47,29 @@ class HomePage extends StatelessWidget {
       child: Scaffold(
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         body: SearchBoxWidget(
-          child: ListView(
-            padding: EdgeInsets.only(top: 10, bottom: 20),
-            children: [
-              Text(
-                'Воспользуйся строкой поиска внизу',
-                textAlign: TextAlign.center,
-                style: headingStyle,
+          child: CustomScrollView(
+            key: PageStorageKey('classic-search-catalogue-${context.watch<CityCubit>().state.id}'),
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.only(top: 10),
+                sliver: SliverList.list(children: [
+                  Text(
+                    'Воспользуйся строкой поиска внизу',
+                    textAlign: TextAlign.center,
+                    style: headingStyle,
+                  ),
+                  const SizedBox(height: 20),
+                  const CityControls(),
+                  if (context.watch<CityCubit>().state.id != 'spb')
+                    const Text('Выберите объект на карте или воспользуйтесь поиском.')
+                  else
+                    Text(
+                      'Здания Петербурга',
+                      textAlign: TextAlign.center,
+                      style: headingStyle,
+                    ),
+                ]),
               ),
-              SizedBox(height: 20),
-              const CityControls(),
-              if (context.watch<CityCubit>().state.id != 'spb')
-                const Text(
-                  'Выберите объект на карте или воспользуйтесь поиском.',
-                )
-              else
-                Text(
-                  'Здания Петербурга',
-                  textAlign: TextAlign.center,
-                  style: headingStyle,
-                ),
               if (context.watch<CityCubit>().state.id != 'spb')
                 SamuiFeed(
                   key: ValueKey('feed-${context.watch<CityCubit>().state.id}'),
@@ -77,13 +78,19 @@ class HomePage extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     child: HouseCard(houseData: house, photo: house.photo),
                   ),
+                )
+              else
+                SliverList.builder(
+                  itemCount: featuredHouses.length,
+                  itemBuilder: (context, index) {
+                    final house = featuredHouses[index];
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: HouseCard(houseData: house, photo: house.photo!),
+                    );
+                  },
                 ),
-              if (context.watch<CityCubit>().state.id == 'spb')
-                for (final house in featuredHouses)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: HouseCard(houseData: house, photo: house.photo!),
-                  ),
+              const SliverToBoxAdapter(child: SizedBox(height: 20)),
             ],
           ),
         ),

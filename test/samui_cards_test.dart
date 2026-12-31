@@ -209,10 +209,12 @@ void main() {
           expect(find.text('Fixture Research Hotel'), findsOneWidget);
           expect(find.text('Second fixture'), findsOneWidget);
           failingOffset = 0;
-          tester
-              .element(find.text('Second fixture'))
-              .read<CityCubit>()
-              .notifyFeedChanged();
+          final city = tester.element(find.text('Second fixture')).read<CityCubit>();
+          // Two actual notifications in the same turn (photo and fact commit)
+          // must share one refresh, and a repeated revision is ignored.
+          city.notifyFeedChanged();
+          city.notifyCommittedBuildingFacts('samui', 'samui-osm-way-2', 'r1');
+          city.notifyCommittedBuildingFacts('samui', 'samui-osm-way-2', 'r1');
           await tester.pumpAndSettle();
           final error = find.text(
             'Не удалось обновить базу. Показаны сохранённые сведения.',
@@ -230,9 +232,9 @@ void main() {
           failingOffset = -1;
           await tester.tap(retry);
           await tester.pumpAndSettle();
-          expect(offsets, [0, 20, 20, 0, 0]);
+          expect(offsets, [0, 20, 20, 0, 0, 20]);
           expect(find.text('Fixture Research Hotel'), findsOneWidget);
-          expect(find.text('Second fixture'), findsNothing);
+          expect(find.text('Second fixture'), findsOneWidget);
           expect(requests.where((r) => r.method != 'GET'), isEmpty);
         },
         () => MockClient((r) async {
