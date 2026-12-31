@@ -58,6 +58,10 @@ class BuildingShareTarget {
 /// Coordinates already supplied for the selected physical building. No
 /// nearest result, address geocoding or live visitor location is requested.
 Uri? buildingDirections(HouseData house) {
+  // The known-point museum complex is not evidence for the separate
+  // Kshesinskaya mansion. Keep its map point, but never route to an
+  // adjacent/ambiguous physical building as if it were an exact target.
+  if (house.cityId == 'spb' && house.legacyIdentityAmbiguous) return null;
   final lat = house.lat, lon = house.lon;
   if (lat == null ||
       lon == null ||

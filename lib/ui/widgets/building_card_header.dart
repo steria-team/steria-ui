@@ -177,7 +177,9 @@ class BuildingCardActions extends StatelessWidget {
       ),
       Tooltip(
         message: route == null
-            ? 'Координаты пока неизвестны'
+            ? house.legacyIdentityAmbiguous
+                  ? 'Точное местоположение здания не подтверждено'
+                  : 'Координаты пока неизвестны'
             : 'Маршрут в Google Картах до здания',
         child: OutlinedButton.icon(
           key: const ValueKey('building-route'),

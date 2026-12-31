@@ -122,7 +122,9 @@ void main() {
     );
     expect(ks.legacyIdentityAmbiguous, isTrue);
     expect(BuildingShareTarget.forHouse(ks), isNull);
-    expect(buildingDirections(ks), isNotNull);
+    expect(buildingDirections(ks), isNull);
+    expect(ks.lat, 59.95455); // General map point remains intact.
+    expect(ks.lon, 30.32523);
   });
 
   test('public exact reads contain no auth or auto-photo and mismatches fail closed', () async {
