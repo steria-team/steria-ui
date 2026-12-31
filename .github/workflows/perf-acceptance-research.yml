@@ -1,12 +1,12 @@
 name: steria phase1 candidate vs baseline (research only)
 on:
   push:
-    branches: [research/ui-perf-phase1-final]
+    branches: [research/ui-perf-phase1-settings]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: steria-ui-perf-phase1-final
+  group: steria-ui-perf-phase1-settings
   cancel-in-progress: true
 jobs:
   compare:
@@ -22,8 +22,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/steria-perf"/{v62,v70,results}
           cd "$RUNNER_TEMP/steria-perf"
           gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/18321498630/zip" > 6.2.0.zip
-          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/18326813637/zip" > 7.0.0.zip
-          printf '%s\n' '847d686fe077060a22ba1c6dd91069ac1f5248eb37a871bcf926097029135387  6.2.0.zip' '57d76901cc8f80628df94502ff3e0b37cf39c91b77dce6026ddea198aa4eb5d8  7.0.0.zip' | sha256sum -c -
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/18328695554/zip" > 7.0.0.zip
+          printf '%s\n' '847d686fe077060a22ba1c6dd91069ac1f5248eb37a871bcf926097029135387  6.2.0.zip' '374bcb10a0d6614330bff095f017fb11c085abc7c0b68b242d6b4e569f65b2ad  7.0.0.zip' | sha256sum -c -
           unzip -q 6.2.0.zip -d v62
           unzip -q 7.0.0.zip -d v70
           node -e "const a=require('./v62/version.json'),b=require('./v70/version.json');if(a.version!=='6.2.0'||b.version!=='7.0.0')process.exit(1);console.log(a,b)"
@@ -55,6 +55,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: steria-phase1-research-results
+          name: steria-phase1-settings-results
           path: ${{ runner.temp }}/steria-perf/results/
           if-no-files-found: warn

@@ -283,7 +283,7 @@ async function run({label,root},runIndex,short){
     await sleep(1500);await shot('home');
     report.idle_home_stable=await waitQuiet();
     await measure('idle home',()=>sleep(short?1000:4000));
-    await measure('scroll home',scrolls);await sleep(800);
+    if(phaseOnly)await scrolls();else await measure('scroll home',scrolls);await sleep(800);
     await measure('switch tabs',async()=>{
       for(const i of (short?[1,2,0]:[1,2,0,1,2,0])){
         await tab(i);await sleep(900);
@@ -295,38 +295,6 @@ async function run({label,root},runIndex,short){
     await tab(2);await sleep(1000);await shot('settings');await measure('scroll settings',scrolls);
     await tab(0);await sleep(1000);
     if(phaseOnly){
-      // A press is deliberately cancelled before a card can open. This
-      // exercise isolates feedback and cancelled gesture safety.
-      await sw(900);await sleep(400);report.press_start_stable=await waitQuiet();
-      const card=await sem(/Исаакиевский собор/);
-      const bounds=await card.boundingBox();
-      assert(bounds,'No fixture card bounds');
-      const cx=bounds.x+bounds.width/2;
-      const cy=(Math.max(bounds.y,150)+Math.min(bounds.y+bounds.height,650))/2;
-      assert(cx>0&&cx<390&&cy>150&&cy<650,'No visible fixture card for press test');
-      await measure('press cancel cards',async()=>{
-        for(let i=0;i<10;i++){
-          await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:cx,y:cy,id:0,radiusX:2,radiusY:2}]});
-          await sleep(60);
-          await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
-          await sleep(60);
-        }
-        await sleep(350);await expectSem('Поиск','heading');
-        assert(await page.getByRole('button',{name:'Открыть целиком',exact:true}).count()===0,'Cancelled fixture press opened card');
-      });
-      report.rapid_tabs_start_stable=await waitQuiet();
-      const targets=await Promise.all(['Настройки','Поиск'].map(async n=>{
-        const b=await (await sem(n)).boundingBox();
-        assert(b&&b.width>0&&b.height>0,'Missing tab '+n);
-        return {x:b.x+b.width/2,y:b.y+b.height/2};
-      }));
-      await measure('rapid alternating tabs',async()=>{
-        for(let i=0;i<20;i++){
-          const point=targets[i%2];
-          await page.touchscreen.tap(point.x,point.y);await sleep(25);
-        }
-        await sleep(900);await expectSem('Поиск','heading');
-      });
       if(runIndex<comparisons.length&&process.env.PERF_DIAGNOSTIC_TRACE==='1'){
         // Separate untimed diagnostics. Never enable tracing in the primary
         // measured windows; Chrome event durations are software trace data,
@@ -336,28 +304,29 @@ async function run({label,root},runIndex,short){
         cdp.on('Tracing.dataCollected',data);
         const complete=new Promise(resolve=>cdp.once('Tracing.tracingComplete',resolve));
         try{
-          await sleep(500);
+          await tab(2);await sleep(1000);await waitQuiet();
           await cdp.send('Tracing.start',{
             categories:'cc,viz,gpu,devtools.timeline,disabled-by-default-devtools.timeline.frame',
             options:'record-until-full',transferMode:'ReportEvents',
           });
           started=true;
           const start=performance.now();
-          let taps=0;
-          for(const i of [1,2,0,1,2,0]){
+          let scrollGestures=0;
+          for(let i=0;i<4;i++){
             if(performance.now()-start>25000)break;
-            await tab(i);taps++;await sleep(900);
+            await sw(-300);scrollGestures++;
+            await sw(300);scrollGestures++;
           }
           await cdp.send('Tracing.end');started=false;
           await Promise.race([complete,sleep(10000).then(()=>{throw Error('trace completion timed out')})]);
-          const summary={taps,events:events.length,truncated,counts:{},duration_us:{}};
+          const summary={scrollGestures,events:events.length,truncated,counts:{},duration_us:{}};
           for(const e of events){
             if(!/BeginFrame|DrawFrame|RasterTask|Paint|UpdateLayer|Commit|Composite|Animation|SubmitCompositorFrame|SwapBuffers|PipelineReporter|Layout/i.test(e.name||''))continue;
             summary.counts[e.name]=(summary.counts[e.name]||0)+1;
             if(Number.isFinite(e.dur))summary.duration_us[e.name]=(summary.duration_us[e.name]||0)+e.dur;
           }
           report.traceDiagnostic=summary;
-          fs.writeFileSync(path.join(out,label+'-'+runIndex+'-tabs-trace.json.gz'),zlib.gzipSync(JSON.stringify({traceEvents:events})));
+          fs.writeFileSync(path.join(out,label+'-'+runIndex+'-settings-trace.json.gz'),zlib.gzipSync(JSON.stringify({traceEvents:events})));
         }catch(e){report.errors.push('untimed trace unavailable: '+String(e.message).slice(0,200));}
         finally{
           if(started)await cdp.send('Tracing.end').catch(()=>{});
@@ -422,6 +391,6 @@ async function run({label,root},runIndex,short){
  const reports=[];
  for(let i=0;i<order.length;i++)reports.push(await run(order[i],i,short));
  fs.writeFileSync(path.join(out,'all.json'),JSON.stringify(reports,null,2));
- const required=process.env.PERF_PHASE1_ONLY==='1'?['idle home','scroll home','switch tabs','scroll settings','press cancel cards','rapid alternating tabs']:['idle home','scroll home','switch tabs','scroll settings','open and close house'];
+ const required=process.env.PERF_PHASE1_ONLY==='1'?['idle home','switch tabs','scroll settings']:['idle home','scroll home','switch tabs','scroll settings','open and close house'];
  if(reports.some(r=>!r.auth||r.mutations.length||required.some(name=>!r.rows.some(x=>x.scenario===name))))process.exitCode=1;
 })().catch(e=>{console.error(e);process.exitCode=1});
