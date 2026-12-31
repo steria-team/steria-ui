@@ -12,6 +12,142 @@ import 'package:steriaf/bloc/house/house.dart';
 class CityControls extends StatelessWidget {
   const CityControls({super.key});
 
+  // One picker per app city controller, shared by home and map even if
+  // the triggering widget is rebuilt or replaced during a navigation change.
+  static final _openPickers = Expando<bool>('city picker');
+
+  Future<void> _open(BuildContext context, CityCubit cubit, bool glass) async {
+    if (_openPickers[cubit] == true ||
+        !cubit.showControls ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    _openPickers[cubit] = true;
+    ModalRoute<City>? pickerRoute;
+    var selecting = false;
+    try {
+      // Refresh is a read-only background operation. The cached catalogue
+      // is sufficient to paint the sheet on its very first frame.
+      final refresh = cubit.refresh();
+      final picked = await showModalBottomSheet<City>(
+        context: context,
+        useSafeArea: true,
+        backgroundColor: glass ? Colors.transparent : null,
+        sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
+            ? AnimationStyle.noAnimation
+            : null,
+        builder: (sheetContext) {
+          pickerRoute = ModalRoute.of<City>(sheetContext);
+          void pick(City item) {
+            if (selecting || pickerRoute?.isCurrent != true) return;
+            selecting = true;
+            Navigator.of(sheetContext).pop(item);
+          }
+
+          return FutureBuilder<List<City>>(
+            future: refresh,
+            builder: (context, snapshot) => BlocBuilder<CityCubit, City>(
+              bloc: cubit,
+              builder: (context, _) {
+                final cities = cubit.cities;
+                final list = ListView(
+                  key: const ValueKey('city-picker-sheet'),
+                  shrinkWrap: true,
+                  children: [
+                    if (snapshot.connectionState != ConnectionState.done)
+                      const LinearProgressIndicator(minHeight: 2),
+                    for (final item in cities)
+                      if (glass)
+                        Pressable(
+                          onTap: () => pick(item),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 17,
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        item.name,
+                                        style: TextStyle(
+                                          color: GlassColors.of(context)
+                                              .label,
+                                          fontSize: 17,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (cubit.state.id == item.id)
+                                  Icon(
+                                    CupertinoIcons.check_mark,
+                                    color: GlassColors.of(context).accent,
+                                    size: 22,
+                                  ),
+                              ],
+                            ),
+                          ),
+                        )
+                      else
+                        ListTile(
+                          title: Text(item.name),
+                          trailing: cubit.state.id == item.id
+                              ? const Icon(Icons.check)
+                              : null,
+                          onTap: () => pick(item),
+                        ),
+                    if (cities.any((item) => item.metropolis))
+                      CityAdditionalInformation(
+                        cities: cities
+                            .where((item) => item.metropolis)
+                            .toList(),
+                      ),
+                  ],
+                );
+                return glass
+                    ? Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: GlassSurface(
+                          radius: 28,
+                          minTint: .85,
+                          child: list,
+                        ),
+                      )
+                    : list;
+              },
+            ),
+          );
+        },
+      );
+      // Validate against the current advertised catalogue, not the tapped
+      // row's potentially outdated snapshot. A dismissed picker changes
+      // neither city nor the search.
+      if (picked != null &&
+          context.mounted &&
+          !cubit.isClosed &&
+          cubit.enabled && cubit.state.id != picked.id &&
+          cubit.cities.any((item) => item.id == picked.id) &&
+          ModalRoute.of(context)?.isCurrent != false) {
+        context.read<HouseBloc>().add(const ResetHouseSearch());
+        await cubit.choose(picked);
+      }
+    } finally {
+      // The pop result can arrive before the closing animation finishes.
+      // Hold the lock until that route is actually removed.
+      try {
+        await pickerRoute?.completed;
+      } finally {
+        _openPickers[cubit] = null;
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final city = context.watch<CityCubit>().state;
@@ -28,91 +164,7 @@ class CityControls extends StatelessWidget {
             key: const ValueKey('city-selector'),
             icon: glass ? CupertinoIcons.building_2_fill : Icons.location_city,
             label: Text(city.name),
-            onPressed: () async {
-              final cities = await cubit.refresh();
-              if (!context.mounted || !cubit.enabled) return;
-              final picked = await showModalBottomSheet<City>(
-                context: context,
-                useSafeArea: true,
-                backgroundColor: glass ? Colors.transparent : null,
-                sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
-                    ? AnimationStyle.noAnimation
-                    : null,
-                builder: (context) {
-                  final list = ListView(
-                    shrinkWrap: true,
-                    children: [
-                      for (final item in cities)
-                        if (glass)
-                          Pressable(
-                            onTap: () => Navigator.of(context).pop(item),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 20,
-                                vertical: 17,
-                              ),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          item.name,
-                                          style: TextStyle(
-                                            color: GlassColors.of(context)
-                                                .label,
-                                            fontSize: 17,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  if (cubit.state.id == item.id)
-                                    Icon(
-                                      CupertinoIcons.check_mark,
-                                      color: GlassColors.of(context).accent,
-                                      size: 22,
-                                    ),
-                                ],
-                              ),
-                            ),
-                          )
-                        else
-                          ListTile(
-                            title: Text(item.name),
-                            trailing: cubit.state.id == item.id
-                                ? const Icon(Icons.check)
-                                : null,
-                            onTap: () => Navigator.of(context).pop(item),
-                          ),
-                      if (cities.any((item) => item.metropolis))
-                        CityAdditionalInformation(
-                          cities: cities
-                              .where((item) => item.metropolis)
-                              .toList(),
-                        ),
-                    ],
-                  );
-                  return glass
-                      ? Padding(
-                          padding: const EdgeInsets.all(10),
-                          child: GlassSurface(
-                            radius: 28,
-                            minTint: .85,
-                            child: list,
-                          ),
-                        )
-                      : list;
-                },
-              );
-              if (picked != null && context.mounted) {
-                context.read<HouseBloc>().add(const ResetHouseSearch());
-                await cubit.choose(picked);
-              }
-            },
+            onPressed: () => _open(context, cubit, glass),
           ),
         ],
       ),
