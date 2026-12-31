@@ -49,8 +49,8 @@ class HousePicture extends StatefulWidget {
 
   final HouseData house;
 
-  /// The height of the photo. A finished drawing takes more, because it is a
-  /// square and must be seen whole.
+  /// Stable height for photo and drawing previews. The full drawing uses
+  /// contain and opens at full size through the existing picture viewer.
   final double height;
 
   /// The height while there is neither a photo nor a drawing to look at.
@@ -321,7 +321,9 @@ class _HousePictureState extends State<HousePicture> {
       );
       return TweenAnimationBuilder<double>(
         tween: Tween(
-          end: _showDrawing && _drawn.contains(_choice)
+          end: widget.house.photo != null
+              ? widget.height
+              : _drawn.isNotEmpty
               ? math.max(whole, widget.height)
               : widget.house.photo == null &&
                     !_showDrawing &&
@@ -1187,6 +1189,39 @@ class _IllustrationState extends State<_Illustration> {
                     right: 16 + MediaQuery.paddingOf(context).right,
                     bottom: widget.bottomInset,
                     child: _caption(context),
+                  ),
+                  // In a compact preview the source and provenance captions
+                  // can occupy part of the picture. Give the viewer its own
+                  // visible, reachable control rather than making the user
+                  // guess which free part of the preview can be tapped.
+                  Positioned(
+                    left: 16 + MediaQuery.paddingOf(context).left,
+                    top: widget.topInset + (widget.showChoiceSwitch ? 56 : 0),
+                    child: Material(
+                      color: Colors.black54,
+                      shape: const CircleBorder(),
+                      child: IconButton(
+                        key: const ValueKey('open-drawing-viewer'),
+                        tooltip: 'Открыть рисунок целиком',
+                        color: Colors.white,
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        icon: const Icon(Icons.fullscreen),
+                        onPressed: () => showPicture(
+                          context,
+                          image: MemoryImage(picture),
+                          label:
+                              '${widget.approximate
+                                  ? 'ИИ по описанию · примерный вид'
+                                  : widget.beta
+                                  ? 'Рисунок ИИ Бета'
+                                  : 'Рисунок ИИ'}: ${widget.house.name}',
+                          caption: _caption,
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               )

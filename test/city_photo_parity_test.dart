@@ -372,11 +372,20 @@ void main() {
                 'Фото карточки: Fixture author',
               );
               expect(photoCredit, findsOneWidget);
-              final picture = find.byType(HousePicture);
-              await tester.tapAt(
-                tester.getTopLeft(picture) +
-                    Offset(tester.getSize(picture).width / 2, 110),
+              final open = find.byKey(const ValueKey('open-drawing-viewer'));
+              // Align below the fixed Glass back button, not at y=0.
+              await Scrollable.ensureVisible(
+                tester.element(open),
+                alignment: .25,
               );
+              await tester.pumpAndSettle();
+              expect(
+                open.hitTestable(),
+                findsOneWidget,
+                reason:
+                    'viewer center ${tester.getCenter(open)}; size ${tester.getSize(open)}',
+              );
+              await tester.tap(open);
               await tester.pump();
               await tester.pump(const Duration(milliseconds: 300));
               final viewer = find.byType(PictureViewer);

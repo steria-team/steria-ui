@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/account/account.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -55,6 +57,50 @@ Map<String, dynamic> ordinaryQuota() => {
 };
 
 void main() {
+  for (final (session, status) in [
+    (null, 403),
+    ('guest', 403),
+    ('owner', 200),
+  ]) {
+    testWidgets('owner pilot settings gate: $session $status', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        if (session != null) 'account.session': session,
+      });
+      final account = await AccountCubit.load();
+      addTearDown(account.close);
+      final calls = <http.Request>[];
+      await http.runWithClient(
+        () async {
+          await tester.pumpWidget(
+            BlocProvider.value(
+              value: account,
+              child: const MaterialApp(
+                home: Scaffold(body: OwnerPilotSettings()),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final entry = find.text('Исследовательский пилот');
+          expect(entry, status == 200 ? findsOneWidget : findsNothing);
+          expect(calls.length, session == null ? 0 : 1);
+          expect(calls.where((r) => r.method == 'POST'), isEmpty);
+          if (session == 'owner') {
+            await account.signOut();
+            await tester.pumpAndSettle();
+            expect(entry, findsNothing);
+          }
+        },
+        () => MockClient((r) async {
+          calls.add(r);
+          expect(r.url.path, '/v1/research/night');
+          return status == 200
+              ? fixture.jsonResponse(quota('msk'))
+              : http.Response('', status);
+        }),
+      );
+    });
+  }
+
   test('night ledger gate covers budget, mode, exact cohort, duplicate uncertain attempt, stop and deadline', () {
     final good = NightPilotQuota.tryParse(quota('msk'))!;
     expect(good.canResearch('msk', fixture.id('msk'), 'expanded'), isTrue);
@@ -190,14 +236,9 @@ void main() {
             expect(panel, findsOneWidget);
             expect(
               find.text('Это резервы, не фактические расходы.'),
-              findsOneWidget,
+              findsNothing,
             );
             expect(requests.where((r) => r.method == 'POST'), isEmpty);
-            final mode = find.text('Расширенная');
-            await tester.ensureVisible(mode.first);
-            await tester.pumpAndSettle();
-            await tester.tap(mode.first);
-            await tester.pumpAndSettle();
             final action = find.text(
               'Поиск Яндекса · Расширенная (резерв 4 ₽)',
             );
@@ -341,8 +382,7 @@ void main() {
       await http.runWithClient(
         () async {
           await launch(tester, width: 320, loadCities: true);
-          await tester.tap(find.text('Parity msk').first);
-          await tester.pumpAndSettle();
+          await _openOwnerPilot(tester);
           final open = find.text('Выбрать пакет до 5 объектов');
           await tester.scrollUntilVisible(
             open,
@@ -506,15 +546,7 @@ void main() {
         await http.runWithClient(
           () async {
             await launch(tester, width: width, loadCities: true);
-            await tester.tap(find.text('Parity $city').first);
-            await tester.pumpAndSettle();
-            final panel = find.byType(NightPilotPanel);
-            await tester.scrollUntilVisible(
-              panel,
-              180,
-              scrollable: find.byType(Scrollable).first,
-            );
-            await tester.pumpAndSettle();
+            await _openOwnerPilot(tester);
             expect(find.text(explanation), findsOneWidget);
             expect(find.text('Пакет остановлен'), findsOneWidget);
             expect(find.text('Не запущен'), findsOneWidget);
@@ -582,4 +614,20 @@ void main() {
       },
     );
   }
+}
+
+Future<void> _openOwnerPilot(WidgetTester tester) async {
+  await tester.tap(find.text('Настройки').last);
+  await tester.pumpAndSettle();
+  final entry = find.text('Исследовательский пилот');
+  await tester.scrollUntilVisible(
+    entry,
+    160,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.ensureVisible(entry);
+  await tester.pumpAndSettle();
+  await tester.tap(entry);
+  await tester.pumpAndSettle();
+  expect(find.byKey(const ValueKey('night-pilot-panel')), findsOneWidget);
 }

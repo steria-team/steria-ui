@@ -200,7 +200,7 @@ void main() {
     },
   );
 
-  testWidgets('A finished drawing is seen whole, a photo keeps its height', (
+  testWidgets('Photo and full drawing preview share a stable height', (
     tester,
   ) async {
     await _show(tester, [200], photo: true, (requests) async {
@@ -209,7 +209,7 @@ void main() {
       await tester.tap(find.text('ИИ'));
       await tester.pumpAndSettle();
       final whole = tester.getSize(find.byType(HousePicture)).height;
-      expect(whole, greaterThan(300));
+      expect(whole, size.height);
       final picture = tester.widget<Image>(
         find.descendant(
           of: find.byType(HousePicture),
