@@ -30,10 +30,12 @@ bool _visible(WidgetTester tester) => tester.widget<Visibility>(
 ).visible;
 
 Future<void> _waitForSkeleton(WidgetTester tester) async {
-  // No clock advancement: await the owner/city microtasks, not the delay.
-  for (var i = 0; i < 30 && _delayed.evaluate().isEmpty; i++) {
-    await tester.pump();
+  // Advance bounded frames for dark theme/accessibility bootstrap; stop as
+  // soon as the real loading component is mounted (well before its delay).
+  for (var i = 0; i < 40 && _delayed.evaluate().isEmpty; i++) {
+    await tester.pump(const Duration(milliseconds: 16));
   }
+  expect(find.byType(SteriaApp), findsOneWidget);
   expect(_delayed, findsOneWidget);
 }
 
@@ -41,6 +43,24 @@ void main() {
   tearDown(() {
     OwnerAccessTransport.active?.revoke();
     OwnerAccessTransport.active = null;
+  });
+
+  testWidgets('static placeholder has exact 199/200ms threshold and no idle frames', (tester) async {
+    const key = ValueKey('delay-probe');
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(
+      body: DelayedStaticLoading(
+        key: key,
+        reserveSpace: true,
+        child: SizedBox(width: 80, height: 120),
+      ),
+    )));
+    final visible = find.descendant(of: find.byKey(key), matching: find.byType(Visibility));
+    expect(tester.widget<Visibility>(visible).visible, isFalse);
+    await tester.pump(const Duration(milliseconds: 199));
+    expect(tester.widget<Visibility>(visible).visible, isFalse);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(tester.widget<Visibility>(visible).visible, isTrue);
+    expect(tester.binding.hasScheduledFrame, isFalse);
   });
 
   for (final design in ['glass', 'classic']) {
@@ -69,12 +89,15 @@ void main() {
           expect(_visible(tester), isFalse);
           expect(_photos, findsNWidgets(2));
           final size = tester.getSize(_photos.first);
-          // Nothing moves when the delayed placeholder becomes visible.
-          await tester.pump(const Duration(milliseconds: 199));
+          final origin = tester.getTopLeft(_photos.first);
+          // The actual route is mounted within the previous 16ms frame. The
+          // isolated timer test below verifies the exact 199/200ms boundary.
+          await tester.pump(const Duration(milliseconds: 150));
           expect(_visible(tester), isFalse);
-          await tester.pump(const Duration(milliseconds: 1));
+          await tester.pump(const Duration(milliseconds: 50));
           expect(_visible(tester), isTrue);
           expect(tester.getSize(_photos.first), size);
+          expect(tester.getTopLeft(_photos.first), origin);
           expect(find.byType(LinearProgressIndicator), findsNothing);
           expect(find.byType(CircularProgressIndicator), findsNothing);
           await tester.pumpAndSettle(const Duration(milliseconds: 16), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 2));
@@ -94,6 +117,7 @@ void main() {
                 ? 'discover-card-photo' : 'classic-discovery-photo')),
           );
           expect(tester.getSize(realPhoto), size);
+          expect(tester.getTopLeft(realPhoto).dy, closeTo(origin.dy, 1));
           final context = tester.element(first);
           final images = tester.widgetList<Image>(find.byType(Image))
               .map((image) => image.image).whereType<OwnerBackendImage>().toSet();

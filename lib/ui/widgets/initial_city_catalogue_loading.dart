@@ -25,7 +25,9 @@ class InitialCityCatalogueLoading extends StatelessWidget {
                   StaticLoadingLabel('Загружаю список городов…'),
                   DelayedStaticLoading(
                     reserveSpace: true,
-                    child: CatalogueSkeletonCards(label: 'Ожидаю список городов'),
+                    child: ExcludeSemantics(
+                      child: CatalogueSkeletonCards(),
+                    ),
                   ),
                 ],
               ),
