@@ -385,35 +385,14 @@ class CityFeatureRepository {
     if (city == 'nyc' && !CityIdentity.isExactFeature(city, id)) {
       throw const FormatException('invalid NYC contour identity');
     }
-    // A distinct read-only authorization parameter prevents accidentally
-    // entering the explicit research/illustration POST path.
-    if (autoPhotoSession != null &&
-        (session != null ||
-            photoOnly ||
-            purposeOnly ||
-            moscowManaged ||
-            night ||
-            yandexPhotoDiscovery ||
-            accuracy != null ||
-            !CityIdentity.featureCities.contains(city))) {
-      throw const FormatException(
-        'auto photo is an initial city detail GET only',
-      );
+    // Obsolete callers are rejected locally. All ordinary detail reads are
+    // read-only; photo review/publication is a distinct owner-only workflow.
+    if (photoOnly || yandexPhotoDiscovery || autoPhotoSession != null) {
+      throw const FormatException('photo changes require the owner review workflow');
     }
-    if (yandexPhotoDiscovery &&
-        (city != 'msk' ||
-            session == null ||
-            !photoOnly ||
-            purposeOnly ||
-            moscowManaged ||
-            accuracy != null))
-      throw const FormatException(
-        'Yandex photo discovery requires an explicit owner photo request',
-      );
     if (moscowManaged &&
         (city != 'msk' ||
             session == null ||
-            photoOnly ||
             purposeOnly ||
             (!night && accuracy != null)))
       throw const FormatException(
@@ -422,25 +401,16 @@ class CityFeatureRepository {
     if (night &&
         (session == null ||
             !['msk', 'samui'].contains(city) ||
-            photoOnly ||
             purposeOnly ||
-            yandexPhotoDiscovery ||
             !['strict', 'balanced', 'expanded'].contains(accuracy) ||
             city == 'msk' && !moscowManaged))
       throw const FormatException(
         'Night pilot requires explicit managed research',
       );
-    if (photoOnly && purposeOnly)
-      throw const FormatException('one operation only');
     if (purposeOnly &&
         (session == null || !['samui', 'msk', 'bangkok'].contains(city)))
       throw const FeatureRequestFailure(422, reason: 'purpose_search_disabled');
-    if (photoOnly &&
-        (session == null || !CityIdentity.featureCities.contains(city))) {
-      throw const FeatureRequestFailure(422, reason: 'photo_search_disabled');
-    }
-    if (!photoOnly &&
-        !purposeOnly &&
+    if (!purposeOnly &&
         !moscowManaged &&
         session != null &&
         city != 'samui' &&
@@ -454,23 +424,18 @@ class CityFeatureRepository {
     final uri = _uri(
       session == null
           ? path
-          : photoOnly
-          ? '$path/photo'
           : purposeOnly
           ? '$path/purpose'
           : '$path/research',
       {
         'city': city,
-        if (autoPhotoSession != null) 'auto_photo': '1',
         if (session == null && enrichment && city == 'samui') 'enrichment': '1',
         if (moscowManaged) ...{
           'algorithm': 'managed',
           'accuracy': night ? accuracy! : 'strict',
         },
         if (night) 'night': '1',
-        if (yandexPhotoDiscovery) 'discovery': 'yandex',
         if (session != null &&
-            !photoOnly &&
             !purposeOnly &&
             city == 'samui' &&
             ['strict', 'balanced', 'expanded'].contains(accuracy)) ...{
@@ -481,13 +446,7 @@ class CityFeatureRepository {
     );
     final response =
         await (session == null
-                ? http.get(
-                    uri,
-                    headers: {
-                      if (autoPhotoSession != null)
-                        'Authorization': 'Bearer $autoPhotoSession',
-                    },
-                  )
+                ? http.get(uri)
                 : http.post(uri, headers: {'Authorization': 'Bearer $session'}))
             .timeout(const Duration(seconds: 15));
     if (![200, 202, 404].contains(response.statusCode)) {
@@ -498,11 +457,7 @@ class CityFeatureRepository {
       } catch (_) {
         // Older servers may not send JSON for this response.
       }
-      final reasonKey = photoOnly
-          ? 'photo_reason'
-          : purposeOnly
-          ? 'purpose_reason'
-          : 'reason';
+      final reasonKey = purposeOnly ? 'purpose_reason' : 'reason';
       final reason = error?[reasonKey] ?? error?['reason'];
       throw FeatureRequestFailure(
         response.statusCode,
@@ -544,13 +499,6 @@ class CityFeatureRepository {
             ? reason as String
             : null,
         quota: ResearchQuota.tryParse(error?['quota']),
-        detail:
-            photoOnly &&
-                error is Map<String, dynamic> &&
-                error['city'] == city &&
-                error['id'] == id
-            ? FeatureDetail(error)
-            : null,
       );
     }
     final data =

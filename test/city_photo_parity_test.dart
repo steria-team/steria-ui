@@ -13,12 +13,10 @@ import 'package:steriaf/main.dart' show restoreFeatureSignInTarget;
 import 'package:steriaf/ui/widgets/house_picture_switch.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/picture_viewer.dart';
-import 'package:steriaf/ui/widgets/feature_photo_panel.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/ui/widgets/house_map.dart';
 import 'package:steriaf/ui/widgets/metropolis_house_loader.dart';
 import 'package:steriaf/ui/widgets/feature_house_loader.dart';
-import 'package:steriaf/ui/widgets/research_desk.dart';
 
 import 'launch.dart';
 import 'metropolises_test.dart' as fixture;
@@ -212,7 +210,7 @@ void main() {
         );
       },
     );
-    testWidgets('$design: unsigned visitor sees photo sign in and never pays', (
+    testWidgets('$design: unsigned visitor sees no photo action or photo sign in', (
       tester,
     ) async {
       SharedPreferences.setMockInitialValues({
@@ -227,20 +225,9 @@ void main() {
           await launch(tester, width: 390, loadCities: true);
           await tester.tap(find.text('Parity msk'));
           await tester.pumpAndSettle();
-          final panel = find.byType(FeaturePhotoPanel);
-          if (panel.evaluate().isEmpty)
-            await tester.scrollUntilVisible(
-              panel,
-              200,
-              scrollable: find.byType(Scrollable).first,
-            );
-          await tester.ensureVisible(panel);
-          await tester.pumpAndSettle();
-          expect(
-            find.text('Войдите, чтобы искать недостающие сведения.'),
-            findsOneWidget,
-          );
+          expect(find.byKey(const ValueKey('city-photo-lookup')), findsNothing);
           expect(find.text('Найти фото'), findsNothing);
+          expect(find.text('Проверить Commons и найти фото'), findsNothing);
           expect(calls.where((r) => r.method == 'POST'), isEmpty);
         },
         () => MockClient((r) async {
@@ -272,7 +259,7 @@ void main() {
   for (final city in ['msk', 'bangkok', 'samui']) {
     for (final design in ['glass', 'classic']) {
       testWidgets(
-        '$city $design: explicit photo search and same drawing switch + nearby',
+        '$city $design: published photo read and same drawing switch + nearby',
         (tester) async {
           SharedPreferences.setMockInitialValues({
             'appearance.design': design,
@@ -283,8 +270,8 @@ void main() {
             'account.session': 'owner',
           });
           final calls = <http.Request>[];
-          var photoStatus = 'not_tried';
-          var posted = 0, draws = 0;
+          const photoStatus = 'ready';
+          var draws = 0;
           final png = base64Decode(
             'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
           );
@@ -316,28 +303,11 @@ void main() {
               );
               await tester.tap(find.text('Parity $city').first);
               await tester.pumpAndSettle();
-              expect(posted, 0);
-              final button = find.text('Найти фото');
-              await reveal(button);
-              await tester.tap(button);
-              await tester.pump(const Duration(milliseconds: 50));
-              expect(posted, 1);
-              expect(find.byType(ResearchDesk), findsOneWidget);
-              await tester.pump(const Duration(milliseconds: 500));
-              expect(find.text('Ищу лицензированное фото'), findsWidgets);
-              // Close in-progress card and reopen: no duplicate POST.
+              expect(find.text('Найти фото'), findsNothing);
+              expect(calls.where((r) => r.method == 'POST'), isEmpty);
               final loader = find.byType(
                 city == 'samui' ? FeatureHouseLoader : MetropolisHouseLoader,
               );
-              Navigator.of(tester.element(loader)).pop();
-              await tester.pumpAndSettle();
-              await tester.tap(find.text('Parity $city').first);
-              await tester.pumpAndSettle();
-              expect(posted, 1);
-              photoStatus = 'ready';
-              await tester.pump(const Duration(seconds: 3));
-              await tester.pumpAndSettle();
-              expect(posted, 1);
               expect(draws, 0);
               final list = find
                   .descendant(of: loader, matching: find.byType(Scrollable))
@@ -433,11 +403,7 @@ void main() {
               if (path == '/v1/feature/${fixture.id(city)}')
                 return fixture.jsonResponse(detail());
               if (path == '/v1/feature/${fixture.id(city)}/photo') {
-                expect(r.method, 'POST');
-                expect(r.headers['authorization'], 'Bearer owner');
-                posted++;
-                photoStatus = 'searching';
-                return fixture.jsonResponse(detail(), 202);
+                fail('ordinary card attempted photo mutation');
               }
               if (path == '/v1/house/nearby')
                 return fixture.jsonResponse({

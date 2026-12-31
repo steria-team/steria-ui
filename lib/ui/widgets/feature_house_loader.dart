@@ -19,7 +19,6 @@ import 'unified_building_research.dart';
 import 'card_completion.dart';
 import 'feature_photo_panel.dart';
 import 'building_data_disclosure.dart';
-import 'photo_lookup_scope.dart';
 import 'osm_evidence_panel.dart';
 
 import 'package:steriaf/ui/research/owner_research_trace_button.dart';
@@ -58,8 +57,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   FeatureDetail? _detail;
   FeatureDetail? _cardDetail;
   bool _busy = true;
-  bool _autoPhotoPending = false;
-  bool _photoBusy = false, _purposeBusy = false;
+  bool _purposeBusy = false;
   bool _submitting = false;
   bool _awaitingStatus = false;
   bool _pollPaused = false;
@@ -134,8 +132,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     if (revision > _unifiedMediaRevision) {
       _unifiedMediaRevision = revision;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        // Refresh exact feature status/capabilities only; never pass a
-        // paid/automatic photo session after text research completes.
+        // Refresh exact feature status and already-published media only.
         if (mounted) _load();
       });
     }
@@ -180,17 +177,8 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     } else {
       _initialLoadStarted = true;
     }
-    final cities = context.read<CityCubit>();
-    final session = context.read<AccountCubit>().state.session;
-    final autoSession =
-        !widget.seed.openedFromShare &&
-            session != null &&
-            widget.seed.photo == null &&
-            cities.claimAutoPhotoOpen(widget.seed.cityId, widget.seed.featureId)
-        ? session
-        : null;
-    if (autoSession != null) setState(() => _autoPhotoPending = true);
-    _load(autoPhotoSession: autoSession);
+    // Ordinary cards never authorize photo lookup, even on stale servers.
+    _load();
     _refreshQuota();
   }
 
@@ -220,7 +208,6 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     String? session,
     String? accuracy,
     bool night = false,
-    String? autoPhotoSession,
   }) async {
     if (!mounted) return;
     final city = context.read<CityCubit>();
@@ -245,17 +232,12 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         widget.seed.cityId,
         widget.seed.featureId!,
         session: session,
-        autoPhotoSession: autoPhotoSession,
         accuracy: accuracy,
         night: night,
         enrichment: city.enabled && city.hiddenTreasures,
       );
       if (!await _stableForUpdate() || !mounted || generation != _generation)
         return;
-      city.noteCommonsPhotoGate(
-        detail.photoReason,
-        autoAvailable: detail.autoPhotoAvailable,
-      );
       final firstRead = _detail == null;
       // Status-only responses contain no replacement for the visible card.
       final facts = detail.json['info'];
@@ -269,9 +251,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           detail.json['lat'] == null &&
           detail.json['lon'] == null;
       final completed = _researching || session != null;
-      final photoCompleted =
-          (_detail?.photoLookupRunning == true &&
-              detail.photoStatus == 'ready') ||
+      final purposeCompleted =
           (_detail?.purposeLookupRunning == true &&
               detail.purposeStatus == 'ready');
       setState(() {
@@ -280,8 +260,6 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           _house = detail.displayHouse(widget.seed);
           _cardDetail = detail;
         }
-        _autoPhotoPending = false;
-        _photoBusy = detail.photoLookupRunning;
         _purposeBusy = detail.purposeLookupRunning;
         _busy = false;
         _submitting = false;
@@ -304,10 +282,8 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           ['partial', 'known'].contains(detail.status)) {
         context.read<CityCubit>().notifyFeedChanged();
       }
-      if (photoCompleted) context.read<CityCubit>().notifyFeedChanged();
-      if (_researching ||
-          detail.photoLookupRunning ||
-          detail.purposeLookupRunning) {
+      if (purposeCompleted) context.read<CityCubit>().notifyFeedChanged();
+      if (_researching || detail.purposeLookupRunning) {
         if (++_polls <= 100)
           _timer = Timer(const Duration(seconds: 3), _load);
         else
@@ -319,22 +295,11 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     } on FeatureRequestFailure catch (failure) {
       if (!await _stableForUpdate() || !mounted || generation != _generation)
         return;
-      if (failure.code == 401 && autoPhotoSession != null) {
-        // A guest can still read the shared cached photo and facts.
-        if (context.read<AccountCubit>().state.session == autoPhotoSession) {
-          await context.read<AccountCubit>().expired();
-        }
-        if (!mounted || generation != _generation) return;
-        setState(() => _autoPhotoPending = false);
-        await _load();
-        return;
-      }
       if (failure.code == 401 && session != null)
         await context.read<AccountCubit>().expired();
       if (!mounted || generation != _generation) return;
       setState(() {
         _busy = false;
-        _autoPhotoPending = false;
         _submitting = false;
         _pollPaused = _researching;
         _awaitingStatus =
@@ -393,7 +358,6 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         return;
       setState(() {
         _busy = false;
-        _autoPhotoPending = false;
         _submitting = false;
         _pollPaused = _researching;
         _awaitingStatus = session != null || _awaitingStatus;
@@ -417,7 +381,6 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
 
   void _research({bool managed = false, bool night = false}) {
     if (_busy ||
-        _photoBusy ||
         _purposeBusy ||
         _researching ||
         _awaitingStatus ||
@@ -460,7 +423,6 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
 
   bool get _canNightResearch =>
       !_busy &&
-      !_photoBusy &&
       !_purposeBusy &&
       !_researching &&
       !_awaitingStatus &&
@@ -489,7 +451,6 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   bool get _managedEligible =>
       _detail?.siteIdentityUnresolved != true &&
       !_busy &&
-      !_photoBusy &&
       !_purposeBusy &&
       !_researching &&
       !_awaitingStatus &&
@@ -501,7 +462,6 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   bool get _managedSiteEligible =>
       _detail?.siteIdentityUnresolved != true &&
       !_busy &&
-      !_photoBusy &&
       !_purposeBusy &&
       !_researching &&
       !_awaitingStatus &&
@@ -516,18 +476,12 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     final detail = _detail;
     final unified = UnifiedResearchScope.of(context);
     final status = detail?.buildingStatus;
-    final photoEnabled = city.state.photoSearchEnabled == true;
-    final photoOnly =
-        city.state.photoSearchEnabled == null &&
-        detail?.photoStatus == 'not_tried' &&
-        status == 'partial';
     final info = _cardDetail?.json['info'];
     final sources = _cardDetail?.sources ?? const <Map<String, dynamic>>[];
     final photo = _house.photo;
     final canResearch =
         unified == null &&
         !_busy &&
-        !_photoBusy &&
         !_purposeBusy &&
         !_researching &&
         !_awaitingStatus &&
@@ -535,8 +489,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         !_unidentified &&
         detail?.siteIdentityUnresolved != true &&
         detail != null &&
-        (photoOnly ||
-            status == 'metadata_only' ||
+        (status == 'metadata_only' ||
             status == 'failed' ||
             (detail.researchRefreshAvailable != false &&
                 ['partial', 'not_found'].contains(status)));
@@ -554,11 +507,8 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         _error != null ||
         _unidentified ||
         ['not_found', 'failed'].contains(status) ||
-        photoEnabled &&
-            detail != null &&
-            FeaturePhotoPanel.offers(_house, detail) ||
         purposeSearch &&
-            FeaturePhotoPanel.offers(_house, detail, purpose: true);
+            FeaturePurposePanel.offers(detail);
 
     final showOsm =
         city.enabled &&
@@ -667,46 +617,15 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           const Text(
             'Поиск не завершился успешно. Можно проверить состояние повторно.',
           ),
-        if (photoEnabled && detail != null)
-          FeaturePhotoPanel(
-            key: const ValueKey('city-photo-lookup'),
-            house: _house,
-            detail: detail,
-            blocked:
-                _busy ||
-                _researching ||
-                _awaitingStatus ||
-                _purposeBusy ||
-                unified?.inProgress == true,
-            pollPaused:
-                detail.photoLookupRunning && (_pollPaused || _error != null),
-            onBusy: (value) {
-              if (_photoBusy != value) setState(() => _photoBusy = value);
-            },
-            onChanged: (value) {
-              _timer?.cancel();
-              setState(() {
-                _detail = value;
-                _cardDetail = value;
-                _house = value.displayHouse(widget.seed);
-                _photoBusy = value.photoLookupRunning;
-              });
-              _polls = 0;
-              if (value.photoLookupRunning)
-                _timer = Timer(const Duration(seconds: 3), _load);
-            },
-          ),
         if (purposeSearch)
-          FeaturePhotoPanel(
+          FeaturePurposePanel(
             key: const ValueKey('city-purpose-lookup'),
-            purpose: true,
             house: _house,
             detail: detail,
             blocked:
                 _busy ||
                 _researching ||
                 _awaitingStatus ||
-                _photoBusy ||
                 unified != null,
             pollPaused:
                 detail.purposeLookupRunning && (_pollPaused || _error != null),
@@ -726,15 +645,14 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
                 _timer = Timer(const Duration(seconds: 3), _load);
             },
           ),
-        if (!photoEnabled &&
-            photo == null &&
+        if (photo == null &&
             !_busy &&
             !_researching &&
             !_awaitingStatus)
           const Padding(
             padding: EdgeInsets.only(top: 8),
             child: Text(
-              'Фото с подтверждённым разрешением пока нет. Рисунок ИИ недоступен до его появления.',
+              'Фото с подтверждённым разрешением пока нет. Фото добавляет администратор.',
             ),
           ),
         if (unified == null &&
@@ -762,9 +680,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           const SizedBox(height: 10),
           if (account.state.signedIn)
             button(
-              photoOnly
-                  ? 'Найти фото'
-                  : status == 'partial'
+              status == 'partial'
                   ? 'Дополнить сведения'
                   : status == 'not_found' &&
                         detail.researchRefreshAvailable == true
@@ -775,7 +691,6 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         ],
         if (unified?.signInShown != true &&
             (canResearch ||
-                photoEnabled && detail?.photoSearchAvailable == true ||
                 purposeSearch && detail.purposeSearchAvailable))
           CardSignIn(house: widget.seed),
         if (unified == null &&
@@ -802,7 +717,6 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
             batchAllowed:
                 !_busy &&
                 !_researching &&
-                !_photoBusy &&
                 !_purposeBusy &&
                 !_awaitingStatus &&
                 !_quotaChecking,
@@ -870,25 +784,17 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
               Navigator.maybePop(context);
           }
         },
-        child: PhotoLookupScope(
-          enabled: city.state.autoPhotoEnabled == true && _house.photo == null,
-          pending: _autoPhotoPending,
-          running: _detail?.photoLookupRunning == true,
-          paused: _pollPaused || _error != null,
-          stage: _detail?.photoStage ?? '',
-          child: OsmEvidenceScope(
+        child: OsmEvidenceScope(
             feature: showOsm ? widget.seed.featureId : null,
             child: Builder(
               builder: (context) {
                 final reading =
                     _generation > 0 &&
                     _busy &&
-                    _detail == null &&
-                    PhotoLookupScope.of(context)?.showHeader != true;
+                    _detail == null;
                 return widget.builder(context, _house, panel, reading);
               },
             ),
-          ),
         ),
       ),
     );

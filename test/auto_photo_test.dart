@@ -10,7 +10,6 @@ import 'package:steriaf/bloc/map/city_features.dart';
 import 'package:steriaf/ui/widgets/feature_house_loader.dart';
 import 'package:steriaf/ui/widgets/metropolis_house_loader.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
-import 'package:steriaf/ui/widgets/research_desk.dart';
 
 import 'launch.dart';
 import 'city_photo_parity_test.dart' as photo;
@@ -25,241 +24,96 @@ Map<String, dynamic> catalog() => {
 const headerCat = ValueKey('photo-header-research-cat');
 
 void main() {
-  test('auto photo credentials cannot authorize explicit paid POST or SPB legacy lookup', () async {
+  test('obsolete ordinary photo mutations fail before network', () async {
     final repo = CityFeatureRepository();
-    await expectLater(
-      repo.detail('samui', 'id', session: 'manual', autoPhotoSession: 'auto'),
-      throwsFormatException,
-    );
-    await expectLater(
-      repo.detail('spb', 'id', autoPhotoSession: 'auto'),
-      throwsFormatException,
-    );
+    var calls = 0;
+    await http.runWithClient(() async {
+      for (final city in ['samui', 'msk', 'bangkok', 'nyc', 'spb']) {
+        final id = city == 'nyc' ? 'nyc-oti-42' : fixture.id(city);
+        await expectLater(repo.detail(city, id,
+            autoPhotoSession: 'owner'), throwsFormatException);
+        await expectLater(repo.detail(city, id,
+            session: 'owner', photoOnly: true), throwsFormatException);
+        await expectLater(repo.detail(city, id,
+            session: 'owner', photoOnly: true, yandexPhotoDiscovery: true),
+            throwsFormatException);
+      }
+    }, () => MockClient((r) async {
+      calls++;
+      return http.Response('', 500);
+    }));
+    expect(calls, 0);
   });
 
   for (final city in ['samui', 'msk', 'bangkok']) {
     for (final design in ['glass', 'classic']) {
-      testWidgets(
-        '$city $design: actual opening only, cached photo in ordinary picture, no paid POST',
-        (tester) async {
+      for (final session in [null, 'visitor', 'owner']) {
+        testWidgets('$city $design $session: stale photo capabilities never start lookup; published photo reads', (tester) async {
           SharedPreferences.setMockInitialValues({
             'appearance.design': design,
             'appearance.animations': false,
             'appearance.themeMode': design == 'glass' ? 'dark' : 'light',
             'location.cities': json.encode(catalog()),
             'location.city': city,
-            'account.session': 'owner',
+            if (session != null) 'account.session': session,
           });
           final calls = <http.Request>[];
-          var status = 'not_tried';
+          var published = false;
           final png = base64Decode(
             'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
           );
-          Iterable<http.Request> auto() =>
-              calls.where((r) => r.url.queryParameters['auto_photo'] == '1');
-          await http.runWithClient(
-            () async {
-              await launch(
-                tester,
-                width: design == 'glass' ? 320 : 390,
-                loadCities: true,
-              );
-              expect(auto(), isEmpty); // feed/preview never initiates lookup
-              await tester.tap(find.text('Parity $city').first);
-              await tester.pumpAndSettle();
-              expect(auto(), hasLength(1));
-              expect(auto().single.method, 'GET');
-              expect(auto().single.headers['authorization'], 'Bearer owner');
-              expect(find.byKey(headerCat), findsOneWidget);
-              expect(find.byType(ResearchDesk), findsOneWidget);
-              status = 'ready';
-              await tester.pump(const Duration(seconds: 3));
-              await tester.pumpAndSettle();
-              expect(find.byKey(headerCat), findsNothing);
-              expect(
-                tester
-                    .widget<HousePicture>(find.byType(HousePicture))
-                    .house
-                    .photo,
-                isNotNull,
-              );
-              expect(
-                auto(),
-                hasLength(1),
-              ); // backend status poll is ordinary GET
-              final loader = find.byType(
-                city == 'samui' ? FeatureHouseLoader : MetropolisHouseLoader,
-              );
-              Navigator.of(tester.element(loader)).pop();
-              await tester.pumpAndSettle();
-              // A stale feed card still shows the server's cached result on reopen,
-              // without another flagged auto GET during this app session.
-              await tester.tap(find.text('Parity $city').first);
-              await tester.pumpAndSettle();
-              expect(
-                tester
-                    .widget<HousePicture>(find.byType(HousePicture))
-                    .house
-                    .photo,
-                isNotNull,
-              );
-              expect(auto(), hasLength(1));
-              expect(calls.where((r) => r.method == 'POST'), isEmpty);
-              expect(tester.takeException(), isNull);
-            },
-            () => MockClient((r) async {
-              calls.add(r);
-              final path = r.url.path;
-              if (path == '/v1/cities') return fixture.jsonResponse(catalog());
-              if (path == '/v1/city/houses')
-                return fixture.jsonResponse({
-                  'houses': [photo.house(city)],
-                  'total': 1,
-                });
-              if (path == '/v1/feature/${fixture.id(city)}') {
-                if (r.url.queryParameters['auto_photo'] == '1') {
-                  expect(status, 'not_tried');
-                  status = 'searching';
-                }
-                return fixture.jsonResponse({
-                  ...fixture.detail(city),
-                  'house': photo.house(city, photo: status == 'ready'),
-                  'photo_status': status,
-                  'photo_search_available': status == 'not_tried',
-                  'auto_photo_available': status == 'not_tried',
-                  if (status == 'searching') 'photo_stage': 'photos',
-                });
-              }
-              if (path.startsWith('/v1/photo/') ||
-                  r.url.host == 'tile.openstreetmap.org')
-                return http.Response.bytes(Uint8List.fromList(png), 200);
-              return http.Response('', 404);
-            }),
-          );
-        },
-      );
+          final forbidden = [
+            'Найти фото', 'Поиск Яндекса', 'Проверить Commons и найти фото',
+            'Найти фото для ИИ', 'Проверить состояние фото',
+          ];
+          await http.runWithClient(() async {
+            await launch(tester, width: design == 'glass' ? 320 : 390,
+                loadCities: true);
+            await tester.tap(find.text('Parity $city').first);
+            await tester.pumpAndSettle();
+            expect(find.byKey(headerCat), findsNothing);
+            expect(find.byKey(const ValueKey('feature-photo-panel')), findsNothing);
+            for (final label in forbidden) {
+              expect(find.text(label), findsNothing);
+            }
+            expect(tester.widget<HousePicture>(find.byType(HousePicture)).house.photo, isNull);
+            final loader = find.byType(
+              city == 'samui' ? FeatureHouseLoader : MetropolisHouseLoader);
+            Navigator.of(tester.element(loader)).pop();
+            await tester.pumpAndSettle();
+
+            // Simulate a separately reviewed photo published by an administrator.
+            published = true;
+            await tester.tap(find.text('Parity $city').first);
+            await tester.pumpAndSettle();
+            expect(tester.widget<HousePicture>(find.byType(HousePicture)).house.photo, isNotNull);
+            expect(find.byKey(headerCat), findsNothing);
+            expect(calls.where((r) => r.url.queryParameters.containsKey('auto_photo')), isEmpty);
+            expect(calls.where((r) => r.method == 'POST'), isEmpty);
+            expect(calls.where((r) => r.url.path == '/v1/feature/${fixture.id(city)}' &&
+                r.headers['authorization'] != null), isEmpty);
+            expect(tester.takeException(), isNull);
+          }, () => MockClient((r) async {
+            calls.add(r);
+            final path = r.url.path;
+            if (path == '/v1/cities') return fixture.jsonResponse(catalog());
+            if (path == '/v1/city/houses') return fixture.jsonResponse({
+              'houses': [photo.house(city)], 'total': 1,
+            });
+            if (path == '/v1/feature/${fixture.id(city)}') return fixture.jsonResponse({
+              ...fixture.detail(city),
+              'house': photo.house(city, photo: published),
+              'photo_status': published ? 'ready' : 'not_tried',
+              'photo_search_available': true,
+              'yandex_photo_search_available': true,
+              'auto_photo_available': true,
+            });
+            if (path.startsWith('/v1/photo/') || r.url.host == 'tile.openstreetmap.org')
+              return http.Response.bytes(Uint8List.fromList(png), 200);
+            return http.Response('', 404);
+          }));
+        });
+      }
     }
   }
-
-  testWidgets('Guest only reads the shared ready photo; no auto flag or POST', (
-    tester,
-  ) async {
-    const city = 'samui';
-    SharedPreferences.setMockInitialValues({
-      'appearance.design': 'glass',
-      'appearance.animations': false,
-      'location.cities': json.encode(catalog()),
-      'location.city': city,
-    });
-    final calls = <http.Request>[];
-    final png = base64Decode(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-    );
-    await http.runWithClient(
-      () async {
-        await launch(tester, width: 320, loadCities: true);
-        await tester.tap(find.text('Parity $city').first);
-        await tester.pumpAndSettle();
-        expect(
-          tester.widget<HousePicture>(find.byType(HousePicture)).house.photo,
-          isNotNull,
-        );
-        expect(find.byKey(headerCat), findsNothing);
-        expect(
-          calls.where((r) => r.url.queryParameters.containsKey('auto_photo')),
-          isEmpty,
-        );
-        expect(calls.where((r) => r.method == 'POST'), isEmpty);
-      },
-      () => MockClient((r) async {
-        calls.add(r);
-        if (r.url.path == '/v1/cities') return fixture.jsonResponse(catalog());
-        if (r.url.path == '/v1/city/houses')
-          return fixture.jsonResponse({
-            'houses': [photo.house(city)],
-            'total': 1,
-          });
-        if (r.url.path == '/v1/feature/${fixture.id(city)}')
-          return fixture.jsonResponse({
-            ...fixture.detail(city),
-            'house': photo.house(city, photo: true),
-            'photo_status': 'ready',
-          });
-        if (r.url.path.startsWith('/v1/photo/'))
-          return http.Response.bytes(png, 200);
-        return http.Response('', 404);
-      }),
-    );
-  });
-
-  testWidgets(
-    'Auto miss is not retried on reopen; cooldown and explicit control remain',
-    (tester) async {
-      const city = 'samui';
-      SharedPreferences.setMockInitialValues({
-        'appearance.design': 'glass',
-        'appearance.animations': false,
-        'location.cities': json.encode(catalog()),
-        'location.city': city,
-        'account.session': 'owner',
-      });
-      final calls = <http.Request>[];
-      var status = 'not_tried';
-      await http.runWithClient(
-        () async {
-          await launch(tester, width: 320, loadCities: true);
-          await tester.tap(find.text('Parity $city').first);
-          await tester.pumpAndSettle();
-          expect(find.byKey(headerCat), findsOneWidget);
-          status = 'not_found';
-          await tester.pump(const Duration(seconds: 3));
-          await tester.pumpAndSettle();
-          expect(find.byKey(headerCat), findsNothing);
-          final loader = find.byType(FeatureHouseLoader);
-          Navigator.of(tester.element(loader)).pop();
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Parity $city').first);
-          await tester.pumpAndSettle();
-          final cooldown = find.textContaining('Повторная попытка после');
-          await tester.scrollUntilVisible(
-            cooldown,
-            180,
-            scrollable: find.byType(Scrollable).first,
-            maxScrolls: 60,
-          );
-          expect(cooldown, findsOneWidget);
-          expect(
-            calls.where((r) => r.url.queryParameters['auto_photo'] == '1'),
-            hasLength(1),
-          );
-          expect(calls.where((r) => r.method == 'POST'), isEmpty);
-          expect(tester.takeException(), isNull);
-        },
-        () => MockClient((r) async {
-          calls.add(r);
-          if (r.url.path == '/v1/cities')
-            return fixture.jsonResponse(catalog());
-          if (r.url.path == '/v1/city/houses')
-            return fixture.jsonResponse({
-              'houses': [photo.house(city)],
-              'total': 1,
-            });
-          if (r.url.path == '/v1/feature/${fixture.id(city)}') {
-            if (r.url.queryParameters['auto_photo'] == '1')
-              status = 'searching';
-            return fixture.jsonResponse({
-              ...fixture.detail(city),
-              'house': photo.house(city),
-              'photo_status': status,
-              'photo_search_available': status == 'not_tried',
-              if (status == 'searching') 'photo_stage': 'photos',
-              if (status == 'not_found')
-                'photo_retry_at': '2026-12-30T20:00:00Z',
-            });
-          }
-          return http.Response('', 404);
-        }),
-      );
-    },
-  );
 }

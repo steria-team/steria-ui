@@ -244,7 +244,7 @@ void main() {
     );
   }
   testWidgets(
-    'An explicitly advertised separate eligible photo search is not automatic',
+    'Stale eligible replacement capability never creates an ordinary photo action',
     (tester) async {
       SharedPreferences.setMockInitialValues({
         'appearance.animations': false,
@@ -258,26 +258,9 @@ void main() {
           await launch(tester, width: 390, loadCities: true);
           await tester.tap(find.text('Parity msk').first);
           await tester.pumpAndSettle();
-          final button = find.text('Найти фото для ИИ');
-          if (button.evaluate().isEmpty)
-            await tester.scrollUntilVisible(
-              button,
-              180,
-              scrollable: find.byType(Scrollable).first,
-            );
-          await tester.ensureVisible(button);
-          await tester.pumpAndSettle();
+          expect(find.text('Найти фото для ИИ'), findsNothing);
+          expect(find.byKey(const ValueKey('feature-photo-panel')), findsNothing);
           expect(calls.where((r) => r.method == 'POST'), isEmpty);
-          await tester.tap(button);
-          await tester.pumpAndSettle();
-          expect(
-            calls.where(
-              (r) =>
-                  r.method == 'POST' &&
-                  r.url.path == '/v1/feature/${fixture.id('msk')}/photo',
-            ),
-            hasLength(1),
-          );
           expect(
             calls.where((r) => r.url.path.startsWith('/v1/illustration/')),
             isEmpty,
