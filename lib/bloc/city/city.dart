@@ -163,11 +163,13 @@ class CityCubit extends Cubit<City> {
       final raw = _prefs?.getString(_catalogKey);
       if (raw != null) {
         _cities = _parse(json.decode(raw));
+        _hasCachedCatalogue = _cities.isNotEmpty;
         _available = _cities.any((city) => city.id != 'spb' || city.footprints);
       }
       if (_enabled) emit(_selectedCity());
     } catch (_) {
       _cities = const [City.spb];
+      _hasCachedCatalogue = false;
       _available = false;
     }
   }
@@ -207,10 +209,38 @@ class CityCubit extends Cubit<City> {
   bool get showControls =>
       _enabled &&
       _available &&
+      !_awaitingInitialCatalogue &&
       cities.any((city) => city.id != 'spb' || city.footprints);
   bool get available => _available;
   Future<List<City>>? _refreshing;
   bool _closing = false;
+  bool _hasCachedCatalogue = false;
+  bool _awaitingInitialCatalogue = false;
+  bool get awaitingInitialCatalogue => _enabled && _awaitingInitialCatalogue;
+  Future<List<City>>? _startupCatalogue;
+  Completer<http.Response?>? _refreshCancellation;
+  Future<void>? _ownerCatalogueCleanup;
+
+  /// Called once before mounting a freshly verified owner shell. A valid
+  /// local catalogue needs no blocking network request; on cold start the
+  /// shell shows a neutral catalogue loader instead of guessing a city.
+  Future<List<City>> beginStartupRefresh() {
+    if (!_enabled || _closing) return Future.value(cities);
+    final cachedSelection = cities.any((city) => city.id == _remembered) ||
+        (!_metropolises && City.isMetropolis(_remembered) &&
+            cities.any((city) => city.id == _lastCore));
+    _awaitingInitialCatalogue = !_hasCachedCatalogue || !cachedSelection;
+    return _startupCatalogue = refresh();
+  }
+
+  /// The initial exact shared route joins this same authoritative read even
+  /// if its own GET finishes just after the catalogue; a manual retry later
+  /// can refresh again. No extra startup request or guessed city.
+  Future<List<City>> catalogueForSharedLaunch() {
+    final startup = _startupCatalogue;
+    _startupCatalogue = null;
+    return startup ?? refresh();
+  }
 
   /// City metadata is backend data, not an unprotected UI preference.
   static Future<void> clearPersistedCatalogue() async {
@@ -233,6 +263,7 @@ class CityCubit extends Cubit<City> {
     List<HouseData> houses, {
     Set<String> featuredIds = const {},
   }) {
+    if (_closing || isClosed) return;
     _cityFeaturedFeedCache[city] = Set.unmodifiable(featuredIds);
     if (city == 'samui')
       samuiFeedCache = List.unmodifiable(houses);
@@ -255,27 +286,37 @@ class CityCubit extends Cubit<City> {
   final _feedChanges = StreamController<void>.broadcast();
   Stream<void> get feedChanges => _feedChanges.stream;
   void notifyFeedChanged() {
-    if (!isClosed && _enabled && state.id != 'spb') _feedChanges.add(null);
+    if (!isClosed && !_closing && _enabled && state.id != 'spb') _feedChanges.add(null);
   }
 
   @override
   Future<void> close() async {
     _closing = true;
+    final cancel = _refreshCancellation;
+    if (cancel != null && !cancel.isCompleted) cancel.complete(null);
     await _committedBuildingFacts.close();
     await _feedChanges.close();
     await super.close();
   }
 
-  Future<void> closeOwnerScope() async {
-    await close();
-    try {
-      await _refreshing;
-    } catch (_) {}
+  /// Invalidate immediately on revocation, before the old navigator's
+  /// post-frame disposal. Persisted cleanup is initiated now and shared
+  /// with the next owner scope, never delayed behind an old network read.
+  Future<void> retireOwnerScope() {
+    _closing = true;
+    final cancel = _refreshCancellation;
+    if (cancel != null && !cancel.isCompleted) cancel.complete(null);
     samuiFeedCache = null;
     _cityFeedCache.clear();
     _cityFeaturedFeedCache.clear();
     _cities = const [City.spb];
-    await clearPersistedCatalogue();
+    return _ownerCatalogueCleanup ??= clearPersistedCatalogue();
+  }
+
+  Future<void> closeOwnerScope() async {
+    final cleanup = retireOwnerScope();
+    await close();
+    await cleanup;
   }
 
   static Future<CityCubit> load() async {
@@ -329,14 +370,25 @@ class CityCubit extends Cubit<City> {
       ? Future.value(cities)
       : _refreshing ??= _request().whenComplete(() {
           _refreshing = null;
+          _refreshCancellation = null;
+          if (_awaitingInitialCatalogue && !_closing && !isClosed) {
+            // A terminal network error or timeout also releases the neutral
+            // first-load screen, falling back to the old safe catalogue.
+            _awaitingInitialCatalogue = false;
+            emit(City.fromJson(state.toJson()));
+          }
         });
 
   Future<List<City>> _request() async {
     try {
-      final res = await http
-          .get(Uri.parse('${HouseRepository.baseUrl}/v1/cities'))
-          .timeout(const Duration(seconds: 5));
-      if (_closing) return cities;
+      final previousCatalogue = json.encode(_cities.map((it) => it.toJson()).toList());
+      final previousAvailable = _available;
+      final cancel = _refreshCancellation = Completer<http.Response?>();
+      final res = await Future.any<http.Response?>([
+        http.get(Uri.parse('${HouseRepository.baseUrl}/v1/cities')),
+        cancel.future,
+      ]).timeout(const Duration(seconds: 5));
+      if (_closing || res == null) return cities;
       if (res.statusCode == 404) {
         _available = false;
         _cities = const [City.spb];
@@ -352,8 +404,14 @@ class CityCubit extends Cubit<City> {
       } else {
         return cities;
       }
-      final next = _selectedCity();
-      if (!isClosed) emit(City.fromJson((_enabled ? next : City.spb).toJson()));
+      final next = _enabled ? _selectedCity() : City.spb;
+      final changed = previousAvailable != _available ||
+          previousCatalogue != json.encode(_cities.map((it) => it.toJson()).toList()) ||
+          json.encode(state.toJson()) != json.encode(next.toJson());
+      final wasAwaiting = _awaitingInitialCatalogue;
+      _awaitingInitialCatalogue = false;
+      _hasCachedCatalogue = true;
+      if (!isClosed && (changed || wasAwaiting)) emit(City.fromJson(next.toJson()));
       try {
         if (_closing) return cities;
         await _prefs?.setString(
@@ -368,7 +426,7 @@ class CityCubit extends Cubit<City> {
   }
 
   Future<void> setEnabled(bool enabled) async {
-    if (_enabled == enabled || isClosed) return;
+    if (_enabled == enabled || _closing || isClosed) return;
     _enabled = enabled;
     final selected = _selectedCity();
     emit(City.fromJson((enabled ? selected : City.spb).toJson()));
@@ -379,7 +437,7 @@ class CityCubit extends Cubit<City> {
   }
 
   Future<void> setMetropolises(bool enabled) async {
-    if (_metropolises == enabled || isClosed) return;
+    if (_metropolises == enabled || _closing || isClosed) return;
     _metropolises = enabled;
     emit(City.fromJson((_enabled ? _selectedCity() : City.spb).toJson()));
     try {
@@ -389,7 +447,7 @@ class CityCubit extends Cubit<City> {
   }
 
   Future<void> setHiddenTreasures(bool enabled) async {
-    if (_hiddenTreasures == enabled || isClosed) return;
+    if (_hiddenTreasures == enabled || _closing || isClosed) return;
     _hiddenTreasures = enabled;
     // Preserve selected city; changing this independent preference cannot
     // start research or switch the old city/map mode on.
@@ -400,7 +458,7 @@ class CityCubit extends Cubit<City> {
   }
 
   Future<void> setResearchAccuracy(ResearchAccuracy accuracy) async {
-    if (_accuracy == accuracy || isClosed) return;
+    if (_accuracy == accuracy || _closing || isClosed) return;
     _accuracy = accuracy;
     emit(City.fromJson(state.toJson()));
     try {
@@ -410,7 +468,7 @@ class CityCubit extends Cubit<City> {
 
   Future<void> choose(City city) async {
     final selected = cities.where((it) => it.id == city.id).firstOrNull;
-    if (!_enabled || selected == null || isClosed) return;
+    if (!_enabled || selected == null || _closing || isClosed) return;
     if (!state.metropolis) _lastCore = state.id;
     _remembered = selected.id;
     if (!selected.metropolis) _lastCore = selected.id;

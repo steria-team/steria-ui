@@ -20,6 +20,9 @@ import 'package:steriaf/ui/account/owner_access_gate.dart';
 import 'package:steriaf/ui/widgets/building_reliability.dart';
 import 'package:steriaf/data/featured_houses.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
+import 'package:steriaf/ui/widgets/initial_city_catalogue_loading.dart';
+import 'package:steriaf/bloc/navigator/navigator.dart';
+import 'package:steriaf/ui/widgets/city_map_page.dart';
 
 import 'metropolises_test.dart' as fixture;
 
@@ -186,6 +189,260 @@ void main() {
         return fixture.response(r);
       }));
     });
+  }
+
+  for (final design in ['glass', 'classic']) {
+    testWidgets('$design startup cached: shell before held catalogue, one request and no redundant city emission', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.design': design,
+        'appearance.animations': false,
+        'location.city': 'msk',
+        'location.cities': jsonEncode(fixture.catalog()),
+        'account.session': 'owner-test',
+      });
+      final verified = Completer<http.Response>();
+      final catalogue = Completer<http.Response>();
+      final requests = <http.Request>[];
+      var frames = 0;
+      var elapsed = Duration.zero;
+      await http.runWithClient(() async {
+        final (account, policy) = await mount(tester, address: publicSite, design: design);
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.byType(SteriaApp), findsNothing);
+        expect(requests.every((r) => const ['/v1/auth', '/v1/auth/owner'].contains(r.url.path)), isTrue);
+        verified.complete(http.Response('{"owner":true}', 200));
+        Future<void> tick(Duration delay) async {
+          await tester.pump(delay);
+          elapsed += delay;
+          frames++;
+        }
+        int? visibleMs;
+        for (var i = 0; i < 6; i++) {
+          await tick(const Duration(milliseconds: 16));
+          if (find.byType(SteriaApp).evaluate().isNotEmpty) {
+            visibleMs = elapsed.inMilliseconds;
+            break;
+          }
+        }
+        expect(visibleMs, isNotNull);
+        expect(visibleMs!, lessThanOrEqualTo(96));
+        expect(policy.isOpen, isTrue);
+        final firstFramePumps = frames;
+        final app = tester.element(find.byType(SteriaApp));
+        final cities = app.read<CityCubit>();
+        expect(cities.state.id, 'msk');
+        expect(cities.awaitingInitialCatalogue, isFalse);
+        expect(find.byType(InitialCityCatalogueLoading), findsNothing);
+        final changed = <City>[];
+        final subscription = cities.stream.listen(changed.add);
+        final joining = cities.refresh();
+        var joined = false;
+        unawaited(joining.then<void>((_) { joined = true; }));
+        expect(identical(joining, cities.refresh()), isTrue);
+        await tick(const Duration(milliseconds: 3000) - elapsed);
+        expect(find.byType(SteriaApp), findsOneWidget);
+        expect(requests.where((r) => r.url.path == '/v1/cities'), hasLength(1));
+        expect(requests.where((r) => r.url.path == '/v1/city/houses'), hasLength(1));
+        catalogue.complete(fixture.jsonResponse(fixture.catalog()));
+        await tick(const Duration(milliseconds: 16));
+        await tick(const Duration(milliseconds: 16));
+        expect(joined, isTrue);
+        expect(changed, isEmpty);
+        expect(requests.where((r) => r.url.path == '/v1/cities'), hasLength(1));
+        expect(requests.where((r) => r.url.path == '/v1/city/houses'), hasLength(1));
+        expect(requests.every((r) => r.method == 'GET'), isTrue);
+        // Simulated widget time after owner response; not device/network latency.
+        debugPrint('startup-after $design: verified->shell=${visibleMs}ms; pumps=$firstFramePumps; catalogue=3000ms; catalogue GET=1; feed GET=1; catalogue emits=0');
+        // This is only the test observer. Its broadcast cancellation future
+        // need not hold the test's fake async zone or production refresh.
+        unawaited(subscription.cancel());
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle(const Duration(milliseconds: 16), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 3));
+        var accountClosed = false;
+        unawaited(account.close().then<void>((_) { accountClosed = true; }));
+        await tester.pump();
+        expect(accountClosed, isTrue);
+      }, () => MockClient((r) async {
+        requests.add(r);
+        if (r.url.path == '/v1/auth') return http.Response('{"providers":["yandex"]}', 200);
+        if (r.url.path == '/v1/auth/owner') return verified.future;
+        if (r.url.path == '/v1/cities') return catalogue.future;
+        return fixture.response(r);
+      }));
+    }, timeout: const Timeout(Duration(seconds: 45)));
+  }
+
+  for (final design in ['glass', 'classic']) {
+    for (final shared in [false, true]) {
+      testWidgets('$design cold startup shared=$shared: no guessed feed, one exact catalogue', (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'appearance.design': design,
+          'appearance.animations': false,
+          'location.city': 'msk',
+          'account.session': 'owner-test',
+        });
+        final catalogue = Completer<http.Response>();
+        final requests = <http.Request>[];
+        await http.runWithClient(() async {
+          final (account, policy) = await mount(tester, address: shared ? exact : publicSite, design: design);
+          await tester.pump(const Duration(milliseconds: 32));
+          await tester.pump(const Duration(milliseconds: 32));
+          expect(policy.isOpen, isTrue);
+          expect(find.byType(SteriaApp), findsOneWidget);
+          if (!shared) expect(find.byType(InitialCityCatalogueLoading), findsOneWidget);
+          expect(find.text('Здания Петербурга'), findsNothing);
+          expect(find.byType(BuildingReliabilitySummary), findsNothing);
+          expect(requests.where((r) => r.url.path == '/v1/city/houses'), isEmpty);
+          expect(requests.where((r) => r.url.path == '/v1/cities'), hasLength(1));
+          if (shared) expect(requests.any((r) => r.url.path == '/v1/feature/${fixture.id('msk')}'), isTrue);
+          final cities = tester.element(find.byType(SteriaApp)).read<CityCubit>();
+          expect(cities.awaitingInitialCatalogue, isTrue);
+          catalogue.complete(fixture.jsonResponse(fixture.catalog()));
+          await tester.pump(const Duration(milliseconds: 32));
+          await tester.pump(const Duration(milliseconds: 32));
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(cities.awaitingInitialCatalogue, isFalse);
+          expect(cities.state.id, 'msk');
+          expect(find.byType(InitialCityCatalogueLoading), findsNothing);
+          if (shared) {
+            expect(find.byType(BuildingReliabilitySummary), findsOneWidget);
+            // The hidden search page may not mount until the exact route
+            // returns. Do not require a needless background feed GET.
+            final hiddenFeed = requests.where((r) => r.url.path == '/v1/city/houses');
+            expect(hiddenFeed.length, lessThanOrEqualTo(1));
+            expect(hiddenFeed.every((r) => r.url.queryParameters['city'] == 'msk'), isTrue);
+            Navigator.of(tester.element(find.byType(BuildingReliabilitySummary))).pop();
+            await tester.pump(const Duration(milliseconds: 32));
+            await tester.pump(const Duration(milliseconds: 32));
+            await tester.pump(const Duration(milliseconds: 400));
+          }
+          final feed = requests.where((r) => r.url.path == '/v1/city/houses');
+          expect(feed, hasLength(1));
+          expect(feed.single.url.queryParameters['city'], 'msk');
+          expect(requests.where((r) => r.url.path == '/v1/cities'), hasLength(1));
+          expect(requests.every((r) => r.method == 'GET'), isTrue);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle(const Duration(milliseconds: 16), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 3));
+          var accountClosed = false;
+          unawaited(account.close().then<void>((_) { accountClosed = true; }));
+          await tester.pump();
+          expect(accountClosed, isTrue);
+        }, () => MockClient((r) async {
+          requests.add(r);
+          if (r.url.path == '/v1/auth') return http.Response('{"providers":["yandex"]}', 200);
+          if (r.url.path == '/v1/auth/owner') return http.Response('{"owner":true}', 200);
+          if (r.url.path == '/v1/cities') return catalogue.future;
+          return fixture.response(r);
+        }));
+      }, timeout: const Timeout(Duration(seconds: 45)));
+    }
+
+    testWidgets('$design cached choice wins pending refresh, signout discards held reply', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.design': design,
+        'appearance.animations': false,
+        'location.city': 'msk',
+        'location.cities': jsonEncode(fixture.catalog()),
+        'account.session': 'owner-test',
+      });
+      final catalogue = Completer<http.Response>();
+      final next = Completer<http.Response>();
+      final requests = <http.Request>[];
+      var reads = 0;
+      await http.runWithClient(() async {
+        final (account, policy) = await mount(tester, address: publicSite, design: design);
+        await tester.pump(const Duration(milliseconds: 32));
+        await tester.pump(const Duration(milliseconds: 32));
+        final cities = tester.element(find.byType(SteriaApp)).read<CityCubit>();
+        var chose = false;
+        unawaited(cities.choose(cities.cities.singleWhere((city) => city.id == 'bangkok'))
+            .then<void>((_) { chose = true; }));
+        await tester.pump();
+        expect(chose, isTrue);
+        expect(cities.state.id, 'bangkok');
+        catalogue.complete(fixture.jsonResponse(fixture.catalog()));
+        await tester.pump();
+        await tester.pump();
+        expect(cities.state.id, 'bangkok');
+        var drained = false;
+        unawaited(cities.refresh().then<void>((_) { drained = true; }));
+        await tester.pump();
+        expect(reads, 2);
+        final epoch = policy.generation;
+        var signedOut = false;
+        unawaited(account.signOut().then<void>((_) { signedOut = true; }));
+        await tester.pumpAndSettle(const Duration(milliseconds: 16), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 3));
+        expect(signedOut, isTrue);
+        expect(policy.isCurrent(epoch), isFalse);
+        expect(find.byType(SteriaApp), findsNothing);
+        expect((await SharedPreferences.getInstance()).containsKey('location.cities'), isFalse);
+        expect(drained, isTrue);
+        next.complete(fixture.jsonResponse(fixture.catalog()));
+        await tester.pumpAndSettle(const Duration(milliseconds: 16), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 3));
+        expect((await SharedPreferences.getInstance()).containsKey('location.cities'), isFalse);
+        expect(find.byType(SteriaApp), findsNothing);
+        expect(requests.every((r) => r.method == 'GET'), isTrue);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle(const Duration(milliseconds: 16), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 3));
+        var accountClosed = false;
+        unawaited(account.close().then<void>((_) { accountClosed = true; }));
+        await tester.pump();
+        expect(accountClosed, isTrue);
+      }, () => MockClient((r) async {
+        requests.add(r);
+        if (r.url.path == '/v1/auth') return http.Response('{"providers":["yandex"]}', 200);
+        if (r.url.path == '/v1/auth/owner') return http.Response('{"owner":true}', 200);
+        if (r.url.path == '/v1/cities') return ++reads == 1 ? catalogue.future : next.future;
+        return fixture.response(r);
+      }));
+    }, timeout: const Timeout(Duration(seconds: 45)));
+  }
+
+  for (final design in ['glass', 'classic']) {
+    testWidgets('$design cold map route waits neutrally and restores exact city map', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.design': design,
+        'appearance.animations': false,
+        'location.city': 'msk',
+        'account.session': 'owner-test',
+      });
+      tester.binding.platformDispatcher.defaultRouteNameTestValue = '/map';
+      addTearDown(tester.binding.platformDispatcher.clearDefaultRouteNameTestValue);
+      final catalogue = Completer<http.Response>();
+      final requests = <http.Request>[];
+      await http.runWithClient(() async {
+        final (account, _) = await mount(tester, address: publicSite, design: design);
+        await tester.pump(const Duration(milliseconds: 32));
+        await tester.pump(const Duration(milliseconds: 32));
+        final app = tester.element(find.byType(SteriaApp));
+        final nav = app.read<NavigatorBloc>();
+        final cities = app.read<CityCubit>();
+        expect(nav.state, SteriaDestination.map);
+        expect(find.byType(InitialCityCatalogueLoading), findsOneWidget);
+        expect(find.byType(CityMapPage), findsNothing);
+        expect(requests.where((r) => r.url.path == '/v1/city/houses'), isEmpty);
+        catalogue.complete(fixture.jsonResponse(fixture.catalog()));
+        await tester.pump(const Duration(milliseconds: 32));
+        await tester.pump(const Duration(milliseconds: 32));
+        expect(nav.state, SteriaDestination.map);
+        expect(cities.state.id, 'msk');
+        expect(find.byType(CityMapPage), findsOneWidget);
+        expect(requests.where((r) => r.url.path == '/v1/cities'), hasLength(1));
+        expect(requests.every((r) => r.method == 'GET'), isTrue);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle(const Duration(milliseconds: 16), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 3));
+        var accountClosed = false;
+        unawaited(account.close().then<void>((_) { accountClosed = true; }));
+        await tester.pump();
+        expect(accountClosed, isTrue);
+      }, () => MockClient((r) async {
+        requests.add(r);
+        if (r.url.path == '/v1/auth') return http.Response('{"providers":["yandex"]}', 200);
+        if (r.url.path == '/v1/auth/owner') return http.Response('{"owner":true}', 200);
+        if (r.url.path == '/v1/cities') return catalogue.future;
+        return fixture.response(r);
+      }));
+    }, timeout: const Timeout(Duration(seconds: 45)));
   }
 
   testWidgets('owner login keeps exact target through existing verifier callback', (tester) async {
