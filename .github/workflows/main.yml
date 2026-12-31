@@ -29,7 +29,17 @@ jobs:
           version: ${{ env.FLUTTER_VERSION }}
       # Only errors fail the build; warnings and deprecations are still printed.
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: mkdir -p "$RUNNER_TEMP/steria-update-banner"
       - run: flutter test
+        env:
+          STERIA_UPDATE_PREVIEW_DIR: ${{ runner.temp }}/steria-update-banner
+      - run: node --test test/update_bootstrap_test.js
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: update-banner-visual
+          path: ${{ runner.temp }}/steria-update-banner/*.png
+          if-no-files-found: warn
 
   build:
     runs-on: ubuntu-latest
@@ -59,6 +69,50 @@ jobs:
           flutter build web "${args[@]}"
           jq --arg time "$build_time" '. + {build_time: $time}' build/web/version.json > version.json
           mv version.json build/web/version.json
+      # Render the actual generated index in a local headless browser. The
+      # preview copy alone supplies a no-op Flutter bootstrap, keeping the
+      # real pre-first-frame scene visible. No app/backend network requests.
+      - name: Render update bootstrap visual QA
+        run: |
+          preview="$RUNNER_TEMP/steria-update-bootstrap"
+          mkdir -p "$preview/site"
+          python - "$preview/site/index.html" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+          content = Path("build/web/index.html").read_text()
+          content = re.sub(r'<base href="[^"]*">', '<base href="./">', content, count=1)
+          # Only the preview copy simulates the marker set by reload_web.dart.
+          marker = '<script>try { sessionStorage.setItem("steria.update.pending","1"); } catch (_) {}</script>'
+          content = content.replace("<body>", "<body>" + marker, 1)
+          Path(sys.argv[1]).write_text(content)
+          PY
+          printf '%s\n' '// Intentionally waiting for first Flutter frame.' > "$preview/site/flutter_bootstrap.js"
+          chrome=$(command -v google-chrome || command -v chromium || true)
+          if [ -z "$chrome" ]; then
+            echo 'No headless Chrome installed; bootstrap visual artifact unavailable.'
+            exit 0
+          fi
+          for entry in 320-dark 390-light; do
+            width="${entry%-*}"
+            mode="${entry#*-}"
+            extra=()
+            if [ "$mode" = dark ]; then extra+=(--force-dark-mode); fi
+            timeout 40s "$chrome" --headless --no-sandbox --disable-dev-shm-usage \
+              --disable-background-networking --no-first-run --hide-scrollbars \
+              --user-data-dir="$preview/chrome-$entry" \
+              --window-size="$width,700" --force-device-scale-factor=1 \
+              --virtual-time-budget=1500 "${extra[@]}" \
+              --screenshot="$preview/bootstrap-$entry.png" \
+              "file://$preview/site/index.html"
+            test -s "$preview/bootstrap-$entry.png"
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: update-bootstrap-visual
+          path: ${{ runner.temp }}/steria-update-bootstrap/*.png
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v7
         with:
           name: web

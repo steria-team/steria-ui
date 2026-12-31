@@ -11,6 +11,7 @@ import 'package:steriaf/app_version.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 
 import 'app_update.dart';
+import 'update_cat.dart';
 
 /// Owns exactly one update check and installer for the entire running app,
 /// independently of the current route or selected design.
@@ -151,7 +152,10 @@ class AppUpdateBanner extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
         child: Row(
           children: [
-            if (glass != null) ...[
+            if (state.installing) ...[
+              const UpdateCat(),
+              const SizedBox(width: 10),
+            ] else if (glass != null) ...[
               Icon(
                 CupertinoIcons.arrow_down_circle,
                 color: glass.accent,
@@ -172,41 +176,41 @@ class AppUpdateBanner extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: 8),
-            // Give this action its own AX node and explicit callback. A
-            // transparent visual overlay must not share the semantics node
-            // of a button on the Navigator underneath.
-            Semantics(
-              key: const ValueKey('global-update-action'),
-              container: true,
-              button: true,
-              enabled: !state.installing,
-              label: 'Обновить',
-              onTap: state.installing ? null : state.onInstall,
-              excludeSemantics: true,
-              child: glass == null
-                  ? FilledButton(
-                      onPressed: state.installing ? null : state.onInstall,
-                      child: const Text('Обновить'),
-                    )
-                  : CupertinoButton(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      minimumSize: const Size(44, 44),
-                      onPressed: state.installing ? null : state.onInstall,
-                      child: Text(
-                        'Обновить',
-                        style: TextStyle(
-                          color: state.installing
-                              ? glass.secondaryLabel
-                              : glass.accent,
-                          fontWeight: FontWeight.w600,
+            if (!state.installing) ...[
+              const SizedBox(width: 8),
+              // Give this action its own AX node and explicit callback. A
+              // transparent visual overlay must not share the semantics node
+              // of a button on the Navigator underneath.
+              Semantics(
+                key: const ValueKey('global-update-action'),
+                container: true,
+                button: true,
+                enabled: true,
+                label: 'Обновить',
+                onTap: state.onInstall,
+                excludeSemantics: true,
+                child: glass == null
+                    ? FilledButton(
+                        onPressed: state.onInstall,
+                        child: const Text('Обновить'),
+                      )
+                    : CupertinoButton(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        minimumSize: const Size(44, 44),
+                        onPressed: state.onInstall,
+                        child: Text(
+                          'Обновить',
+                          style: TextStyle(
+                            color: glass.accent,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                    ),
-            ),
+              ),
+            ],
           ],
         ),
       );
@@ -237,7 +241,10 @@ class AppUpdateBanner extends StatelessWidget {
           // Consume hits in the exact card bounds, including title and
           // padding. The surrounding page remains fully interactive.
           behavior: HitTestBehavior.opaque,
-          child: card,
+          child: RepaintBoundary(
+            key: const ValueKey('global-update-card-render'),
+            child: card,
+          ),
         ),
       );
     }

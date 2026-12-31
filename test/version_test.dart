@@ -1,6 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
@@ -23,6 +28,7 @@ import 'launch.dart';
 class FakeUpdater extends AppUpdater {
   final installed = <String>[];
   bool fails = true;
+  Completer<void>? pending;
 
   @override
   DateTime get runningBuild => DateTime.utc(2026, 12, 30, 12);
@@ -30,11 +36,141 @@ class FakeUpdater extends AppUpdater {
   @override
   Future<void> install(AppUpdate update) async {
     installed.add(update.buildTime);
+    final wait = pending;
+    if (wait != null) await wait.future;
     if (fails) throw Exception('not served yet');
   }
 }
 
 void main() {
+
+  for (final design in ['glass', 'classic']) {
+    for (final width in [320.0, 390.0]) {
+      for (final motion in ['animated', 'app-off', 'system-off']) {
+        testWidgets(
+          '$design update cat width=$width motion=$motion',
+          (tester) async {
+            SharedPreferences.setMockInitialValues({
+              'appearance.design': design,
+              'appearance.themeMode': width == 320 ? 'dark' : 'light',
+              'appearance.animations': motion != 'app-off',
+            });
+            if (motion == 'system-off') {
+              tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
+                  const FakeAccessibilityFeatures(disableAnimations: true);
+              addTearDown(
+                tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
+              );
+            }
+            final updater = FakeUpdater()..pending = Completer<void>();
+            AppUpdater.instance = updater;
+            addTearDown(() => AppUpdater.instance = const AppUpdater());
+            final client = MockClient(
+              (request) async => request.url.path.endsWith('version.json')
+                  ? http.Response(
+                      json.encode({
+                        'version': '9.9.9',
+                        'build_time': '2026-12-30T12:05:00Z',
+                      }),
+                      200,
+                    )
+                  : http.Response('', 404),
+            );
+            await http.runWithClient(() async {
+              await launch(tester, width: width);
+              final scene = find.byKey(const ValueKey('update-cat-scene'));
+              final banner = find.byKey(const ValueKey('global-update-banner'));
+              final button = find.text('Обновить');
+              expect(scene, findsNothing);
+              await tester.tap(button);
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 300));
+              expect(scene, findsOneWidget);
+              expect(
+                find.descendant(
+                  of: banner,
+                  matching: find.textContaining('загружаем'),
+                ),
+                findsOneWidget,
+              );
+              expect(updater.installed, hasLength(1));
+              expect(tester.getRect(banner).width, lessThanOrEqualTo(width - 24));
+              expect(tester.getRect(banner).height, lessThanOrEqualTo(145));
+              expect(tester.getRect(banner).contains(tester.getCenter(scene)), isTrue);
+              expect(tester.takeException(), isNull);
+
+              Future<Uint8List> frame() async {
+                final boundary = tester.renderObject<RenderRepaintBoundary>(scene);
+                final image = await boundary.toImage(pixelRatio: 1);
+                final rgba = (await image.toByteData(
+                  format: ui.ImageByteFormat.rawRgba,
+                ))!.buffer.asUint8List();
+                image.dispose();
+                return rgba;
+              }
+
+              final first = (await tester.runAsync(frame))!;
+              await tester.pump(const Duration(milliseconds: 800));
+              final second = (await tester.runAsync(frame))!;
+              final previewDir = Platform.environment['STERIA_UPDATE_PREVIEW_DIR'];
+              if (previewDir != null &&
+                  motion == 'animated' &&
+                  ((design == 'glass' && width == 320) ||
+                   (design == 'classic' && width == 390))) {
+                await tester.runAsync(() async {
+                  final card = tester.renderObject<RenderRepaintBoundary>(
+                    find.byKey(const ValueKey('global-update-card-render')),
+                  );
+                  final image = await card.toImage(pixelRatio: 2);
+                  final png = (await image.toByteData(
+                    format: ui.ImageByteFormat.png,
+                  ))!.buffer.asUint8List();
+                  image.dispose();
+                  await File(
+                    '$previewDir/banner-$design-${width.toInt()}.png',
+                  ).writeAsBytes(png);
+                });
+              }
+              if (motion == 'animated') {
+                expect(first, isNot(orderedEquals(second)));
+              } else {
+                expect(first, orderedEquals(second));
+              }
+              // No redundant action is offered during an accepted install.
+              expect(button, findsNothing);
+              expect(
+                find.byKey(const ValueKey('global-update-action')),
+                findsNothing,
+              );
+              // The opaque pending banner consumes its own hits.
+              await tester.tapAt(tester.getCenter(banner));
+              await tester.pump();
+              expect(updater.installed, hasLength(1));
+              updater.pending!.complete();
+              await tester.pumpAndSettle();
+              expect(scene, findsNothing);
+              expect(
+                find.descendant(
+                  of: banner,
+                  matching: find.textContaining('не получилось'),
+                ),
+                findsOneWidget,
+              );
+              expect(tester.takeException(), isNull);
+              // Retry is available again, with no automatic extra request.
+              expect(button, findsOneWidget);
+              updater.pending = null;
+              await tester.tap(button);
+              await tester.pumpAndSettle();
+              expect(updater.installed, hasLength(2));
+              expect(scene, findsNothing);
+              await tester.pumpWidget(const SizedBox.shrink());
+            }, () => client);
+          },
+        );
+      }
+    }
+  }
   test('Time since the update in words', () {
     final now = DateTime.utc(2026, 12, 30, 12);
     String ago(Duration passed) => timeAgo(now.subtract(passed), now: now);
@@ -403,7 +539,10 @@ void main() {
         expect(find.textContaining('не получилось'), findsOneWidget);
         updater.fails = false;
         await tester.tap(button);
-        await tester.pumpAndSettle();
+        // A successful installer stays pending until the browser reloads.
+        // The cat deliberately animates, so settling would wait forever.
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
         expect(updater.installed, hasLength(2));
         expect(find.textContaining('загружаем'), findsOneWidget);
         await tester.pumpWidget(const SizedBox.shrink());
