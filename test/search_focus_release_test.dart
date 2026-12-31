@@ -527,12 +527,17 @@ void main() {
     await swipe.moveBy(const Offset(0, 135));
     await tester.pump();
     await swipe.up();
-    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump();
     expect(sheet, findsOneWidget);
+    expect(handle.hitTestable(), findsOneWidget);
     final catchGesture = await tester.startGesture(tester.getCenter(handle));
     final caught = tester.widget<Transform>(transform).transform.getTranslation().y;
     await tester.pump(const Duration(milliseconds: 80));
     expect(tester.widget<Transform>(transform).transform.getTranslation().y, closeTo(caught, 3));
+    // Reverse the caught sheet by a real pointer movement, then cancel it.
+    await catchGesture.moveBy(const Offset(0, -50));
+    await tester.pump();
+    expect(tester.widget<Transform>(transform).transform.getTranslation().y, lessThan(caught));
     await catchGesture.cancel();
     await tester.pumpAndSettle();
     expect(sheet, findsOneWidget);

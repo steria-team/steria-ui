@@ -422,7 +422,12 @@ class _SteriaSheetHandleDragState extends State<SteriaSheetHandleDrag> {
     onPointerCancel: (event) {
       if (_pointer != event.pointer) return;
       _pointer = null;
-      if (_caught && !_drag) widget.onResume();
+      if (_drag) {
+        _drag = false;
+        widget.onCancel();
+      } else if (_caught) {
+        widget.onResume();
+      }
       _caught = false;
     },
     child: GestureDetector(
@@ -438,8 +443,9 @@ class _SteriaSheetHandleDragState extends State<SteriaSheetHandleDrag> {
         widget.onEnd(event.primaryVelocity ?? 0);
       },
       onVerticalDragCancel: () {
+        final active = _drag;
         _drag = false;
-        widget.onCancel();
+        if (active) widget.onCancel();
       },
       child: widget.child,
     ),
@@ -484,6 +490,7 @@ class _SheetHeader extends StatelessWidget {
                   Expanded(
                     child: onToggle == null
                         ? Semantics(
+                            key: const ValueKey('steria-sheet-handle'),
                             label: 'Потяните вниз, чтобы закрыть',
                             child: SizedBox(height: 46, child: handle),
                           )
