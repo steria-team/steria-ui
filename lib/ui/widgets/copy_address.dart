@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'steria_feedback.dart';
+import 'press_feedback.dart';
 
 Future<bool> _writeAddress(String address) async {
   try {
@@ -84,25 +85,17 @@ class _CopyAddressValueState extends State<CopyAddressValue> {
   }
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: 'Скопировать адрес: ${widget.address}',
-    value: _copied ? 'Адрес скопирован' : null,
-    liveRegion: _copied,
-    button: true,
-    // Merge native button focus/action semantics; do not replace them with
-    // a duplicate synthetic tap (the web DOM must remain keyboard focusable).
-    child: Tooltip(
+  Widget build(BuildContext context) => Tooltip(
       message: 'Скопировать адрес',
       excludeFromSemantics: true,
-      child: TextButton(
+      child: SteriaPressable(
         key: const ValueKey('house-copy-address'),
-        onPressed: _copy,
-        style: TextButton.styleFrom(
-          alignment: Alignment.centerLeft,
-          padding: EdgeInsets.zero,
-          minimumSize: const Size(44, 44),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
+        label: 'Скопировать адрес: ${widget.address}',
+        semanticValue: _copied ? 'Адрес скопирован' : null,
+        semanticLiveRegion: _copied,
+        onTap: _copy,
+        scale: 1,
+        highlight: true,
         child: ExcludeSemantics(child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -112,11 +105,10 @@ class _CopyAddressValueState extends State<CopyAddressValue> {
               _copied ? Icons.check : widget.icon,
               key: _copied ? const ValueKey('house-copy-address-confirmed') : null,
               size: 20,
-              color: widget.iconColor,
+              color: widget.iconColor ?? Theme.of(context).colorScheme.primary,
             ),
           ],
         )),
       ),
-    ),
   );
 }
