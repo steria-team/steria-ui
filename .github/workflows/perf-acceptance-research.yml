@@ -11,7 +11,7 @@ concurrency:
 jobs:
   compare:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v7
       - name: Exact historical release artifacts
@@ -39,9 +39,9 @@ jobs:
           node --version
           uname -a
           lscpu | grep -E 'Model name|CPU\(s\)' | head -6 || true
-      - name: Smoke exact local fixtures without live requests
+      - name: Compare paired exact release fixtures without live requests
         env:
-          PERF_SHORT: '1'
+          PERF_SHORT: '0'
         run: |
           base="$RUNNER_TEMP/steria-perf"
           node tool/perf/bench_isolated.js "$base/results" "6.2.0=$base/v62" "6.6.0=$base/v66"

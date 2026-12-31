@@ -46,7 +46,7 @@ const featureId='spb-osm-way-42';
 const polygon = {
   type:'FeatureCollection',truncated:false,features:[{
     type:'Feature',id:featureId,
-    properties:{name:'Тестовый контур',address:'Тестовая улица, дом 42',source:'osm',has_info:true},
+    properties:{name:'Тестовый контур',address:'Тестовая улица, дом 42',source:'osm',has_info:true,has_meaningful_info:true},
     geometry:{type:'Polygon',coordinates:[[
       [city.lon-.004,city.lat-.002],[city.lon+.004,city.lat-.002],
       [city.lon+.004,city.lat+.002],[city.lon-.004,city.lat+.002],
@@ -64,7 +64,7 @@ function jsonFixture(u) {
   if(p==='/v1/map/features')return polygon;
   if(p==='/v1/feature/'+featureId)return {
     city:'spb',id:featureId,name:'Тестовый контур',address:'Тестовая улица, дом 42',
-    status:'partial',lat:city.lat,lon:city.lon,house:building(0),info:{},sources:[],
+    status:'known',lat:city.lat,lon:city.lon,house:building(0),info:{},sources:[],
   };
   if(p==='/v1/house') return building(0);
   if(p==='/v1/suggest')return {suggestions:[]};
@@ -239,6 +239,7 @@ async function run({label,root},runIndex,short){
     await action();const after=await get(),seconds=(performance.now()-start)/1000;
     const frames=after.frames-before.frames,draws=after.draws-before.draws;
     const dGpu=after.gpu-before.gpu,dPage=after.page-before.page;
+    if(dGpu<0||dPage<0)throw Error('CPU process counter reset during '+name);
     const raf=after.raf.slice(Math.max(0,before.raf.length-1));
     const intervals=raf.slice(1).map((x,i)=>x-raf[i]),active=intervals.filter(x=>x<=250);
     const latency=after.latencies.slice(before.latencies.length);
@@ -256,6 +257,16 @@ async function run({label,root},runIndex,short){
     });
   };
   const scrolls=async()=>{for(let i=0;i<(short?1:4);i++){await sw(-300);await sw(300)}};
+  const waitQuiet=async()=>{
+    // Bounded stabilization before idle only; report if the app never settles.
+    let previous=(await state()).frames,streak=0;
+    for(let i=0;i<10;i++){
+      await sleep(500);const next=(await state()).frames;
+      streak=next===previous?streak+1:0;previous=next;
+      if(streak===2)return true;
+    }
+    return false;
+  };
   try{
     await page.goto(url,{waitUntil:'domcontentloaded',timeout:60000});
     await page.waitForFunction(()=>window.perf&&window.perf.frames>0,null,{timeout:60000});
@@ -266,6 +277,7 @@ async function run({label,root},runIndex,short){
     await page.evaluate(()=>document.querySelector('flt-semantics-placeholder')?.click());
     await expectSem('Настройки');await expectSem('Карта');assert(report.auth,'No mocked verified owner');
     await sleep(1500);await shot('home');
+    report.idle_home_stable=await waitQuiet();
     await measure('idle home',()=>sleep(short?1000:4000));
     await measure('scroll home',scrolls);await sleep(800);
     await measure('switch tabs',async()=>{
@@ -282,34 +294,42 @@ async function run({label,root},runIndex,short){
     const open=async()=>{await tapSem(house);await expectSem('Открыть целиком')};
     const close=async()=>{await page.touchscreen.tap(39,37);await expectSem('Поиск','heading')};
     await measure('open and close house',async()=>{
-      for(let i=0;i<(short?1:3);i++){await open();await sleep(1100);if(i===0)await shot('house');await close();await sleep(1100)}
+      for(let i=0;i<(short?1:3);i++){await open();await sleep(1100);await close();await sleep(1100)}
     });
-    await open();await sleep(900);
+    await open();await sleep(900);await shot('house');
     await measure('scroll house',scrolls);
-    await sw(-300);await sleep(500);
+    await sw(-300);await sleep(500);report.idle_house_stable=await waitQuiet();
     await measure('idle house',()=>sleep(short?1000:3000));
     // Optional photo and map-sheet scenes must be visibly validated, not
     // silently counted as navigation when semantics are missing.
     try{
       await sw(300);await sleep(300);
       await measure('photo viewer',async()=>{
-        await tapSem('Открыть целиком');await sleep(500);await shot('photo');
+        await tapSem('Открыть целиком');await sleep(500);await expectSem('Закрыть');
         await tapSem('Закрыть','button',true);await sleep(500);
         await expectSem('Открыть целиком');
       });
+      // Capture outside measurement; screenshot encoding is not frame cost.
+      await tapSem('Открыть целиком');await sleep(300);await shot('photo');
+      await tapSem('Закрыть','button',true);await sleep(300);
     }catch(e){report.errors.push('photo scene not verified: '+e.message.slice(0,200))}
     await close();await sleep(700);
     try{
-      await tab(1);await sleep(900);await shot('map');
-      await measure('map sheet',async()=>{
-        await page.touchscreen.tap(195,420);await sleep(500);
-        await expectSem('Подробнее');await shot('map-sheet');
-        // Closing the mock sheet must not navigate to a paid card.
-        await page.keyboard.press('Escape');await sleep(500);
-      });
+      await tab(1);await sleep(900);
+      // Original SPB overview zoom is 13; contours render from zoom 15.
+      for(let i=0;i<2;i++){await tapSem('Приблизить карту');await sleep(1200)}
+      // Polygon features have no separate semantics marker; the viewport
+      // list proves loaded contours, then the exact center tap opens its sheet.
+      await expectSem('Объекты в этой области');
+      assert(Object.keys(report.requests).some(k=>k.endsWith('/v1/map/features')),'No contour fixture request');
+      await shot('map');
+      const openSheet=async()=>{await page.touchscreen.tap(195,420);await expectSem('Подробнее');await sleep(500)};
+      const closeSheet=async()=>{await page.touchscreen.tap(195,135);await sleep(500);await expectSem('Приблизить карту')};
+      await measure('map sheet',async()=>{await openSheet();await closeSheet()});
+      await openSheet();await shot('map-sheet');await closeSheet();
     }catch(e){report.errors.push('map sheet not verified: '+e.message.slice(0,200))}
     await tab(0);await sleep(700);
-    await page.touchscreen.tap(195,730);await sleep(900);await shot('search');
+    await page.touchscreen.tap(195,730);await sleep(900);await expectSem('Отмена');await shot('search');
     await measure('search field focused',()=>sleep(short?1000:4000));
     assert(report.mutations.length===0,'Unexpected write attempted in benchmark');
   }catch(e){report.errors.push(e.stack||String(e));await shot('failure').catch(()=>{});}
