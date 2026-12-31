@@ -1,8 +1,15 @@
+import 'dart:async';
 import 'dart:ui' as ui show Image, PictureRecorder;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/navigator/navigator.dart';
+import 'package:steriaf/ui/widgets/tab_reselect_scroll.dart';
+
+import 'package:steriaf/ui/widgets/press_feedback.dart';
+import 'package:steriaf/ui/widgets/steria_motion.dart';
 
 import 'glass_surface.dart';
 import 'glass_theme.dart';
@@ -23,7 +30,7 @@ class GlassBackground extends StatelessWidget {
     final colors = GlassColors.of(context);
     return TweenAnimationBuilder<double>(
       tween: Tween(end: shift),
-      duration: GlassMotion.of(context, 900),
+      duration: SteriaMotion.movement(context),
       curve: GlassMotion.curve,
       builder: (context, value, child) => CustomPaint(
         painter: _BlobPainter(
@@ -120,63 +127,21 @@ class _BlobPainter extends CustomPainter {
       old.resting != resting;
 }
 
-/// Shrinks slightly under the finger, like iOS controls do.
-class Pressable extends StatefulWidget {
-  const Pressable({
-    super.key,
-    required this.onTap,
-    required this.child,
-    this.label,
-    this.scale = 0.97,
-  });
-
-  final VoidCallback onTap;
+/// Common Glass response; individual control actions still follow a tap.
+class Pressable extends StatelessWidget {
+  const Pressable({super.key, required this.onTap, required this.child,
+    this.label, this.scale = .97, this.highlight = false, this.disabledReason,
+    this.minimumTarget = true});
+  final VoidCallback? onTap;
   final Widget child;
-  final String? label;
+  final String? label, disabledReason;
   final double scale;
-
+  final bool highlight, minimumTarget;
   @override
-  State<Pressable> createState() => _PressableState();
-}
-
-class _PressableState extends State<Pressable> {
-  bool _down = false;
-
-  void _set(bool down) => setState(() => _down = down);
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: widget.label,
-      child: FocusableActionDetector(
-        mouseCursor: SystemMouseCursors.click,
-        actions: {
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap();
-              return null;
-            },
-          ),
-        },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (_) => _set(true),
-          onTapUp: (_) => _set(false),
-          onTapCancel: () => _set(false),
-          onTap: widget.onTap,
-          child: AnimatedScale(
-            scale: _down && !MediaQuery.disableAnimationsOf(context)
-                ? widget.scale
-                : 1,
-            duration: GlassMotion.of(context, _down ? 100 : 220),
-            curve: _down ? Curves.easeOut : GlassMotion.curve,
-            child: widget.child,
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => SteriaPressable(
+    onTap: onTap, label: label, scale: scale, highlight: highlight,
+    disabledReason: disabledReason, minimumTarget: minimumTarget, child: child,
+  );
 }
 
 /// Fades and lifts [child] into place once; a higher [order] starts later.
@@ -199,12 +164,12 @@ class _AppearState extends State<Appear> with AutomaticKeepAliveClientMixin {
   Widget build(BuildContext context) {
     super.build(context);
     if (MediaQuery.disableAnimationsOf(context)) return widget.child;
-    final order = widget.order;
-    final total = 300 + 60 * order;
+    final delay = widget.order.clamp(0, 3).toInt() * 24;
+    final total = 240 + delay;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: GlassMotion.of(context, total),
-      curve: Interval(60 * order / total, 1, curve: GlassMotion.curve),
+      curve: Interval(delay / total, 1, curve: GlassMotion.curve),
       builder: (context, t, child) => Opacity(
         opacity: t,
         child: Transform.translate(
@@ -226,6 +191,7 @@ class GlassPage extends StatefulWidget {
     this.bottomSpace = 0,
     this.onBack,
     this.contentSlivers,
+    this.tabDestination,
   });
 
   final String title;
@@ -233,6 +199,7 @@ class GlassPage extends StatefulWidget {
 
   /// Optional lazy collection after the ordinary bounded page header.
   final List<Widget>? contentSlivers;
+  final int? tabDestination;
 
   /// Height of what floats above the tab bar.
   final double bottomSpace;
@@ -246,9 +213,19 @@ class GlassPage extends StatefulWidget {
 
 class _GlassPageState extends State<GlassPage> {
   final _scroll = ScrollController();
-
+  StreamSubscription<int>? _reselect;
+  @override
+  void initState() {
+    super.initState();
+    if (widget.tabDestination != null) {
+      _reselect = context.read<NavigatorBloc>().reselected.listen((target) {
+        if (mounted && widget.tabDestination == target) scrollTabToTop(context, _scroll);
+      });
+    }
+  }
   @override
   void dispose() {
+    _reselect?.cancel();
     _scroll.dispose();
     super.dispose();
   }
@@ -491,9 +468,9 @@ class GlassSegments<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = GlassColors.of(context);
     final keys = options.keys.toList();
-    final x = lerpDouble(-1, 1, keys.indexOf(value) / (keys.length - 1))!;
+    final x = keys.length <= 1 ? 0.0 : lerpDouble(-1, 1, keys.indexOf(value) / (keys.length - 1))!;
     return Container(
-      height: 44,
+      height: 50,
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: colors.fill,
@@ -503,7 +480,7 @@ class GlassSegments<T> extends StatelessWidget {
         children: [
           AnimatedAlign(
             alignment: Alignment(x, 0),
-            duration: GlassMotion.of(context, 260),
+            duration: SteriaMotion.movement(context),
             curve: GlassMotion.curve,
             child: FractionallySizedBox(
               widthFactor: 1 / keys.length,

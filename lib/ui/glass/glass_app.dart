@@ -14,6 +14,7 @@ import 'glass_house_page.dart';
 
 import 'package:steriaf/ui/version/update_banner.dart';
 import 'package:steriaf/ui/widgets/motion_settings.dart';
+import 'package:steriaf/ui/widgets/steria_motion.dart';
 import 'package:steriaf/ui/version/release_sheet.dart';
 import 'package:steriaf/ui/onboarding/onboarding.dart';
 
@@ -42,7 +43,7 @@ class GlassApp extends StatelessWidget {
       themeMode: context.select(
         (AppearanceCubit cubit) => cubit.state.themeMode,
       ),
-      themeAnimationDuration: GlassMotion.of(context, 450),
+      themeAnimationDuration: SteriaMotion.movement(context),
       themeAnimationCurve: GlassMotion.curve,
       // The classic design leaves addresses such as #/settings in the browser;
       // here every one of them opens the shell.
@@ -157,7 +158,7 @@ class _GlassShellState extends State<_GlassShell> {
                     Positioned.fill(
                       child: TweenAnimationBuilder<double>(
                         tween: Tween(begin: 0.0, end: 1.0),
-                        duration: GlassMotion.of(context, 220),
+                        duration: SteriaMotion.fade(context),
                         curve: Curves.easeOut,
                         builder: (_, opacity, child) =>
                             Opacity(opacity: opacity, child: child),
@@ -182,9 +183,12 @@ class _GlassShellState extends State<_GlassShell> {
                           index: index,
                           onChanged: (i) {
                             FocusManager.instance.primaryFocus?.unfocus();
-                            context.read<NavigatorBloc>().add(
-                              NavigatorChangePageByIndex(tabs[i]),
-                            );
+                            final nav = context.read<NavigatorBloc>();
+                            if (nav.state == tabs[i]) {
+                              if (tabs[i] != SteriaDestination.map) nav.reselect(tabs[i]);
+                            } else {
+                              nav.add(NavigatorChangePageByIndex(tabs[i]));
+                            }
                           },
                         ),
                       ),
@@ -219,13 +223,13 @@ class _TabPage extends StatelessWidget {
           excluding: !active,
           child: AnimatedOpacity(
             opacity: active ? 1 : 0,
-            duration: GlassMotion.of(context, active ? 320 : 180),
+            duration: SteriaMotion.fade(context, active ? SteriaMotion.transition : SteriaMotion.pressOut),
             curve: Curves.easeOut,
             child: AnimatedSlide(
               offset: MediaQuery.disableAnimationsOf(context)
                   ? Offset.zero
                   : Offset(0.04 * offset.sign, 0),
-              duration: GlassMotion.of(context, 420),
+              duration: SteriaMotion.movement(context),
               curve: GlassMotion.curve,
               child: child,
             ),

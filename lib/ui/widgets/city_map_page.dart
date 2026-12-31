@@ -79,7 +79,7 @@ class _CityMapPageState extends State<CityMapPage> {
   final _repository = CityFeatureRepository();
   final LayerHitNotifier<String> _hits = ValueNotifier(null);
   final _cache = <String, FeaturePage>{};
-  static final _viewports = <String, (LatLng, double)>{};
+  late final CityCubit _cities;
   Timer? _debounce;
   Timer? _factDebounce;
   StreamSubscription<({String city, String id, String revision})>? _factChanges;
@@ -100,6 +100,7 @@ class _CityMapPageState extends State<CityMapPage> {
 
   void _changeFilter(_MapInfoFilter value) {
     if (_filter == value) return;
+    _cities.rememberMapFilter(widget.city.id, value.name);
     setState(() {
       _filter = value;
       _loadedListScroll = null;
@@ -109,7 +110,9 @@ class _CityMapPageState extends State<CityMapPage> {
   @override
   void initState() {
     super.initState();
-    _factChanges = context.read<CityCubit>().committedBuildingFacts.listen(_onCommittedFacts);
+    _cities = context.read<CityCubit>();
+    _filter = _MapInfoFilter.values.asNameMap()[_cities.mapFilter(widget.city.id)] ?? _MapInfoFilter.all;
+    _factChanges = _cities.committedBuildingFacts.listen(_onCommittedFacts);
   }
 
   // Only a real committed revision on an exact building invalidates a cached
@@ -185,7 +188,7 @@ class _CityMapPageState extends State<CityMapPage> {
     final camera = _controller.camera;
     final visible = camera.visibleBounds;
     final city = widget.city;
-    _viewports[city.id] = (camera.center, camera.zoom);
+    _cities.rememberMapPosition(city.id, camera.center.latitude, camera.center.longitude, camera.zoom);
     final bounds = [
       math.max(visible.west, city.bounds[0]),
       math.max(visible.south, city.bounds[1]),
@@ -405,8 +408,9 @@ class _CityMapPageState extends State<CityMapPage> {
   @override
   Widget build(BuildContext context) {
     final city = widget.city;
+    final saved = _cities.mapPosition(city.id);
     final initial =
-        _viewports[city.id] ??
+        (saved == null ? null : (LatLng(saved.lat, saved.lon), saved.zoom)) ??
         (city.id == 'samui' && city.zoom < 15
             ? (const LatLng(9.46582, 100.04539), 16.8)
             : (
@@ -475,7 +479,7 @@ class _CityMapPageState extends State<CityMapPage> {
                 },
                 onTap: (_, point) => _tapMap(point),
                 onPositionChanged: (camera, _) {
-                  _viewports[city.id] = (camera.center, camera.zoom);
+                  _cities.rememberMapPosition(city.id, camera.center.latitude, camera.center.longitude, camera.zoom);
                   _schedule();
                 },
               ),

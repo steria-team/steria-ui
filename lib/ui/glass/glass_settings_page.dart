@@ -10,6 +10,7 @@ import 'package:steriaf/ui/widgets/city_controls.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
+import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/bloc/onboarding/onboarding_cubit.dart';
 import 'package:steriaf/ui/version/versions_builder.dart';
 import 'package:steriaf/ui/widgets/illustration_stats.dart';
@@ -36,6 +37,7 @@ class GlassSettingsPage extends StatelessWidget {
     return VersionsBuilder(
       builder: (context, lines) => GlassPage(
         title: 'Настройки',
+        tabDestination: SteriaDestination.settings,
         children: [
           _Group(
             title: 'Тема',
@@ -359,6 +361,8 @@ class _Item extends StatelessWidget {
     final colors = GlassColors.of(context);
     return Pressable(
       onTap: onTap,
+      scale: 1,
+      highlight: true,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
         child: Row(
