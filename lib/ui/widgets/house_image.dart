@@ -2,12 +2,13 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/api/owner_backend_image.dart';
 
 ImageProvider houseImage(HousePhoto photo) => switch (photo.asset) {
       final asset? => AssetImage(asset),
       // The backend gives a path on itself.
-      null => NetworkImage(
-          Uri.parse(HouseRepository.baseUrl).resolve(photo.url!).toString()),
+      null => backendImage(
+          Uri.parse(HouseRepository.baseUrl).resolve(photo.url!)),
     };
 
 /// Shows an indicator until the photo is loaded, and a note when there is none

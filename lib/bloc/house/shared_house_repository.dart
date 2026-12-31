@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:http/http.dart' as http;
+import 'package:steriaf/api/owner_http.dart' as http;
 import 'package:steriaf/bloc/house/house_repository.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 import 'package:steriaf/data/featured_houses.dart';

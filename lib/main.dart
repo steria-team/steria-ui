@@ -19,12 +19,12 @@ import 'package:steriaf/bloc/onboarding/onboarding_cubit.dart';
 import 'package:steriaf/bloc/release/release_cubit.dart';
 
 import 'package:steriaf/bloc/account/account.dart';
+import 'package:steriaf/api/owner_http.dart';
+import 'package:steriaf/ui/account/owner_access_gate.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/bloc/theme/theme.dart';
 import 'package:steriaf/bloc/house/house.dart';
-import 'package:steriaf/bloc/house/building_share_target.dart';
-import 'package:steriaf/bloc/house/shared_house_repository.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/city/city_identity.dart';
 
@@ -32,89 +32,35 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Read before the first frame, so that the other design does not flash.
   final address = Uri.base;
-  final shared = SharedBuildingLaunch.fromUri(address);
   final appearance = await AppearanceCubit.load();
   final account = await AccountCubit.load();
   final release = await ReleaseCubit.load(address);
   final onboarding = await OnboardingCubit.load(address);
-  // An unfinished first-launch tour takes precedence over release notes.
+  // An unfinished first-launch tour takes precedence over release notes,
+  // but neither tour nor release content mounts until owner verification.
   if (onboarding.state) await release.dismiss();
-  final cities = await CityCubit.load();
-  final houses = HouseBloc();
-  final navigator = NavigatorBloc(
-    initialDestination: shared != null
-        ? SteriaDestination.search
-        : destinationByPageName(
-                WidgetsBinding.instance.platformDispatcher.defaultRouteName,
-              ) ??
-              SteriaDestination.search,
+  final transport = OwnerAccessTransport(
+    origin: Uri.parse(HouseRepository.baseUrl),
+    currentSession: () => account.state.session,
+    onDenied: () => unawaited(account.expired()),
   );
+  OwnerAccessTransport.active = transport;
   runApp(
     MultiBlocProvider(
       providers: [
         BlocProvider.value(value: appearance),
         BlocProvider.value(value: onboarding),
         BlocProvider.value(value: release),
-        BlocProvider.value(value: navigator),
-        BlocProvider(create: (context) => ThemeBloc()),
-        BlocProvider.value(value: houses),
-        BlocProvider.value(value: cities),
+        BlocProvider(create: (_) => ThemeBloc()),
         BlocProvider.value(value: account),
       ],
-      child: SteriaApp(shared: shared),
+      child: OwnerAccessGate(
+        address: address,
+        transport: transport,
+        app: (shared) => SteriaApp(shared: shared),
+      ),
     ),
   );
-  // Back from the sign-in, the visitor sees the house they left.
-  if (cities.enabled) unawaited(cities.refresh());
-  final house = await account.start(address);
-  if (house != null) {
-    // The root listeners must already be mounted before a local feature event.
-    await WidgetsBinding.instance.endOfFrame;
-    // The search listeners should ignore stale searches when a user changes
-    // tabs, but an explicit auth return is a new navigation intent.
-    if (navigator.state != SteriaDestination.search) {
-      final ready = navigator.stream.firstWhere(
-        (value) => value == SteriaDestination.search,
-      );
-      navigator.add(const NavigatorChangePageByIndex(SteriaDestination.search));
-      await ready;
-    }
-    final target = Uri.tryParse(house);
-    if (target?.scheme == 'steria-shared') {
-      // A guest who entered through a precise link returns to that
-      // same public building, not an ambiguous address after sign-in.
-      final exact =
-          target!.userInfo.isEmpty &&
-              !target.hasPort &&
-              !target.hasQuery &&
-              !target.hasFragment &&
-              target.pathSegments.length == 1
-          ? BuildingShareTarget.exact(target.host, target.pathSegments.single)
-          : null;
-      if (exact != null) {
-        try {
-          final found = await const SharedHouseRepository().load(exact);
-          await chooseSharedBuildingCity(
-            cities,
-            exact.city,
-            active: () =>
-                navigator.state == SteriaDestination.search &&
-                houses.state is EmptyHouseState,
-          );
-          if (navigator.state == SteriaDestination.search &&
-              houses.state is EmptyHouseState)
-            houses.add(OpenResolvedHouseEvent(found));
-        } catch (_) {
-          /* Never substitute an address or another record. */
-        }
-      }
-    } else if (target?.scheme == 'steria-feature') {
-      final event = await restoreFeatureSignInTarget(cities, target!);
-      if (event != null) houses.add(event);
-    } else {
-      houses.add(SearchHouseEvent(house));
-    }
-  }
 }
 
 /// OAuth return uses a city-and-feature identity, never a legacy address lookup.

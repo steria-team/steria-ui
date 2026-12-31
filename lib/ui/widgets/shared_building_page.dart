@@ -20,6 +20,9 @@ class SharedBuildingLaunch {
       ? SharedBuildingLaunch._(BuildingShareTarget.parse(uri))
       : null;
 
+  static SharedBuildingLaunch forTarget(BuildingShareTarget target) =>
+      SharedBuildingLaunch._(target);
+
   bool claim() {
     if (_claimed) return false;
     _claimed = true;

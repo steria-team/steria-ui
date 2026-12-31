@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:http/http.dart' as http;
+import 'package:steriaf/api/owner_http.dart' as http;
 import 'package:steriaf/bloc/house/house_repository.dart';
 
 /// Owner-only fixed DEV16–19 cohort, separate from normal research and both
