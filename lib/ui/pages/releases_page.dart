@@ -19,8 +19,11 @@ class ReleasesPage extends StatelessWidget {
     body: ListView.separated(
       padding: const EdgeInsets.all(20),
       itemCount: releases.length,
-      separatorBuilder: (_, _) =>
-          const Divider(color: Colors.black, thickness: 2, height: 34),
+      separatorBuilder: (context, _) => Divider(
+        color: Theme.of(context).colorScheme.outline,
+        thickness: 2,
+        height: 34,
+      ),
       itemBuilder: (context, i) {
         final release = releases[i];
         return Column(
@@ -29,15 +32,18 @@ class ReleasesPage extends StatelessWidget {
             Text(release.title, style: const TextStyle(fontSize: 25)),
             Text(
               release.subtitle,
-              style: const TextStyle(color: Colors.black54, fontSize: 14),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontSize: 14,
+              ),
             ),
             if (release.artwork != null && release.app != null)
               ReleaseHistoryArtwork(release: release),
             ReleaseHistoryNotes(
               release: release,
               style: const TextStyle(fontSize: 16),
-              // The accent is too pale on the grey page.
-              accent: Colors.black,
+              // Use readable foreground on both Classic palettes.
+              accent: Theme.of(context).colorScheme.onSurface,
             ),
           ],
         );

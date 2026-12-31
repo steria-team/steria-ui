@@ -25,32 +25,31 @@ class SettingsPage extends StatelessWidget {
 
   final TextStyle _textStyle = const TextStyle(fontSize: 30);
 
-  Widget _themeButtonSelecter() {
-    return Container(
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Flexible(child: Text('Тема', style: _textStyle.copyWith())),
-          Flexible(
-            child: OutlinedButton(
-              onPressed: () {},
-              child: SizedBox(
-                width: 200,
-                height: 40,
-                child: Center(
-                  child: Text(
-                    'Светлая',
-                    style: _textStyle.copyWith(
-                      color: Colors.white,
-                      fontSize: 25,
-                    ),
-                  ),
-                ),
-              ),
+  Widget _themeButtonSelector(BuildContext context) {
+    final appearance = context.watch<AppearanceCubit>().state;
+    final cubit = context.read<AppearanceCubit>();
+    return Row(
+      children: [
+        Expanded(child: Text('Тема', style: _textStyle)),
+        Expanded(
+          child: Semantics(
+            label: 'Тема приложения',
+            child: DropdownButton<ThemeMode>(
+              key: const ValueKey('classic-theme-mode'),
+              value: appearance.themeMode,
+              isExpanded: true,
+              items: const [
+                DropdownMenuItem(value: ThemeMode.system, child: Text('Авто')),
+                DropdownMenuItem(value: ThemeMode.light, child: Text('Светлая')),
+                DropdownMenuItem(value: ThemeMode.dark, child: Text('Тёмная')),
+              ],
+              onChanged: (mode) {
+                if (mode != null) cubit.setThemeMode(mode);
+              },
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -69,7 +68,12 @@ class SettingsPage extends StatelessWidget {
               child: Center(
                 child: Text(
                   'Новый',
-                  style: _textStyle.copyWith(color: Colors.white, fontSize: 25),
+                  style: _textStyle.copyWith(
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? Theme.of(context).colorScheme.onPrimaryContainer
+                        : Colors.white,
+                    fontSize: 25,
+                  ),
                 ),
               ),
             ),
@@ -88,7 +92,12 @@ class SettingsPage extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         border: Border.symmetric(
-          horizontal: BorderSide(color: Colors.black, width: 2),
+          horizontal: BorderSide(
+            color: theme.brightness == Brightness.dark
+                ? theme.colorScheme.outline
+                : Colors.black,
+            width: 2,
+          ),
         ),
       ),
       child: SizedBox(
@@ -199,7 +208,8 @@ class SettingsPage extends StatelessWidget {
     ThemeData themeData = Theme.of(context);
     final compact =
         MediaQuery.sizeOf(context).height < 750 ||
-        MediaQuery.sizeOf(context).width < 390 ||
+        MediaQuery.sizeOf(context).width <= 430 ||
+        MediaQuery.textScalerOf(context).scale(16) > 19.2 ||
         context.watch<CityCubit>().available ||
         !context.watch<CityCubit>().enabled;
     return Scaffold(
@@ -209,15 +219,8 @@ class SettingsPage extends StatelessWidget {
         child: Column(
           children: [
             // On short screens the versions and the update need this space.
-            SizedBox(
-              height:
-                  MediaQuery.sizeOf(context).height < 750 ||
-                      context.watch<CityCubit>().available ||
-                      !context.watch<CityCubit>().enabled
-                  ? 0
-                  : 120,
-            ),
-            _themeButtonSelecter(),
+            SizedBox(height: compact ? 0 : 120),
+            _themeButtonSelector(context),
             SizedBox(height: 24),
             _designButtonSelecter(context),
             _account(context),

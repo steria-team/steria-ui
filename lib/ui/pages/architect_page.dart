@@ -53,9 +53,9 @@ class ArchitectPage extends StatelessWidget {
             0 => ArchitectBiography(
               architect: architect,
               house: house,
-              color: Colors.black,
-              secondary: Colors.black87,
-              accent: Colors.black,
+              color: Theme.of(context).colorScheme.onSurface,
+              secondary: Theme.of(context).colorScheme.onSurfaceVariant,
+              accent: Theme.of(context).colorScheme.onSurface,
               frame: (child) => Padding(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
                 child: SizedBox(width: double.infinity, child: child),

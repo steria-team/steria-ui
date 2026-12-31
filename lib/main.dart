@@ -184,7 +184,14 @@ class ClassicApp extends StatelessWidget {
           child: OnboardingGate(child: ReleaseGate(child: child!)),
         ),
       ),
-      theme: BlocProvider.of<ThemeBloc>(context).state.theme.themeData,
+      theme: context.watch<ThemeBloc>().state.theme.themeData,
+      darkTheme: classicDarkThemeData(),
+      themeMode: context.select(
+        (AppearanceCubit cubit) => cubit.state.themeMode,
+      ),
+      themeAnimationDuration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 200),
       // After a switch of design the same section stays open.
       initialRoute: pageNameByIndex(context.read<NavigatorBloc>().state),
       onGenerateInitialRoutes: (route) => [

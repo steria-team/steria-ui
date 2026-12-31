@@ -43,6 +43,8 @@ class SteriaBottomAppBar extends StatelessWidget {
       context.watch<NavigatorBloc>().state,
       city.showControls,
     );
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
     return SizedBox(
       height: 100,
       child: BottomNavigationBar(
@@ -56,8 +58,9 @@ class SteriaBottomAppBar extends StatelessWidget {
             Navigator.of(context).popUntil((route) => route.isFirst);
         },
         iconSize: 45,
-        selectedItemColor: Colors.white,
-        backgroundColor: Colors.grey,
+        selectedItemColor: dark ? theme.colorScheme.primary : Colors.white,
+        unselectedItemColor: dark ? theme.colorScheme.onSurfaceVariant : null,
+        backgroundColor: dark ? theme.colorScheme.surfaceContainer : Colors.grey,
         currentIndex: destinations.indexOf(selected),
         items: [for (final destination in destinations) _items[destination]!],
       ),
