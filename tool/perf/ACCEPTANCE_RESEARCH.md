@@ -1,15 +1,15 @@
 # Steria UI performance acceptance (research-only)
 
-Do not merge this branch or publish these artifacts to production. It adds a dedicated research workflow that only triggers on `research/ui-perf-acceptance`. Existing master workflow unchanged.
+Do not merge this branch or publish these artifacts to production. It adds a dedicated research workflow that only triggers on `research/ui-perf-phase1`. Existing master workflow unchanged.
 
 ## Exact immutable inputs
 
 | Label | UI commit | push run | web artifact | raw zip SHA-256 |
 |---|---|---|---|---|
 | 6.2.0 (spec baseline) | a7f3f19e5f9f1000357cb9df3949364ab11190ea | 52945720334 | 18321498630 | 847d686fe077060a22ba1c6dd91069ac1f5248eb37a871bcf926097029135387 |
-| 6.6.0 (pre-phase-1 control) | 22a4a8c5247ea80887a10cf47ef17721f24db8ff | 52952051890 | 18325051266 | 827cddf48a1775cf3ce12f7dde22eb5ab90d80dbcc1e73a361acb97bf8894a1d |
+| 7.0.0 (exact green phase-1 PR93) | 93f0ebb6d724e3078cb9b3f47d4846dccec14a77 | 52957281480 | 18327570090 | a0b3e97c70d09c912fe393bcf70288db4b9e9fed7c030a9edb9022d203838c0d |
 
-Connector downloads of both ZIPs were individually SHA-256 validated before preparation. Workflow verifies raw archive digests again and version.json. A phase-1 candidate must use its own exact CI web artifact + SHA, paired with baseline on the same runner; never compare absolute numbers from separate runners.
+Historical baseline/control connector downloads were individually SHA-256 validated before preparation. Candidate is pinned to the exact all-green PR build artifact; this separate runner validates its ZIP against the published digest. Workflow verifies raw archive digests again and version.json. A phase-1 candidate must use its own exact CI web artifact + SHA, paired with baseline on the same runner; never compare absolute numbers from separate runners.
 
 ## Protocol
 
