@@ -394,10 +394,10 @@ void main() {
             }
             if (path == '/v1/feature/$_id')
               return _json(
-                _detail(
+                {..._detail(
                   status: researching && !finished ? 'researching' : 'partial',
                   image: published,
-                ),
+                ), 'research_refresh_available': true},
                 researching && !finished ? 202 : 200,
               );
             if (path == '/v1/illustration/$_drawing/beta')

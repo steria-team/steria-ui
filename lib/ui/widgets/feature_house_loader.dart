@@ -479,8 +479,14 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     final info = _cardDetail?.json['info'];
     final sources = _cardDetail?.sources ?? const <Map<String, dynamic>>[];
     final photo = _house.photo;
+    // The pre-split legacy partial endpoint offered a photo-only action.
+    // Do not relabel it as text research without an explicit text capability.
+    final legacyPhotoOnly = city.state.photoSearchEnabled == null &&
+        detail?.photoStatus == 'not_tried' && status == 'partial' &&
+        detail?.researchRefreshAvailable != true;
     final canResearch =
         unified == null &&
+        !legacyPhotoOnly &&
         !_busy &&
         !_purposeBusy &&
         !_researching &&
