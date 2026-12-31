@@ -165,14 +165,19 @@ void main() {
         await tester.enterText(field, text);
         await tester.pump(const Duration(milliseconds: 50));
       }
+      // The first 150ms of typing has no flashing indicator.
+      expect(find.text('Загружаю подсказки…'), findsNothing);
       await tester.pump(SuggestCubit.pause);
       expect(backend.requests, ['/v1/suggest нев']);
-      final indicator = design == 'glass'
+      // Slow reads expose a static phase label instead of an endless spinner.
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Загружаю подсказки…'), findsOneWidget);
+      final oldSpinner = design == 'glass'
           ? find.descendant(
               of: find.byType(GlassSearchBar),
               matching: find.byType(CupertinoActivityIndicator))
           : find.byType(LinearProgressIndicator);
-      expect(indicator, findsOneWidget);
+      expect(oldSpinner, findsNothing);
 
       await tester.tap(find.byIcon(design == 'glass'
           ? CupertinoIcons.clear_circled_solid

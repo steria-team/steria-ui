@@ -1,3 +1,4 @@
+import 'catalogue_loading.dart';
 import 'press_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
@@ -56,7 +57,7 @@ class CityControls extends StatelessWidget {
                   shrinkWrap: true,
                   children: [
                     if (snapshot.connectionState != ConnectionState.done)
-                      const LinearProgressIndicator(minHeight: 2),
+                      const DelayedStaticLoading(child: StaticLoadingLabel('Обновляю список городов…')),
                     for (final item in cities)
                       if (glass)
                         Pressable(

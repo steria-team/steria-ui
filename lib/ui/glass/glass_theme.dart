@@ -122,7 +122,7 @@ ThemeData glassThemeData(Brightness brightness) {
       side: WidgetStateProperty.resolveWith((states) => BorderSide(color: states.contains(WidgetState.disabled) ? colors.separator : colors.accent.withValues(alpha:.38))),
     )),
     filledButtonTheme: FilledButtonThemeData(style: plain.copyWith(
-      foregroundColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.disabled) ? colors.secondaryLabel : Colors.white),
+      foregroundColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.disabled) ? colors.secondaryLabel : brightness == Brightness.dark ? Colors.black : Colors.white),
       backgroundColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.disabled) ? colors.fill : colors.accent),
     )),
     iconButtonTheme: IconButtonThemeData(style: plain),
