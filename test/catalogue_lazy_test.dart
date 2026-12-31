@@ -43,23 +43,40 @@ void main() {
                 widget.key is ValueKey<String> &&
                 (widget.key! as ValueKey<String>).value.startsWith('feed-house-msk-'));
             final context = tester.element(first);
-            final images = tester.widgetList<Image>(find.byType(Image))
-                .map((widget) => widget.image)
-                .whereType<OwnerBackendImage>()
-                .toSet();
-            await tester.runAsync(() async {
-              for (final image in images) {
-                await precacheImage(image, context);
+            // A lazy sliver can mount another cache-extent row after the
+            // first frame. Use the same fixed pump/decode protocol on both
+            // implementations instead of waiting on indefinite image spinners.
+            final images = <OwnerBackendImage>{};
+            for (var pass = 0; pass < 8; pass++) {
+              await tester.pump(const Duration(milliseconds: 100));
+              final pending = tester.widgetList<Image>(find.byType(Image))
+                  .map((widget) => widget.image)
+                  .whereType<OwnerBackendImage>()
+                  .where((image) => !images.contains(image))
+                  .toSet();
+              if (pending.isNotEmpty) {
+                await tester.runAsync(() async {
+                  for (final image in pending) {
+                    await precacheImage(image, context);
+                  }
+                });
+                images.addAll(pending);
               }
-            });
-            await tester.pumpAndSettle();
+            }
+            await tester.pump(const Duration(milliseconds: 100));
+            expect(find.text('Фото не загрузилось'), findsNothing);
             final mounted = cards.evaluate().length;
             final photoGets = requests.where((r) => r.url.path.startsWith('/v1/photo/')).length;
             final feeds = requests.where((r) => r.url.path == '/v1/city/houses').length;
-            debugPrint('CATALOGUE_BENCH design=$design total=$count mounted=$mounted photo_GET=$photoGets unique_image_keys=${images.length} feed_GET=$feeds');
+            final decoded = images.where((image) {
+              final status = PaintingBinding.instance.imageCache.statusForKey(image);
+              return status.live || status.keepAlive;
+            }).length;
+            debugPrint('CATALOGUE_BENCH design=$design total=$count mounted=$mounted photo_GET=$photoGets unique_image_keys=${images.length} decoded=$decoded feed_GET=$feeds');
             expect(mounted, count);
-            expect(photoGets, greaterThanOrEqualTo(1));
-            expect(images.length, greaterThanOrEqualTo(1));
+            expect(photoGets, count);
+            expect(images.length, count);
+            expect(decoded, images.length);
             expect(feeds, 1);
             expect(tester.element(first).read<CityCubit>().feedCache('msk')!.length, count);
             expect(find.byKey(ValueKey('feed-house-msk-${feed.id('msk', count)}')), findsOneWidget);
