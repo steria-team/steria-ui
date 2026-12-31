@@ -15,6 +15,7 @@ import 'package:steriaf/bloc/map/city_features.dart';
 import 'package:steriaf/bloc/suggest/suggest_repository.dart';
 import 'package:steriaf/main.dart';
 import 'package:steriaf/ui/widgets/building_card_facts.dart';
+import 'package:steriaf/ui/widgets/house_map.dart';
 import 'package:steriaf/ui/widgets/metropolis_house_loader.dart';
 
 import 'launch.dart';
@@ -490,10 +491,22 @@ void main() {
               expect(facts.house.year, '1929 - 1931');
               expect(facts.house.purpose!.now, isEmpty);
               expect(facts.house.purpose!.was, 'Commercial, offices');
+              await reveal(find.byType(HouseMap));
+              expect(
+                find.descendant(
+                  of: find.byType(HouseMap),
+                  matching: find.text(NycSources.credit),
+                ),
+                findsOneWidget,
+              );
               await reveal(find.text('Об источниках и данных'));
               await tester.tap(find.text('Об источниках и данных'));
               await tester.pumpAndSettle();
               expect(find.text(NycSources.scope), findsOneWidget);
+              expect(
+                find.text('Commercial, offices and stores'),
+                findsOneWidget,
+              );
               await back();
               await openBySearch('32 Leroy Street', ordinary);
               expect(

@@ -476,9 +476,12 @@ class CityAdditionalInformation extends StatelessWidget {
                   ? 'История из открытых источников; фотографии только с подтверждённой лицензией.'
                   : 'Сведения из открытых источников. Поиск ИИ и рисунки пока недоступны.',
             ),
-            if (city.id == 'nyc')
-              const NycDataAttribution()
-            else
+            if (city.id == 'nyc') ...[
+              if (city.researchEnabled != true &&
+                  city.illustrationEnabled != true)
+                const Text('Поиск сведений ИИ и рисунки пока недоступны.'),
+              const NycDataAttribution(),
+            ] else
               const Text('© OpenStreetMap · данные из открытых источников'),
             const SizedBox(height: 8),
           ],

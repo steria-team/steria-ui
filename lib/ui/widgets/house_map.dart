@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:steriaf/app_version.dart';
+import 'package:steriaf/bloc/city/city_identity.dart';
 import 'package:steriaf/bloc/house/house.dart';
 
 import 'osm_tiles.dart';
@@ -175,9 +176,9 @@ class _HouseMapState extends State<HouseMap> {
                     ),
                   ],
                 ),
-                const Align(
+                Align(
                   alignment: Alignment.bottomRight,
-                  child: _MapCredit(),
+                  child: _MapCredit(nyc: widget.house.cityId == 'nyc'),
                 ),
               ],
             ),
@@ -230,24 +231,34 @@ class HouseNumber extends StatelessWidget {
 
 /// The licence of the map requires this on the map itself.
 class _MapCredit extends StatelessWidget {
-  const _MapCredit();
+  const _MapCredit({this.nyc = false});
+  final bool nyc;
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
+    Widget credit(String label, Uri url) => Semantics(
       link: true,
       child: GestureDetector(
-        onTap: () => launchUrl(mapCreditPage),
+        onTap: () => launchUrl(url),
         child: Container(
           color: const Color(0xCCFFFFFF),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: const Text(
-            mapCredit,
-            style: TextStyle(color: Color(0xFF1A4F9C), fontSize: 11),
+          child: Text(
+            label,
+            style: const TextStyle(color: Color(0xFF1A4F9C), fontSize: 11),
           ),
         ),
       ),
     );
+    return nyc
+        ? Wrap(
+            alignment: WrapAlignment.end,
+            children: [
+              credit(NycSources.credit, NycSources.footprints),
+              credit(mapCredit, mapCreditPage),
+            ],
+          )
+        : credit(mapCredit, mapCreditPage);
   }
 }
 

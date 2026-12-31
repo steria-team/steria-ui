@@ -500,7 +500,7 @@ class _CityMapPageState extends State<CityMapPage> {
               Positioned(
                 left: left + 12,
                 right: right + 68,
-                bottom: bottom + 48,
+                bottom: bottom + (city.id == 'nyc' ? 56 : 48),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: _MapPane(
