@@ -159,8 +159,8 @@ void main() {
         final canceled = await tester.startGesture(tester.getTopLeft(map)+controller.camera.latLngToScreenOffset(upperA));
         await canceled.cancel(); await settle();
         expect(find.byKey(const ValueKey('map-preview-details')),findsNothing);
-        final multiA = await tester.startGesture(tester.getTopLeft(map)+controller.camera.latLngToScreenOffset(upperA), pointer: 10);
-        final multiB = await tester.startGesture(tester.getTopLeft(map)+controller.camera.latLngToScreenOffset(upperB), pointer: 11);
+        final multiA = await tester.startGesture(tester.getTopLeft(map)+controller.camera.latLngToScreenOffset(upperA));
+        final multiB = await tester.startGesture(tester.getTopLeft(map)+controller.camera.latLngToScreenOffset(upperB));
         await multiB.cancel(); await multiA.up(); await settle();
         expect(find.byKey(const ValueKey('map-preview-details')),findsNothing);
         expect(reads(),initialReads);
