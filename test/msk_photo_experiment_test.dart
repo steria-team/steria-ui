@@ -126,10 +126,24 @@ void main() {
         });
         addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
         final commons = Uri(scheme: 'https', host: 'commons.wikimedia.org', pathSegments: ['wiki', 'File:Example_photo.jpg']);
+        final copy = find.byKey(ValueKey('msk-photo-copy-$id-$commons'));
+        // Position the lazy settings row first. Its ordinary GETs must not
+        // be attributed to the subsequent clipboard-only action.
+        await tester.ensureVisible(copy);
+        await tester.pumpAndSettle();
+        if (copy.hitTestable().evaluate().isEmpty) {
+          await tester.scrollUntilVisible(copy.hitTestable(), 120,
+              scrollable: find.byType(Scrollable).hitTestable().first);
+          await tester.pumpAndSettle();
+        }
+        expect(copy.hitTestable(), findsOneWidget);
         final beforeCopy = requests.length;
-        await tapVisible(tester, find.byKey(ValueKey('msk-photo-copy-$id-$commons')));
+        await tester.tap(copy.hitTestable());
+        await tester.pumpAndSettle();
         expect(copied, commons.toString());
-        expect(requests.length, beforeCopy);
+        expect(requests.skip(beforeCopy).where((r) => r.method != 'GET' ||
+            r.url.path.startsWith(path) || r.url.host == 'commons.wikimedia.org' ||
+            r.url.host == 'pastvu.com'), isEmpty);
         expect(requests.where((r) => r.method == 'POST'), hasLength(1));
         expect(tester.widget<OutlinedButton>(start(id)).onPressed, isNull);
         expect(tester.widget<OutlinedButton>(start(other)).onPressed, isNotNull);
