@@ -14,10 +14,11 @@ ImageProvider houseImage(HousePhoto photo) => switch (photo.asset) {
 /// Shows an indicator until the photo is loaded, and a note when there is none
 /// or it cannot be loaded.
 class HouseImage extends StatelessWidget {
-  const HouseImage({super.key, required this.photo, this.height});
+  const HouseImage({super.key, required this.photo, this.height, this.onReady});
 
   final HousePhoto? photo;
   final double? height;
+  final VoidCallback? onReady;
 
   @override
   Widget build(BuildContext context) {
@@ -31,8 +32,9 @@ class HouseImage extends StatelessWidget {
           : Image(
               image: houseImage(photo),
               fit: BoxFit.cover,
-              frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
-                  wasSynchronouslyLoaded
+              frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+                if(frame!=null && onReady!=null) WidgetsBinding.instance.addPostFrameCallback((_)=>onReady?.call());
+                return wasSynchronouslyLoaded
                       ? child
                       : AnimatedSwitcher(
                           duration: MediaQuery.disableAnimationsOf(context)
@@ -50,7 +52,8 @@ class HouseImage extends StatelessWidget {
                                   ),
                                 )
                               : child,
-                        ),
+                        );
+              },
               errorBuilder: (_, _, _) => const NoPicture('Фото не загрузилось'),
             ),
     );

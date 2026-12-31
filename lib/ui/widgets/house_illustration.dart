@@ -1,4 +1,6 @@
 import 'press_feedback.dart';
+import 'steria_motion.dart';
+import 'card_media_stretch.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -98,6 +100,10 @@ class _HousePictureState extends State<HousePicture> {
       ? PictureChoice.beta
       : PictureChoice.photo;
 
+  late final bool _initialPhoto = widget.house.photo != null;
+  bool _photoReady=false;
+  double _swipeDx=0;
+  bool get _glass => Theme.of(context).extension<GlassColors>() != null;
   final _drawn = <PictureChoice>{};
   final _explicitChoices = <PictureChoice>{};
   // Drawings cost money: mount one only after it has been selected. Both
@@ -223,6 +229,7 @@ class _HousePictureState extends State<HousePicture> {
   @override
   void didUpdateWidget(HousePicture old) {
     super.didUpdateWidget(old);
+    if(old.house.photo?.asset!=widget.house.photo?.asset || old.house.photo?.url!=widget.house.photo?.url) _photoReady=false;
     if (old.house.illustrationApproximate !=
             widget.house.illustrationApproximate ||
         !_hasApproximate) {
@@ -287,14 +294,42 @@ class _HousePictureState extends State<HousePicture> {
       (_choice == PictureChoice.approximate && _hasApproximate ||
           _choice != PictureChoice.photo);
 
-  void _choose(PictureChoice choice) {
+  void _choose(PictureChoice choice, {bool discover=true}) {
     if (choice == PictureChoice.approximate && !_hasApproximate) return;
     setState(() {
       _choice = choice;
       _explicitChoices.add(choice);
       _wanted.add(choice);
     });
-    if (choice == PictureChoice.classic) _discoverBeta();
+    if (discover && choice == PictureChoice.classic) _discoverBeta();
+  }
+
+  List<PictureChoice> get _readyChoices => [
+    if (_photoReady && widget.house.photo!=null) PictureChoice.photo,
+    for(final choice in _offered) if(_progress[choice]==DrawingProgress.ready) choice,
+  ];
+  void _swipeEnd(DragEndDetails event) {
+    final choices=_readyChoices;
+    final index=choices.indexOf(_choice);
+    final projected=_swipeDx+event.velocity.pixelsPerSecond.dx.clamp(-1400.0,1400.0)*.14;
+    _swipeDx=0;
+    if(index<0 || projected.abs()<48) return;
+    final next=index+(projected<0?1:-1);
+    if(next>=0 && next<choices.length) _choose(choices[next],discover:false);
+  }
+  void _readyPhoto(HousePhoto? value) {
+    if(!mounted || !_glass || _photoReady || value==null || widget.house.photo?.asset!=value.asset || widget.house.photo?.url!=value.url) return;
+    setState(()=>_photoReady=true);
+  }
+  Widget _mediaStretch(Widget child) {
+    final stretch=CardMediaStretch.maybeOf(context);
+    if(!_glass || stretch==null) return child;
+    return ValueListenableBuilder<double>(valueListenable:stretch,child:child,
+      builder:(_,scale,child)=>Transform.scale(scale:scale.clamp(1.0,1.12).toDouble(),alignment:Alignment.bottomCenter,child:child));
+  }
+  Widget _showVariant(PictureChoice choice, bool visible,Widget child) {
+    if(!_glass) return Visibility(key:ValueKey(choice),visible:visible,maintainState:true,child:child);
+    return _MediaVariantFade(key:ValueKey(choice),visible:visible,child:child);
   }
 
   @override
@@ -307,7 +342,8 @@ class _HousePictureState extends State<HousePicture> {
       );
       return TweenAnimationBuilder<double>(
         tween: Tween(
-          end: widget.house.photo != null
+          end: _glass ? (_initialPhoto ? widget.height : widget.emptyHeight ?? widget.height)
+              : widget.house.photo != null
               ? widget.height
               : _drawn.isNotEmpty
               ? math.max(whole, widget.height)
@@ -316,13 +352,7 @@ class _HousePictureState extends State<HousePicture> {
               ? widget.emptyHeight ?? widget.height
               : widget.height,
         ),
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : Duration(
-                milliseconds: Theme.of(context).extension<GlassColors>() != null
-                    ? 280
-                    : 400,
-              ),
+        duration: _glass || SteriaMotion.reduced(context) ? Duration.zero : const Duration(milliseconds:400),
         curve: Curves.easeInOut,
         builder: (context, height, panel) => Stack(
           children: [
@@ -370,28 +400,29 @@ class _HousePictureState extends State<HousePicture> {
         startable.any((choice) => !choices.contains(choice));
     final image = ClipRRect(
       borderRadius: widget.radius,
-      child: HouseImage(photo: photo, height: height),
+      child: HouseImage(photo: photo, height: height,onReady:()=>_readyPhoto(photo)),
     );
-    return Stack(
+    final stack = Stack(
       children: [
         if (widget.morph &&
             widget.heroTag != null &&
             photo != null &&
             !_showDrawing)
-          GlassHousePhotoHero(
+          _mediaStretch(GlassHousePhotoHero(
             identity: widget.heroTag,
             photo: photo,
             radius: widget.radius,
             height: height,
-          )
+            onReady:()=>_readyPhoto(photo),
+          ))
         else if (photo != null &&
             !_showDrawing &&
             houseMorphEnabled(context, widget.heroTag))
-          Hero(
+          _mediaStretch(Hero(
             tag: widget.heroTag!,
             transitionOnUserGestures: true,
             child: image,
-          )
+          ))
         else if (photo == null)
           _DrawingInvitation(
             radius: widget.radius,
@@ -416,7 +447,7 @@ class _HousePictureState extends State<HousePicture> {
             onDraw: inviting && startable.isNotEmpty ? _offerDrawing : null,
           )
         else
-          image,
+          _mediaStretch(image),
         // Over the photo and not around it, so that the flight from a card
         // stays as it was.
         if (photo != null && !_showDrawing)
@@ -426,6 +457,7 @@ class _HousePictureState extends State<HousePicture> {
               revealStart: .82,
               child: _OpenPicture(
                 image: houseImage(photo),
+                originFit:BoxFit.cover,
                 label: 'Фото: ${widget.house.name}',
                 caption: (_) => Center(
                   child: Wrap(
@@ -452,11 +484,7 @@ class _HousePictureState extends State<HousePicture> {
           ),
         for (final entry in paths.entries)
           if (_wanted.contains(entry.key))
-            Visibility(
-              key: ValueKey(entry.key),
-              visible: _showDrawing && _choice == entry.key,
-              maintainState: true,
-              child: ClipRRect(
+            _showVariant(entry.key,_showDrawing && _choice==entry.key,ClipRRect(
                 borderRadius: widget.radius,
                 child: _Illustration(
                   // A new path is another drawing with a state of its own.
@@ -488,8 +516,7 @@ class _HousePictureState extends State<HousePicture> {
                   onDrawn: () => setState(() => _drawn.add(entry.key)),
                   onProgress: (progress) => _progressed(entry.key, progress),
                 ),
-              ),
-            ),
+              )),
         if (choices.length > 1 || more)
           Positioned(
             top: widget.topInset,
@@ -521,7 +548,40 @@ class _HousePictureState extends State<HousePicture> {
           ),
       ],
     );
+    final canSwipe=_glass && _readyChoices.length>1 && _readyChoices.contains(_choice);
+    return canSwipe ? GestureDetector(
+      key:const ValueKey('ready-picture-swipe'),
+      excludeFromSemantics:true,
+      onHorizontalDragStart:(_)=>_swipeDx=0,
+      onHorizontalDragUpdate:(event)=>_swipeDx+=event.delta.dx,
+      onHorizontalDragEnd:_swipeEnd,onHorizontalDragCancel:()=>_swipeDx=0,
+      child:stack,
+    ):stack;
   }
+}
+
+/// Hold paint during a short reveal, then remove the inactive visual from
+/// paint/hit/semantics while keeping its existing read-only state mounted.
+class _MediaVariantFade extends StatefulWidget {
+  const _MediaVariantFade({super.key,required this.visible,required this.child});
+  final bool visible;
+  final Widget child;
+  @override
+  State<_MediaVariantFade> createState()=>_MediaVariantFadeState();
+}
+class _MediaVariantFadeState extends State<_MediaVariantFade> {
+  late bool _paint=widget.visible;
+  @override
+  void didUpdateWidget(_MediaVariantFade old) {
+    super.didUpdateWidget(old);
+    if(widget.visible) _paint=true;
+  }
+  @override
+  Widget build(BuildContext context)=>Offstage(offstage:!_paint,
+    child:AnimatedOpacity(opacity:widget.visible?1:0,duration:SteriaMotion.fade(context),
+      onEnd:(){if(mounted && !widget.visible && _paint) setState(()=>_paint=false);},
+      child:IgnorePointer(ignoring:!widget.visible,child:ExcludeSemantics(excluding:!widget.visible,
+        child:TickerMode(enabled:widget.visible,child:widget.child)))));
 }
 
 /// What is known about one variant of the drawing.
@@ -762,6 +822,11 @@ class _IllustrationState extends State<_Illustration> {
   /// Null until the backend says that it is drawing.
   IllustrationStage? _stage;
   Uint8List? _picture;
+  Uint8List? _decoding;
+  bool _decoded=false, _decodeFailed=false;
+  IllustrationStage? _decodingStage;
+  bool get _glass => Theme.of(context).extension<GlassColors>()!=null;
+  bool get _pictureVisible => _picture!=null && (!_glass || _decoded);
   String? _problem;
   bool _signIn = false;
   bool _started = false;
@@ -878,8 +943,12 @@ class _IllustrationState extends State<_Illustration> {
       switch (answer.status) {
         case IllustrationStatus.ready:
           _started = true;
+          _decodingStage = _stage;
           _stage = null;
-          _picture = answer.picture;
+          if(!identical(_picture,answer.picture)) {
+            _decoded=false; _decodeFailed=false;
+            _picture = answer.picture;
+          }
         case IllustrationStatus.drawing:
           _started = true;
           final slot = _slot;
@@ -944,7 +1013,22 @@ class _IllustrationState extends State<_Illustration> {
           }
       }
     });
-    if (_picture != null) widget.onDrawn();
+    if (_pictureVisible) widget.onDrawn();
+    if (_glass && _picture!=null && !_decoded && !_decodeFailed) _decode(_picture!);
+    _report();
+  }
+
+  // Decode only already-returned bytes. No provider request is made by a
+  // media transition, and the old construction visual remains until the
+  // actual decoded frame is available.
+  Future<void> _decode(Uint8List bytes) async {
+    if(identical(_decoding,bytes)) return;
+    _decoding=bytes;
+    var failed=false;
+    await precacheImage(MemoryImage(bytes),context,onError:(_,__)=>failed=true);
+    if(!mounted || !identical(_picture,bytes)) return;
+    setState(() { _decoded=!failed; _decodeFailed=failed; _decoding=null; });
+    if(_decoded) widget.onDrawn();
     _report();
   }
 
@@ -1050,8 +1134,12 @@ class _IllustrationState extends State<_Illustration> {
   /// Tells the picture what there is to see. A guest may start too: the sign-in
   /// follows the tap.
   void _report() => widget.onProgress(
-    _picture != null
+    _pictureVisible
         ? DrawingProgress.ready
+        : _decodeFailed
+        ? DrawingProgress.trouble
+        : _picture!=null
+        ? (_decodingStage!=null ? DrawingProgress.running : DrawingProgress.loading)
         : _stage != null || _submitting
         ? DrawingProgress.running
         : _canStart && !_needsFreshRead
@@ -1093,18 +1181,19 @@ class _IllustrationState extends State<_Illustration> {
 
   @override
   Widget build(BuildContext context) {
-    final picture = _picture;
+    final picture = _pictureVisible ? _picture : null;
+    final stretch=CardMediaStretch.maybeOf(context);
+    Widget visual(Widget child) => _glass && stretch!=null ? ValueListenableBuilder<double>(valueListenable:stretch,child:child,builder:(_,scale,child)=>Transform.scale(scale:scale.clamp(1.0,1.12).toDouble(),alignment:Alignment.bottomCenter,child:child)) : child;
     final problem = _problem;
     return Container(
       height: widget.height,
       width: double.infinity,
       color: const Color(0xFF8E9AA8),
       child: AnimatedSwitcher(
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 600),
-        layoutBuilder: (current, previous) =>
-            Stack(fit: StackFit.expand, children: [...previous, ?current]),
+        duration: _glass ? SteriaMotion.fade(context) : MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds:600),
+        layoutBuilder: (current, previous) => Stack(fit:StackFit.expand,children:[
+          for(final old in previous) IgnorePointer(child:ExcludeSemantics(child:old)),?current,
+        ]),
         child: picture != null
             ? Stack(
                 fit: StackFit.expand,
@@ -1112,17 +1201,18 @@ class _IllustrationState extends State<_Illustration> {
                   Container(
                     color: _paper,
                     padding: EdgeInsets.only(bottom: widget.overlap),
-                    child: Image.memory(
+                    child: visual(Image.memory(
                       picture,
                       fit: BoxFit.contain,
                       errorBuilder: (_, _, _) => const ColoredBox(
                         color: Color(0xFF8E9AA8),
                         child: NoPicture('Рисунок не загрузился'),
                       ),
-                    ),
+                    )),
                   ),
                   _OpenPicture(
                     image: MemoryImage(picture),
+                    originBottomInset:widget.overlap,
                     label:
                         '${widget.approximate
                             ? (widget.house.illustrationApproximateGeometryOnly
@@ -1160,6 +1250,7 @@ class _IllustrationState extends State<_Illustration> {
                         onPressed: () => showPicture(
                           context,
                           image: MemoryImage(picture),
+                          originRect:pictureOrigin(context,bottomInset:widget.overlap),
                           label:
                               '${widget.approximate
                                   ? (widget.house.illustrationApproximateGeometryOnly
@@ -1174,6 +1265,13 @@ class _IllustrationState extends State<_Illustration> {
                   ),
                 ],
               )
+            : _decodeFailed
+            ? const NoPicture('Рисунок не загрузился')
+            : _glass && _picture!=null && !_decoded
+            ? (_decodingStage!=null
+                ? ConstructionSite(stage:_decodingStage!,approximate:widget.approximate,
+                    topInset:widget.topInset,bottomInset:widget.bottomInset-8)
+                : const Center(child:Text('Рисунок загружается…',style:TextStyle(color:Colors.white))))
             : _signIn
             ? Padding(
                 padding: EdgeInsets.only(
@@ -1314,16 +1412,21 @@ class _OpenPicture extends StatelessWidget {
     required this.image,
     required this.label,
     required this.caption,
+    this.originFit=BoxFit.contain,
+    this.originBottomInset=0,
   });
 
   final ImageProvider image;
   final String label;
   final WidgetBuilder caption;
+  final BoxFit originFit;
+  final double originBottomInset;
 
   @override
   Widget build(BuildContext context) => SteriaPressable(
     label: 'Открыть целиком', scale: 1, highlight: true,
-    onTap: () => showPicture(context, image: image, label: label, caption: caption),
+    onTap: () => showPicture(context, image: image, label: label, caption: caption,
+      originRect:pictureOrigin(context,bottomInset:originBottomInset),originFit:originFit),
     child: const SizedBox.expand(),
   );
 }
