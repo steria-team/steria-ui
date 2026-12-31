@@ -246,7 +246,9 @@ void main() {
         expect(all.hitTestable(), findsOneWidget);
         await tester.tap(all);
         await tester.pumpAndSettle();
-        expect(find.text(releases.first.notes.last), findsOneWidget);
+        // A server-only entry of the history can be newer than the app.
+        final current = releases.firstWhere((r) => r.app == appVersion);
+        expect(find.text(current.notes.last), findsOneWidget);
         final body = find.byKey(const ValueKey('release-body'));
         await tester.drag(body, const Offset(0, -300));
         await tester.pumpAndSettle();

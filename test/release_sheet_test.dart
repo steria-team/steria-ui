@@ -164,7 +164,9 @@ void main() {
       }
       expect(find.byKey(const ValueKey('release-artwork')), findsOneWidget);
       expect(find.text('Что нового • $appVersion'), findsOneWidget);
-      expect(find.text(releases.first.headline!), findsOneWidget);
+      // The announcement is about the app; a server-only entry can be newer.
+      final current = releases.firstWhere((r) => r.app == appVersion);
+      expect(find.text(current.headline!), findsOneWidget);
       await tester.ensureVisible(find.text('Отлично'));
       await tester.tap(find.text('Отлично'));
       await tester.pumpAndSettle();
