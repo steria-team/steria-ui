@@ -18,7 +18,7 @@ Map<String, dynamic> reference() => {
 };
 
 void main() {
-  test('exact unlicensed photo pointer is retained without picture or generation', () {
+  test('exact unlicensed photo pointer is retained without picture and does not stop a drawing', () {
     final id = 'msk-osm-way-42';
     final json = fixture.house('msk', id: id, photo: true);
     final rawPhoto = Map<String,dynamic>.from(json['photo'] as Map);
@@ -26,8 +26,8 @@ void main() {
     rawPhoto['page'] = source;
     final house = HouseData.fromJson({...json, 'photo': rawPhoto}, cityId: 'msk');
     expect(house.photo, isNull);
-    expect(house.illustration, isNull);
-    expect(house.illustrationBeta, isNull);
+    expect(house.illustration, isNotNull);
+    expect(house.illustrationBeta, json['illustration_beta'] == null ? isNull : isNotNull);
     expect(house.photoReference?.page.toString(), source);
     expect(house.photoReference?.published, isFalse);
     for (final bad in ['https://evil.invalid/wiki/File:a.jpg', '$source?token=secret',

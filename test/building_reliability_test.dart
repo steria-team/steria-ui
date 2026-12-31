@@ -47,7 +47,6 @@ void main() {
     });
     expect(photo.captureDate, '1990-05-12');
     expect(photo.currentAppearanceVerified, isFalse);
-    expect(photo.generationEligible, isFalse);
     const old = HousePhoto(asset: 'old.jpg', file: 'Old.jpg',
         author: 'Автор', license: 'CC0');
     expect(old.captureDate, isNull);
@@ -64,7 +63,7 @@ void main() {
     expect(find.text('Дата съёмки по источнику: 1990-05-12'), findsOneWidget);
     expect(find.text('Текущий внешний вид не подтверждён.'), findsOneWidget);
     expect(find.text('Условия лицензии'), findsOneWidget);
-    expect(find.textContaining('Генерация ИИ выключена'), findsOneWidget);
+    expect(find.textContaining('Генерация ИИ выключена'), findsNothing);
     expect(find.text('Текущий вид подтверждён по данным источника.'), findsNothing);
     expect(tester.takeException(), isNull);
   });

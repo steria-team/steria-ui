@@ -134,7 +134,6 @@ void main() {
       fixture('msk', photo: true),
       cityId: 'msk',
     );
-    expect(photo.photo?.displayOnly, isTrue);
     expect(photo.illustration, isNull);
     expect(photo.illustrationBeta, isNull);
     expect(photo.illustrationApproximateAvailable, isTrue);

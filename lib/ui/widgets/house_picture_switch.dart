@@ -12,14 +12,12 @@ class HousePictureSwitch extends StatelessWidget {
     required this.choices,
     required this.selected,
     required this.onChanged,
-    this.disabledChoices = const {},
     this.onMore,
   });
 
   final List<PictureChoice> choices;
   final PictureChoice selected;
   final ValueChanged<PictureChoice> onChanged;
-  final Set<PictureChoice> disabledChoices;
 
   /// Offers the other ways to draw, after what is already there.
   final VoidCallback? onMore;
@@ -36,7 +34,6 @@ class HousePictureSwitch extends StatelessWidget {
     PictureChoice value,
     GlassColors? colors,
   ) {
-    final disabled = disabledChoices.contains(value);
     final active = value == selected;
     final glass = colors != null;
     final key = ValueKey('picture-choice-${value.name}');
@@ -78,13 +75,8 @@ class HousePictureSwitch extends StatelessWidget {
     return Semantics(
       selected: active,
       button: true,
-      enabled: !disabled,
-      child: disabled
-          ? AbsorbPointer(
-              key: key,
-              child: Opacity(opacity: .45, child: content),
-            )
-          : glass
+      enabled: true,
+      child: glass
           ? Pressable(key: key, onTap: () => onChanged(value), child: content)
           : InkWell(
               key: key,

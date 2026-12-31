@@ -268,9 +268,6 @@ class _ReliabilitySheet extends StatelessWidget {
                     if (photo.currentAppearanceVerified == null)
                       Text('Текущий внешний вид не проверен в данных фотографии.',
                           style: TextStyle(color: muted)),
-                    if (photo.displayOnly)
-                      Text('Оригинал для просмотра; такой снимок не используется для генерации.',
-                          style: TextStyle(color: muted)),
                   ],
                 ],
               ),
