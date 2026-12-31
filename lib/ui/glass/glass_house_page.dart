@@ -113,9 +113,7 @@ class GlassHousePage extends StatelessWidget {
             child: child,
           )
         : Appear(order: order, child: child);
-    final photoHeight = cardLooksForPhoto(context, house)
-        ? 224.0 + _overlap + insets.top + 32
-        : MediaQuery.sizeOf(context).height * 0.42;
+    final photoHeight = MediaQuery.sizeOf(context).height * 0.42;
     final valueStyle = TextStyle(color: colors.label, fontSize: 17);
     final nameAccuracy = house.accuracy('name');
      final hasNearby = house.cityId == 'spb' || house.featureId != null;

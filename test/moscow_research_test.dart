@@ -349,7 +349,7 @@ void main() {
     'not_advertised',
   ]) {
     testWidgets(
-      'Moscow photo discovery $mode stays explicit and free path separate',
+      'Moscow photo discovery $mode is absent from every ordinary card',
       (tester) async {
         SharedPreferences.setMockInitialValues({
           'appearance.animations': false,
@@ -374,59 +374,11 @@ void main() {
             await tester.tap(find.text('Parity msk').first);
             await tester.pumpAndSettle();
             expect(calls.where((r) => r.method == 'POST'), isEmpty);
-            expect(
-              calls.where((r) => r.url.queryParameters['auto_photo'] == '1'),
-              hasLength(1),
-            );
-            expect(
-              calls
-                  .where((r) => r.url.queryParameters['auto_photo'] == '1')
-                  .every(
-                    (r) =>
-                        r.method == 'GET' &&
-                        !r.url.queryParameters.containsKey('discovery'),
-                  ),
-              isTrue,
-            );
-            final paid = find.text('Поиск Яндекса');
-            final free = find.text('Найти фото');
-            final panel = find.byKey(const ValueKey('feature-photo-panel'));
-            if (panel.evaluate().isEmpty)
-              await tester.scrollUntilVisible(
-                panel,
-                180,
-                scrollable: find.byType(Scrollable).first,
-              );
-            await tester.ensureVisible(panel);
-            await tester.pumpAndSettle();
-            if (mode == 'paid' || mode == 'free' || mode == 'cooldown') {
-              expect(paid, findsOneWidget);
-              if (mode == 'cooldown') {
-                expect(free, findsNothing);
-                expect(
-                  find.textContaining('Повторная попытка после'),
-                  findsOneWidget,
-                );
-              }
-              expect(find.textContaining('0,915 ₽'), findsOneWidget);
-              final button = mode == 'free' ? free : paid;
-              await tester.ensureVisible(button);
-              await tester.pumpAndSettle();
-              await tester.tap(button);
-              await tester.pumpAndSettle();
-              final request = calls.where((r) => r.method == 'POST').single;
-              expect(
-                request.url.path,
-                '/v1/feature/${fixture.id('msk')}/photo',
-              );
-              expect(
-                request.url.queryParameters['discovery'],
-                mode == 'free' ? isNull : 'yandex',
-              );
-            } else {
-              expect(paid, findsNothing);
-              expect(calls.where((r) => r.method == 'POST'), isEmpty);
-            }
+            expect(calls.where((r) => r.url.queryParameters.containsKey('auto_photo')), isEmpty);
+            expect(find.text('Поиск Яндекса'), findsNothing);
+            expect(find.text('Найти фото'), findsNothing);
+            expect(find.byKey(const ValueKey('feature-photo-panel')), findsNothing);
+            expect(tester.takeException(), isNull);
           },
           () => MockClient((r) async {
             calls.add(r);

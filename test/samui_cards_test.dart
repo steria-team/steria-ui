@@ -271,7 +271,7 @@ void main() {
           'location.city': 'samui',
         });
         final requests = <http.Request>[];
-        var researching = false, finished = false;
+        var researching = false, finished = false, published = false;
         await http.runWithClient(
           () async {
             await launch(tester, width: 600, loadCities: true);
@@ -288,7 +288,8 @@ void main() {
             expect(find.text('Гостиница'), findsOneWidget);
             expect(find.text('1950'), findsWidgets);
             expect(requests.where((r) => r.method == 'POST'), isEmpty);
-            final action = find.text('Найти фото');
+            expect(find.text('Найти фото'), findsNothing);
+            final action = find.text('Дополнить сведения');
             await tester.scrollUntilVisible(
               action,
               180,
@@ -299,12 +300,14 @@ void main() {
             await tester.tap(action);
             await tester.pumpAndSettle();
             expect(find.byType(ResearchDesk), findsOneWidget);
-            expect(find.text(ResearchDesk.stages['photos']!), findsOneWidget);
+            expect(find.text(ResearchDesk.stages['research']!), findsOneWidget);
             expect(
               requests.where((r) => r.method == 'POST').single.url.path,
               '/v1/feature/$_id/research',
             );
             finished = true;
+            // An independent admin publication becomes visible on the next ordinary status read.
+            published = true;
             await tester.pump(const Duration(seconds: 3));
             await tester.pumpAndSettle();
             expect(find.byType(ResearchDesk), findsNothing);
@@ -379,7 +382,7 @@ void main() {
             if (path == '/v1/city/houses') {
               expect(r.url.queryParameters['city'], 'samui');
               return _json({
-                'houses': [_house(image: finished)],
+                'houses': [_house(image: published)],
                 'total': 1,
               });
             }
@@ -387,14 +390,14 @@ void main() {
               expect(r.method, 'POST');
               expect(r.headers['Authorization'], 'Bearer signed-in');
               researching = true;
-              return _json(_detail(status: 'researching'), 202);
+              return _json({..._detail(status: 'researching'), 'stage': 'research', 'photo_status': 'not_tried'}, 202);
             }
             if (path == '/v1/feature/$_id')
               return _json(
-                _detail(
+                {..._detail(
                   status: researching && !finished ? 'researching' : 'partial',
-                  image: finished,
-                ),
+                  image: published,
+                ), 'research_refresh_available': true},
                 researching && !finished ? 202 : 200,
               );
             if (path == '/v1/illustration/$_drawing/beta')

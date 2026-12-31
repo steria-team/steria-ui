@@ -181,7 +181,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(
             find.byKey(const ValueKey('feature-photo-panel')),
-            findsOneWidget,
+            findsNothing,
           );
           await tester.tap(action);
           await tester.pump();
