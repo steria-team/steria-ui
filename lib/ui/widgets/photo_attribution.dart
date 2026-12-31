@@ -2,11 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// The restriction is the app's licensing policy, not a claim that CC BY-SA
-/// forbids every derivative work.
-const displayOnlyPhotoNotice =
-    'Только оригинал · ИИ недоступен для этой лицензии';
-
 /// Preserve the original photographer, source file page and the separate
 /// Creative Commons licence link. Both links are explicit and independently
 /// actionable; do not nest links inside a whole-row action.
@@ -60,11 +55,6 @@ class PhotoAttribution extends StatelessWidget {
             ? 'Текущий вид подтверждён по данным источника.'
             : 'Текущий внешний вид не подтверждён.',
             style: Theme.of(context).textTheme.bodySmall),
-      if (photo.displayOnly)
-        Text(
-          'В Steria это фото доступно только для просмотра. Генерация ИИ выключена.',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
     ],
   );
 }

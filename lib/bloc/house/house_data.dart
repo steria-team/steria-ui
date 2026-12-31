@@ -62,9 +62,9 @@ class HouseData {
         hasCanonical ? facts[field]?.value ?? '' : text(legacy);
     final name = value('name', 'r_name');
     final address = value('address', 'r_adress');
-    // A newly supported city must never reuse a legacy SPB drawing or
-    // external unlicensed photo. City features supply backend-proxied Commons
-    // photo with a matching, city-prefixed drawing identity.
+    // A newly supported city must never reuse a legacy SPB drawing. City
+    // features supply a backend-proxied Commons photo and drawings with a
+    // matching, city-prefixed identity.
     HousePhoto? photo;
     HousePhotoReference? photoReference;
     final exactLegacy = cityId == 'spb' && identityMatches &&
@@ -75,7 +75,6 @@ class HouseData {
         CityIdentity.isExactFeature(cityId, featureId))) {
       photoReference = HousePhotoReference.parse(json['photo_reference']);
     }
-    String? imageId;
     if (json['photo'] case final Map<String, dynamic> raw) {
       if (cityId == 'spb') {
         if (raw['url'] is String && raw['author'] is String &&
@@ -104,28 +103,36 @@ class HouseData {
             raw['license'] is String &&
             (raw['license'] as String).trim().isNotEmpty) {
           photo = HousePhoto.fromJson(raw);
-          imageId = exactId;
         }
       }
     }
     String? drawing(String field, {bool beta = false}) {
       final raw = json[field];
-      if (raw is! String || photo?.displayOnly == true) return null;
+      if (raw is! String) return null;
       if (cityId == 'spb') return raw;
-      if (imageId == null) return null;
+      // No photo is needed, only the exact building.
+      if (!identityMatches || !CityIdentity.isExactFeature(cityId, featureId))
+        return null;
       final uri = Uri.tryParse(raw);
-      final expected = '/v1/illustration/$imageId${beta ? '/beta' : ''}';
+      final exactId =
+          '$cityId-${sha256.convert(utf8.encode('$cityId/$featureId')).toString().substring(0, 16)}';
+      final expected = '/v1/illustration/$exactId${beta ? '/beta' : ''}';
       if (uri == null ||
           uri.hasScheme ||
           uri.hasAuthority ||
           uri.path != expected ||
           uri.hasFragment ||
-          uri.queryParameters.keys.any((key) => key != 'v'))
+          uri.queryParametersAll.values.any((v) => v.length != 1) ||
+          uri.queryParameters.keys.any(
+            (key) => !['city', 'feature_id', 'v'].contains(key),
+          ) ||
+          (uri.queryParameters['city'] ?? cityId) != cityId ||
+          (uri.queryParameters['feature_id'] ?? featureId) != featureId)
         return null;
       return raw;
     }
 
-    // Text-only mode is independent of photo licensing or the older variants.
+    // Text-only mode is independent of the photo and of the older variants.
     String? approximatePath() {
       final raw = json['illustration_approximate'];
       if (raw is! String || !identityMatches) return null;
@@ -676,7 +683,6 @@ enum IllustrationStatus {
 
   /// No more new drawings today for this visitor.
   visitorLimited,
-  displayOnly,
 
   /// The server refused a write without fresh explicit intent.
   intentRequired,
@@ -826,8 +832,7 @@ class HousePhoto {
        _page = 'https://commons.wikimedia.org/wiki/File:$file',
        licenseUrl = null,
        captureDate = null,
-       currentAppearanceVerified = null,
-       generationEligible = true;
+       currentAppearanceVerified = null;
 
   /// A photo that the backend loads from Commons.
   HousePhoto.fromJson(Map<String, dynamic> json)
@@ -840,11 +845,7 @@ class HousePhoto {
       captureDate = _safeCaptureDate(json['capture_date']),
       currentAppearanceVerified = json['current_appearance_verified'] is bool
           ? json['current_appearance_verified'] as bool
-          : null,
-      generationEligible =
-          (!json.containsKey('generation_eligible') ||
-              json['generation_eligible'] == true) &&
-          (json['usage'] == null || json['usage'] == 'generation_eligible');
+          : null;
 
   /// Either this or [url] is set.
   final String? asset;
@@ -866,11 +867,6 @@ class HousePhoto {
         ? value
         : null;
   }
-
-  /// Missing capability is legacy-compatible. An explicit display-only or
-  /// unknown new usage never authorizes derivative generation.
-  final bool generationEligible;
-  bool get displayOnly => !generationEligible;
 
   static Uri? _safeLicenseUrl(Object? raw) {
     final uri = raw is String ? Uri.tryParse(raw) : null;

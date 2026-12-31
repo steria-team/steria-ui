@@ -78,7 +78,6 @@ class HousePicture extends StatefulWidget {
 
 class _HousePictureState extends State<HousePicture> {
   late String? _betaPath = widget.house.illustrationBeta;
-  bool get _displayOnly => widget.house.photo?.displayOnly == true;
   bool get _hasApproximate =>
       widget.allowApproximate && widget.house.illustrationApproximate != null;
   late PictureChoice _choice =
@@ -88,7 +87,7 @@ class _HousePictureState extends State<HousePicture> {
               (!widget.drawingFirst ||
                   widget.house.illustration == null && _betaPath == null))
       ? PictureChoice.approximate
-      : !widget.allowDrawings || _displayOnly
+      : !widget.allowDrawings
       ? PictureChoice.photo
       : widget.house.photo != null && !widget.drawingFirst
       ? PictureChoice.photo
@@ -112,7 +111,7 @@ class _HousePictureState extends State<HousePicture> {
   bool _checkedBeta = false;
 
   Set<PictureChoice> get _offered => {
-    if (widget.allowDrawings && !_displayOnly) ...[
+    if (widget.allowDrawings) ...[
       if (widget.house.illustration != null) PictureChoice.classic,
       if (_betaPath != null) PictureChoice.beta,
     ],
@@ -193,8 +192,7 @@ class _HousePictureState extends State<HousePicture> {
   // Discover the optional path on the first selection of their drawing;
   // old/offline servers simply continue to offer the classic variant.
   Future<void> _discoverBeta() async {
-    if (_displayOnly ||
-        widget.house.cityId != 'spb' ||
+    if (widget.house.cityId != 'spb' ||
         _checkedBeta ||
         _betaPath != null ||
         widget.house.photo?.asset == null ||
@@ -224,15 +222,6 @@ class _HousePictureState extends State<HousePicture> {
   @override
   void didUpdateWidget(HousePicture old) {
     super.didUpdateWidget(old);
-    if (_displayOnly) {
-      _betaPath = null;
-      _wanted.removeAll({PictureChoice.classic, PictureChoice.beta});
-      _drawn.removeAll({PictureChoice.classic, PictureChoice.beta});
-      if (_choice != PictureChoice.approximate) {
-        _wanted.add(PictureChoice.photo);
-        _choice = PictureChoice.photo;
-      }
-    }
     if (old.house.illustrationApproximate !=
             widget.house.illustrationApproximate ||
         !_hasApproximate) {
@@ -273,7 +262,7 @@ class _HousePictureState extends State<HousePicture> {
       _wanted.add(PictureChoice.photo);
       _choice = PictureChoice.photo;
     }
-    _betaPath = _displayOnly ? null : widget.house.illustrationBeta;
+    _betaPath = widget.house.illustrationBeta;
     if (old.house.illustration != widget.house.illustration) {
       _wanted.remove(PictureChoice.classic);
       _drawn.remove(PictureChoice.classic);
@@ -295,13 +284,9 @@ class _HousePictureState extends State<HousePicture> {
   bool get _showDrawing =>
       !_inviting &&
       (_choice == PictureChoice.approximate && _hasApproximate ||
-          !_displayOnly && _choice != PictureChoice.photo);
+          _choice != PictureChoice.photo);
 
   void _choose(PictureChoice choice) {
-    if (_displayOnly &&
-        choice != PictureChoice.photo &&
-        choice != PictureChoice.approximate)
-      return;
     if (choice == PictureChoice.approximate && !_hasApproximate) return;
     setState(() {
       _choice = choice;
@@ -356,10 +341,10 @@ class _HousePictureState extends State<HousePicture> {
   Widget _picture(BuildContext context, double height) {
     final photo = widget.house.photo;
     final paths = <PictureChoice, String>{
-      if (widget.allowDrawings && !_displayOnly)
+      if (widget.allowDrawings)
         if (widget.house.illustration case final classic?)
           PictureChoice.classic: classic,
-      if (widget.allowDrawings && !_displayOnly)
+      if (widget.allowDrawings)
         if (_betaPath case final beta?) PictureChoice.beta: beta,
       if (_hasApproximate)
         PictureChoice.approximate: widget.house.illustrationApproximate!,
@@ -368,11 +353,7 @@ class _HousePictureState extends State<HousePicture> {
     final startable = _startable;
     final choices = [
       if (photo != null) PictureChoice.photo,
-      if (_displayOnly) ...[
-        PictureChoice.classic,
-        PictureChoice.beta,
-        if (_hasApproximate) PictureChoice.approximate,
-      ] else if (photo != null)
+      if (photo != null)
         ...paths.keys
       else if (!inviting)
         // Without a photo only what there is to see. The rest is behind «Ещё».
@@ -466,8 +447,6 @@ class _HousePictureState extends State<HousePicture> {
                             child: _Label('Условия лицензии'),
                           ),
                         ),
-                      if (photo.displayOnly)
-                        const _Label(displayOnlyPhotoNotice),
                     ],
                   ),
                 ),
@@ -514,15 +493,6 @@ class _HousePictureState extends State<HousePicture> {
                 ),
               ),
             ),
-        if (_displayOnly && !_showDrawing)
-          Positioned(
-            left: 12,
-            right: 12,
-            bottom: widget.bottomInset,
-            child: const IgnorePointer(
-              child: Center(child: _Label(displayOnlyPhotoNotice)),
-            ),
-          ),
         if (choices.length > 1 || more)
           Positioned(
             top: widget.topInset,
@@ -538,9 +508,6 @@ class _HousePictureState extends State<HousePicture> {
                     child: HousePictureSwitch(
                       choices: choices,
                       selected: _choice,
-                      disabledChoices: _displayOnly
-                          ? const {PictureChoice.classic, PictureChoice.beta}
-                          : const {},
                       onChanged: _choose,
                       onMore: more ? _offerDrawing : null,
                     ),
@@ -830,9 +797,8 @@ class _IllustrationState extends State<_Illustration> {
   bool get _automaticImageActive => UnifiedResearchScope.of(context)?.automaticImageActive == true;
   int _unifiedMediaRevision = 0;
 
-  bool get _available => widget.approximate
-      ? widget.approximateAvailable
-      : widget.house.photo?.displayOnly != true;
+  bool get _available =>
+      !widget.approximate || widget.approximateAvailable;
 
   @override
   void initState() {
@@ -939,9 +905,6 @@ class _IllustrationState extends State<_Illustration> {
           _problem = widget.approximate && submitted
               ? 'Недостаточно сведений для рисунка по описанию'
               : 'Рисунка пока нет';
-        case IllustrationStatus.displayOnly:
-          _stage = null;
-          _problem = displayOnlyPhotoNotice;
         case IllustrationStatus.signIn:
           _stage = null;
           _signIn = true;

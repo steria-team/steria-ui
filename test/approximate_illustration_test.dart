@@ -134,9 +134,9 @@ void main() {
       fixture('msk', photo: true),
       cityId: 'msk',
     );
-    expect(photo.photo?.displayOnly, isTrue);
-    expect(photo.illustration, isNull);
-    expect(photo.illustrationBeta, isNull);
+    // Old servers still send the usage of a photo; it no longer matters.
+    expect(photo.illustration, '/v1/illustration/${hash('msk')}');
+    expect(photo.illustrationBeta, '/v1/illustration/${hash('msk')}/beta');
     expect(photo.illustrationApproximateAvailable, isTrue);
     final saved = MyDrawing.fromJson({
       'house': fixture('msk', photo: true),
@@ -146,7 +146,7 @@ void main() {
     });
     expect(saved.approximate, isTrue);
     expect(saved.house.illustrationApproximate, url('msk'));
-    expect(saved.house.illustration, isNull);
+    expect(saved.house.illustration, photo.illustration);
   });
   for (final (city, glass, width) in [
     ('spb', false, 320.0),
@@ -226,7 +226,7 @@ void main() {
     );
   }
   testWidgets(
-    'display-only photo controls stay disabled, text-only path remains separate',
+    'any photo offers every variant, looking at them never starts a drawing',
     (tester) async {
       final house = HouseData.fromJson(
         fixture('msk', photo: true),
@@ -251,8 +251,14 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(
-            requests.where((r) => r.url.path.contains('/illustration/')),
-            isEmpty,
+            requests
+                .where((r) => r.url.path.contains('/illustration/'))
+                .map((r) => '${r.method} ${r.url.path}')
+                .toSet(),
+            {
+              'GET /v1/illustration/${hash('msk')}',
+              'GET /v1/illustration/${hash('msk')}/beta',
+            },
           );
           await tester.tap(
             find.byKey(const ValueKey('picture-choice-approximate')),
@@ -266,7 +272,7 @@ void main() {
           requests.add(r);
           if (r.url.path.startsWith('/v1/photo/'))
             return http.Response.bytes(png, 200);
-          expect(r.url.path, path('msk'));
+          expect(r.url.path, startsWith('/v1/illustration/${hash('msk')}'));
           return http.Response('', 204);
         }),
       );

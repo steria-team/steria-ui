@@ -124,7 +124,7 @@ void main() {
         final first = await repo.houses(city);
         expect(first.featured.map((it) => it.featureId),
             [for (var i = 1; i <= 6; i++) id(city, i)]);
-        expect(first.featured.every((it) => it.photo?.displayOnly == true), isTrue);
+        expect(first.featured.every((it) => it.photo != null), isTrue);
         final candidateRow = (firstPage(city)['featured_houses'] as List)
             .cast<Map<String, dynamic>>().singleWhere(
               (it) => it['feature_id'] == id(city, 51),
