@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:http/http.dart' as http;
@@ -114,6 +115,22 @@ void main() {
         expect(posts.single.headers['Authorization'] ?? posts.single.headers['authorization'], 'Bearer owner');
         expect(find.text('Ответ получен · источники не проверены'), findsOneWidget);
         expect(find.text('Непроверенный источник: pastvu.com'), findsOneWidget);
+        expect(find.byWidgetPredicate((w) => w is SelectableText && w.data == 'File:Example photo.jpg'), findsOneWidget);
+        expect(find.byWidgetPredicate((w) => w is SelectableText && w.data == 'https://pastvu.com/p/42'), findsOneWidget);
+        expect(find.textContaining('token=secret'), findsNothing);
+        String? copied;
+        final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+        final commons = Uri(scheme: 'https', host: 'commons.wikimedia.org', pathSegments: ['wiki', 'File:Example_photo.jpg']);
+        final beforeCopy = requests.length;
+        await tapVisible(tester, find.byKey(ValueKey('msk-photo-copy-$id-$commons')));
+        expect(copied, commons.toString());
+        expect(requests.length, beforeCopy);
+        expect(requests.where((r) => r.method == 'POST'), hasLength(1));
         expect(tester.widget<OutlinedButton>(start(id)).onPressed, isNull);
         expect(tester.widget<OutlinedButton>(start(other)).onPressed, isNotNull);
         await tapVisible(tester, find.byKey(const ValueKey('msk-photo-refresh')));
@@ -129,7 +146,10 @@ void main() {
         if (request.url.path == '/v1/admin/ai-expenses') return expenseResponse(request);
         if (request.url.path == path && request.method == 'GET') return expenses.jsonResponse(status(attempts: rows));
         if (request.url.path == '$path/$id/1' && request.method == 'POST') {
-          rows.add(attempt(id, 'complete_unverified', candidates: [{'source_page': 'https://pastvu.com/p/42'}]));
+          rows.add(attempt(id, 'complete_unverified', candidates: [
+            {'source_page': 'https://pastvu.com/p/42', 'commons_title': 'File:Example photo.jpg'},
+            {'source_page': 'https://pastvu.com/p/42?token=secret'},
+          ]));
           return expenses.jsonResponse({'attempts': rows});
         }
         return http.Response('', 404);

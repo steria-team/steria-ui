@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/account/account.dart';
@@ -163,9 +164,27 @@ class _OwnerMskPhotoExperimentState extends State<OwnerMskPhotoExperiment> {
             Align(alignment: Alignment.centerLeft, child: Text(entry.key, style: Theme.of(context).textTheme.bodySmall)),
             Align(alignment: Alignment.centerLeft, child: Text(_pending == entry.key && status.attempts[entry.key] == null
                 ? 'Исход неизвестен · повтор запрещён' : _label(status.attempts[entry.key]))),
-            for (final source in status.attempts[entry.key]?.sources ?? <Uri>[])
-              Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: () => launchUrl(source, mode: LaunchMode.externalApplication),
+            for (final source in status.attempts[entry.key]?.sources ?? <Uri>[]) ...[
+              Align(alignment: Alignment.centerLeft, child: TextButton(
+                onPressed: () => launchUrl(source, mode: LaunchMode.externalApplication),
                 child: Text('Непроверенный источник: ${source.host}'))),
+              // Only the parser's validated public path. This is a candidate,
+              // not an attachment, licence check or confirmed photograph.
+              SelectableText(source.host == 'commons.wikimedia.org'
+                  ? source.pathSegments.last.replaceAll('_', ' ')
+                  : source.toString()),
+              Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+                key: ValueKey('msk-photo-copy-${entry.key}-$source'),
+                icon: const Icon(Icons.copy),
+                label: const Text('Копировать ссылку'),
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: source.toString()));
+                  if (context.mounted)
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Ссылка скопирована')));
+                },
+              )),
+            ],
             Align(alignment: Alignment.centerLeft, child: Semantics(label: 'Вариант 1, ${entry.value}, резерв 1 ₽', child: OutlinedButton(
               key: ValueKey('msk-photo-start-${entry.key}'),
               onPressed: _available(entry.key) ? () => _confirm(entry.key) : null,
