@@ -149,12 +149,19 @@ void main() {
         // Polygon paint is not a second gesture owner. An absent layer-hit
         // result must not consume the canonical map pointer tap.
         expect(tester.widget<PolygonLayer<String>>(find.byType(PolygonLayer<String>)).hitNotifier, isNull);
+        final contourTap = tester.widget<GestureDetector>(find.byKey(const ValueKey('map-contour-tap')));
+        expect(contourTap.excludeFromSemantics, isTrue);
+        expect(contourTap.onTapUp, isNotNull);
         final empty = tester.getTopLeft(map)+Offset(mapRect.width*.25+25,visibleY);
         await tester.tapAt(empty); await settle();
         expect(find.byKey(const ValueKey('map-preview-details')),findsNothing);
         expect(reads(),initialReads);
         final canceled = await tester.startGesture(tester.getTopLeft(map)+controller.camera.latLngToScreenOffset(upperA));
         await canceled.cancel(); await settle();
+        expect(find.byKey(const ValueKey('map-preview-details')),findsNothing);
+        final multiA = await tester.startGesture(tester.getTopLeft(map)+controller.camera.latLngToScreenOffset(upperA), pointer: 10);
+        final multiB = await tester.startGesture(tester.getTopLeft(map)+controller.camera.latLngToScreenOffset(upperB), pointer: 11);
+        await multiB.cancel(); await multiA.up(); await settle();
         expect(find.byKey(const ValueKey('map-preview-details')),findsNothing);
         expect(reads(),initialReads);
         final oldA=poly(_a); final oldB=poly(_b);

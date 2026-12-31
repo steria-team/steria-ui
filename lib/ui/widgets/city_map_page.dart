@@ -115,6 +115,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   final _mapPointers = <int>{};
   Offset? _pointerOffset;
   int _pointerRevision = 0;
+  bool _mapTapEligible = false;
 
   ({FeaturePage page, String city, String? viewport, double offset})?
   _loadedListScroll;
@@ -279,6 +280,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _animateCamera(camera.center, (_zoomTarget ?? camera.zoom) + delta, zoomStep: true);
   }
   void _mapDown(PointerDownEvent event) {
+    _mapTapEligible = _mapPointers.isEmpty;
     _pointerRevision++;
     _pointerOffset = event.localPosition;
     _mapPointers.add(event.pointer);
@@ -296,6 +298,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   void _markerTap(CityFeature marker) {
     final tap = _pointerOffset;
     if (tap == null) { _select(marker.id); return; } // keyboard/accessibility
+    if (!_mapTapEligible || _mapPointers.length > 1) return;
+    _mapTapEligible = false;
     final camera = _controller.camera;
     final nearest = nearestMapTargets(tap, _features.where((feature) => feature.point != null),
         (feature) => camera.latLngToScreenOffset(feature.point!));
@@ -563,6 +567,18 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     }
   }
 
+  // TapUpDetails is an actual pointer event, never a semantic action with
+  // a stale/null polygon hit. The map projection belongs to this frame.
+  void _tapContour(TapUpDetails details) {
+    if (!_mapReady || !_mapTapEligible || _mapPointers.length > 1) return;
+    _mapTapEligible = false;
+    final box = _mapLayoutKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return;
+    final point = box.globalToLocal(details.globalPosition);
+    if (!(Offset.zero & box.size).contains(point)) return;
+    _tapMap(_controller.camera.screenOffsetToLatLng(point));
+  }
+
   /// Prefer the smallest containing outline, excluding holes.
   void _tapMap(LatLng point) {
     if (_showing) return;
@@ -692,6 +708,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
               onPointerUp: _mapUp,
               onPointerCancel: (event) {
                 _mapPointers.remove(event.pointer);
+                _mapTapEligible = false;
                 _pointerOffset = null;
                 _schedule();
               },
@@ -713,7 +730,6 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                   _mapReady = true;
                   _schedule();
                 },
-                onTap: (_, point) => _tapMap(point),
                 onPositionChanged: (camera, _) {
                   if (!_cameraMoving) {
                     _invalidateMovingRead();
@@ -730,26 +746,34 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                   )
                 else
                   const OsmTiles(),
-                // Keep one tap owner: FlutterMap projects the current
-                // camera at the actual pointer release. A separate polygon
-                // recognizer can consume a web semantic tap with a null
-                // (or previous-camera) LayerHitNotifier result.
-                PolygonLayer<String>(
-                  polygons: [
-                    for (final feature in renderedFeatures)
-                      for (final part in feature.rings)
-                        Polygon<String>(
-                          points: part.first,
-                          holePointsList: part.skip(1).toList(),
-                          color: _mapStyle(feature.hasMeaningfulInfo, dark).color
-                              .withValues(alpha: feature.id == selected?.id
-                                  ? math.min(.85, _mapStyle(feature.hasMeaningfulInfo, dark).fill + .33)
-                                  : _mapStyle(feature.hasMeaningfulInfo, dark).fill),
-                          borderColor: _mapStyle(feature.hasMeaningfulInfo, dark).color,
-                          borderStrokeWidth: _mapStyle(feature.hasMeaningfulInfo, dark).stroke + (feature.id == selected?.id ? 2.8 : 0),
-                          hitValue: feature.id,
-                        ),
-                  ],
+                // One pointer-aware recognizer for the contour canvas.
+                // Exclude the full-canvas semantic button: a semantic tap has
+                // no trustworthy screen coordinate. Accessible named markers
+                // and the loaded-object list remain the keyboard paths.
+                GestureDetector(
+                  key: const ValueKey('map-contour-tap'),
+                  excludeFromSemantics: true,
+                  behavior: HitTestBehavior.opaque,
+                  onTapUp: _tapContour,
+                  child: IgnorePointer(
+                    child: PolygonLayer<String>(
+                      polygons: [
+                        for (final feature in renderedFeatures)
+                          for (final part in feature.rings)
+                            Polygon<String>(
+                              points: part.first,
+                              holePointsList: part.skip(1).toList(),
+                              color: _mapStyle(feature.hasMeaningfulInfo, dark).color
+                                  .withValues(alpha: feature.id == selected?.id
+                                      ? math.min(.85, _mapStyle(feature.hasMeaningfulInfo, dark).fill + .33)
+                                      : _mapStyle(feature.hasMeaningfulInfo, dark).fill),
+                              borderColor: _mapStyle(feature.hasMeaningfulInfo, dark).color,
+                              borderStrokeWidth: _mapStyle(feature.hasMeaningfulInfo, dark).stroke + (feature.id == selected?.id ? 2.8 : 0),
+                              hitValue: feature.id,
+                            ),
+                      ],
+                    ),
+                  ),
                 ),
                 MarkerLayer(
                   markers: [
