@@ -1555,7 +1555,11 @@ void main() {
                 findsOneWidget,
               );
               final sources = find.text('Источники места');
-              await tester.ensureVisible(sources);
+              // With the primary year/address above this section, align the
+              // source control away from the Classic floating bottom bar.
+              await Scrollable.ensureVisible(tester.element(sources), alignment: .25);
+              await tester.pumpAndSettle();
+              expect(sources.hitTestable(), findsOneWidget);
               await tester.tap(sources);
               await tester.pumpAndSettle();
               expect(
