@@ -71,7 +71,9 @@ function jsonFixture(u) {
     status:'known',lat:city.lat,lon:city.lon,house:{...building(0),r_name:fixtureFeatureTitle,r_adress:fixtureFeatureAddress},info:{},sources:[],
   };
   if(p==='/v1/house') return building(0);
-  if(p==='/v1/suggest')return {suggestions:[]};
+  if(p==='/v1/suggest')return {suggestions:['Исаакиевская','Исаакиевский'].includes(u.searchParams.get('q'))?[{
+    type:'house',title:'Исаакиевская площадь, 4',subtitle:'Исаакиевский собор',query:'Исаакиевская площадь, 4'
+  }]:[]};
   if(p==='/v1/illustrations/stats')return {drawn:41,failed:3,drawn_today:7,left_today:13,per_day:20,owner:{spent_usd:1.234,since:'2026-12-30',notes:[]}};
   if(p==='/v1/illustrations/mine')return {drawings:[]};
   if(p==='/v1/admin/ai-expenses')return {
@@ -124,7 +126,7 @@ async function run({label,root},runIndex,short){
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
   });
   const phaseOnly=process.env.PERF_PHASE1_ONLY==='1';
-  const report={label,version,runIndex,phaseOnly,chrome:browser.version(),rows:[],requests:{},blocked:[],mutations:[],auth:false,routeProof:[],errors:[],viewportGets:[],detailGets:[],behavior:[]};
+  const report={label,version,runIndex,phaseOnly,chrome:browser.version(),rows:[],requests:{},blocked:[],mutations:[],auth:false,routeProof:[],errors:[],viewportGets:[],detailGets:[],behavior:[],suggestGets:[],houseGets:[],researchGets:[]};
   const context=await browser.newContext({
     viewport:{width:390,height:844},deviceScaleFactor:3,isMobile:true,hasTouch:true,locale:'ru-RU',
     colorScheme:'light',reducedMotion:'no-preference',serviceWorkers:'block',
@@ -198,6 +200,15 @@ async function run({label,root},runIndex,short){
       if(p==='/test')return route.fulfill({status:200,headers:cors,body:'OK'});
       const f=jsonFixture(u);
       if(f!==null){
+        if(method==='GET'&&p==='/v1/suggest'){
+          report.suggestGets.push({at:Date.now(),query:u.searchParams.get('q')});
+          await sleep(160);
+        }
+        if(method==='GET'&&p==='/v1/house'){
+          report.houseGets.push({at:Date.now(),query:u.search});
+          await sleep(160);
+        }
+        if(method==='GET'&&p.startsWith('/v1/building-research/'))report.researchGets.push({at:Date.now(),path:p,entry:false});
         if(method==='GET'&&p==='/v1/map/features'){
           report.viewportGets.push({at:Date.now(),query:u.search});
           await sleep(160);
@@ -289,182 +300,90 @@ async function run({label,root},runIndex,short){
   try{
     await page.goto(url,{waitUntil:'domcontentloaded',timeout:60000});
     await page.waitForFunction(()=>window.perf&&window.perf.frames>0,null,{timeout:60000});
-    // Ordinary pointer mode: deliberately never force accessibility DOM.
-    await sleep(1500);await shot('ordinary-home');
-    await page.touchscreen.tap(195,798);await sleep(1000);await shot('ordinary-map');
-    assert(report.auth,'No mocked verified owner');
-    const nonmodal=version.startsWith('7.1.');
-    report.nonmodal=nonmodal;
-    const getCount=()=>report.viewportGets.length;
-
-    const viewportSettled=async(before,expected)=>{
-      // Wait for actual draw-task and request quiescence, not a fixed short
-      // sleep. Include the full request history, with a bounded deadline.
-      const started=Date.now();let prev=(await state()).frames,last=getCount(),quiet=0;
-      while(Date.now()-started<6500){
-        await sleep(250);
-        const frames=(await state()).frames,gets=getCount();
-        quiet=frames===prev&&gets===last?quiet+1:0;prev=frames;last=gets;
-        if(Date.now()-started>=1000&&quiet>=4&&gets-before>=expected)return true;
-      }
-      return false;
-    };
-    const waitViewport=async(before,n,expected,action)=>{
-      const started=Date.now();
-      const beforeReleases=(await state()).releaseWallTimes.length;
-      await action();
-      const released=Date.now();
-      const pointerRelease=(await state()).releaseWallTimes.slice(beforeReleases).at(-1)??null;
-      const immediate=getCount()-before;
-      const settled=await viewportSettled(before,expected);
-
-      const reads=report.viewportGets.slice(before);
-      report.behavior.push({kind:n,started,released,pointerRelease,immediate,settled,reads,
-        afterReleaseMs:reads.map(r=>r.at-released),afterPointerReleaseMs:pointerRelease===null?null:reads.map(r=>r.at-pointerRelease)});
-      if(!settled||reads.length!==expected)
-        report.errors.push(n+': expected '+expected+' settled GETs, observed '+reads.length+' settled='+settled);
-      if(expected===1&&nonmodal&&pointerRelease!==null&&reads.some(r=>r.at<pointerRelease))
-        report.errors.push(n+': GET observed before browser pointer release');
-      return reads;
-    };
-    // Below contour threshold, then the one first exact viewport request.
-    const zoomIn=()=>page.touchscreen.tap(356,626),zoomOut=()=>page.touchscreen.tap(356,670);
-    await zoomIn();await sleep(1000);
-    if(getCount()!==0)report.errors.push('Unexpected contour GET below zoom15');
-    await waitViewport(getCount(),'initial visible zoom',1,zoomIn);
-    await shot('map-loaded');
-    report.idle_map_stable=await waitQuiet();
-    const idleBefore=getCount();
-    await measure('idle map',()=>sleep(4000));
-    report.behavior.push({kind:'map idle',count:getCount()-idleBefore});
-    if(getCount()!==idleBefore)report.errors.push('Idle map made viewport GET');
-
-    const selectedTitle=async()=>{
-      await page.waitForFunction(title=>Array.from(document.querySelectorAll('[aria-label],flt-semantics'))
-        .some(e=>{
-          const label=(e.getAttribute('aria-label')||e.textContent||'');
-          const b=e.getBoundingClientRect();
-          return label.includes(title)&&b.width>0&&b.height>0&&b.bottom>0&&b.top<innerHeight;
-        }),fixtureFeatureTitle,{timeout:8000});
-      report.routeProof.push('exact fixture title: '+fixtureFeatureTitle);
-    };
-    const renderTarget=async()=>{
-      // Test fixture has exactly one teal outline. Read rendered pixels to
-      // identify its current visible on-screen extent after camera motion;
-      // no private data, semantic list fallback, or stale camera estimate.
-      // This screenshot is ALWAYS outside the timed interaction window.
-      const bytes=await page.screenshot({scale:'css'});
-      const {width,height,data}=PNG.sync.read(bytes);
-      let minX=width,maxX=-1,minY=height,maxY=-1,count=0;
-      for(let y=223;y<height-145;y++){
-        for(let x=30;x<width-30;x++){
-          const k=(y*width+x)*4;
-          if(Math.abs(data[k])+Math.abs(data[k+1]-121)+Math.abs(data[k+2]-107)<24){
-            count++;minX=Math.min(minX,x);maxX=Math.max(maxX,x);
-            minY=Math.min(minY,y);maxY=Math.max(maxY,y);
-          }
+    // Ordinary physical route, never activate Flutter accessibility DOM.
+    await sleep(1500);assert(report.auth,'No mocked verified owner');
+    await shot('home');
+    report.idle_home_stable=await waitQuiet();
+    await measure('idle home',()=>sleep(4000));
+    const settleUI=async()=>{await sleep(700);assert(await waitQuiet(),'UI did not settle');};
+    const photoTarget=async(kind)=>{
+      // Both exact artifacts contain the same curated known Isaak photo.
+      // Find its blue-sky photo region on the current actual screenshot,
+      // not a stale offscreen semantics box. Never scan during timing.
+      const bytes=await page.screenshot({scale:'css'}),p=PNG.sync.read(bytes);
+      const ys=[];const min=kind==='home'?195:65,max=kind==='home'?325:245;
+      for(let y=min;y<=max;y++){
+        let n=0;
+        for(const [l,r] of [[22,95],[295,368]])for(let x=l;x<r;x++){
+          const k=(y*p.width+x)*4,a=p.data[k],g=p.data[k+1],b=p.data[k+2];
+          if(a<110&&b>110&&b-a>45&&g>60)n++;
         }
+        if(n>35)ys.push(y);
       }
-      assert(count>=40&&maxX-minX>=35&&maxY-minY>=25,'Exact unique teal fixture contour not visibly tappable');
-      const point={x:(minX+maxX)/2,y:(minY+maxY)/2};
-      report.behavior.push({kind:'rendered contour physical tap target',point,visibleBounds:[minX,minY,maxX,maxY],matchingPixels:count,
-        latestViewport:report.viewportGets.at(-1)?.query??null});
-      return point;
+      assert(ys.length>20,'Known fixture photo region not visible: '+kind);
+      const target={x:195,y:ys[Math.floor(ys.length/2)]};
+      report.behavior.push({kind:'visible known photo target',surface:kind,target,blueRows:ys.length,range:[ys[0],ys.at(-1)]});
+      return target;
     };
-    const present=async(point)=>{
-      assert(point,'Physical rendered target required');
-      await page.touchscreen.tap(point.x,point.y);
-    };
-    const dismiss=async()=>{
-      if(nonmodal)await page.touchscreen.tap(357,408);
-      else await page.touchscreen.tap(195,135);
-    };
-    const settleUI=async()=>{await sleep(700);assert(await waitQuiet(),'Map UI did not settle');};
-    const firstTarget=await renderTarget();
-    const sheetBefore=report.detailGets.length;
-    // Timed actions separated so screenshot encoding is outside each window.
-    await measure('map selection open',async()=>{await present(firstTarget);await settleUI();});
-    await shot('ordinary-selected-first');
-    await measure('map selection dismiss',async()=>{await dismiss();await settleUI();});
-    await shot('ordinary-dismissed-first');
-    const selectionReads=report.detailGets.length-sheetBefore;
-    report.behavior.push({kind:'selection GETs',count:selectionReads});
-    if(selectionReads!==(nonmodal?0:1))report.errors.push('Selection preview detail GET count '+selectionReads);
-    await viewportSettled(getCount(),0);
-    await present(await renderTarget());await settleUI();await shot('ordinary-reselected');
-    report.idle_sheet_stable=await waitQuiet();
-    const sheetIdleBefore=getCount();
-    await measure('idle selected map',()=>sleep(4000));
-    report.behavior.push({kind:'selected idle',count:getCount()-sheetIdleBefore});
-    if(getCount()!==sheetIdleBefore)report.errors.push('Idle selected map made viewport GET');
-    await dismiss();await settleUI();await shot('ordinary-dismissed-reselected');
-
-    // A controlled physical touch drag, not a programmatic map controller.
-    // Hold briefly before release so Flutter does not fling the only target
-    // out of the viewport. Use identical gesture coordinates/timing per build.
-    const drag=async(x,y,dx,dy,cancel=false)=>{
-      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:0,radiusX:2,radiusY:2}]});
-      for(let j=1;j<=7;j++){
-        await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+dx*j/7,y:y+dy*j/7,id:0,radiusX:2,radiusY:2}]});
-        await sleep(35);
-      }
-      await sleep(120);
-      await cdp.send('Input.dispatchTouchEvent',{type:cancel?'touchCancel':'touchEnd',touchPoints:[]});
-    };
-    await waitQuiet();
-    await measure('map pan settle',async()=>{
-      await waitViewport(getCount(),'uncached pan',1,()=>drag(195,440,70,0));
+    const tap=({x,y})=>page.touchscreen.tap(x,y);
+    const homeTarget=await photoTarget('home');
+    await measure('open known card',async()=>{await tap(homeTarget);await settleUI();});
+    await shot('card-open');
+    report.idle_house_stable=await waitQuiet();
+    await measure('idle card',()=>sleep(4000));
+    const cardScroll=dy=>cdp.send('Input.synthesizeScrollGesture',{
+      x:195,y:600,yDistance:dy,speed:900,gestureSourceType:'touch',preventFling:true,
     });
-    await shot('map-panned');
-    await measure('map zoom settle',async()=>{
-      await waitViewport(getCount(),'uncached zoom up',1,zoomIn);
-      await waitViewport(getCount(),'zoom back cached',0,zoomOut);
-    });
-    await shot('map-zoom-return');
+    await measure('scroll known card',async()=>{for(let i=0;i<4;i++){await cardScroll(-300);await cardScroll(300);}await settleUI();});
+    await cardScroll(1000);await settleUI();await shot('card-top-after-scroll');
+    const target=await photoTarget('card');
+    await measure('open photo viewer',async()=>{await tap(target);await settleUI();});
+    await shot('photo-fit');
+    report.idle_photo_stable=await waitQuiet();
+    await measure('idle photo viewer',()=>sleep(4000));
+    const doubleTap=async()=>{await page.touchscreen.tap(195,420);await sleep(55);await page.touchscreen.tap(195,420);await settleUI();};
+    await measure('photo double zoom in',doubleTap);await shot('photo-zoomed');
+    await measure('photo double zoom out',doubleTap);await shot('photo-fit-restored');
+    await measure('close photo viewer',async()=>{await page.touchscreen.tap(351,35);await settleUI();});
+    await shot('card-after-viewer-close');
+    await measure('close known card',async()=>{await page.touchscreen.tap(39,37);await settleUI();});
+    await shot('home-after-card-close');
 
-    if(nonmodal){
-      // Candidate-only mechanics in ordinary touch mode. Exact clean prior
-      // screenshots anchor the half handle (195,408); full maxHeight starts at
-      // top=12 plus 23px handle center. Verify screenshots after each action.
-      const featureReadsBefore=report.detailGets.length;
-      await present(await renderTarget());await settleUI();await shot('new-half-initial');
-      await measure('new only drag expand',async()=>{
-        await drag(195,408,0,-240);await settleUI();
-      });
-      await shot('new-full-after-drag');
-      await measure('new only drag collapse',async()=>{
-        await drag(195,35,0,240);await settleUI();
-      });
-      await shot('new-half-after-collapse');
-      await measure('new only drag cancel',async()=>{
-        await drag(195,408,0,-70,true);await settleUI();
-      });
-      await shot('new-half-after-cancel');
-      await measure('new only half map pan',async()=>{
-        await waitViewport(getCount(),'uncached pan with half sheet',1,()=>drag(160,240,65,0));
-      });
-      await shot('new-half-panned');
-      await measure('new only expand control',async()=>{
-        await page.touchscreen.tap(195,408);await settleUI();
-      });
-      await shot('new-full-control');
-      await measure('new only collapse control',async()=>{
-        await page.touchscreen.tap(195,35);await settleUI();
-      });
-      await shot('new-half-control');
-      await measure('new only close control',async()=>{
-        await dismiss();await settleUI();
-      });
-      await shot('new-closed-control');
-      const reads=report.detailGets.length-featureReadsBefore;
-      report.behavior.push({kind:'new nonmodal interactions detail GETs',count:reads});
-      if(reads!==0)report.errors.push('New-only preview interactions made detail GETs');
-    }
+    const typeSearch=async(query)=>{
+      const count=report.suggestGets.length;
+      await page.touchscreen.tap(195,730);await sleep(350);
+      await page.keyboard.insertText(query);
+      const typedAt=Date.now();
+      // One deterministic response after the normal application's debounce.
+      const start=Date.now();
+      while(report.suggestGets.length===count&&Date.now()-start<3000)await sleep(100);
+      await settleUI();
+      const reads=report.suggestGets.slice(count);
+      report.behavior.push({kind:'suggestion request',query,typedAt,reads,afterTypingMs:reads.map(r=>r.at-typedAt)});
+      if(reads.length!==1||reads[0].query!==query)report.errors.push('Expected one exact suggestion GET for '+query);
+    };
+    await measure('search focus and suggestion',()=>typeSearch('Исаакиевская'));
+    await shot('search-suggestion-first');
+    await measure('search cancel',async()=>{await page.touchscreen.tap(195,45);await settleUI();});
+    await shot('search-cancelled');
+    await typeSearch('Исаакиевский');await shot('search-suggestion-second');
+    const beforeHouse=report.houseGets.length;
+    // One-row suggestions panel sits immediately above the search input
+    // (y704..756); row y~650..686, away from header and close control.
+    await measure('search named suggestion select',async()=>{
+      await page.touchscreen.tap(195,660);
+      const start=Date.now();while(report.houseGets.length===beforeHouse&&Date.now()-start<3000)await sleep(100);
+      await settleUI();
+    });
+    const picked=report.houseGets.slice(beforeHouse);
+    report.behavior.push({kind:'named suggestion selection GET',reads:picked});
+    if(picked.length!==1)report.errors.push('Expected one selected house GET');
+    await shot('search-selected-card');
     assert(report.mutations.length===0,'Unexpected write attempted in map benchmark');
   }catch(e){report.errors.push(e.stack||String(e));await shot('failure').catch(()=>{});}
   finally{
     fs.writeFileSync(path.join(out,label+'-'+runIndex+'.json'),JSON.stringify(report,null,2));
-    console.log(JSON.stringify({label,version,runIndex,rows:report.rows,auth:report.auth,idle_map_stable:report.idle_map_stable,idle_sheet_stable:report.idle_sheet_stable,behavior:report.behavior,nonmodal:report.nonmodal,routeProof:report.routeProof,errors:report.errors,blocked:report.blocked,mutations:report.mutations}));
+    console.log(JSON.stringify({label,version,runIndex,rows:report.rows,auth:report.auth,idle_home_stable:report.idle_home_stable,idle_house_stable:report.idle_house_stable,idle_photo_stable:report.idle_photo_stable,behavior:report.behavior,suggestGets:report.suggestGets,houseGets:report.houseGets,researchGets:report.researchGets,routeProof:report.routeProof,errors:report.errors,blocked:report.blocked,mutations:report.mutations}));
     await browser.close();await new Promise(r=>server.close(r));
   }
   return report;
@@ -475,7 +394,6 @@ async function run({label,root},runIndex,short){
  const reports=[];
  for(let i=0;i<order.length;i++)reports.push(await run(order[i],i,short));
  fs.writeFileSync(path.join(out,'all.json'),JSON.stringify(reports,null,2));
- const required=['idle map','map selection open','map selection dismiss','idle selected map','map pan settle','map zoom settle'];
- const newOnly=['new only drag expand','new only drag collapse','new only drag cancel','new only half map pan','new only expand control','new only collapse control','new only close control'];
- if(reports.some(r=>!r.auth||r.mutations.length||r.blocked.length||r.errors.length||[...required,...(r.nonmodal?newOnly:[])].some(name=>!r.rows.some(x=>x.scenario===name))))process.exitCode=1;
+ const required=['idle home','open known card','idle card','scroll known card','open photo viewer','idle photo viewer','photo double zoom in','photo double zoom out','close photo viewer','close known card','search focus and suggestion','search cancel','search named suggestion select'];
+ if(reports.some(r=>!r.auth||r.mutations.length||r.blocked.length||r.errors.length||required.some(name=>!r.rows.some(x=>x.scenario===name))))process.exitCode=1;
 })().catch(e=>{console.error(e);process.exitCode=1});
