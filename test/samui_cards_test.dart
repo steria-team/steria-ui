@@ -808,7 +808,10 @@ void main() {
             final context = tester.element(yearRow);
             Navigator.of(context).pop();
             await tester.pumpAndSettle();
-            expect(find.byType(AiFoundBadge), findsOneWidget);
+            // The owner moved reliability and adjacent attribution to the
+            // detail card only; a refreshed search home remains plain.
+            expect(find.byType(AiFoundBadge), findsNothing);
+            expect(find.text(aiFoundLabel), findsNothing);
             expect(calls.where((r) => r.method == 'POST'), hasLength(1));
           },
           () => MockClient((r) async {

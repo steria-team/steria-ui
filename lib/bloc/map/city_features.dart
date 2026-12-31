@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:steriaf/api/owner_http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/house/building_share_target.dart';
 import 'package:steriaf/bloc/city/city_identity.dart';
 
 class CityFeature {
@@ -297,6 +298,26 @@ class CityFeatureRepository {
           .resolve(path)
           .replace(queryParameters: query);
 
+  // The server's curated manifest already verifies file-level rights.
+  // Only display the existing proxied photo format and approved license
+  // family here; never turn a candidate File/Category link into an image.
+  bool _isPublishedFeaturedPhoto(HousePhoto photo) {
+    return HousePhotoReference.safeSource(photo.page.toString()) != null &&
+        const {
+          'CC0',
+          'Public domain',
+          'CC BY 2.0',
+          'CC BY 2.5',
+          'CC BY 3.0',
+          'CC BY 4.0',
+          'CC BY-SA 1.0',
+          'CC BY-SA 2.0',
+          'CC BY-SA 2.5',
+          'CC BY-SA 3.0',
+          'CC BY-SA 4.0',
+        }.contains(photo.license);
+  }
+
   Future<CityHousePage> houses(
     String city, {
     int offset = 0,
@@ -324,11 +345,40 @@ class CityFeatureRepository {
       final house = HouseData.fromJson(item, cityId: city);
       if (house.name.isNotEmpty) houses.add(house);
     }
+    // Featured rows are optional on old servers and only accepted on the
+    // first page. They are the existing published HouseData representation,
+    // not photo candidates or a second lookup. Require the exact city/image
+    // binding (HouseData validates the cached media URL) and unique IDs.
+    final featured = <String, HouseData>{};
+    final rawFeatured = data['featured_houses'];
+    if (offset == 0 && rawFeatured is List) {
+      for (final item in rawFeatured) {
+        if (featured.length == 7) break;
+        if (item is! Map<String, dynamic> ||
+            item['city_id'] != city ||
+            !CityIdentity.isExactFeature(city, item['feature_id'])) {
+          continue;
+        }
+        try {
+          final house = HouseData.fromJson(item, cityId: city);
+          final photo = house.photo;
+          if (house.name.trim().isNotEmpty &&
+              BuildingShareTarget.forHouse(house) != null &&
+              photo != null &&
+              _isPublishedFeaturedPhoto(photo)) {
+            featured.putIfAbsent(house.featureId!, () => house);
+          }
+        } catch (_) {
+          // A malformed curated row must not hide ordinary city records.
+        }
+      }
+    }
     final next = data['next_offset'];
     return CityHousePage(
       houses,
       data['total'] is int ? data['total'] as int : houses.length,
       next is int && next > offset ? next : null,
+      featured: featured.values.toList(),
     );
   }
 
@@ -741,8 +791,14 @@ class ResearchQuota {
 }
 
 class CityHousePage {
-  const CityHousePage(this.houses, this.total, this.nextOffset);
+  const CityHousePage(
+    this.houses,
+    this.total,
+    this.nextOffset, {
+    this.featured = const [],
+  });
   final List<HouseData> houses;
+  final List<HouseData> featured;
   final int total;
   final int? nextOffset;
 }

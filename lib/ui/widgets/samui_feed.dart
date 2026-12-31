@@ -59,6 +59,8 @@ class _SamuiFeedState extends State<SamuiFeed> {
   final _repository = CityFeatureRepository();
   late final StreamSubscription<void> _changes;
   List<HouseData>? _houses;
+  Set<String> _featuredIds = const {};
+  bool _showCatalogue = false;
   int? _next, _total;
   bool _busy = true;
   int? _failedOffset;
@@ -69,6 +71,7 @@ class _SamuiFeedState extends State<SamuiFeed> {
     super.initState();
     final city = context.read<CityCubit>();
     _houses = city.feedCache(widget.cityId);
+    _featuredIds = city.featuredFeedCache(widget.cityId);
     _changes = city.feedChanges.listen((_) {
       _fetch();
     });
@@ -99,14 +102,24 @@ class _SamuiFeedState extends State<SamuiFeed> {
           city.state.id != widget.cityId)
         return;
       setState(() {
-        final items = <String?, HouseData>{
-          for (final house
-              in (offset == 0 ? <HouseData>[] : _houses ?? <HouseData>[]))
-            house.featureId: house,
-          for (final house in page.houses) house.featureId: house,
-        };
+        if (offset == 0) {
+          if (_featuredIds.isEmpty && page.featured.isNotEmpty && !_showCatalogue) {
+            _filter = _FeedFilter.all;
+          }
+          _featuredIds = page.featured.map((house) => house.featureId!).toSet();
+        }
+        // Keep each published curated card first and exactly once. If the
+        // same feature appears in the ordinary pagination, it cannot replace
+        // the curated row's already validated photo or move its morph identity.
+        final items = <String?, HouseData>{};
+        for (final house in [
+          if (offset == 0) ...page.featured else ...?_houses,
+          ...page.houses,
+        ]) {
+          items.putIfAbsent(house.featureId, () => house);
+        }
         _houses = items.values.toList();
-        city.storeFeed(widget.cityId, _houses!);
+        city.storeFeed(widget.cityId, _houses!, featuredIds: _featuredIds);
         _next = page.nextOffset;
         _total = page.total;
         _busy = false;
@@ -128,8 +141,12 @@ class _SamuiFeedState extends State<SamuiFeed> {
   Widget build(BuildContext context) {
     final houses = _houses;
     final failedOffset = _failedOffset;
+    final curatedOnly = _featuredIds.isNotEmpty && !_showCatalogue;
+    final displayed = curatedOnly
+        ? houses?.where((house) => _featuredIds.contains(house.featureId)).toList()
+        : houses;
     final visible =
-        houses
+        displayed
             ?.where(
               (house) => switch (_filter) {
                 _FeedFilter.all => true,
@@ -151,7 +168,8 @@ class _SamuiFeedState extends State<SamuiFeed> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (metro) CityAdditionalInformation(cities: [city], total: _total),
+        if (metro)
+          CityAdditionalInformation(cities: [city], total: _total, searchHome: true),
         if (houses?.isNotEmpty != true &&
             city.footprints &&
             context.watch<CityCubit>().enabled)
@@ -178,12 +196,13 @@ class _SamuiFeedState extends State<SamuiFeed> {
           // A one-item first page has nothing to compare. Keep the existing
           // card visible on compact screens; reveal filters once they help,
           // or retain them when a selected filter is active.
-          if (houses!.length > 1 || _filter != _FeedFilter.all)
+          if (!curatedOnly &&
+              (displayed!.length > 1 || _filter != _FeedFilter.all))
             _FeedFilters(
               selected: _filter,
               onChanged: (value) => setState(() => _filter = value),
               shown: visible.length,
-              loaded: houses.length,
+              loaded: displayed!.length,
             ),
           if (visible.isEmpty)
             const Padding(
@@ -228,10 +247,23 @@ class _SamuiFeedState extends State<SamuiFeed> {
             )
           else
             const SamuiExamples(),
-        if (_next != null && !_busy && failedOffset == null)
+        if (curatedOnly && (houses?.length ?? 0) > _featuredIds.length ||
+            (!_busy && failedOffset == null && _next != null))
           TextButton(
             key: ValueKey('${widget.cityId}-more'),
-            onPressed: () => _fetch(offset: _next!),
+            onPressed: () {
+              if (curatedOnly) {
+                setState(() {
+                  _showCatalogue = true;
+                  _filter = _FeedFilter.all;
+                });
+                if ((houses?.length ?? 0) == _featuredIds.length && _next != null) {
+                  _fetch(offset: _next!);
+                }
+              } else {
+                _fetch(offset: _next!);
+              }
+            },
             child: const Text('Показать ещё'),
           ),
       ],

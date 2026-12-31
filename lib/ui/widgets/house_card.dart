@@ -71,7 +71,6 @@ class HouseCardItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final year = discoveryYear(houseData);
-    final status = discoveryEvidence(context, houseData);
     final metadata = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -118,7 +117,6 @@ class HouseCardItem extends StatelessWidget {
             ),
           ),
         ],
-        if (status != null) ...[const SizedBox(height: 5), status],
       ],
     );
     if (photo == null) {
