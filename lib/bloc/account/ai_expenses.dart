@@ -41,6 +41,8 @@ String expenseOperationLabel(String operation) => switch (operation) {
 };
 
 String? expenseWorkflowLabel(String? workflow) => switch (workflow) {
+  'msk_photo_experiment' => 'Фото Москвы · эксперимент 1',
+  'msk_photo_experiment_v2' => 'Фото Москвы · эксперимент 2',
   'classic' || 'drawing_classic' => 'ИИ',
   'beta' || 'drawing_beta' => 'ИИ Бета',
   'approx' || 'approximate' || 'drawing_approximate' => 'ИИ по описанию',

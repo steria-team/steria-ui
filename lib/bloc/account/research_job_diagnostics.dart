@@ -32,6 +32,37 @@ const diagnosticHostLabels = <String, String>{
   'accepted_evidence': 'Кандидатов с точным материалом',
 };
 
+/// Reasons refine the existing policy_denied/read_failed counts; never add
+/// them to totals or expose the provider's raw URL, path, or error text.
+const diagnosticReadReasonLabels = <String, String>{
+  'host_or_route': 'Сайт или путь не разрешён',
+  'robots_fetch': 'Не удалось получить правила сайта',
+  'robots_invalid': 'Правила сайта не удалось разобрать',
+  'robots_disallow': 'Путь запрещён правилами сайта',
+  'robots_content': 'Содержимое правил сайта не прошло проверку',
+  'page_fetch': 'Не удалось получить страницу',
+  'page_status': 'Страница вернула ошибку',
+  'page_mime': 'Неподдерживаемый формат страницы',
+  'page_header': 'Заголовки страницы не прошли проверку',
+  'page_content': 'Содержимое страницы не прошло проверку',
+  'unknown': 'Причина не уточнена',
+};
+
+Map<String, int> _readReasons(Map raw) {
+  final reasons = raw['read_reasons'];
+  if (reasons is! Map) return const {};
+  final result = <String, int>{};
+  for (final key in diagnosticReadReasonLabels.keys) {
+    if (!reasons.containsKey(key)) continue;
+    final value = reasons[key];
+    if (value is! int || value < 1 || value > 5) return const {};
+    result[key] = value;
+  }
+  final total = (_count(raw['policy_denied']) ?? 0) + (_count(raw['read_failed']) ?? 0);
+  if (result.values.fold(0, (sum, value) => sum + value) > total) return const {};
+  return Map.unmodifiable(result);
+}
+
 bool validUnifiedJobId(Object? value) => value is String &&
     RegExp(r'^[0-9a-f]{32}$').hasMatch(value);
 
@@ -44,22 +75,24 @@ Map<String, int> _counters(Map raw, Map<String, String> allowed) => {
 };
 
 class ResearchDiagnosticHost {
-  const ResearchDiagnosticHost(this.hostname, this.counters);
+  const ResearchDiagnosticHost(this.hostname, this.counters, {this.readReasons = const {}});
   final String hostname;
   final Map<String, int> counters;
+  final Map<String, int> readReasons;
 }
 
 class ResearchJobDiagnostics {
   const ResearchJobDiagnostics({
     required this.jobId, required this.status, required this.day,
     required this.counters, required this.hosts, required this.calls,
-    required this.reserved,
+    required this.reserved, this.readReasons = const {},
   });
 
   final String jobId, status, day;
   // null means no trace was recorded, distinct from all-zero counters.
   final Map<String, int>? counters;
   final List<ResearchDiagnosticHost> hosts;
+  final Map<String, int> readReasons;
   final int calls;
   final int? reserved;
 
@@ -84,13 +117,14 @@ class ResearchJobDiagnostics {
         if (hostname is! String || hostname.length > 253 ||
             !RegExp(r'^[a-zA-Z0-9.-]+$').hasMatch(hostname)) continue;
         hosts.add(ResearchDiagnosticHost(
-          hostname.toLowerCase(), _counters(item, diagnosticHostLabels)));
+          hostname.toLowerCase(), _counters(item, diagnosticHostLabels), readReasons: _readReasons(item)));
       }
     }
     return ResearchJobDiagnostics(
       jobId: expectedJob, status: statuses.contains(status) ? status : 'unknown',
       day: day,
       counters: diag is Map ? _counters(diag, diagnosticCounterLabels) : null,
+      readReasons: diag is Map ? _readReasons(diag) : const {},
       hosts: List.unmodifiable(hosts), calls: (raw['calls'] as List).length,
       reserved: _count(raw['job_reserved_milli_rub']),
     );
