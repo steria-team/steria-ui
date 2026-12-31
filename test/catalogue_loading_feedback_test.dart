@@ -20,17 +20,21 @@ import 'metropolises_test.dart' as metro;
 import 'nyc_manhattan_test.dart' as nyc;
 import 'owner_access_gate_test.dart' as auth;
 
-Finder get _skeleton => find.byType(CatalogueSkeletonCards);
+Finder get _skeleton => find.byType(CatalogueSkeletonCards, skipOffstage: false);
 Finder get _delayed => find.descendant(
-  of: find.byType(SamuiFeed),
-  matching: find.byType(DelayedStaticLoading),
+  of: find.byType(SamuiFeed, skipOffstage: false),
+  matching: find.byType(DelayedStaticLoading, skipOffstage: false),
+  skipOffstage: false,
 );
 Finder get _photos => find.descendant(
   of: _skeleton,
-  matching: find.byKey(const ValueKey('catalogue-skeleton-photo')),
+  matching: find.byKey(const ValueKey('catalogue-skeleton-photo'), skipOffstage: false),
+  skipOffstage: false,
 );
 bool _visible(WidgetTester tester) => tester.widget<Visibility>(
-  find.descendant(of: _delayed, matching: find.byType(Visibility)).first,
+  find.descendant(of: _delayed,
+      matching: find.byType(Visibility, skipOffstage: false),
+      skipOffstage: false).first,
 ).visible;
 
 Future<void> _waitForSkeleton(WidgetTester tester) async {
@@ -109,14 +113,23 @@ void main() {
           expect(_visible(tester), isTrue);
           expect(tester.getSize(_photos.first), size);
           expect(tester.getTopLeft(_photos.first), origin);
+          // Large text can move the loading section outside the viewport.
+          // Reveal it by ordinary scrolling, not by changing its dimensions.
+          if (dark) {
+            await Scrollable.ensureVisible(tester.element(_photos.first), alignment: .25);
+            await tester.pump();
+          }
+          final visibleOrigin = tester.getTopLeft(_photos.first);
+          expect(tester.getRect(_photos.first).bottom, greaterThan(0));
+          expect(visibleOrigin.dy, lessThan(844));
           expect(find.byType(LinearProgressIndicator), findsNothing);
           expect(find.byType(CircularProgressIndicator), findsNothing);
           await tester.pumpAndSettle(const Duration(milliseconds: 16), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 2));
           expect(tester.binding.hasScheduledFrame, isFalse);
           expect(requests.where((r) => r.url.path.startsWith('/v1/photo/')), isEmpty);
           result.complete(metro.jsonResponse({
-            'featured_houses': [fixture.row('msk', 1)],
-            'houses': [], 'total': 1,
+            'featured_houses': [fixture.row('msk', 1), fixture.row('msk', 2)],
+            'houses': [], 'total': 2,
           }));
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 16));
@@ -128,7 +141,7 @@ void main() {
                 ? 'discover-card-photo' : 'classic-discovery-photo')),
           );
           expect(tester.getSize(realPhoto), size);
-          expect(tester.getTopLeft(realPhoto).dy, closeTo(origin.dy, 1));
+          expect(tester.getTopLeft(realPhoto).dy, closeTo(visibleOrigin.dy, 1));
           final context = tester.element(first);
           final images = tester.widgetList<Image>(find.byType(Image))
               .map((image) => image.image).whereType<OwnerBackendImage>().toSet();
