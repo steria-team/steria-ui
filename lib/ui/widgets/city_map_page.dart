@@ -95,6 +95,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   final _status = ValueNotifier(_MapLoadStatus.ready);
   bool _showing = false;
   final _sheet = SteriaSheetController();
+  final _mapLayoutKey = GlobalKey();
+  final _statusPaneKey = GlobalKey();
   CityFeature? _selected;
   List<CityFeature> _ambiguous = const [];
   int _selectionGeneration = 0;
@@ -417,12 +419,17 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     final screen = camera.latLngToScreenOffset(point);
     final sheetTop = _viewport.height - _sheetBottom - _sheetHeight * .5;
     final left = (_viewport.width - _sheetWidth) / 2;
-    final right = left + _sheetWidth;
-    // Do not recenter a building already visible outside the new panel.
-    if (screen.dx < left || screen.dx > right || screen.dy + 22 < sheetTop ||
-        screen.dy > _viewport.height || screen.dy < 0) return;
-    final y = math.max(24.0, sheetTop - (widget.city.id == 'samui' ? 112.0 : 64.0));
-    final center = camera.screenOffsetToLatLng(_viewport.center(Offset.zero) + Offset(0, screen.dy-y));
+    final sheet = Rect.fromLTWH(left, sheetTop, _sheetWidth, _sheetHeight * .5);
+    final pane = _statusPaneKey.currentContext?.findRenderObject();
+    final map = _mapLayoutKey.currentContext?.findRenderObject();
+    Rect? topControls;
+    if (pane is RenderBox && map is RenderBox && pane.hasSize) {
+      topControls = map.globalToLocal(pane.localToGlobal(Offset.zero)) & pane.size;
+    }
+    final visible = mapPreviewVisibleTarget(viewport: _viewport, sheet: sheet,
+      target: screen, topControls: topControls, clearance: widget.city.id == 'samui' ? 145 : 120);
+    if (visible == null) return;
+    final center = camera.screenOffsetToLatLng(_viewport.center(Offset.zero) + screen - visible);
     _animateCamera(center, camera.zoom, selectionPan: true);
   }
 
@@ -680,6 +687,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
           return Stack(
           children: [
             Listener(
+              key: _mapLayoutKey,
               behavior: HitTestBehavior.translucent,
               onPointerDown: _mapDown,
               onPointerUp: _mapUp,
@@ -904,8 +912,10 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
               left: left + 12,
               right: right + 12,
               child: Align(alignment: Alignment.topLeft, child: ConstrainedBox(
+                key: const ValueKey('map-status-pane'),
                 constraints: BoxConstraints(maxWidth: size.width >= 620 ? 520 : double.infinity),
                 child: _MapPane(
+                key: _statusPaneKey,
                 child: Padding(
                   padding: const EdgeInsets.all(8),
                   child: ValueListenableBuilder<_MapLoadStatus>(
@@ -973,55 +983,6 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 ),
               ))),
             ),
-            ValueListenableBuilder<double>(valueListenable: _sheet.height, builder: (context, fraction, credit) => Positioned(
-              bottom: bottom + _sheetHeight * math.min(.5, fraction) + 8,
-              right: right + 8,
-              child: credit!,
-            ), child: _MapPane(
-                child: Wrap(
-                  children: [
-                    if (_allFeatures.any(
-                      (feature) =>
-                          feature.source.contains('how-old-is-this.house'),
-                    ))
-                      TextButton(
-                        key: const ValueKey('map-credit-dataset'),
-                        onPressed: () => launchUrl(
-                          Uri.parse('https://how-old-is-this.house/'),
-                        ),
-                        child: const Text('© how-old-is-this.house · ODbL'),
-                      ),
-                    if (city.id == 'nyc')
-                      TextButton(
-                        key: const ValueKey('map-credit-nyc'),
-                        onPressed: () => launchUrl(NycSources.footprints),
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(0, 44),
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          textStyle: const TextStyle(fontSize: 11),
-                        ),
-                        child: const Text('NYC Open Data · OTI / LPC'),
-                      ),
-                    TextButton(
-                      key: const ValueKey('map-credit-osm'),
-                      onPressed: () => launchUrl(
-                        Uri.parse('https://www.openstreetmap.org/copyright'),
-                      ),
-                      style: city.id == 'nyc'
-                          ? TextButton.styleFrom(
-                              minimumSize: const Size(0, 44),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                              textStyle: const TextStyle(fontSize: 11),
-                            )
-                          : null,
-                      child: const Text('© OpenStreetMap'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
             Positioned.fill(child: Align(alignment: Alignment.bottomCenter,
               child: SizedBox(width: _sheetWidth, height: _viewport.height,
                 child: SteriaSheetHost(
@@ -1035,7 +996,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                     key: ValueKey('map-preview-content-${_selected?.id ?? "choices"}'),
                     controller: scroll,
                     physics: const ClampingScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(18, 6, 18, 16),
+                    padding: const EdgeInsets.fromLTRB(18, 6, 18, 72),
                     children: [
                       if (_selected case final feature?) ...[
                         Semantics(header: true, child: Text(feature.name.isNotEmpty ? feature.name : 'Здание без названия', style: Theme.of(context).textTheme.titleLarge)),
@@ -1059,6 +1020,55 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 ),
               ),
             )),
+            Positioned(
+              bottom: bottom + 8,
+              right: right + 8,
+              child: _MapPane(
+                child: Wrap(
+                  children: [
+                    if (_allFeatures.any(
+                      (feature) =>
+                          feature.source.contains('how-old-is-this.house'),
+                    ))
+                      TextButton(
+                        key: const ValueKey('map-credit-dataset'),
+                        onPressed: () => launchUrl(
+                          Uri.parse('https://how-old-is-this.house/'),
+                        ),
+                        style: TextButton.styleFrom(minimumSize: const Size(44,44)),
+                        child: const Text('© how-old-is-this.house · ODbL'),
+                      ),
+                    if (city.id == 'nyc')
+                      TextButton(
+                        key: const ValueKey('map-credit-nyc'),
+                        onPressed: () => launchUrl(NycSources.footprints),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(44, 44),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          textStyle: const TextStyle(fontSize: 11),
+                        ),
+                        child: const Text('NYC Open Data · OTI / LPC'),
+                      ),
+                    TextButton(
+                      key: const ValueKey('map-credit-osm'),
+                      onPressed: () => launchUrl(
+                        Uri.parse('https://www.openstreetmap.org/copyright'),
+                      ),
+                      style: city.id == 'nyc'
+                          ? TextButton.styleFrom(
+                              minimumSize: const Size(44, 44),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              textStyle: const TextStyle(fontSize: 11),
+                            )
+                          : TextButton.styleFrom(minimumSize: const Size(44,44)),
+                      child: const Text('© OpenStreetMap'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ],
         ); }),
       )),
@@ -1259,7 +1269,7 @@ class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
 }
 
 class _MapPane extends StatelessWidget {
-  const _MapPane({required this.child});
+  const _MapPane({super.key, required this.child});
   final Widget child;
   @override
   Widget build(BuildContext context) =>

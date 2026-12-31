@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/city/city.dart';
+import 'package:steriaf/bloc/house/house.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -48,6 +52,54 @@ void main() {
     expect(nearestMapTargets(const Offset(20,0),points.keys,(id)=>points[id]!), ['b','c']);
     expect(nearestMapTargets(const Offset(80,0),points.keys,(id)=>points[id]!), isEmpty);
   });
+  test('occlusion correction is absent for visible targets and uses landscape side if necessary', () {
+    const portrait = Size(390, 844);
+    const panel = Rect.fromLTWH(0, 390, 390, 380);
+    expect(mapPreviewVisibleTarget(viewport:portrait,sheet:panel,target:const Offset(190,300)),isNull);
+    expect(mapPreviewVisibleTarget(viewport:portrait,sheet:panel,target:const Offset(190,460)),const Offset(190,270));
+    const landscape=Size(844,390), half=Rect.fromLTWH(102,160,640,150), top=Rect.fromLTWH(0,0,520,130);
+    final side=mapPreviewVisibleTarget(viewport:landscape,sheet:half,target:const Offset(700,220),topControls:top);
+    expect(side,isNotNull); expect(side!.dx,greaterThan(half.right));
+  });
+  testWidgets('SPb preview never fetches details; stale explicit Details read cannot open replaced building', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final cities=await CityCubit.load(); addTearDown(cities.close);
+    const a='spb-osm-way-701',b='spb-osm-way-702';
+    final center=LatLng(City.spb.lat,City.spb.lon);
+    final first=LatLng(center.latitude+.00023,center.longitude-.0004);
+    final second=LatLng(center.latitude+.00023,center.longitude+.0004);
+    final firstRead=Completer<http.Response>();
+    final calls=<http.Request>[];
+    final opened=<HouseData>[];
+    await http.runWithClient(() async {
+      await tester.pumpWidget(BlocProvider.value(value:cities,child:MaterialApp(home:CityMapPage(city:City.spb,onOpen:opened.add))));
+      final map=find.byType(FlutterMap);
+      final controller=tester.widget<FlutterMap>(map).mapController!;
+      controller.move(center,18); await tester.pump(const Duration(milliseconds:350)); await tester.pumpAndSettle();
+      Future<void> select(LatLng point) async {await tester.tapAt(tester.getTopLeft(map)+controller.camera.latLngToScreenOffset(point));await tester.pumpAndSettle();}
+      await select(first);
+      expect(find.text('Первый контур'),findsOneWidget);
+      expect(calls.where((r)=>r.url.path.startsWith('/v1/feature/')),isEmpty);
+      await tester.tap(find.byKey(const ValueKey('map-preview-details'))); await tester.pump();
+      expect(calls.where((r)=>r.url.path=='/v1/feature/$a'),hasLength(1));
+      expect(find.text('Открываю…'),findsOneWidget);
+      await select(second);
+      expect(find.text('Второй контур'),findsOneWidget);
+      firstRead.complete(fixture.jsonResponse({'city':'spb','id':a,'status':'known','house':{'city_id':'spb','feature_id':a,'r_name':'Первый точный','r_adress':'Первый адрес'}}));
+      await tester.pumpAndSettle(); expect(opened,isEmpty);
+      await tester.tap(find.byKey(const ValueKey('map-preview-details'))); await tester.pumpAndSettle();
+      expect(opened.single.name,'Второй точный');
+      expect(calls.where((r)=>r.url.path=='/v1/feature/$b'),hasLength(1));
+      expect(calls.every((r)=>r.method=='GET'),isTrue);
+      expect(tester.takeException(),isNull);
+    },()=>MockClient((r)async{
+      calls.add(r);
+      if(r.url.path=='/v1/map/features') return fixture.jsonResponse({'features':[_point(a,'Первый контур',first),_point(b,'Второй контур',second)]});
+      if(r.url.path=='/v1/feature/$a') return firstRead.future;
+      if(r.url.path=='/v1/feature/$b') return fixture.jsonResponse({'city':'spb','id':b,'status':'known','house':{'city_id':'spb','feature_id':b,'r_name':'Второй точный','r_adress':'Второй адрес'}});
+      return http.Response('',404);
+    }));
+  });
   for (final (design,dark,reduced,width) in [('glass',false,false,390.0),('glass',true,true,320.0),('classic',false,false,390.0),('classic',true,true,320.0)]) {
     testWidgets('$design dark=$dark reduced=$reduced exact local map preview and one settled camera read', (tester) async {
       SharedPreferences.setMockInitialValues({'appearance.design':design,'appearance.themeMode':dark?'dark':'light',
@@ -57,6 +109,7 @@ void main() {
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       }
       final requests=<http.Request>[];
+      var supplied = _data;
       await http.runWithClient(() async {
         await launch(tester,width:width,loadCities:true);
         final bar = design=='glass' ? find.byType(GlassTabBar):find.byType(BottomNavigationBar);
@@ -67,7 +120,31 @@ void main() {
         Polygon<String> poly(String id)=>polygons().singleWhere((p)=>p.hitValue==id);
         int reads()=>requests.where((r)=>r.url.path=='/v1/map/features').length;
         Future<void> settle() async { await tester.pumpAndSettle(); await tester.pump(const Duration(milliseconds:350)); await tester.pumpAndSettle(); }
-        Future<void> tapPoint(LatLng p) async { await tester.tapAt(tester.getTopLeft(map)+controller.camera.latLngToScreenOffset(p)); await tester.pump(); }
+        Future<void> tapPoint(LatLng p) async {
+          final tap = tester.getTopLeft(map)+controller.camera.latLngToScreenOffset(p);
+          debugPrint('MAP_QA $design $width tap=$tap map=${tester.getRect(map)} status=${tester.getRect(find.byKey(const ValueKey("map-status-pane")))} zoom=${tester.getRect(find.byKey(const ValueKey("map-zoom-in")))} credit=${tester.getRect(find.byKey(const ValueKey("map-credit-osm")))}');
+          await tester.tapAt(tap); await tester.pump();
+        }
+        controller.move(_center,17.5); await settle();
+        // Freeze exact synthetic geometry in the actual visible strip between
+        // controls and the upcoming half panel. This exercises real screen
+        // hit points at each viewport rather than assuming a geographic offset
+        // corresponds to the same pixels in Classic/Glass or enlarged text.
+        final mapRect = tester.getRect(map);
+        final hostGeometry = tester.widget<SteriaSheetHost>(find.byType(SteriaSheetHost));
+        final sheetTop = mapRect.height - hostGeometry.bottomInset - hostGeometry.maxHeight*.5;
+        final topControls = tester.getRect(find.byKey(const ValueKey('map-status-pane'))).bottom - mapRect.top;
+        expect(topControls + 14, lessThan(sheetTop - 24), reason:'An actual selectable map strip remains visible');
+        final visibleY = (sheetTop - 38).clamp(topControls + 14, sheetTop - 24).toDouble();
+        final futureCamera = controller.camera.withPosition(center:_center,zoom:18);
+        final upperA = futureCamera.screenOffsetToLatLng(Offset(mapRect.width*.25,visibleY));
+        final upperB = futureCamera.screenOffsetToLatLng(Offset(mapRect.width*.70,visibleY));
+        final markerPoint = futureCamera.screenOffsetToLatLng(Offset(mapRect.width*.5,visibleY));
+        final lower = futureCamera.screenOffsetToLatLng(Offset(mapRect.width*.5,sheetTop+60));
+        supplied = {'type':'FeatureCollection','features':[
+          _polygon(_a,'Верхний А',upperA,true),_polygon(_b,'Верхний Б',upperB,false),
+          _polygon(_c,'Нижний В',lower,true),_point(_d,'Точка Г',markerPoint),_point(_e,'Точка Д',markerPoint),
+        ]};
         controller.move(_center,18); await settle();
         final initialReads=reads();
         final oldA=poly(_a); final oldB=poly(_b);
@@ -77,7 +154,7 @@ void main() {
         final header=find.byKey(const ValueKey('steria-sheet-detent'));
         final close=find.byKey(const ValueKey('steria-sheet-close'));
         final sheet=tester.widget<SteriaSheetHost>(host).controller;
-        await tapPoint(_upperA);
+        await tapPoint(upperA);
         expect(poly(_a).borderColor,oldA.borderColor);
         expect(poly(_a).borderStrokeWidth,greaterThan(oldA.borderStrokeWidth));
         expect(poly(_a).color!.a,greaterThan(oldA.color!.a));
@@ -87,10 +164,12 @@ void main() {
         expect(find.byKey(const ValueKey('map-preview-details')),findsOneWidget);
         expect(sheet.detent,SteriaSheetDetent.half);
         expect(sheet.heightFraction,closeTo(.5,.03));
-        expect(tester.getRect(find.byKey(const ValueKey('map-credit-osm'))).bottom, lessThan(tester.getRect(header).top));
+        final credit = find.byKey(const ValueKey('map-credit-osm'));
+        expect(credit.hitTestable(), findsOneWidget);
+        expect(tester.getRect(credit).bottom, lessThan(tester.getRect(bar).top));
         expect(find.byKey(const ValueKey('map-zoom-in')).hitTestable(), findsOneWidget);
         expect(reads(),initialReads,reason:'Visible selected building needs no camera move/read');
-        await tapPoint(_upperB); await settle();
+        await tapPoint(upperB); await settle();
         expect(find.text('Верхний Б'),findsOneWidget);
         expect(find.text('Верхний А'),findsNothing);
         expect(tester.widget<SteriaSheetHost>(host).controller,same(sheet));
@@ -111,13 +190,13 @@ void main() {
         expect(poly(_b).borderStrokeWidth,oldB.borderStrokeWidth);
         expect(reads(),initialReads);
         // A co-located pair cannot be silently resolved by layer paint order.
-        await tapPoint(_marker); await settle();
+        await tapPoint(markerPoint); await settle();
         expect(find.text('Несколько объектов в этой точке'),findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('map-choose-$_d'))); await settle();
         expect(find.text('Точка Г'),findsOneWidget);
         await tester.tap(close); await settle();
         final beforeLower=reads(); final oldCenter=controller.camera.center;
-        await tapPoint(_lower); // selected building is under the new half sheet
+        await tapPoint(lower); // selected building is under the new half sheet
         expect(poly(_c).borderStrokeWidth,greaterThan(oldA.borderStrokeWidth));
         if(!reduced){ await tester.pump(const Duration(milliseconds:100)); expect(reads(),beforeLower); }
         await settle();
@@ -143,12 +222,36 @@ void main() {
         await settle();
         expect(controller.camera.zoom,closeTo(zoom-1,.01));
         expect(reads(),beforeZoom+1);
+        if (!reduced) {
+          final beforeCatch = reads();
+          final startZoom = controller.camera.zoom;
+          await tester.tap(find.byKey(const ValueKey('map-zoom-in')));
+          await tester.pump(); await tester.pump(const Duration(milliseconds:80));
+          final caught = controller.camera.zoom;
+          expect(caught, inExclusiveRange(startZoom, startZoom+1));
+          final hold = await tester.startGesture(tester.getCenter(map));
+          await tester.pump(const Duration(milliseconds:200));
+          expect(controller.camera.zoom,closeTo(caught,.001));
+          expect(reads(),beforeCatch);
+          await hold.cancel(); await settle();
+          expect(reads(),inInclusiveRange(beforeCatch,beforeCatch+1));
+        }
+        if (design == 'glass' && !dark) {
+          controller.move(_center,18); await settle();
+          await tapPoint(lower); await settle();
+          tester.view.physicalSize = const Size(844,390);
+          await settle();
+          expect(find.text('Нижний В'),findsOneWidget);
+          expect(sheet.detent,SteriaSheetDetent.half);
+          expect(close.hitTestable(),findsOneWidget);
+          await tester.tap(close); await settle();
+        }
         expect(requests.where((r)=>r.url.path.startsWith('/v1/feature/')),isEmpty);
         expect(requests.where((r)=>r.method!='GET'),isEmpty);
         expect(tester.takeException(),isNull);
       },()=>MockClient((r)async {
         requests.add(r);
-        if(r.url.path=='/v1/map/features') return fixture.jsonResponse(_data);
+        if(r.url.path=='/v1/map/features') return fixture.jsonResponse(supplied);
         return fixture.response(r);
       }));
     });
