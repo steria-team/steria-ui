@@ -115,23 +115,35 @@ class _HousePageState extends State<HousePage> {
                 FactStatusText(fact: nameAccuracy)
               else if (houseData.fact('name')?.needsLabel == true)
                 ResearchProvenance(fact: houseData.fact('name')),
-              BuildingAtAGlance(facts: card.facts),
-              if (card.loading) const CardReadStatus(loading: true),
-              const ReviewedPlaceSummary(),
-              if (!card.loading) BuildingCardActions(house: houseData),
               BuildingCardFacts(
                 house: houseData,
                 facts: card.facts,
                 mode: card.accuracy,
                 filteredFields: card.filteredFields,
+                afterPrimary: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (card.loading) const CardReadStatus(loading: true),
+                    const ReviewedPlaceSummary(),
+                    if (!card.loading) BuildingCardActions(house: houseData),
+                  ],
+                ),
                 row: (_, fact) => ClassicHouseDetailRow(
                   title: '${fact.title}:',
                   value: fact.value.isEmpty ? 'Пока неизвестно' : fact.value,
-                  stacked: fact.field == 'address',
+                  stacked: fact.field == 'address' || fact.field == 'years',
                   provenance: fact.provenance,
                   accuracy: fact.accuracy,
                   showAccuracyBadge: false,
-                  content: fact.value.isEmpty
+                  content: fact.field == 'years'
+                      ? Text(
+                          primaryYearText(fact).isEmpty ? 'Пока неизвестно' : primaryYearText(fact),
+                          style: valueStyle.copyWith(
+                            fontSize: primaryYearText(fact).isEmpty ? 16 : 26,
+                            fontWeight: primaryYearText(fact).isEmpty ? FontWeight.w400 : FontWeight.w700,
+                          ),
+                        )
+                      : fact.value.isEmpty
                       ? null
                       : switch (fact.field) {
                           'address' => CopyAddressValue(

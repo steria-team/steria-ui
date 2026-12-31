@@ -1726,7 +1726,8 @@ void main() {
                 );
               }
               expect(unknown, findsOneWidget);
-              expect(find.textContaining('Год постройки'), findsNothing);
+              expect(find.byKey(const ValueKey('building-primary-year')), findsOneWidget);
+              expect(find.descendant(of: find.byKey(const ValueKey('building-primary-year')), matching: find.text('Пока неизвестно')), findsOneWidget);
               expect(find.textContaining('Архитекторы'), findsNothing);
               expect(find.text('Официальный сайт'), findsNothing);
               expect(
@@ -1776,7 +1777,8 @@ void main() {
               await tester.pumpAndSettle();
               await tester.tap(find.text('О здании · пока нет сведений'));
               await tester.pumpAndSettle();
-              expect(find.textContaining('Год постройки'), findsNothing);
+              expect(find.byKey(const ValueKey('building-primary-year')), findsOneWidget);
+              expect(find.descendant(of: find.byKey(const ValueKey('building-primary-year')), matching: find.text('Пока неизвестно')), findsOneWidget);
               expect(
                 find.byKey(const ValueKey('house-jump-nearby')),
                 findsOneWidget,
@@ -1895,7 +1897,8 @@ void main() {
             );
             expect(style, findsOneWidget);
             // Only what is not known is folded.
-            expect(find.textContaining('Год постройки'), findsNothing);
+            expect(find.byKey(const ValueKey('building-primary-year')), findsOneWidget);
+            expect(find.descendant(of: find.byKey(const ValueKey('building-primary-year')), matching: find.text('Пока неизвестно')), findsOneWidget);
             expect(find.textContaining('Пока не знаем:'), findsOneWidget);
             expect(
               find.byKey(const ValueKey('reviewed-site-evidence')),

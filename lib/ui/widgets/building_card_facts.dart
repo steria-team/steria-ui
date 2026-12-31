@@ -123,6 +123,16 @@ List<CardFact> buildingCardFacts(HouseData house, HousePurpose? purpose) {
   return result;
 }
 
+/// Treat only an explicit usable year literal as the prominent value. A
+/// legacy sentinel or a canonical unknown stays an honest empty year.
+String primaryYearText(CardFact fact) {
+  if (fact.field != 'years' || !fact.known) return '';
+  final value = fact.value.trim();
+  if (RegExp(r'^(?:[-–—?]+|неизвест(?:но|ен|на|ный)?|не установл(?:ен|ено|ена)|не определ[её]н(?:о|а)?|not determined|unknown|n/a)$',
+      caseSensitive: false).hasMatch(value)) return '';
+  return value;
+}
+
 /// Preserve old catalogue values without inventing independent verification.
 BuildingFact reliabilityFact(
   String? value,
@@ -194,12 +204,16 @@ class BuildingCardFacts extends StatelessWidget {
     required this.row,
     this.mode,
     this.filteredFields = const {},
+    this.afterPrimary,
   });
 
   final HouseData house;
   final List<CardFact> facts;
   final ResearchAccuracy? mode;
   final Set<String> filteredFields;
+  // Read status, place preview and explicit share/route actions; placing them
+  // after the primary year/address keeps the facts above the fold.
+  final Widget? afterPrimary;
 
   /// Draws a field in the current design.
   final Widget Function(int index, CardFact fact) row;
@@ -216,19 +230,23 @@ class BuildingCardFacts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final year = facts.where((fact) => fact.field == 'years').firstOrNull;
+    final address = facts.where((fact) => fact.field == 'address' && fact.known).firstOrNull;
+    // Primary facts are rendered once, not a second copy of a text summary.
+    final primary = [if (year != null) year, if (address != null) address];
     final known = [
       for (final fact in facts)
-        if (fact.known) fact,
+        if (fact.known && !primary.contains(fact)) fact,
     ];
     final unknown = [
       for (final fact in facts)
-        if (!fact.known) fact,
+        if (!fact.known && !primary.contains(fact)) fact,
     ];
     final hidden = unknown.where((f) => filteredFields.contains(f.field)).toList();
     final missing = unknown.where((f) => !filteredFields.contains(f.field)).toList();
     final folded = [
       if (missing.isNotEmpty)
-        known.isEmpty && hidden.isEmpty
+        !facts.any((fact) => fact.known) && hidden.isEmpty
             ? 'О здании · пока нет сведений'
             : 'Пока не знаем: ${missing.map((f) => _short(f.field)).join(', ')}',
       if (hidden.isNotEmpty)
@@ -239,18 +257,32 @@ class BuildingCardFacts extends StatelessWidget {
         Theme.of(context).colorScheme.onSurfaceVariant;
     final unchecked = [
       house.accuracy('name'),
-      for (final fact in known) fact.accuracy,
+      for (final fact in facts.where((fact) => fact.known)) fact.accuracy,
     ].any((fact) => fact != null && fact.displayConfidence.unchecked);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (year != null)
+          KeyedSubtree(
+            key: const ValueKey('building-primary-year'),
+            child: filteredFields.contains(year.field) && !year.known
+                ? Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text('Год постройки: скрыто настройкой точности', style: TextStyle(color: muted)),
+                  )
+                : row(0, year),
+          ),
+        if (address != null)
+          KeyedSubtree(key: const ValueKey('building-primary-address'), child: row(1, address)),
+        if (afterPrimary != null)
+          KeyedSubtree(key: const ValueKey('building-card-after-primary'), child: afterPrimary!),
         BuildingReliabilitySummary(
           fields: buildingReliabilityFields(house, facts,
               filteredFields: filteredFields),
           mode: mode,
           photo: house.photo,
         ),
-        for (final (i, fact) in known.indexed) row(i, fact),
+        for (final (i, fact) in known.indexed) row(i + primary.length, fact),
         if (unchecked)
           Padding(
             key: const ValueKey('unchecked-sources-note'),
@@ -284,7 +316,7 @@ class BuildingCardFacts extends StatelessWidget {
                         style: TextStyle(color: muted)),
                   )
                 else
-                  row(known.length + i, fact),
+                  row(primary.length + known.length + i, fact),
             ],
           ),
       ],

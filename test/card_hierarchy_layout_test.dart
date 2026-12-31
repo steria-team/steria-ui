@@ -35,7 +35,22 @@ void main() {
               .where((w) => w.data?.contains('1900–1910') == true).length;
           final scroll = (rect.bottom - 844).clamp(0, double.infinity);
           debugPrintSynchronously('HIERARCHY $design ${width.toInt()} yearTop=${rect.top.toStringAsFixed(1)} yearBottom=${rect.bottom.toStringAsFixed(1)} scroll=${scroll.toStringAsFixed(1)} copies=$valueCopies');
-          expect(valueCopies, greaterThanOrEqualTo(1));
+          expect(valueCopies, 1, reason: 'No duplicate year summary');
+          expect(rect.bottom, lessThan(844), reason: 'Primary year visible in initial viewport');
+          final baselineTop = switch ((design, width.toInt())) {
+            ('glass', 320) => 581.0,
+            ('glass', 390) => 501.0,
+            ('classic', 320) => 583.0,
+            _ => 563.0,
+          };
+          expect(rect.top, lessThan(baselineTop - 60),
+              reason: 'At least 60px earlier than measured 6.2.0 baseline');
+          expect(find.byKey(const ValueKey('building-primary-year')), findsOneWidget);
+          expect(find.byKey(const ValueKey('building-primary-address')), findsOneWidget);
+          expect(tester.getTopLeft(find.byKey(const ValueKey('building-primary-address'))).dy,
+              greaterThanOrEqualTo(rect.bottom));
+          expect(tester.getTopLeft(find.byKey(const ValueKey('building-reliability-summary'))).dy,
+              greaterThan(rect.bottom));
           expect(calls.where((r) => r.method != 'GET'), isEmpty);
           expect(tester.takeException(), isNull);
         }, () => MockClient((r) async {
