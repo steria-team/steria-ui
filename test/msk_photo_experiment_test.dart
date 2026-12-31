@@ -115,8 +115,8 @@ void main() {
         expect(posts.single.headers['Authorization'] ?? posts.single.headers['authorization'], 'Bearer owner');
         expect(find.text('Ответ получен · источники не проверены'), findsOneWidget);
         expect(find.text('Непроверенный источник: pastvu.com'), findsOneWidget);
-        expect(find.byWidgetPredicate((w) => w is SelectableText && w.data == 'File:Example photo.jpg'), findsOneWidget);
-        expect(find.byWidgetPredicate((w) => w is SelectableText && w.data == 'https://pastvu.com/p/42'), findsOneWidget);
+        expect(find.text('File:Example photo.jpg'), findsOneWidget);
+        expect(find.text('https://pastvu.com/p/42'), findsOneWidget);
         expect(find.textContaining('token=secret'), findsNothing);
         String? copied;
         final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;

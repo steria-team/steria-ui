@@ -170,7 +170,7 @@ class _OwnerMskPhotoExperimentState extends State<OwnerMskPhotoExperiment> {
                 child: Text('Непроверенный источник: ${source.host}'))),
               // Only the parser's validated public path. This is a candidate,
               // not an attachment, licence check or confirmed photograph.
-              SelectableText(source.host == 'commons.wikimedia.org'
+              Text(source.host == 'commons.wikimedia.org'
                   ? source.pathSegments.last.replaceAll('_', ' ')
                   : source.toString()),
               Align(alignment: Alignment.centerLeft, child: TextButton.icon(
@@ -178,10 +178,16 @@ class _OwnerMskPhotoExperimentState extends State<OwnerMskPhotoExperiment> {
                 icon: const Icon(Icons.copy),
                 label: const Text('Копировать ссылку'),
                 onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: source.toString()));
-                  if (context.mounted)
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Ссылка скопирована')));
+                  try {
+                    await Clipboard.setData(ClipboardData(text: source.toString()));
+                    if (context.mounted)
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Ссылка скопирована')));
+                  } catch (_) {
+                    if (context.mounted)
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Не удалось скопировать ссылку')));
+                  }
                 },
               )),
             ],
