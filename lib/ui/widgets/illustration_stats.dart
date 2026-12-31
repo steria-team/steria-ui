@@ -89,9 +89,9 @@ class _IllustrationStatsBuilderState extends State<IllustrationStatsBuilder> {
       VersionLine('Не получилось', '${stats.failed}', ''),
       if (stats.costs case final costs?)
         VersionLine(
-          'Расходы',
+          'Расходы рисунков (старая оценка)',
           '≈ \$${costs.spent.toStringAsFixed(2)}',
-          'с ${_date(costs.since)}, оценка',
+          'с ${_date(costs.since)}, неполная оценка; не счёт',
         ),
     ];
   }
