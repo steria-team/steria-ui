@@ -12,7 +12,10 @@ abstract class HouseState extends Equatable {
 }
 
 class SetHouseState extends HouseState {
-  SetHouseState(HouseData houseData) : super(houseData);
+  SetHouseState(HouseData houseData, {this.allowEntry = false}) : super(houseData);
+  final bool allowEntry;
+  @override
+  List<Object?> get props => [...super.props, allowEntry];
 }
 
 class EmptyHouseState extends HouseState {

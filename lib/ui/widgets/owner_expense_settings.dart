@@ -13,6 +13,7 @@ import 'package:steriaf/ui/widgets/owner_msk_smart_experiment.dart';
 import 'package:steriaf/ui/widgets/owner_msk_photo_review.dart';
 import 'package:steriaf/bloc/account/msk_photo_experiment.dart';
 import 'package:steriaf/ui/widgets/owner_research_job_diagnostics.dart';
+import 'package:steriaf/ui/widgets/owner_card_auto_budget.dart';
 
 /// The same authenticated, read-only section in both settings designs.
 /// An owner is determined only by an authenticated backend response, never
@@ -255,6 +256,7 @@ class _OwnerExpenseSettingsState extends State<OwnerExpenseSettings> {
           if (_failed) const Text('Журнал расходов временно недоступен. Попробуйте обновить.'),
           if (_page case final page?) _summary(page),
           if (visible && _page != null && account.session != null) ...[
+            OwnerCardAutoBudget(key: const ValueKey('owner-card-auto-budget'), session: account.session!),
             OwnerMskPhotoExperiment(key: const ValueKey('owner-msk-photo-v1'), session: account.session!),
             OwnerMskPhotoExperiment(key: const ValueKey('owner-msk-photo-v2'), session: account.session!, stage: MskPhotoStage.second),
             OwnerMskSmartExperiment(key: const ValueKey('owner-msk-smart'), session: account.session!),

@@ -48,11 +48,12 @@ class BuildingCardLoader extends StatelessWidget {
     required this.house,
     required this.builder,
     this.deferInitialLoad = false,
+    this.allowEntry = true,
   });
 
   final HouseData house;
   final BuildingCardBuilder builder;
-  final bool deferInitialLoad;
+  final bool deferInitialLoad, allowEntry;
 
   @override
   Widget build(BuildContext context) {
@@ -84,6 +85,8 @@ class BuildingCardLoader extends StatelessWidget {
       key: ValueKey(identity.key),
       house: house,
       identity: identity,
+      allowEntry: allowEntry && !house.openedFromShare,
+      deferEntry: deferInitialLoad,
       builder: _content,
     );
   }
@@ -197,7 +200,8 @@ bool cardAllowsApproximate(BuildContext context, HouseData house) {
   if (house.cityId == 'spb') return true;
   final city = context.watch<CityCubit>().state;
   return city.id == house.cityId &&
-      (house.cityId != 'nyc' || city.illustrationEnabled == true);
+      (house.cityId != 'nyc' || city.illustrationEnabled == true ||
+          house.illustrationApproximate != null);
 }
 
 

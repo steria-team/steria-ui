@@ -20,11 +20,14 @@ class HouseData {
     this.style,
     this.year,
     this.photo,
+    this.photoReference,
     this.illustration,
     this.illustrationBeta,
     this.illustrationApproximate,
     this.illustrationApproximateAvailable = false,
     this.illustrationApproximateReason,
+    this.illustrationApproximateGeometryOnly = false,
+    this.illustrationApproximateGeometry,
     this.purpose,
     this.purposeUrl,
     this.lat,
@@ -63,16 +66,33 @@ class HouseData {
     // external unlicensed photo. City features supply backend-proxied Commons
     // photo with a matching, city-prefixed drawing identity.
     HousePhoto? photo;
+    HousePhotoReference? photoReference;
+    final exactLegacy = cityId == 'spb' && identityMatches &&
+        json['lat'] is num && json['lon'] is num &&
+        (json['lat'] as num).isFinite && (json['lon'] as num).isFinite
+        ? legacyBuildingId(json['r_adress'], json['lat'], json['lon']) : null;
+    if (identityMatches && (cityId == 'spb' ? exactLegacy != null :
+        CityIdentity.isExactFeature(cityId, featureId))) {
+      photoReference = HousePhotoReference.parse(json['photo_reference']);
+    }
     String? imageId;
     if (json['photo'] case final Map<String, dynamic> raw) {
       if (cityId == 'spb') {
-        photo = HousePhoto.fromJson(raw);
+        if (raw['url'] is String && raw['author'] is String &&
+            (raw['author'] as String).trim().isNotEmpty && raw['license'] is String &&
+            (raw['license'] as String).trim().isNotEmpty &&
+            HousePhotoReference.safeSource(raw['page']) != null) {
+          photo = HousePhoto.fromJson(raw);
+        }
+        if (exactLegacy != null && raw['url'] == '/v1/photo/$exactLegacy')
+          photoReference ??= HousePhotoReference.unverifiedPhoto(raw);
       } else if (CityIdentity.featureCities.contains(cityId) &&
           identityMatches) {
         final url = raw['url'];
         final exactId =
             '$cityId-${sha256.convert(utf8.encode('$cityId/$featureId')).toString().substring(0, 16)}';
         final match = url == '/v1/photo/$exactId';
+        if (match) photoReference ??= HousePhotoReference.unverifiedPhoto(raw);
         final page = Uri.tryParse(raw['page']?.toString() ?? '');
         if (match &&
             page != null &&
@@ -192,9 +212,17 @@ class HouseData {
       lat: (json['lat'] as num?)?.toDouble(),
       lon: (json['lon'] as num?)?.toDouble(),
       photo: photo,
+      photoReference: photoReference,
       illustration: drawing('illustration'),
       illustrationBeta: drawing('illustration_beta', beta: true),
       illustrationApproximate: approximate,
+      illustrationApproximateGeometryOnly: approximate != null &&
+          json['illustration_approximate_geometry_only'] == true,
+      illustrationApproximateGeometry: approximate != null &&
+          json['illustration_approximate_geometry_only'] == true &&
+          const {'compact_outline', 'elongated_outline', 'multiple_outline', 'legacy_catalog'}
+              .contains(json['illustration_approximate_geometry'])
+          ? json['illustration_approximate_geometry'] as String : null,
       illustrationApproximateAvailable:
           approximate != null &&
           json['illustration_approximate_available'] == true,
@@ -301,6 +329,7 @@ class HouseData {
   ResearchFact? fact(String field) =>
       researchFacts[ResearchFact.canonicalField(field)];
   final HousePhoto? photo;
+  final HousePhotoReference? photoReference;
 
   /// Path of a drawing by an AI on the backend.
   final String? illustration;
@@ -310,6 +339,13 @@ class HouseData {
   final String? illustrationApproximate;
   final bool illustrationApproximateAvailable;
   final String? illustrationApproximateReason;
+  final bool illustrationApproximateGeometryOnly;
+  final String? illustrationApproximateGeometry;
+  String get approximateDrawingLabel => !illustrationApproximateGeometryOnly
+      ? 'ИИ по описанию · примерный вид, не фото'
+      : illustrationApproximateGeometry == 'legacy_catalog'
+      ? 'Условная иллюстрация, фасад неизвестен'
+      : 'Иллюстрация по контуру, внешний вид не подтверждён';
   String? get approximateAvailabilityNotice =>
       photo != null || illustrationApproximate != null
       ? null
@@ -677,6 +713,8 @@ class IllustrationStory {
     required this.unique,
     required this.photos,
     this.approximate = false,
+    this.geometryOnly = false,
+    this.approximateGeometry,
     this.sources = const [],
     this.sourceFacts = const {},
   });
@@ -687,7 +725,12 @@ class IllustrationStory {
         unique: json['unique'] as String? ?? '',
         photos: json['photos'] as int? ?? 0,
         approximate: json['approximate'] == true,
-        sourceFacts: json['approximate'] == true
+        geometryOnly: json['approximate'] == true && json['geometry_only'] == true,
+        approximateGeometry: json['approximate'] == true && json['geometry_only'] == true &&
+            const {'compact_outline', 'elongated_outline', 'multiple_outline', 'legacy_catalog'}
+                .contains(json['approximate_geometry'])
+            ? json['approximate_geometry'] as String : null,
+        sourceFacts: json['approximate'] == true && json['geometry_only'] != true
             ? ResearchFact.parseMap(json['source_facts'])
             : const {},
         sources: [
@@ -708,13 +751,68 @@ class IllustrationStory {
 
   /// Number of photos from the internet that the AI looked at.
   final int photos;
-  final bool approximate;
+  final bool approximate, geometryOnly;
+  final String? approximateGeometry;
   final List<Uri> sources;
   final Map<String, ResearchFact> sourceFacts;
 }
 
 /// Why the drawings were not removed.
 enum ResetProblem { wrongCode, turnedOff, failed }
+
+/// A verified pointer to a source page is not a verified photograph or
+/// permission to display/generate it. It never enters an image provider.
+class HousePhotoReference {
+  const HousePhotoReference(this.page, this.subjectStatus, this.licenseStatus,
+      {this.title, this.discoveryOnly = true, this.metadataAttribution});
+  final Uri page;
+  final String subjectStatus, licenseStatus;
+  final String? title;
+  final bool discoveryOnly;
+  final Uri? metadataAttribution;
+
+  static Uri? safeSource(Object? raw) {
+    if (raw is! String || raw.length > 2048) return null;
+    final uri = Uri.tryParse(raw);
+    if (uri == null || uri.scheme != 'https' ||
+        uri.host != 'commons.wikimedia.org' || uri.userInfo.isNotEmpty ||
+        uri.hasPort || uri.hasQuery || uri.hasFragment ||
+        uri.pathSegments.length != 2 || uri.pathSegments.first != 'wiki' ||
+        !uri.pathSegments.last.startsWith('File:') ||
+        uri.pathSegments.last.length <= 5) return null;
+    return uri;
+  }
+
+  static HousePhotoReference? parse(Object? raw) {
+    if (raw is! Map ||
+        !const {'published', 'metadata_exact_unverified_visual'}
+            .contains(raw['subject_status']) ||
+        !const {'recorded', 'unverified'}.contains(raw['license_status']))
+      return null;
+    final page = safeSource(raw['source_page']);
+    if (page == null) return null;
+    final title = raw['source_title'];
+    return HousePhotoReference(page, raw['subject_status'] as String,
+        raw['license_status'] as String,
+        title: title is String && title.length <= 300 ? title : null,
+        discoveryOnly: raw['discovery_only'] != false,
+        metadataAttribution: raw['evidence'] == 'wlm_exact_address_point' &&
+            raw['source_attribution_license'] == 'CC BY-SA 4.0' &&
+            raw['source_attribution_license_url'] ==
+                'https://creativecommons.org/licenses/by-sa/4.0/'
+            ? Uri.parse('https://creativecommons.org/licenses/by-sa/4.0/')
+            : null);
+  }
+
+  static HousePhotoReference? unverifiedPhoto(Map raw) {
+    final page = safeSource(raw['page']);
+    return page == null ? null : HousePhotoReference(
+        page, 'metadata_exact_unverified_visual', 'unverified');
+  }
+
+  bool get published => subjectStatus == 'published' &&
+      licenseStatus == 'recorded' && !discoveryOnly;
+}
 
 /// A photo from Wikimedia Commons.
 class HousePhoto {

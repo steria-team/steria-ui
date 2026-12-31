@@ -57,6 +57,8 @@ class BuildingFactSource {
   final Uri? url, licenseUrl;
   final DateTime? snapshot, checkedAt;
   bool get searchSnippet => _snippet(match, precision);
+  bool get freeSourceLiteral => !searchSnippet &&
+      (precision == 'free_source_literal' || evidence == 'free_source_literal');
 }
 
 class BuildingFact {
@@ -115,6 +117,13 @@ class BuildingFact {
   bool get searchSnippet =>
       confidence == BuildingFactConfidence.aiFound &&
       sources.any((source) => source.value == value && source.searchSnippet);
+  // Free deterministic exact-source extraction is not AI generation. It
+  // shares the unverified research projection policy but not its UI label.
+  bool get freeSourceLiteral {
+    final matching = sources.where((source) => source.value == value);
+    return confidence == BuildingFactConfidence.aiFound &&
+        matching.isNotEmpty && matching.every((source) => source.freeSourceLiteral);
+  }
   BuildingFactConfidence get displayConfidence => conflict
       ? BuildingFactConfidence.conflict
       : value == null

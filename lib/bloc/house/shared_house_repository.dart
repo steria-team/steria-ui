@@ -20,7 +20,7 @@ class SharedHouseRepository {
   final Future<http.Response> Function(Uri uri, {Map<String, String>? headers})
   get;
 
-  Future<HouseData> load(BuildingShareTarget target) async {
+  Future<HouseData> load(BuildingShareTarget target, {bool openedFromShare = true}) async {
     final base = HouseRepository.baseUrl;
     final url = target.city == 'spb'
         ? Uri.parse('$base/v1/house/id/${target.id}')
@@ -36,7 +36,7 @@ class SharedHouseRepository {
           (data['city_id'] != null && data['city_id'] != 'spb') ||
           data['feature_id'] != null)
         throw const SharedHouseNotFound();
-      final house = HouseData.fromJson(data, openedFromShare: true);
+      final house = HouseData.fromJson(data, openedFromShare: openedFromShare);
       if (!target.matches(house)) throw const SharedHouseNotFound();
       return withPhoto(house);
     }
@@ -56,7 +56,7 @@ class SharedHouseRepository {
         featureId: target.id,
         name: 'Здание',
         address: '',
-        openedFromShare: true,
+        openedFromShare: openedFromShare,
       ),
     );
     if (!target.matches(house)) throw const SharedHouseNotFound();

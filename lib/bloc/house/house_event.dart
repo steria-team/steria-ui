@@ -12,9 +12,10 @@ abstract class HouseEvent extends Equatable {
 class SearchHouseEvent extends HouseEvent {
   final String address;
   final String city;
-  SearchHouseEvent(this.address, {this.city = 'spb'});
+  final bool allowEntry;
+  SearchHouseEvent(this.address, {this.city = 'spb', this.allowEntry = true});
   @override
-  List<Object?> get props => [address, city];
+  List<Object?> get props => [address, city, allowEntry];
 }
 
 class ResetHouseSearch extends HouseEvent {
@@ -29,10 +30,12 @@ class OpenFeatureEvent extends HouseEvent {
     required this.id,
     required this.name,
     required this.address,
+    this.allowEntry = true,
   });
   final String city, id, name, address;
+  final bool allowEntry;
   @override
-  List<Object?> get props => [city, id, name, address];
+  List<Object?> get props => [city, id, name, address, allowEntry];
 }
 
 /// A read-only already verified house, e.g. exact shared return from sign-in.

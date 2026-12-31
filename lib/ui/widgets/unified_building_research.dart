@@ -11,6 +11,7 @@ import 'package:steriaf/bloc/house/shared_house_repository.dart';
 import 'package:steriaf/bloc/house/house.dart';
 
 import 'card_completion.dart';
+import 'package:steriaf/ui/glass/glass_house_morph_route.dart';
 import 'research_desk.dart';
 
 /// Capability is declared by the city catalogue. Never fall back to a
@@ -21,11 +22,14 @@ class UnifiedResearchScope extends InheritedWidget {
     required this.inProgress,
     required this.signInShown,
     required this.mediaRevision,
+    this.automaticImageStatus,
     this.refreshedLegacy,
     required super.child,
   });
   final bool inProgress, signInShown;
   final int mediaRevision;
+  final String? automaticImageStatus;
+  bool get automaticImageActive => const {'entry', 'waiting_facts', 'photo_searching', 'reserved', 'running'}.contains(automaticImageStatus);
   final HouseData? refreshedLegacy;
   static UnifiedResearchScope? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<UnifiedResearchScope>();
@@ -34,6 +38,7 @@ class UnifiedResearchScope extends InheritedWidget {
       oldWidget.inProgress != inProgress ||
       oldWidget.signInShown != signInShown ||
       oldWidget.mediaRevision != mediaRevision ||
+      oldWidget.automaticImageStatus != automaticImageStatus ||
       oldWidget.refreshedLegacy != refreshedLegacy;
 }
 
@@ -49,10 +54,13 @@ class UnifiedBuildingResearch extends StatefulWidget {
     required this.house,
     required this.identity,
     required this.builder,
+    this.allowEntry = true,
+    this.deferEntry = false,
   });
   final HouseData house;
   final BuildingResearchIdentity identity;
   final UnifiedResearchBuilder builder;
+  final bool allowEntry, deferEntry;
 
   @override
   State<UnifiedBuildingResearch> createState() =>
@@ -62,12 +70,18 @@ class UnifiedBuildingResearch extends StatefulWidget {
 class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
   static const _interval = Duration(seconds: 3);
   static const _maximumPolls = 100;
+  // Shared across every route and design for this app lifecycle. The server
+  // is the durable authority across reloads; an ambiguous request is never
+  // repeated here just because a second page reports not_tried.
+  static final _entryClaims = Expando<Set<String>>('building card admission');
+  bool _initialEntryRead = true, _entering = false, _entryUnconfirmed = false;
   final _repository = const BuildingResearchRepository();
   final _deskKey = GlobalKey();
   BuildingResearchAnswer? _answer;
   HouseData? _refreshedLegacy;
   int _mediaRevision = 0;
   bool _sawActive = false;
+  String? _lastFactsRevision;
   Timer? _timer;
   bool _reading = false, _submitting = false, _paused = false, _error = false;
   int _generation = 0, _polls = 0, _revision = -1;
@@ -87,19 +101,24 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
     super.dispose();
   }
 
-  Future<void> _read({String? explicitSession}) async {
-    if (!mounted || _reading || _submitting && explicitSession == null) return;
+  Future<void> _read({String? explicitSession, bool entry = false}) async {
+    if (!mounted || _reading || _submitting && explicitSession == null && !entry) return;
+    final firstEntryRead = _initialEntryRead && explicitSession == null && !entry;
+    _initialEntryRead = false;
     final account = context.read<AccountCubit>();
     final session = account.state.session;
     final generation = _generation;
     final accuracy = _accuracy.name;
     final revision = account.legacySearchRevision(widget.identity.key);
     final isStart = explicitSession != null;
-    if (!isStart) _polls++;
+    if (!isStart && !entry) _polls++;
     setState(() => _reading = true);
     BuildingResearchAnswer? answer;
     try {
-      answer = isStart
+      answer = entry
+          ? await _repository.enter(widget.identity, session: session,
+              accuracy: accuracy)
+          : isStart
           ? await _repository.start(widget.identity, session: explicitSession,
               accuracy: accuracy)
           : await _repository.read(widget.identity, session: session,
@@ -115,11 +134,28 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
       account.rememberLegacySearch(widget.identity.key);
     final finished =
         answer != null &&
-        (_sawActive || isStart) &&
+        (_sawActive || isStart || entry) &&
         (answer.status == BuildingResearchStatus.known ||
-            answer.status == BuildingResearchStatus.partial) &&
-        answer.found.isNotEmpty;
-    if (answer?.status.active == true) _sawActive = true;
+            answer.status == BuildingResearchStatus.partial ||
+            answer.entryFinished) &&
+        !answer.entryActive && !answer.status.active &&
+        (answer.found.isNotEmpty || answer.autoStatus == 'completed' || answer.imageReady);
+    if (answer?.factsRevision case final revision?) {
+      if (revision != _lastFactsRevision &&
+          (_sawActive || isStart || entry) && answer!.found.isNotEmpty)
+        context.read<CityCubit>().notifyCommittedBuildingFacts(
+          widget.identity.city, widget.identity.id, revision);
+      _lastFactsRevision = revision;
+    }
+    if (answer?.status.active == true || answer?.entryActive == true)
+      _sawActive = true;
+    final imageJustReserved = const {'reserved', 'running'}.contains(answer?.autoImageStatus) &&
+        !const {'reserved', 'running'}.contains(_answer?.autoImageStatus);
+    if (imageJustReserved) {
+      _mediaRevision++;
+      if (widget.identity.city == 'spb')
+        unawaited(_refreshLegacyMedia(generation, session));
+    }
     if (finished) {
       _sawActive = false;
       _mediaRevision++;
@@ -145,15 +181,87 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
       _answer = answer ?? _answer;
       _reading = false;
       _submitting = false;
+      _entering = false;
+      if (entry && answer == null) _entryUnconfirmed = true;
+      if (answer?.entryActive == true || answer?.entryFinished == true ||
+          answer?.entryUnknown == true) _entryUnconfirmed = false;
       _error = answer == null;
       if (!isStart) _revision = revision;
       _paused =
-          answer == null && _answer?.status.active == true ||
-          answer?.status.active == true && _polls >= _maximumPolls;
+          answer == null && (_answer?.status.active == true || _answer?.entryActive == true) ||
+          (answer?.status.active == true || answer?.entryActive == true) &&
+              _polls >= _maximumPolls;
     });
     _timer?.cancel();
-    if (answer?.status.active == true && !_paused)
+    if ((answer?.status.active == true || answer?.entryActive == true) && !_paused)
       _timer = Timer(_interval, _read);
+    if (firstEntryRead && answer != null && widget.allowEntry)
+      unawaited(_maybeEnter(answer, generation, session));
+  }
+
+  Set<String> get _claims =>
+      _entryClaims[context.read<CityCubit>()] ??= <String>{};
+
+  bool _ownerImageEntryEligible(String? status) => const {
+    'not_tried', 'photo_lookup_pending', 'photo_not_found',
+    'photo_lookup_not_supported',
+  }.contains(status);
+
+  String _claimKey(BuildingResearchAnswer answer, String? session) =>
+      '${widget.identity.key}:${answer.owner && session != null &&
+          (answer.autoStatus == 'not_tried' || _ownerImageEntryEligible(answer.autoImageStatus)) ? 'owner' : 'free'}';
+
+  Future<void> _maybeEnter(
+    BuildingResearchAnswer answer, int generation, String? session,
+  ) async {
+    if (!answer.entryAvailable || answer.entryActive || answer.status.active)
+      return;
+    // The server advertises exact physical eligibility and whether the
+    // entry is new free work or a permitted owner continuation.
+    final free = answer.freeStatus == 'not_tried';
+    final owner = answer.owner && session != null &&
+        (answer.autoStatus == 'not_tried' || _ownerImageEntryEligible(answer.autoImageStatus));
+    if (!free && !owner) return;
+    final route = ModalRoute.of(context);
+    if (route == null) return;
+    if (widget.deferEntry && route is GlassHouseMorphRoute) {
+      if (!await route.arrival) return;
+    } else if (route.animation case final animation?) {
+      if (animation.status == AnimationStatus.dismissed ||
+          animation.status == AnimationStatus.reverse) return;
+      if (animation.status != AnimationStatus.completed) {
+        final ready = Completer<bool>();
+        void settle(AnimationStatus status) {
+          if (status == AnimationStatus.completed || status == AnimationStatus.dismissed ||
+              status == AnimationStatus.reverse) {
+            animation.removeStatusListener(settle);
+            if (!ready.isCompleted) ready.complete(status == AnimationStatus.completed);
+          }
+        }
+        animation.addStatusListener(settle);
+        if (!await ready.future) return;
+      }
+    }
+    if (!mounted || generation != _generation ||
+        context.read<AccountCubit>().state.session != session ||
+        ModalRoute.of(context)?.isCurrent == false ||
+        !context.read<CityCubit>().enabled ||
+        _reading || _submitting || !identical(_answer, answer)) return;
+    final key = _claimKey(answer, session);
+    if (free && _claims.contains('${widget.identity.key}:free')) return;
+    if (!_claims.add(key)) return;
+    // An owner entry that also starts the free stage consumes both local
+    // claims. A guest's earlier free attempt does not consume the distinct
+    // server-authorized owner continuation on a later genuine card entry.
+    if (free) _claims.add('${widget.identity.key}:free');
+    _timer?.cancel();
+    setState(() {
+      _submitting = true;
+      _entering = true;
+      _polls = 0;
+      _paused = false;
+    });
+    await _read(entry: true);
   }
 
   /// Once a job supplies facts, reread the ordinary house only to refresh
@@ -161,13 +269,10 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
   /// from the presence of newly found text.
   Future<void> _refreshLegacyMedia(int generation, String? session) async {
     try {
-      final target = widget.house.openedFromShare
-          ? BuildingShareTarget.forHouse(widget.house)
-          : null;
-      if (widget.house.openedFromShare && target == null) return;
-      final refreshed = target != null
-          ? await const SharedHouseRepository().load(target)
-          : await HouseRepository().search(widget.house.fullAddress);
+      final target = BuildingShareTarget.forHouse(widget.house);
+      if (target == null) return;
+      final refreshed = await const SharedHouseRepository().load(target,
+          openedFromShare: widget.house.openedFromShare);
       if (!mounted ||
           generation != _generation ||
           context.read<AccountCubit>().state.session != session ||
@@ -183,6 +288,9 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
     final account = context.read<AccountCubit>();
     final session = account.state.session;
     if (session == null ||
+        _answer?.entryActive == true ||
+        _answer?.entryAvailable == true && widget.allowEntry ||
+        _entryUnconfirmed ||
         _reading ||
         _submitting ||
         _error ||
@@ -229,12 +337,13 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
   }
 
   void _accountChanged() {
+    _initialEntryRead = false;
     _generation++;
     _timer?.cancel();
     setState(() {
       _answer = null;
       _sawActive = false;
-      _reading = _submitting = _paused = _error = false;
+      _reading = _submitting = _entering = _paused = _error = false;
       _polls = 0;
       _revision = -1;
     });
@@ -247,12 +356,13 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
     // A mode selects a projection of the same durable job. Invalidate
     // old-mode reads; an already admitted or uncertain POST retains the
     // account's original attempt claim and can never be restarted here.
+    _initialEntryRead = false;
     _generation++;
     _timer?.cancel();
     setState(() {
       _accuracy = next;
       _answer = null;
-      _reading = _submitting = _paused = _error = false;
+      _reading = _submitting = _entering = _paused = _error = false;
       _polls = 0;
       _revision = -1;
     });
@@ -286,31 +396,52 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
   Widget build(BuildContext context) {
     final account = context.watch<AccountCubit>();
     final answer = _answer;
-    final active = _submitting || answer?.status.active == true;
-    final signIn = !account.state.signedIn && answer?.reason == 'auth_required';
+    final active = _submitting || answer?.status.active == true || answer?.entryActive == true;
+    final entryClaimed = answer != null && _claims.contains(_claimKey(answer, account.state.session));
+    final entryWait = _entryUnconfirmed || answer?.entryUnknown == true ||
+        entryClaimed && answer?.entryAvailable == true && !active;
+    final signIn = !active && !entryWait && !account.state.signedIn && answer?.reason == 'auth_required' && answer?.entryAvailable != true;
     final signInAgain =
-        account.state.signedIn && answer?.reason == 'auth_required';
+        !active && !entryWait && account.state.signedIn && answer?.reason == 'auth_required' && answer?.entryAvailable != true;
     final attempted = account.hasLegacySearchAttempt(widget.identity.key);
     final canStart =
         account.state.signedIn &&
         !attempted &&
+        !entryWait &&
+        !(widget.allowEntry && answer?.entryAvailable == true) &&
         !_error &&
         !_reading &&
         !active &&
         answer?.available == true &&
         answer?.reason == null &&
         answer?.status == BuildingResearchStatus.notTried;
-    final stage = switch (answer?.stage) {
+    final actualStage = answer?.entryActive == true && answer?.entryStage?.isNotEmpty == true
+        ? answer?.entryStage : answer?.stage;
+    final stage = switch (actualStage) {
       'identify' => 'identification',
       'free_sources' => '',
       'searching_web' ||
       'reading_sources' ||
       'extracting' ||
       'checking_sources' ||
-      'saving' => answer!.stage,
+      'saving' => actualStage!,
       _ => '',
     };
-    final label = _submitting
+    final label = _entering
+        ? 'Проверяю открытые базы…'
+        : answer?.freeStatus == 'running'
+        ? 'Ищу сведения в открытых источниках'
+        : answer?.autoStatus == 'reserved'
+        ? 'Поиск владельца в очереди'
+        : answer?.autoStatus == 'running' && answer?.status.active != true
+        ? 'Поиск владельца выполняется'
+        : answer?.autoImageStatus == 'waiting_facts'
+        ? 'Жду сведения для иллюстрации'
+        : answer?.autoImageStatus == 'photo_searching'
+        ? 'Проверяю наличие подходящего фото'
+        : const {'reserved', 'running'}.contains(answer?.autoImageStatus)
+        ? 'Готовится иллюстрация'
+        : _submitting
         ? 'Отправляю запрос…'
         : answer?.status == BuildingResearchStatus.queued
         ? 'Поиск в очереди'
@@ -335,6 +466,7 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
     final reason = answer == null ? null : _reason(answer);
     const fieldNames = {
       'years': 'год постройки',
+      'address': 'адрес',
       'architect': 'архитектор',
       'style': 'стиль',
       'purpose': 'текущее назначение',
@@ -344,8 +476,34 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
       for (final field in answer?.missing ?? const <String>[])
         if (fieldNames.containsKey(field)) fieldNames[field]!,
     ].toSet().join(', ');
+    final freeText = switch (answer?.freeStatus) {
+      'not_found' => 'Открытые источники не дали новых сведений.',
+      'failed' => 'Не удалось завершить бесплатную проверку.',
+      'unavailable' => 'Бесплатная проверка сейчас недоступна.',
+      'unsupported' => 'Для этого здания пока нет поддерживаемого открытого источника.',
+      _ => null,
+    };
+    final autoText = answer?.owner == true ? switch (answer?.autoStatus) {
+      'failed' => 'Автоматическая задача владельца не завершилась.',
+      'unknown' => 'Результат автоматической задачи не подтверждён.',
+      _ => null,
+    } : null;
+    final autoReason = answer?.owner == true ? switch (answer?.entryReason) {
+      'budget_exhausted' || 'auto_budget_exhausted' => 'Дневной лимит автоматических задач исчерпан.',
+      'budget_halted' || 'auto_budget_halted' => 'Автоматические платные задачи приостановлены.',
+      _ => null,
+    } : null;
+    final imageText = answer?.owner == true ? switch (answer?.autoImageStatus) {
+      'failed' => 'Автоматическая иллюстрация не готова.',
+      'unknown' => 'Результат автоматической иллюстрации не подтверждён.',
+      'photo_lookup_pending' => 'Проверка фото ещё не завершена.',
+      'photo_lookup_failed' => 'Проверка фото временно недоступна.',
+      'photo_not_found' => 'Подходящее фото пока не найдено.',
+      'photo_lookup_not_supported' => 'Проверенный поиск фотографии пока недоступен.',
+      _ => null,
+    } : null;
     final showControls =
-        active ||
+        active || entryWait || freeText != null || autoText != null || autoReason != null || imageText != null ||
         _reading ||
         _error ||
         statusText != null ||
@@ -376,6 +534,12 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
                   semanticsLabel: 'Читаю сведения…',
                 ),
               if (statusText != null && !active) Text(statusText),
+              if (freeText != null && !active) Text(freeText),
+              if (autoText != null && !active) Text(autoText),
+              if (imageText != null && !active) Text(imageText),
+              if (autoReason != null && !active) Text(autoReason),
+              if (entryWait && !active)
+                const Text('Запуск проверки не подтверждён. Можно только проверить состояние.'),
               if (!active &&
                   (answer?.status == BuildingResearchStatus.partial ||
                       answer?.status == BuildingResearchStatus.notFound) &&
@@ -404,7 +568,7 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
 
               if (canStart) ...[
                 const Text(
-                  'Сначала открытые базы. Если сведений не хватит, поиск может быть платным.',
+                  'Если открытых данных недостаточно, этот отдельный поиск может быть платным.',
                 ),
                 if (answer?.remaining case final remaining?
                     when answer?.owner != true)
@@ -420,7 +584,8 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
               ],
               if (!_reading &&
                   !_submitting &&
-                  (_paused ||
+                  (_paused || entryWait ||
+                      answer?.autoImageStatus == 'photo_lookup_pending' ||
                       _error ||
                       answer?.status == BuildingResearchStatus.unknown ||
                       attempted &&
@@ -447,6 +612,8 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
         inProgress: active,
         signInShown: signIn || signInAgain,
         mediaRevision: _mediaRevision,
+        automaticImageStatus: _entering && answer?.owner == true
+            ? 'entry' : answer?.autoImageStatus,
         refreshedLegacy: _refreshedLegacy,
         child: Builder(
           builder: (context) => widget.builder(context, answer, controls),

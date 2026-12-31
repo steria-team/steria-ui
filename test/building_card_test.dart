@@ -159,10 +159,10 @@ void main() {
   for (final design in ['glass', 'classic']) {
     testWidgets('$design: the card is the same in every city', (tester) async {
       final reference = await _card(tester, 'spb', design);
-      expect(reference.take(3), ['Назначение', 'Адрес', 'Год постройки']);
+      expect(reference.take(3), ['Год постройки', 'Назначение', 'Адрес']);
       expect(
         reference,
-        contains('Пока не знаем: первоначальное назначение, архитектор, стиль'),
+        contains('Пока не знаем: стиль, первоначальное назначение, архитектор'),
       );
       // Once for all the fields, while the AI and the conflict keep words.
       expect(
@@ -174,8 +174,8 @@ void main() {
       expect(reference.any((t) => t.contains('Разночтения')), isTrue);
       expect(
         reference.last,
-        'открыто: Назначение, Адрес, Год постройки, '
-        'Первоначальное назначение, Архитекторы, Стиль',
+        'открыто: Год постройки, Назначение, Адрес, '
+        'Стиль, Первоначальное назначение, Архитекторы',
       );
       for (final city in _cities.skip(1)) {
         expect(await _card(tester, city, design), reference, reason: city);

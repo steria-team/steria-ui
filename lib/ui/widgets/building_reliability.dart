@@ -32,6 +32,8 @@ class ReliabilityField {
       if (filtered && fact.value == null) return 'Скрыто режимом поиска';
       if (unassessed) return 'Уровень проверки не указан';
     }
+    if (fact.displayConfidence == BuildingFactConfidence.aiFound && fact.freeSourceLiteral)
+      return 'Открытый источник · не проверено';
     if (fact.searchSnippet) return 'В выдаче Яндекса · не проверено';
     return fact.displayConfidence.label;
   }
@@ -53,7 +55,8 @@ class BuildingReliabilitySummary extends StatelessWidget {
   Set<BuildingFactConfidence> get known => {
     for (final field in fields)
       if (field.fact.displayConfidence != BuildingFactConfidence.unknown)
-        field.fact.displayConfidence,
+        field.fact.displayConfidence == BuildingFactConfidence.aiFound && field.fact.freeSourceLiteral
+            ? BuildingFactConfidence.sourceReported : field.fact.displayConfidence,
   };
   bool get unassessed => fields.any((field) => field.unassessed);
 

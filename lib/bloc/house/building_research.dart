@@ -69,6 +69,13 @@ class BuildingResearchAnswer {
     this.globalRemaining,
     this.owner = false,
     this.resetAt,
+    this.entryAvailable = false,
+    this.freeStatus,
+    this.autoStatus,
+    this.autoImageStatus,
+    this.entryReason,
+    this.entryStage,
+    this.factsRevision,
   });
 
   final BuildingResearchStatus status;
@@ -81,6 +88,15 @@ class BuildingResearchAnswer {
   final int? remaining, globalRemaining;
   final bool owner;
   final DateTime? resetAt;
+  final bool entryAvailable;
+  final String? freeStatus, autoStatus, autoImageStatus, entryReason, entryStage, factsRevision;
+  bool get imageActive => const {'waiting_facts', 'photo_searching', 'reserved', 'running'}.contains(autoImageStatus);
+  bool get imageReady => const {'completed', 'cached', 'ready_photo'}.contains(autoImageStatus);
+  bool get entryActive => freeStatus == 'running' ||
+      const {'reserved', 'running'}.contains(autoStatus) || imageActive;
+  bool get entryUnknown => freeStatus == 'unknown' || autoStatus == 'unknown' || autoImageStatus == 'unknown';
+  bool get entryFinished => const {'known', 'not_found', 'failed', 'unsupported'}.contains(freeStatus) ||
+      const {'completed', 'failed'}.contains(autoStatus) || imageReady;
 
   static BuildingResearchAnswer? parse(
     Object? raw,
@@ -112,6 +128,8 @@ class BuildingResearchAnswer {
         : const [];
     int? count(Object? value) => value is int && value >= 0 ? value : null;
     final quota = raw['quota'] is Map ? raw['quota'] as Map : const {};
+    String? typed(Object? value, Set<String> allowed) =>
+        value is String && allowed.contains(value) ? value : null;
     return BuildingResearchAnswer(
       status: status,
       stage: raw['stage'] is String ? raw['stage'] as String : '',
@@ -128,6 +146,23 @@ class BuildingResearchAnswer {
       remaining: count(quota['remaining']),
       globalRemaining: count(quota['global_remaining']),
       owner: quota['owner'] == true,
+      entryAvailable: raw['entry_available'] == true,
+      freeStatus: typed(raw['free_status'], const {
+        'not_tried', 'running', 'known', 'not_found', 'failed', 'unknown', 'unavailable', 'unsupported',
+      }),
+      autoStatus: typed(raw['auto_status'], const {
+        'not_tried', 'reserved', 'running', 'completed', 'failed', 'unknown', 'disabled', 'ineligible',
+      }),
+      autoImageStatus: typed(raw['auto_image_status'], const {
+        'not_tried', 'reserved', 'completed', 'failed', 'unknown', 'disabled',
+        'waiting_facts', 'photo_searching', 'running', 'photo_lookup_pending', 'photo_lookup_failed',
+        'ready_photo', 'ineligible', 'cached', 'photo_not_found', 'photo_lookup_not_supported',
+      }),
+      entryReason: raw['entry_reason'] is String ? raw['entry_reason'] as String : null,
+      entryStage: raw['entry_stage'] is String ? raw['entry_stage'] as String : null,
+      factsRevision: raw['facts_revision'] is String &&
+          RegExp(r'^[A-Za-z0-9:_-]{1,128}$').hasMatch(raw['facts_revision'] as String)
+          ? raw['facts_revision'] as String : null,
       resetAt: quota['reset_at'] is String
           ? DateTime.tryParse(quota['reset_at'] as String)
           : null,
@@ -153,10 +188,21 @@ class BuildingResearchRepository {
     return _request(identity, session: session, write: true, accuracy: accuracy);
   }
 
+  /// One genuine card entry; the server owns free-first admission and any
+  /// separately authorized administrator fallback. This is not the paid
+  /// explicit search endpoint and cannot request a particular provider.
+  Future<BuildingResearchAnswer> enter(
+    BuildingResearchIdentity identity, {
+    String? session,
+    String accuracy = 'balanced',
+  }) => _request(identity, session: session, write: false,
+      entry: true, accuracy: accuracy);
+
   Future<BuildingResearchAnswer> _request(
     BuildingResearchIdentity identity, {
     String? session,
     required bool write,
+    bool entry = false,
     required String accuracy,
   }) async {
     // Identity consists of known city and bounded opaque identifier.
@@ -171,14 +217,15 @@ class BuildingResearchRepository {
         !const {'strict', 'balanced', 'expanded'}.contains(accuracy))
       throw const FormatException('invalid identity or accuracy');
     final uri = Uri.parse(HouseRepository.baseUrl)
-        .resolve('/v1/building-research/${identity.id}')
+        .resolve('/v1/building-research/${identity.id}${entry ? '/entry' : ''}')
         .replace(queryParameters: {'city': identity.city, 'accuracy': accuracy});
     final headers = {
       if (session != null) 'Authorization': 'Bearer $session',
       if (write) 'X-Steria-Intent': 'explicit-search',
+      if (entry) 'X-Steria-Intent': 'card-open',
     };
     final result =
-        await (write
+        await (write || entry
                 ? http.post(uri, headers: headers)
                 : http.get(uri, headers: headers))
             .timeout(const Duration(seconds: 10));
@@ -207,10 +254,10 @@ class BuildingResearchRepository {
   }
 }
 
-/// Fields whose new research results may be projected. Name and address
-/// stay as the exact building's navigation identity, not an upgraded fact.
+/// Address provenance is projected like other fields. The stable city/ID
+/// and physical coordinates, not the display address, identify a building.
 const researchProjectionFields = {
-  'purpose', 'original_purpose', 'years', 'architect', 'style',
+  'address', 'purpose', 'original_purpose', 'years', 'architect', 'style',
 };
 
 bool _expandedOnly(BuildingFactSource source) =>
@@ -324,24 +371,6 @@ HouseData applyBuildingResearch(
               serverFiltered: serverFiltered.contains(entry.key))
           : entry.value,
   };
-  for (final entry in incoming.entries) {
-    final previous = facts[entry.key];
-    final next = researchProjectionFields.contains(entry.key)
-        ? projectResearchMode(entry.value, strict: strict, balanced: balanced,
-            serverFiltered: serverFiltered.contains(entry.key))
-        : entry.value;
-    // A partial response must not blank an established source or replace it
-    // with a new unverified guess. A server-declared conflict remains visible.
-    if (previous != null &&
-        (previous.value != null || previous.conflict) &&
-        !next.conflict &&
-        (next.value == null ||
-            (next.value != previous.value &&
-                next.confidence == BuildingFactConfidence.aiFound))) {
-      continue;
-    }
-    facts[entry.key] = next;
-  }
   // Older legacy catalogue fields lack individual evidence. Keep their
   // existing values if a genuinely partial envelope has omitted them; do
   // not mark them independently verified.
@@ -399,6 +428,38 @@ HouseData applyBuildingResearch(
       }
     }
   }
+  for (final entry in incoming.entries) {
+    final previous = facts[entry.key];
+    final next = researchProjectionFields.contains(entry.key)
+        ? projectResearchMode(entry.value, strict: strict, balanced: balanced,
+            serverFiltered: serverFiltered.contains(entry.key))
+        : entry.value;
+    // Keep the catalogue's established value when the server explicitly
+    // reports competing claims. Its actual evidence remains available in
+    // the one reliability disclosure; a conflict is not an automatic edit.
+    if (previous != null && previous.value != null && next.conflict &&
+        next.value != previous.value) {
+      facts[entry.key] = BuildingFact(
+        value: previous.value,
+        confidence: previous.confidence,
+        conflict: true,
+        checkedAt: next.checkedAt ?? previous.checkedAt,
+        sources: [...previous.sources, ...next.sources],
+      );
+      continue;
+    }
+    // A partial response must not blank an established source or replace it
+    // with a new unverified guess. A server-declared conflict remains visible.
+    if (previous != null &&
+        (previous.value != null || previous.conflict) &&
+        !next.conflict &&
+        (next.value == null ||
+            (next.value != previous.value &&
+                next.confidence == BuildingFactConfidence.aiFound))) {
+      continue;
+    }
+    facts[entry.key] = next;
+  }
   final purpose = HousePurpose(
     now: facts['purpose']?.value ?? '',
     was: facts['original_purpose']?.value ?? '',
@@ -423,11 +484,14 @@ HouseData applyBuildingResearch(
     style: value('style', house.style),
     year: value('years', house.year),
     photo: house.photo,
+    photoReference: house.photoReference,
     illustration: house.illustration,
     illustrationBeta: house.illustrationBeta,
     illustrationApproximate: house.illustrationApproximate,
     illustrationApproximateAvailable: house.illustrationApproximateAvailable,
     illustrationApproximateReason: house.illustrationApproximateReason,
+    illustrationApproximateGeometryOnly: house.illustrationApproximateGeometryOnly,
+    illustrationApproximateGeometry: house.illustrationApproximateGeometry,
     purpose: purpose,
     purposeUrl: house.purposeUrl,
     lat: house.lat,

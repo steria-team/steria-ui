@@ -46,11 +46,11 @@ class GlassHomePage extends StatelessWidget {
           if (house.cityId != 'spb') {
             openCitySearchResult(context, house, (value) async {
               final cities = context.read<CityCubit>();
-              await GlassHousePage.open(context, value);
+              await GlassHousePage.open(context, value, allowEntry: state.allowEntry);
               cities.notifyFeedChanged();
             });
           } else {
-            GlassHousePage.open(context, house);
+            GlassHousePage.open(context, house, allowEntry: state.allowEntry);
           }
         }
       },

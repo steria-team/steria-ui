@@ -70,7 +70,7 @@ class _ClassicShellState extends State<ClassicShell> {
                   final cities = context.read<CityCubit>();
                   await Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) => HousePage(houseData: house),
+                      builder: (_) => HousePage(houseData: house, allowEntry: true),
                     ),
                   );
                   if (house.cityId != 'spb') cities.notifyFeedChanged();

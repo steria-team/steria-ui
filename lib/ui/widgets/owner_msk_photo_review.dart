@@ -224,14 +224,16 @@ class _OwnerPhotoReviewPageState extends State<OwnerPhotoReviewPage>{
       Text('Кандидат на снимок',style:Theme.of(context).textTheme.titleMedium),
       Text(candidate.title),
       if(candidate.pointerRevision case final revision?) ...[
-        const Text('Список-указатель Wikivoyage · CC BY-SA 4.0. Это лицензия списка, не снимка.'),
+        Text(candidate.pointerLicenseKnown
+            ? 'Список-указатель Wikivoyage · CC BY-SA 4.0. Это лицензия списка, не снимка.'
+            : 'Список-указатель Wikivoyage · права не указаны. Ссылка не даёт права на снимок.'),
         Align(alignment:Alignment.centerLeft,child:TextButton(onPressed:()=>launchUrl(revision,mode:LaunchMode.externalApplication),child:const Text('Версия списка-указателя'))),
       ],
-      Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:()=>launchUrl(candidate.sourcePage,mode:LaunchMode.externalApplication),icon:const Icon(Icons.open_in_new),label:const Text('Страница файла Commons'))),
+      Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:()=>launchUrl(candidate.sourcePage,mode:LaunchMode.externalApplication),icon:const Icon(Icons.open_in_new),label:const Text('Оригинал фотографии · страница источника'))),
       if(candidate.license case final license?)...[
         Text('Автор: ${license.creator} · ${license.name}'),
         Align(alignment:Alignment.centerLeft,child:TextButton(onPressed:()=>launchUrl(license.url,mode:LaunchMode.externalApplication),child:const Text('Условия лицензии'))),
-      ]else Text(candidate.licenseState=='blocked'?'Лицензия не разрешает показ.':'Лицензия конкретного файла пока не проверена.'),
+      ]else Text(candidate.licenseState=='blocked'?'Лицензия не разрешает показ.':'Лицензия не проверена. Оригинал можно открыть по ссылке; показ и рисование в приложении пока недоступны.'),
       Text(candidate.captureDate==null?'Дата съёмки неизвестна.':'Дата съёмки по источнику: ${candidate.captureDate}'),
       const Text('Текущий внешний вид не подтверждён. Генерация не разрешена.'),
       if(_preview case final bytes?)...[
