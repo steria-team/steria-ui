@@ -713,7 +713,14 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 _schedule();
               },
               onPointerSignal: (_) { _stopCamera(); _debounce?.cancel(); },
-              child: FlutterMap(
+              // flutter_map's internal positioned tap recognizer exposes an
+              // anonymous, full-screen semantic button with no real target.
+              // Keep its coordinate canvas visual/physical only. All exact
+              // loaded outlines AND point markers are available by name and
+              // address via the separate accessible object-list control.
+              child: ExcludeSemantics(
+                key: const ValueKey('map-coordinate-canvas'),
+                child: FlutterMap(
               mapController: _controller,
               options: MapOptions(
                 initialCenter: initial.$1,
@@ -802,7 +809,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                   ],
                 ),
               ],
-            )),
+            ),)),
             if (widget.embedded)
               Positioned(
                 top: top + 6,
@@ -1234,7 +1241,7 @@ class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 8, 10, 4),
-            child: Semantics(header: true, child: Text('Объекты в этой области',
+            child: Semantics(container: true, header: true, child: Text('Объекты в этой области',
               style: TextStyle(color: color, fontSize: 20, fontWeight: FontWeight.w700))),
           ),
           Padding(
@@ -1262,7 +1269,19 @@ class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
                     : feature.address.trim().isNotEmpty
                     ? feature.address
                     : 'Здание без названия';
-                return ListTile(
+                final subtitle = [
+                  if (feature.address.isNotEmpty && feature.address != title)
+                    feature.address,
+                  _infoLabel(feature),
+                ].join(' · ');
+                void select() => Navigator.pop(context, feature.id);
+                return Semantics(
+                  container: true,
+                  button: true,
+                  label: '$title · $subtitle',
+                  onTap: select,
+                  excludeSemantics: true,
+                  child: ListTile(
                   key: ValueKey('map-list-${feature.id}'),
                   title: Text(
                     title,
@@ -1270,18 +1289,13 @@ class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
                     overflow: TextOverflow.ellipsis,
                   ),
                   subtitle: Text(
-                    [
-                      if (feature.address.isNotEmpty &&
-                          feature.address != title)
-                        feature.address,
-                      _infoLabel(feature),
-                    ].join(' · '),
+                    subtitle,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
                   trailing: const Icon(CupertinoIcons.chevron_right, size: 18),
-                  onTap: () => Navigator.pop(context, feature.id),
-                );
+                  onTap: select,
+                ));
               },
             ),
           ),

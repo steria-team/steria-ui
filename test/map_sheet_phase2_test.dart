@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show SemanticsAction;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
@@ -108,6 +109,8 @@ void main() {
         tester.platformDispatcher.textScaleFactorTestValue=1.35;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       }
+      final semanticsHandle = tester.ensureSemantics();
+      addTearDown(semanticsHandle.dispose);
       final requests=<http.Request>[];
       var supplied = _data;
       await http.runWithClient(() async {
@@ -146,6 +149,11 @@ void main() {
         ]};
         controller.move(_center,18); await settle();
         final initialReads=reads();
+        expect(tester.widget<ExcludeSemantics>(find.byKey(const ValueKey('map-coordinate-canvas'))).excluding, isTrue);
+        expect(find.semantics.byPredicate((node) =>
+          node.label.isEmpty && node.getSemanticsData().hasAction(SemanticsAction.tap) &&
+          node.rect.width >= mapRect.width*.95 && node.rect.height >= mapRect.height*.95
+        ).evaluate(), isEmpty, reason:'No anonymous action covers the coordinate canvas');
         // Polygon paint is not a second gesture owner. An absent layer-hit
         // result must not consume the canonical map pointer tap.
         expect(tester.widget<PolygonLayer<String>>(find.byType(PolygonLayer<String>)).hitNotifier, isNull);
@@ -232,6 +240,23 @@ void main() {
         expect(poly(_c).borderStrokeWidth,greaterThan(oldA.borderStrokeWidth));
         expect(controller.camera.center, correctedCenter);
         expect(reads(),afterClose);
+        // The named list is the accessibility-equivalent exact selection
+        // route for both polygon and point-marker objects. Invoke its actual
+        // semantic actions, not a synthetic coordinate at a node's centre.
+        await tester.tap(close); await settle();
+        for (var i=0;i<2;i++) {
+          tester.semantics.tap(find.semantics.byLabel('Объекты в этой области'));
+          await tester.pumpAndSettle();
+          expect(find.text('Объекты в этой области'),findsWidgets);
+          final row = find.semantics.byLabel('Нижний В · Адрес Нижний В · Есть сведения');
+          expect(row.evaluate(),hasLength(1));
+          expect(row.evaluate().single.getSemanticsData().hasAction(SemanticsAction.tap),isTrue);
+          tester.semantics.tap(row); await settle();
+          expect(find.text('Нижний В'),findsOneWidget);
+          expect(sheet.detent,SteriaSheetDetent.half);
+          expect(reads(),afterClose);
+          if(i==0) { await tester.tap(close); await settle(); }
+        }
         // Real map can be dragged while the nonmodal panel stays selected.
         final beforeDrag = reads();
         final gestureMap=await tester.startGesture(tester.getTopLeft(map)+Offset(width*.4,250));
