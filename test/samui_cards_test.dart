@@ -122,7 +122,7 @@ void main() {
   );
 
   test(
-    'Samui only accepts licensed proxied photo and matching drawing IDs',
+    'Samui accepts only a proxied photo with a named licence and matching drawing IDs',
     () {
       final verified = HouseData.fromJson(_house(image: true), cityId: 'samui');
       expect(verified.photo?.credit, contains('CC BY-SA'));
@@ -143,8 +143,9 @@ void main() {
       }, cityId: 'samui');
       expect(unlicensed.photo, isNull);
       expect(houseMorphIdentity(unlicensed), isNull);
-      expect(unlicensed.illustration, isNull);
-      expect(unlicensed.illustrationBeta, isNull);
+      // The drawings do not depend on the photo or its licence.
+      expect(unlicensed.illustration, verified.illustration);
+      expect(unlicensed.illustrationBeta, verified.illustrationBeta);
       expect(verified.signInTarget, 'steria-feature://samui/$_id');
     },
   );
