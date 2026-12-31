@@ -1,3 +1,4 @@
+import 'package:steriaf/ui/widgets/steria_feedback.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -50,11 +51,7 @@ class GlassMyDrawingsPage extends StatelessWidget {
                       onTap: () async {
                         if (!await selectDrawingCity(context, drawing.house)) {
                           if (context.mounted)
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Этот город сейчас недоступен.'),
-                              ),
-                            );
+                            showSteriaNotice(context, 'Этот город сейчас недоступен.');
                           return;
                         }
                         if (context.mounted)

@@ -1,3 +1,4 @@
+import 'package:steriaf/ui/widgets/steria_feedback.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -194,12 +195,10 @@ class _OwnerMskPhotoExperimentState extends State<OwnerMskPhotoExperiment> {
                   try {
                     await Clipboard.setData(ClipboardData(text: source.toString()));
                     if (context.mounted)
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Ссылка скопирована')));
+                      showSteriaNotice(context, 'Ссылка скопирована');
                   } catch (_) {
                     if (context.mounted)
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Не удалось скопировать ссылку')));
+                      showSteriaNotice(context, 'Не удалось скопировать ссылку');
                   }
                 },
               )),
