@@ -102,8 +102,18 @@ void main() {
           await tester.tap(all);
           await tester.pumpAndSettle();
           expect(find.text('Весь журнал'), findsOneWidget);
+          final history = find.text('История обращений');
+          await tester.ensureVisible(history);
+          await tester.tap(history);
+          await tester.pumpAndSettle();
+          expect(find.textContaining('Итог неизвестен'), findsWidgets);
+          final next = find.text('Дальше');
+          await tester.ensureVisible(next);
+          await tester.tap(next);
+          await tester.pumpAndSettle();
           final requests = calls.where((r) => r.url.path == '/v1/admin/ai-expenses');
           expect(requests.any((r) => r.url.queryParameters['day'] == 'all'), isTrue);
+          expect(requests.any((r) => r.url.queryParameters['offset'] == '1'), isTrue);
           expect(calls.where((r) => r.method == 'POST'), isEmpty);
           final account = tester.element(panel).read<AccountCubit>();
           await account.signOut();

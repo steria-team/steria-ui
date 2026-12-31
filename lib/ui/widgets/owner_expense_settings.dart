@@ -196,10 +196,10 @@ class _OwnerExpenseSettingsState extends State<OwnerExpenseSettings> {
         children: [
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Semantics(
                   header: true,
-                  child: Text('Расходы ИИ', style: TextStyle(
+                  child: const Text('Расходы ИИ', style: TextStyle(
                     fontSize: 20, fontWeight: FontWeight.w700)),
                 ),
               ),
