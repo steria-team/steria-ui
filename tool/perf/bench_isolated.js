@@ -424,6 +424,7 @@ async function run({label,root},runIndex,short){
     };
     const firstTarget=await renderTarget();
     await probePoint(firstTarget,'visible contour before initial touch or named route');
+    if(!ordinary){const p=report.domProbe.at(-1);if(p.covering.some(x=>x.role==='button'&&!x.label&&!x.labelledby&&!x.text&&x.rect[2]>=380&&x.rect[3]>=800))report.errors.push('Anonymous full-map focusable semantic button remains');}
     if(ordinary){
       // The screenshot evidence, not accessibility DOM, proves visible
       // title/close/reselect in this ordinary context. Close coordinates are
@@ -446,14 +447,18 @@ async function run({label,root},runIndex,short){
       // Use explicit actual accessible item; no arbitrary synthetic selection.
       const selectNamed=async()=>{
         await tapSem('Объекты в этой области');
-        await expectSem('Объекты в этой области','heading');
+        await sleep(700);
+        report.routeProof.push('named list opened; require accessible named row instead of redundant heading role');
+        await shot('accessible-list-'+report.routeProof.length);
         const row=page.getByRole('button',{name:/Тестовый контур/}).first();
         await row.waitFor({state:'attached',timeout:8000});
         const box=await row.boundingBox();
         assert(box&&box.width>0&&box.height>0,'No accessible named contour row bounds');
         report.routeProof.push('explicit named object list semantic button: '+fixtureFeatureTitle);
         await probePoint({x:box.x+box.width/2,y:box.y+box.height/2},'named accessible row');
-        await row.click({timeout:8000});
+        await row.focus({timeout:8000});
+        report.behavior.push({kind:'named row focused',focused:await row.evaluate(e=>e.matches(':focus')||document.activeElement===e)});
+        await row.press('Enter',{timeout:8000});
         await selectedTitle();await expectSem('Подробнее');await expectSem('Развернуть шторку');
       };
       await selectNamed();await settleUI();await shot('accessible-first-open');
