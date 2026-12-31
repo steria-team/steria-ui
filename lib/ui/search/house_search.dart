@@ -35,6 +35,9 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
   bool _osm = false;
   bool _pressingSuggestion = false;
   bool _pendingSearch = false;
+  int _queryRevision = 0;
+  int? _pressRevision;
+  String get searchScope => '$_city|$_osm';
   String get currentSearchHint => switch (_city) {
     'spb' => searchHint,
     'nyc' => 'Название или адрес (350 5th Ave)',
@@ -63,6 +66,7 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
         ((cubit.hiddenTreasures && city == 'samui') ||
             (cubit.metropolises && city == 'bangkok'));
     if (city != _city || osm != _osm) {
+      _queryRevision++;
       _osm = osm;
       _city = city;
       _pressingSuggestion = false;
@@ -111,6 +115,7 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
   void _onText() {
     // A found house is written into the field; it needs no suggestions.
     if (text.text == _searched) return;
+    _queryRevision++;
     if (_searched != null || _pendingSearch) _invalidateSubmitted();
     suggest.type(text.text);
   }
@@ -142,6 +147,7 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
   void cancelSearch() {
     if (!mounted) return;
     setState(() {
+      _queryRevision++;
       if (_pendingSearch || context.read<HouseBloc>().state is HouseSearchError)
         _invalidateSubmitted();
       _pressingSuggestion = false;
@@ -189,7 +195,10 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
   // (a scroll/cancel must not open an object).
   Widget retainSuggestionDuringPress({required Widget child}) => Listener(
     behavior: HitTestBehavior.translucent,
-    onPointerDown: (_) => _pressingSuggestion = true,
+    onPointerDown: (_) {
+      _pressingSuggestion = true;
+      _pressRevision = _queryRevision;
+    },
     onPointerUp: (_) => _releaseSuggestion(),
     onPointerCancel: (_) => _releaseSuggestion(),
     child: child,
@@ -208,7 +217,8 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
     _pressingSuggestion = false;
     // Even if a mouse gesture started on an old row, the pointer-up event
     // may occur after editing the query. Never act on a retained stale list.
-    if (state.loading ||
+    if ((wasPressing && _pressRevision != _queryRevision) ||
+        state.loading ||
         state.text != text.text ||
         !state.items.contains(item) ||
         (item.cityId != null && item.cityId != _city) ||
@@ -273,8 +283,9 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
       SearchPanel panel,
       List<Suggestion> items,
     )
-    builder,
-  ) {
+    builder, {
+    bool retainLoadingSuggestions = false,
+  }) {
     return BlocListener<NavigatorBloc, int>(
       listenWhen: (previous, current) =>
           previous == SteriaDestination.search &&
@@ -301,7 +312,10 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
               return builder(
                 context,
                 panel,
-                panel == SearchPanel.suggestions ? state.items : const [],
+                panel == SearchPanel.suggestions ||
+                        (retainLoadingSuggestions && panel == SearchPanel.loading)
+                    ? state.items
+                    : const [],
               );
             },
           ),
