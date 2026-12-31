@@ -1,3 +1,4 @@
+import 'press_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
@@ -46,9 +47,7 @@ class HousePictureSwitch extends StatelessWidget {
       curve: glass ? GlassMotion.curve : Curves.linear,
       constraints: BoxConstraints(
         minWidth: 52,
-        minHeight: glass || choices.contains(PictureChoice.approximate)
-            ? 44
-            : 38,
+        minHeight: 44,
       ),
       padding: EdgeInsets.symmetric(horizontal: glass ? 12 : 14),
       decoration: BoxDecoration(
@@ -78,10 +77,10 @@ class HousePictureSwitch extends StatelessWidget {
       enabled: true,
       child: glass
           ? Pressable(key: key, onTap: () => onChanged(value), child: content)
-          : InkWell(
+          : SteriaPressable(
               key: key,
               onTap: () => onChanged(value),
-              borderRadius: BorderRadius.circular(19),
+              scale: 1, highlight: true,
               child: content,
             ),
     );
@@ -110,10 +109,7 @@ class HousePictureSwitch extends StatelessWidget {
           ),
         ),
     ];
-    final Widget row =
-        choices.length > 2 && choices.contains(PictureChoice.approximate)
-        ? Wrap(alignment: WrapAlignment.end, children: segments)
-        : Row(mainAxisSize: MainAxisSize.min, children: segments);
+    final Widget row = Wrap(alignment: WrapAlignment.end, children: segments);
     if (colors != null)
       return GlassSurface(
         radius: 25,

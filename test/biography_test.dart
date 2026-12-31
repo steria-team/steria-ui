@@ -1,3 +1,4 @@
+import 'package:steriaf/ui/widgets/press_feedback.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -79,10 +80,14 @@ void main() {
         expect(find.text('1786–1858'), findsOneWidget);
         expect(find.textContaining('Собрано ИИ'), findsOneWidget);
         expect(find.text('a.example'), findsOneWidget);
+        final link = find.ancestor(of: find.text('a.example'), matching: find.byType(SteriaPressable));
+        expect(tester.getSize(link).height, greaterThanOrEqualTo(44));
+        expect(tester.getSize(link).width, greaterThanOrEqualTo(44));
+        expect(tester.widget<SteriaPressable>(link).link, isTrue);
         expect(
           find.descendant(
             of: find.byType(ArchitectBiography),
-            matching: find.byType(InkWell),
+            matching: find.byType(SteriaPressable),
           ),
           findsOneWidget,
         );
@@ -109,6 +114,9 @@ void main() {
         then: () async {
           await tester.pumpAndSettle();
           expect(find.text('Архитектор родом из Франции.'), findsOneWidget);
+          final link = find.ancestor(of: find.text('a.example'), matching: find.byType(SteriaPressable));
+          expect(tester.getSize(link).height, greaterThanOrEqualTo(44));
+          expect(tester.getSize(link).width, greaterThanOrEqualTo(44));
           await tester.scrollUntilVisible(
             find.text('Единственная работа'),
             150,

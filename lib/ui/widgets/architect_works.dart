@@ -1,3 +1,4 @@
+import 'press_feedback.dart';
 import 'package:steriaf/api/owner_backend_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -32,13 +33,11 @@ class ArchitectNames extends StatelessWidget {
       for (final name
           in exactCredit ? [architects.trim()] : architectNames(architects))
         if (interactive && hasWorks(name))
-          Semantics(
-            button: true,
-            child: InkWell(
+          SteriaPressable(
               onTap: () => onOpen(name),
-              borderRadius: BorderRadius.circular(10),
+              scale: 1, highlight: true,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 40),
+                constraints: const BoxConstraints(minHeight: 44),
                 child: Row(
                   children: [
                     Flexible(
@@ -53,7 +52,6 @@ class ArchitectNames extends StatelessWidget {
                   ],
                 ),
               ),
-            ),
           )
         else
           Padding(

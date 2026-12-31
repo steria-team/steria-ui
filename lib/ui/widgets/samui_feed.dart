@@ -324,17 +324,6 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
     final footer = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (initialLoading || loadingMore)
-          DelayedStaticLoading(
-            key: ValueKey('feed-skeleton-$_generation'),
-            reserveSpace: true,
-            child: const CatalogueSkeletonCards(),
-          )
-        else if (_busy)
-          DelayedStaticLoading(
-            key: ValueKey('feed-revalidate-$_generation'),
-            child: const StaticLoadingLabel('Обновляю сохранённые карточки…'),
-          ),
         if (failedOffset != null)
           SteriaInlineNotice(
             key: const ValueKey('feed-error-notice'),
@@ -356,7 +345,7 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
           else
             const SamuiExamples(),
         if (curatedOnly && (houses?.length ?? 0) > _featuredIds.length ||
-            ((!_busy || loadingMore) && failedOffset == null && _next != null))
+            (failedOffset == null && _next != null && houses?.isNotEmpty == true))
           TextButton(
             key: ValueKey('${widget.cityId}-more'),
             onPressed: _busy ? null : () {
@@ -373,7 +362,18 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
                 _fetch(offset: _next!);
               }
             },
-            child: const Text('Показать ещё'),
+            child: Text(_busy ? (loadingMore ? 'Загружаю ещё…' : 'Обновляю…') : 'Показать ещё'),
+          ),
+        if (initialLoading || loadingMore)
+          DelayedStaticLoading(
+            key: ValueKey('feed-skeleton-$_generation'),
+            reserveSpace: true,
+            child: const CatalogueSkeletonCards(),
+          )
+        else if (_busy)
+          DelayedStaticLoading(
+            key: ValueKey('feed-revalidate-$_generation'),
+            child: const StaticLoadingLabel('Обновляю сохранённые карточки…'),
           ),
       ],
     );

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -236,6 +237,7 @@ void main() {
             'style': {'confidence': 'unknown'},
           },
         };
+        final page2 = Completer<http.Response>();
         final calls = () =>
             requests.where((r) => r.url.path == '/v1/city/houses').length;
         await http.runWithClient(
@@ -292,7 +294,16 @@ void main() {
             );
             await tester.ensureVisible(more);
             await tester.pumpAndSettle();
+            final beforeTap = tester.getRect(more);
             await tester.tap(more);
+            await tester.pump();
+            expect(calls(), initial + 1);
+            expect(tester.widget<TextButton>(more).onPressed, isNull);
+            expect(find.text('Загружаю ещё…'), findsOneWidget);
+            expect(tester.getRect(more).top, closeTo(beforeTap.top, 1));
+            await tester.tap(more); await tester.pump();
+            expect(calls(), initial + 1);
+            page2.complete(fixture.jsonResponse({'houses': [], 'total': 3}));
             await tester.pumpAndSettle();
             expect(calls(), initial + 1);
             expect(
@@ -311,7 +322,7 @@ void main() {
               return fixture.jsonResponse(photo.catalog());
             if (r.url.path == '/v1/city/houses') {
               if (r.url.queryParameters['offset'] == '3')
-                return fixture.jsonResponse({'houses': [], 'total': 3});
+                return page2.future;
               return fixture.jsonResponse({
                 'houses': [firstHouse, secondHouse, thirdHouse],
                 'total': 4,

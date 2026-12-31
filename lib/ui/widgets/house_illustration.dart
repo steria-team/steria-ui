@@ -1,3 +1,4 @@
+import 'press_feedback.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -432,20 +433,16 @@ class _HousePictureState extends State<HousePicture> {
                     spacing: 6,
                     runSpacing: 5,
                     children: [
-                      GestureDetector(
-                        onTap: () => launchUrl(photo.page),
-                        child: Semantics(
-                          link: true,
-                          child: _Label('Фото: ${photo.credit}'),
-                        ),
+                      SteriaPressable(
+                        onTap: () => launchUrl(photo.page), link: true,
+                        scale: 1, highlight: true,
+                        child: _Label('Фото: ${photo.credit}', action: true),
                       ),
                       if (photo.licenseUrl case final link?)
-                        GestureDetector(
-                          onTap: () => launchUrl(link),
-                          child: Semantics(
-                            link: true,
-                            child: _Label('Условия лицензии'),
-                          ),
+                        SteriaPressable(
+                          onTap: () => launchUrl(link), link: true,
+                          scale: 1, highlight: true,
+                          child: _Label('Условия лицензии', action: true),
                         ),
                     ],
                   ),
@@ -514,13 +511,10 @@ class _HousePictureState extends State<HousePicture> {
                   );
                   // New full-size accessible controls wrap on narrow screens
                   // instead of becoming tiny targets in a scaled-down row.
-                  return choices.length > 2 &&
-                          choices.contains(PictureChoice.approximate)
-                      ? ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 430),
-                          child: control,
-                        )
-                      : FittedBox(fit: BoxFit.scaleDown, child: control);
+                  return ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 430),
+                    child: control,
+                  );
                 },
               ),
             ),
@@ -1084,19 +1078,15 @@ class _IllustrationState extends State<_Illustration> {
             : 'Создано ИИ · примерный вид',
       ),
       if (widget.house.photo case final photo? when !widget.approximate)
-        GestureDetector(
-          onTap: () => launchUrl(photo.page),
-          child: Semantics(
-            link: true,
-            child: _Label('Фото карточки: ${photo.credit}'),
-          ),
+        SteriaPressable(
+          onTap: () => launchUrl(photo.page), link: true,
+          scale: 1, highlight: true,
+          child: _Label('Фото карточки: ${photo.credit}', action: true),
         ),
-      GestureDetector(
+      SteriaPressable(
         onTap: () => showIllustrationStory(context, widget.path),
-        child: Semantics(
-          button: true,
-          child: const _Label('Промпт', icon: Icons.notes),
-        ),
+        scale: 1, highlight: true,
+        child: const _Label('Промпт', icon: Icons.notes, action: true),
       ),
     ],
   );
@@ -1331,25 +1321,19 @@ class _OpenPicture extends StatelessWidget {
   final WidgetBuilder caption;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: 'Открыть целиком',
-    child: MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () =>
-            showPicture(context, image: image, label: label, caption: caption),
-      ),
-    ),
+  Widget build(BuildContext context) => SteriaPressable(
+    label: 'Открыть целиком', scale: 1, highlight: true,
+    onTap: () => showPicture(context, image: image, label: label, caption: caption),
+    child: const SizedBox.expand(),
   );
 }
 
 class _Label extends StatelessWidget {
-  const _Label(this.text, {this.icon});
+  const _Label(this.text, {this.icon, this.action = false});
 
   final String text;
   final IconData? icon;
+  final bool action;
 
   @override
   Widget build(BuildContext context) {
@@ -1375,7 +1359,7 @@ class _Label extends StatelessWidget {
       );
     }
     return Container(
-      constraints: const BoxConstraints(minHeight: 36),
+      constraints: BoxConstraints(minHeight: action ? 44 : 36),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
         color: Colors.black54,

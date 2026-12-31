@@ -121,12 +121,12 @@ class ImmediatePressFeedbackState extends State<ImmediatePressFeedback> {
 class SteriaPressable extends StatefulWidget {
   const SteriaPressable({super.key, required this.onTap, required this.child,
     this.label, this.scale = .97, this.highlight = false, this.disabledReason,
-    this.minimumTarget = true});
+    this.minimumTarget = true, this.link = false});
   final VoidCallback? onTap;
   final Widget child;
   final String? label, disabledReason;
   final double scale;
-  final bool highlight, minimumTarget;
+  final bool highlight, minimumTarget, link;
   @override
   State<SteriaPressable> createState() => _SteriaPressableState();
 }
@@ -166,7 +166,7 @@ class _SteriaPressableState extends State<SteriaPressable> {
       ),
     );
     return Semantics(
-      button: true, enabled: enabled, label: widget.label,
+      button: !widget.link, link: widget.link, enabled: enabled, label: widget.label,
       hint: enabled ? null : widget.disabledReason,
       onTap: enabled ? () => _activate(keyboard: true) : null,
       child: FocusableActionDetector(

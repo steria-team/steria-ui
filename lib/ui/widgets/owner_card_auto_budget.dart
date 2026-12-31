@@ -167,7 +167,9 @@ class _OwnerCardAutoBudgetState extends State<OwnerCardAutoBudget> {
           SwitchListTile(
             key: const ValueKey('owner-card-auto-setting'),
             title: const Text('Дополнять автоматически'),
-            subtitle: Text(budget['configured'] != true
+            subtitle: Text(_saving ? 'Сохраняю настройку…'
+                : _loading ? 'Обновляю лимит…'
+                : budget['configured'] != true
                 ? 'Функция пока отключена на сервере'
                 : budget['halted'] == true
                 ? 'Приостановлено защитой бюджета'

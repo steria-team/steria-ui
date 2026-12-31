@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -52,6 +53,7 @@ void main() {
   testWidgets('owner toggle only writes explicit settings after confirmation; unknown uses GET', (tester) async {
     SharedPreferences.setMockInitialValues({'account.session': 'fixture'});
     final writes = <http.Request>[];
+    final saving = Completer<http.Response>();
     final state = {
       'configured': true, 'owner_enabled': false, 'enabled': false, 'halted': false,
       'day': '2026-12-31', 'limit_milli_rub': 200000, 'reserved_milli_rub': 0,
@@ -72,6 +74,12 @@ void main() {
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Включить'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(writes, hasLength(1));
+      expect(find.text('Сохраняю настройку…'), findsOneWidget);
+      expect(tester.widget<SwitchListTile>(toggle).onChanged, isNull);
+      saving.completeError(http.ClientException('unknown mocked save'));
       await tester.pumpAndSettle();
       expect(writes, hasLength(1));
       expect(find.textContaining('Сохранение не подтверждено'), findsOneWidget);
@@ -89,7 +97,7 @@ void main() {
         expect(jsonDecode(r.body), {'enabled': true, 'confirm': true});
         state['owner_enabled'] = true;
         state['enabled'] = true;
-        throw http.ClientException('unknown mocked save');
+        return saving.future;
       }
       expect(r.url.path, '/v1/admin/card-auto-budget');
       return http.Response(jsonEncode(state), 200);
