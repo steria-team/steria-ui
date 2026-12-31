@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:steriaf/data/releases.dart';
 import 'package:steriaf/ui/version/release_history_artwork.dart';
+import 'package:steriaf/ui/version/release_history_notes.dart';
 
 /// The history of the app by version.
 class ReleasesPage extends StatelessWidget {
@@ -32,11 +33,12 @@ class ReleasesPage extends StatelessWidget {
             ),
             if (release.artwork != null && release.app != null)
               ReleaseHistoryArtwork(release: release),
-            for (final note in release.notes)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(note, style: const TextStyle(fontSize: 16)),
-              ),
+            ReleaseHistoryNotes(
+              release: release,
+              style: const TextStyle(fontSize: 16),
+              // The accent is too pale on the grey page.
+              accent: Colors.black,
+            ),
           ],
         );
       },
