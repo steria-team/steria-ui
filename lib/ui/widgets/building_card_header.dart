@@ -40,7 +40,9 @@ String buildingAtAGlance(List<CardFact> facts) {
     final ai =
         status == BuildingFactConfidence.aiFound ||
         fact.provenance?.aiFound == true;
-    parts.add((label, ai ? '$value (Найдено ИИ, не проверено)' : value));
+    parts.add((label, fact.accuracy?.freeSourceLiteral == true
+        ? '$value (Открытый источник, не проверено)'
+        : ai ? '$value (Найдено ИИ, не проверено)' : value));
   }
   if (parts.length == 1) return '${parts.single.$1}: ${parts.single.$2}';
   return parts

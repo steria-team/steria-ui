@@ -188,6 +188,8 @@ class FeatureDetail {
       ...raw,
       if (json['building_facts'] is Map)
         'building_facts': json['building_facts'],
+      if (json.containsKey('photo_reference'))
+        'photo_reference': json['photo_reference'],
     }, cityId: city);
   }
 
@@ -224,6 +226,8 @@ class FeatureDetail {
       'feature_id': id,
       if (json['building_facts'] is Map)
         'building_facts': json['building_facts'],
+      if (json.containsKey('photo_reference'))
+        'photo_reference': json['photo_reference'],
       'research_info': {
         if (validated['research_info'] is Map)
           ...validated['research_info'] as Map,

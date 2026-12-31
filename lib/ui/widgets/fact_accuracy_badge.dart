@@ -74,7 +74,9 @@ class FactAccuracyBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final status = fact.displayConfidence;
-    final label = status == BuildingFactConfidence.aiFound && fact.searchSnippet
+    final label = status == BuildingFactConfidence.aiFound && fact.freeSourceLiteral
+        ? 'Открытый источник · не проверено'
+        : status == BuildingFactConfidence.aiFound && fact.searchSnippet
         ? 'В выдаче Яндекса · не проверено'
         : status.label;
     final theme = Theme.of(context);
@@ -168,7 +170,9 @@ class FactStatusText extends StatelessWidget {
   Widget build(BuildContext context) {
     final status = fact.displayConfidence;
     if (FactAccuracyBadge.compact(fact)) return const SizedBox.shrink();
-    final label = status == BuildingFactConfidence.aiFound && fact.searchSnippet
+    final label = status == BuildingFactConfidence.aiFound && fact.freeSourceLiteral
+        ? 'Открытый источник · не проверено'
+        : status == BuildingFactConfidence.aiFound && fact.searchSnippet
         ? 'В выдаче Яндекса · не проверено'
         : status.label;
     return Padding(
@@ -250,6 +254,7 @@ class _FactSheet extends StatelessWidget {
     'source_text' => 'Как указано источником',
     'source_qualified_period' => 'Период в формулировке источника',
     'source_expanded_literal' => 'Как указано источником (расширенный режим)',
+    'free_source_literal' => 'Как указано в открытом источнике',
     'construction_year_range' => 'Диапазон лет постройки по источнику',
     'exact_year' => 'Один год по источнику',
     'architect_or_builder' => 'Архитектор или строитель по источнику',
@@ -264,6 +269,7 @@ class _FactSheet extends StatelessWidget {
   String? _evidence(String? evidence) => switch (evidence) {
     'source_dataset' => 'Из набора данных источника',
     'exact_excerpt' => 'Подтверждающий фрагмент источника',
+    'free_source_literal' => 'Получено из открытого источника без генерации ИИ',
     final value? when !RegExp(r'^[a-z0-9_]+$').hasMatch(value) => value,
     _ => null,
   };
@@ -298,7 +304,8 @@ class _FactSheet extends StatelessWidget {
                     ],
                     Expanded(
                       child: Text(
-                        status.label,
+                        status == BuildingFactConfidence.aiFound && fact.freeSourceLiteral
+                            ? 'Открытый источник · не проверено' : status.label,
                         style: TextStyle(
                           color: color,
                           fontWeight: FontWeight.w700,
@@ -309,7 +316,9 @@ class _FactSheet extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 6),
-                Text(status.explanation),
+                Text(status == BuildingFactConfidence.aiFound && fact.freeSourceLiteral
+                    ? 'Получено из открытого источника без генерации ИИ; независимо не проверено.'
+                    : status.explanation),
                 if (fact.searchSnippet)
                   const Text(
                     'Найдено в выдаче Яндекса, страница источника не проверена.',
@@ -360,7 +369,9 @@ class _FactSheet extends StatelessWidget {
                       style: TextStyle(fontWeight: FontWeight.w600),
                     ),
                   if (source.value != null) Text(source.value!),
-                  Text(source.confidence.label, style: TextStyle(color: muted)),
+                  Text(source.freeSourceLiteral && source.confidence == BuildingFactConfidence.aiFound
+                      ? 'Открытый источник · не проверено' : source.confidence.label,
+                      style: TextStyle(color: muted)),
                   if (_match(source.match) case final match?)
                     Text(
                       'Сопоставление: $match',
@@ -368,7 +379,7 @@ class _FactSheet extends StatelessWidget {
                     ),
                   if (source.checkedAt != null)
                     Text(
-                      '${source.searchSnippet || source.confidence == BuildingFactConfidence.sourceReported ? 'Получено' : 'Проверено'}: ${_day(source.checkedAt!)}',
+                      '${source.searchSnippet || source.freeSourceLiteral || source.confidence == BuildingFactConfidence.sourceReported ? 'Получено' : 'Проверено'}: ${_day(source.checkedAt!)}',
                       style: TextStyle(color: muted),
                     ),
                   if (source.snapshot != null)

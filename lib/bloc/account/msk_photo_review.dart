@@ -37,8 +37,8 @@ Uri? _commonsPage(Object? raw, String title) {
   return uri;
 }
 
-Uri? _pointerRevision(Object? raw, Object? license) {
-  if (license != 'CC BY-SA 4.0' || _text(raw, 200) == null) return null;
+Uri? _pointerRevision(Object? raw) {
+  if (_text(raw, 200) == null) return null;
   final uri = Uri.tryParse(raw as String);
   if (uri == null || uri.scheme != 'https' || uri.host != 'ru.wikivoyage.org' ||
       uri.userInfo.isNotEmpty || uri.hasPort || uri.hasQuery || uri.hasFragment ||
@@ -102,10 +102,11 @@ class PhotoReviewCandidate {
     required this.buildingPoint, required this.sourcePoint, required this.identity,
     required this.licenseState, required this.license, required this.previewAllowed,
     required this.geometryVerified, required this.geometry, required this.decision,
-    required this.reason, required this.existing, required this.captureDate, required this.priority, required this.pointerRevision});
+    required this.reason, required this.existing, required this.captureDate, required this.priority, required this.pointerRevision, required this.pointerLicenseKnown});
   final String id, buildingId, address, title, identity, licenseState, priority;
   final Uri sourcePage;
   final Uri? pointerRevision;
+  final bool pointerLicenseKnown;
   final LatLng buildingPoint, sourcePoint;
   final PhotoReviewLicense? license;
   final bool previewAllowed, geometryVerified;
@@ -158,11 +159,12 @@ class PhotoReviewCandidate {
       existing:PhotoReviewExisting.tryParse(raw['existing_photo']),
       captureDate:license?.captureDate ?? _text(raw['capture_date'],100),
       priority:['exact_filename_address','exact_wlm_address_point'].contains(raw['priority']) ? raw['priority'] as String : 'unknown',
-      pointerRevision:_pointerRevision(raw['source_revision_url'],raw['source_attribution_license']));
+      pointerRevision:_pointerRevision(raw['source_revision_url']),
+      pointerLicenseKnown:raw['source_attribution_license']=='CC BY-SA 4.0');
   }
 
   bool sameEvidence(PhotoReviewCandidate other) => id == other.id && buildingId == other.buildingId &&
-      address == other.address && title == other.title && sourcePage == other.sourcePage && pointerRevision == other.pointerRevision &&
+      address == other.address && title == other.title && sourcePage == other.sourcePage && pointerRevision == other.pointerRevision && pointerLicenseKnown == other.pointerLicenseKnown &&
       buildingPoint == other.buildingPoint && sourcePoint == other.sourcePoint &&
       identity == other.identity && geometryVerified == other.geometryVerified &&
       licenseState == other.licenseState && previewAllowed == other.previewAllowed &&

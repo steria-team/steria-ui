@@ -41,7 +41,7 @@ class HouseCard extends StatelessWidget {
                         : null;
                     await Navigator.of(context).push(
                       MaterialPageRoute(
-                        builder: (_) => HousePage(houseData: houseData),
+                        builder: (_) => HousePage(houseData: houseData, allowEntry: true),
                       ),
                     );
                     cities?.notifyFeedChanged();

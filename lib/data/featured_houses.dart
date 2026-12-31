@@ -429,11 +429,14 @@ HouseData withPhoto(HouseData house) {
     hasCanonicalFacts: house.hasCanonicalFacts,
     researchFacts: house.researchFacts,
     photo: featured.photo,
+    photoReference: house.photoReference,
     illustration: house.illustration ?? featured.illustration,
     illustrationBeta: house.illustrationBeta,
     illustrationApproximate: house.illustrationApproximate,
     illustrationApproximateAvailable: house.illustrationApproximateAvailable,
     illustrationApproximateReason: house.illustrationApproximateReason,
+    illustrationApproximateGeometryOnly: house.illustrationApproximateGeometryOnly,
+    illustrationApproximateGeometry: house.illustrationApproximateGeometry,
     purpose: house.hasCanonicalFacts
         ? house.purpose
         : house.purpose ?? featured.purpose,

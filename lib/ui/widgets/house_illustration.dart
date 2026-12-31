@@ -17,6 +17,7 @@ import 'package:steriaf/ui/widgets/house_image.dart';
 import 'package:steriaf/ui/widgets/house_picture_switch.dart';
 import 'package:steriaf/ui/widgets/photo_attribution.dart';
 import 'package:steriaf/ui/widgets/illustration_story.dart';
+import 'package:steriaf/ui/widgets/unified_building_research.dart';
 import 'package:steriaf/ui/widgets/picture_viewer.dart';
 import 'package:steriaf/ui/glass/adaptive_sheet.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
@@ -160,7 +161,8 @@ class _HousePictureState extends State<HousePicture> {
         states.any((state) => state == DrawingProgress.startable);
   }
 
-  List<PictureChoice> get _startable => [
+  List<PictureChoice> get _startable => UnifiedResearchScope.of(context)?.automaticImageActive == true
+      ? const [] : [
     for (final choice in _offered)
       if (_progress[choice] == DrawingProgress.startable) choice,
   ];
@@ -825,6 +827,9 @@ class _IllustrationState extends State<_Illustration> {
   bool get _freshRead => _eligibleRevision == _slot.revision;
   bool get _needsFreshRead => _canStart && (_claimed || !_freshRead);
 
+  bool get _automaticImageActive => UnifiedResearchScope.of(context)?.automaticImageActive == true;
+  int _unifiedMediaRevision = 0;
+
   bool get _available => widget.approximate
       ? widget.approximateAvailable
       : widget.house.photo?.displayOnly != true;
@@ -833,6 +838,20 @@ class _IllustrationState extends State<_Illustration> {
   void initState() {
     super.initState();
     _ask();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final revision = UnifiedResearchScope.of(context)?.mediaRevision ?? 0;
+    if (revision > _unifiedMediaRevision) {
+      _unifiedMediaRevision = revision;
+      if (widget.approximate && _picture == null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _ask(); // Status only; backend owns automatic jobs.
+        });
+      }
+    }
   }
 
   @override
@@ -975,6 +994,7 @@ class _IllustrationState extends State<_Illustration> {
   /// The only entry point for an ordinary paid drawing: the create button.
   Future<void> _startExplicitDrawing() async {
     if (!_canStart ||
+        _automaticImageActive ||
         _started ||
         !_available ||
         _reading ||
@@ -1086,6 +1106,8 @@ class _IllustrationState extends State<_Illustration> {
 
   static const _paper = Color(0xFFF3EEE3);
 
+  String get _approximateLabel => widget.house.approximateDrawingLabel;
+
   /// The label of a drawing and the way to its prompt.
   Widget _caption(BuildContext context) => Wrap(
     alignment: WrapAlignment.spaceBetween,
@@ -1093,7 +1115,7 @@ class _IllustrationState extends State<_Illustration> {
     children: [
       _Label(
         widget.approximate
-            ? 'ИИ по описанию · примерный вид, не фото'
+            ? _approximateLabel
             : widget.beta
             ? 'Создано ИИ Бета · примерный вид'
             : 'Создано ИИ · примерный вид',
@@ -1150,7 +1172,8 @@ class _IllustrationState extends State<_Illustration> {
                     image: MemoryImage(picture),
                     label:
                         '${widget.approximate
-                            ? 'ИИ по описанию · примерный вид'
+                            ? (widget.house.illustrationApproximateGeometryOnly
+                                ? _approximateLabel : 'ИИ по описанию · примерный вид')
                             : widget.beta
                             ? 'Рисунок ИИ Бета'
                             : 'Рисунок ИИ'}: ${widget.house.name}',
@@ -1186,7 +1209,8 @@ class _IllustrationState extends State<_Illustration> {
                           image: MemoryImage(picture),
                           label:
                               '${widget.approximate
-                                  ? 'ИИ по описанию · примерный вид'
+                                  ? (widget.house.illustrationApproximateGeometryOnly
+                                ? _approximateLabel : 'ИИ по описанию · примерный вид')
                                   : widget.beta
                                   ? 'Рисунок ИИ Бета'
                                   : 'Рисунок ИИ'}: ${widget.house.name}',
@@ -1250,6 +1274,8 @@ class _IllustrationState extends State<_Illustration> {
                 topInset: widget.topInset,
                 bottomInset: widget.bottomInset - 8,
               )
+            : _canStart && _available && _automaticImageActive
+            ? const NoPicture('Автоматическая проверка ещё выполняется')
             : _canStart && _available
             ? Center(
                 child: Padding(

@@ -232,6 +232,18 @@ class CityCubit extends Cubit<City> {
       _cityFeedCache[city] = List.unmodifiable(houses);
   }
 
+  // Only a newly observed committed fact revision can invalidate an exact
+  // building marker; unrelated route returns must not refresh the map.
+  final _committedBuildingFacts = StreamController<({String city, String id, String revision})>.broadcast();
+  final _seenFactRevisions = <String>{};
+  Stream<({String city, String id, String revision})> get committedBuildingFacts =>
+      _committedBuildingFacts.stream;
+  void notifyCommittedBuildingFacts(String city, String id, String revision) {
+    if (isClosed || _closing || !_enabled || state.id != city || revision.isEmpty ||
+        !_seenFactRevisions.add('$city/$id/$revision')) return;
+    _committedBuildingFacts.add((city: city, id: id, revision: revision));
+  }
+
   final _feedChanges = StreamController<void>.broadcast();
   Stream<void> get feedChanges => _feedChanges.stream;
   void notifyFeedChanged() {
@@ -241,6 +253,7 @@ class CityCubit extends Cubit<City> {
   @override
   Future<void> close() async {
     _closing = true;
+    await _committedBuildingFacts.close();
     await _feedChanges.close();
     await super.close();
   }

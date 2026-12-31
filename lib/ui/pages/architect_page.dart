@@ -101,7 +101,7 @@ class _WorkTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => InkWell(
     onTap: () => Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => HousePage(houseData: house))),
+        .push(MaterialPageRoute(builder: (_) => HousePage(houseData: house, allowEntry: true))),
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
       child: Row(

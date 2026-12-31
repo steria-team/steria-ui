@@ -76,7 +76,7 @@ List<CardFact> buildingCardFacts(HouseData house, HousePurpose? purpose) {
   final marked =
       house.fact('purpose')?.needsLabel == true ||
       house.fact('original_purpose')?.needsLabel == true;
-  return [
+  final result = <CardFact>[
     if (canonical) ...[
       CardFact(
         field: 'purpose',
@@ -117,6 +117,10 @@ List<CardFact> buildingCardFacts(HouseData house, HousePurpose? purpose) {
     plain('years', 'Год постройки', house.year),
     plain('style', 'Стиль', house.style),
   ];
+  // Construction year is the foremost architectural fact in every city.
+  const order = ['years', 'style', 'purpose', 'original_purpose', 'address', 'architect'];
+  result.sort((a, b) => order.indexOf(a.field).compareTo(order.indexOf(b.field)));
+  return result;
 }
 
 /// Preserve old catalogue values without inventing independent verification.

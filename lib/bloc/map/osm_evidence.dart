@@ -208,7 +208,6 @@ class ReviewedSiteEvidence {
         ].contains(relationship) ||
         text('name').isEmpty ||
         text('publisher').isEmpty ||
-        text('license').isEmpty ||
         source == null ||
         checkedAt == null)
       return null;

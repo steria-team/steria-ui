@@ -60,14 +60,28 @@ class _Story extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          story.approximate
+          story.geometryOnly
+              ? story.approximateGeometry == 'legacy_catalog'
+                ? 'Условная иллюстрация, фасад неизвестен. Это не фотография или подтверждённый вид.'
+                : 'Иллюстрация по контуру, внешний вид не подтверждён. Это не фотография: фасад и архитектурные детали неизвестны.'
+              : story.approximate
               ? 'ИИ по описанию · примерный вид, не фотография и не подтверждённый фасад. Фото не использовались.'
               : story.photos == 0
               ? 'Фотографий здания не нашлось, поэтому ИИ опирался на описания.'
               : 'Фотографий, по которым ИИ изучал здание: ${story.photos}.',
           style: text,
         ),
-        if (story.unique.isNotEmpty) ...[
+        if (story.geometryOnly) ...[
+          const SizedBox(height: 12),
+          Text(switch (story.approximateGeometry) {
+            'compact_outline' => 'Основание: компактный контур здания.',
+            'elongated_outline' => 'Основание: вытянутый контур здания.',
+            'multiple_outline' => 'Основание: несколько частей контура.',
+            'legacy_catalog' => 'Основание: запись старого каталога; фасад неизвестен.',
+            _ => 'Основание: доступные данные геометрии; фасад неизвестен.',
+          }, style: text),
+        ],
+        if (!story.geometryOnly && story.unique.isNotEmpty) ...[
           const SizedBox(height: 18),
           Text(
             story.approximate
@@ -97,7 +111,7 @@ class _Story extends StatelessWidget {
             ],
           const SizedBox(height: 18),
         ],
-        if (story.approximate && story.sources.isNotEmpty) ...[
+        if (story.approximate && !story.geometryOnly && story.sources.isNotEmpty) ...[
           const Text('Источники описания', style: heading),
           for (final link in story.sources)
             TextButton(

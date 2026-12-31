@@ -13,6 +13,7 @@ import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/osm_evidence_panel.dart';
 import 'package:steriaf/ui/widgets/house_section_scroll.dart';
 import 'package:steriaf/ui/widgets/photo_attribution.dart';
+import 'package:steriaf/ui/widgets/photo_reference_panel.dart';
 import 'package:steriaf/ui/widgets/house_map.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
 import 'package:steriaf/ui/widgets/fact_accuracy_badge.dart';
@@ -25,12 +26,13 @@ class HousePage extends StatefulWidget {
     required this.houseData,
     this.drawingFirst = false,
     this.approximateFirst = false,
+    this.allowEntry = false,
   }) : super(key: key);
 
   final HouseData houseData;
 
   /// Starts with the drawing even if there is a photo.
-  final bool drawingFirst, approximateFirst;
+  final bool drawingFirst, approximateFirst, allowEntry;
 
   @override
   State<HousePage> createState() => _HousePageState();
@@ -51,6 +53,7 @@ class _HousePageState extends State<HousePage> {
   @override
   Widget build(BuildContext context) => BuildingCardLoader(
     house: widget.houseData,
+    allowEntry: widget.allowEntry && !widget.drawingFirst && !widget.approximateFirst,
     builder: (context, card) => HouseSectionScroll(
       builder: (context, scroll, nearbyAnchor, jump) =>
           _content(context, card, scroll, nearbyAnchor, jump),
@@ -112,10 +115,8 @@ class _HousePageState extends State<HousePage> {
                 FactStatusText(fact: nameAccuracy)
               else if (houseData.fact('name')?.needsLabel == true)
                 ResearchProvenance(fact: houseData.fact('name')),
-              if (card.loading)
-                const CardReadStatus(loading: true)
-              else
-                BuildingAtAGlance(facts: card.facts),
+              BuildingAtAGlance(facts: card.facts),
+              if (card.loading) const CardReadStatus(loading: true),
               const ReviewedPlaceSummary(),
               if (!card.loading) BuildingCardActions(house: houseData),
               BuildingCardFacts(
@@ -170,6 +171,7 @@ class _HousePageState extends State<HousePage> {
                   value: photo.credit,
                   content: PhotoAttribution(photo: photo),
                 ),
+              PhotoReferencePanel(house: houseData),
               ?card.completion,
             ],
           ),
@@ -208,7 +210,7 @@ class _Surroundings extends StatelessWidget {
   Widget build(BuildContext context) {
     const heading = TextStyle(fontSize: 18, fontWeight: FontWeight.bold);
     void open(HouseData house) => Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => HousePage(houseData: house)));
+        .push(MaterialPageRoute(builder: (_) => HousePage(houseData: house, allowEntry: true)));
 
     return HouseSurroundingsLoader(
       house: house,

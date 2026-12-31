@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -20,6 +21,18 @@ import 'city_photo_parity_test.dart' as photo;
 import 'launch.dart';
 import 'metropolises_test.dart' as fixture;
 import 'nyc_manhattan_test.dart' as nyc;
+
+Map<String, dynamic> _missingPurpose(String city, {bool withPhoto = false}) {
+  final raw = Map<String, dynamic>.of(photo.house(city, photo: withPhoto));
+  raw.remove('purpose');
+  if (raw['research_info'] is Map) {
+    final info = Map<String, dynamic>.from(raw['research_info'] as Map);
+    info.remove('purpose');
+    info.remove('original_purpose');
+    raw['research_info'] = info;
+  }
+  return raw;
+}
 
 const _spbId = '46c21a0ced64be76';
 const _spb = HouseData(
@@ -86,7 +99,7 @@ Future<void> _open(WidgetTester tester, String city, String design) async {
       GlassHousePage.open(context, _spb);
     } else {
       Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const HousePage(houseData: _spb)),
+        MaterialPageRoute(builder: (_) => const HousePage(houseData: _spb, allowEntry: true)),
       );
     }
   } else {
@@ -170,7 +183,7 @@ void main() {
       identity,
     )!;
     final seed = HouseData.fromJson(
-      photo.house('msk', photo: true),
+      _missingPurpose('msk', withPhoto: true),
       cityId: 'msk',
     );
     final updated = applyBuildingResearch(seed, seed.purpose, parsed.facts);
@@ -296,11 +309,12 @@ void main() {
         calls.add(r);
         if (r.url.path == '/v1/cities') return fixture.jsonResponse(catalog());
         if (r.url.path == '/v1/city/houses') return fixture.jsonResponse({
-          'houses': [photo.house(city)], 'total': 1,
+          'houses': [_missingPurpose(city)], 'total': 1,
         });
         if (r.url.path == '/v1/feature/$id') return fixture.jsonResponse({
           ...fixture.detail(city),
-          'house': photo.house(city),
+          'info': const <String, dynamic>{},
+          'house': _missingPurpose(city),
         });
         if (r.url.path == path) {
           final accuracy = r.url.queryParameters['accuracy'];
@@ -394,13 +408,14 @@ void main() {
               return fixture.jsonResponse(catalog());
             if (r.url.path == '/v1/city/houses')
               return fixture.jsonResponse({
-                'houses': [city == 'nyc' ? nyc.house(id) : photo.house(city)],
+                'houses': [city == 'nyc' ? nyc.house(id) : _missingPurpose(city)],
                 'total': 1,
               });
             if (r.url.path == '/v1/feature/$id')
               return fixture.jsonResponse({
                 ...(city == 'nyc' ? nyc.detail(id) : fixture.detail(city)),
-                'house': city == 'nyc' ? nyc.house(id) : photo.house(city),
+                if (city != 'nyc') 'info': const <String, dynamic>{},
+                'house': city == 'nyc' ? nyc.house(id) : _missingPurpose(city),
                 'purpose_search_available': true,
               });
             if (r.url.path == '/v1/purpose/$_spbId')
@@ -653,4 +668,342 @@ void main() {
       }),
     );
   });
+  // The real card route, in both designs and every city; HTTP is intercepted
+  // and the only automatically writable path is the server entry contract.
+  for (final city in ['spb', 'samui', 'msk', 'bangkok', 'nyc']) {
+    for (final design in ['glass', 'classic']) {
+      testWidgets('$city $design cache-first card: one free entry, GET-only reopen and accuracy', (tester) async {
+        final id = city == 'spb' ? _spbId : city == 'nyc' ? nyc.empire : fixture.id(city);
+        final path = '/v1/building-research/$id';
+        final seed = HouseData(
+          cityId: city, featureId: city == 'spb' ? null : id,
+          legacyId: city == 'spb' ? id : null,
+          name: 'Точный объект', address: 'Точный адрес, 1',
+          year: design == 'glass' ? '1890' : null, style: 'Стиль из базы',
+          lat: 59.934087, lon: 30.306124,
+        );
+        SharedPreferences.setMockInitialValues({
+          'appearance.design': design, 'appearance.animations': false,
+          'location.city': city, 'location.cities': jsonEncode(catalog()),
+          'location.research_accuracy': 'expanded',
+        });
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+        final calls = <http.Request>[];
+        final admitted = Completer<http.Response>();
+        bool started = false, done = false;
+        Map<String, dynamic> freeResult(String accuracy) => {
+          ...answer(city, id, 'partial'),
+          'accuracy': accuracy,
+          'entry_available': false,
+          'free_status': 'known',
+          'auto_status': 'disabled',
+          'building_facts': {
+            'purpose': {
+              'value': 'Музей из открытой базы',
+              'confidence': 'ai_found',
+              'sources': [{
+                'value': 'Музей из открытой базы', 'confidence': 'ai_found',
+                'precision': 'free_source_literal',
+                'source': {'title': 'Открытый архив', 'url': 'https://example.org/free'},
+              }],
+            },
+            // Lower-confidence conflicting proposal must not replace the
+            // already-known database construction year.
+            'years': _fact('1901', 'ai_found'),
+          },
+          'found_fields': ['purpose'],
+        };
+        await http.runWithClient(() async {
+          await launch(tester, width: 390, loadCities: true);
+          Future<void> openCard() async {
+            final ctx = tester.element(find.byType(Scaffold).first);
+            if (design == 'glass') {
+              GlassHousePage.open(ctx, seed);
+            } else {
+              Navigator.of(ctx).push(MaterialPageRoute(
+                builder: (_) => HousePage(houseData: seed, allowEntry: true),
+              ));
+            }
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 350));
+            await tester.pump();
+          }
+          expect(calls.where((r) => r.method != 'GET'), isEmpty);
+          await openCard();
+          // The cache is visible while the admitted free request is held.
+          expect(started, isTrue);
+          expect(admitted.isCompleted, isFalse);
+          if (design == 'glass') expect(find.textContaining('1890'), findsWidgets);
+          else expect(find.textContaining('1890'), findsNothing);
+          expect(find.textContaining('Стиль из базы'), findsWidgets);
+          expect(calls.where((r) => r.method == 'POST'), hasLength(1));
+          admitted.complete(fixture.jsonResponse({
+            ...answer(city, id, 'not_tried'),
+            'accuracy': 'expanded', 'entry_available': false,
+            'free_status': 'running', 'auto_status': 'disabled',
+          }, 202));
+          await tester.pump();
+          await tester.pump();
+          done = true;
+          await tester.pump(const Duration(seconds: 3));
+          await tester.pumpAndSettle();
+          expect(find.text('Музей из открытой базы'), findsOneWidget);
+          expect(find.text('Открытый источник · не проверено'), findsWidgets);
+          expect(find.text('1901'), design == 'glass' ? findsNothing : findsOneWidget);
+          expect(find.byKey(const ValueKey('building-reliability-summary')), findsOneWidget);
+          final cubit = tester.element(find.byType(BuildingCardFacts)).read<CityCubit>();
+          await cubit.setResearchAccuracy(ResearchAccuracy.strict);
+          await tester.pumpAndSettle();
+          expect(find.text('Музей из открытой базы'), findsNothing);
+          if (design == 'glass') expect(find.textContaining('1890'), findsWidgets);
+          else expect(find.text('1901'), findsNothing);
+          await cubit.setResearchAccuracy(ResearchAccuracy.expanded);
+          await tester.pumpAndSettle();
+          expect(find.text('Музей из открытой базы'), findsOneWidget);
+          Navigator.of(tester.element(find.byType(BuildingCardFacts))).pop();
+          await tester.pumpAndSettle();
+          await openCard();
+          await tester.pumpAndSettle();
+          expect(find.text('Музей из открытой базы'), findsOneWidget);
+          expect(calls.where((r) => r.method == 'POST'), hasLength(1));
+          expect(tester.takeException(), isNull);
+        }, () => MockClient((r) async {
+          calls.add(r);
+          if (r.url.path == '/v1/cities') return fixture.jsonResponse(catalog());
+          if (r.url.path == '/v1/city/houses') return fixture.jsonResponse({'houses': [], 'total': 0});
+          if (r.url.path == '$path/entry') {
+            expect(r.method, 'POST');
+            expect(r.headers['x-steria-intent'], 'card-open');
+            expect(r.headers['authorization'], isNull);
+            expect(started, isFalse);
+            started = true;
+            return admitted.future;
+          }
+          expect(r.method, 'GET', reason: r.url.toString());
+          if (r.url.path == path) {
+            final accuracy = r.url.queryParameters['accuracy']!;
+            return fixture.jsonResponse(done ? freeResult(accuracy) : {
+              ...answer(city, id, 'not_tried'),
+              'accuracy': accuracy,
+              'entry_available': !started,
+              'free_status': started ? 'running' : 'not_tried',
+              'auto_status': 'disabled',
+            });
+          }
+          return http.Response('', 404);
+        }));
+      });
+    }
+  }
+
+  testWidgets('new free-entry contract is not an automatic paid endpoint and complete cache never enters', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'appearance.design': 'glass', 'appearance.animations': false,
+      'location.cities': jsonEncode(catalog()), 'account.session': 'owner',
+    });
+    final posts = <http.Request>[];
+    await http.runWithClient(() async {
+      await launch(tester, loadCities: true);
+      await _open(tester, 'spb', 'glass');
+      expect(find.textContaining('1890'), findsWidgets);
+      expect(posts, isEmpty);
+      expect(find.byKey(const ValueKey('unified-research-start')), findsNothing);
+    }, () => MockClient((r) async {
+      if (r.method != 'GET') posts.add(r);
+      if (r.url.path == '/v1/cities') return fixture.jsonResponse(catalog());
+      if (r.url.path == '/v1/building-research/$_spbId') return fixture.jsonResponse({
+        ...answer('spb', _spbId, 'known', reason: 'all_known'),
+        'entry_available': false, 'free_status': 'known',
+        'auto_status': 'ineligible',
+        'building_facts': {
+          'years': _fact('1890', 'verified'),
+          'style': _fact('Классицизм', 'source_reported'),
+          'purpose': _fact('Музей', 'verified'),
+        },
+      });
+      return http.Response('', 404);
+    }));
+  });
+
+  testWidgets('lost automatic entry remains GET-only on check, mode change and reopen', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'appearance.design': 'classic', 'appearance.animations': false,
+      'location.cities': jsonEncode(catalog()),
+    });
+    final path = '/v1/building-research/$_spbId';
+    final posts = <http.Request>[];
+    await http.runWithClient(() async {
+      await launch(tester, loadCities: true);
+      await _open(tester, 'spb', 'classic');
+      expect(posts, hasLength(1));
+      final check = find.byKey(const ValueKey('unified-research-check'));
+      await tester.ensureVisible(check);
+      await tester.pumpAndSettle();
+      await tester.tap(check);
+      await tester.pumpAndSettle();
+      final city = tester.element(find.byType(BuildingCardFacts)).read<CityCubit>();
+      await city.setResearchAccuracy(ResearchAccuracy.expanded);
+      await tester.pumpAndSettle();
+      Navigator.of(tester.element(find.byType(BuildingCardFacts))).pop();
+      await tester.pumpAndSettle();
+      await _open(tester, 'spb', 'classic');
+      expect(posts, hasLength(1));
+      expect(find.byKey(const ValueKey('unified-research-start')), findsNothing);
+      expect(tester.takeException(), isNull);
+    }, () => MockClient((r) async {
+      if (r.url.path == '/v1/cities') return fixture.jsonResponse(catalog());
+      if (r.method != 'GET') {
+        posts.add(r);
+        expect(r.url.path, '$path/entry');
+        expect(r.headers['x-steria-intent'], 'card-open');
+        throw http.ClientException('lost mocked entry acknowledgement');
+      }
+      if (r.url.path == path) return fixture.jsonResponse({
+        ...answer('spb', _spbId, 'not_tried'),
+        'accuracy': r.url.queryParameters['accuracy'],
+        'entry_available': true, 'free_status': 'not_tried',
+        'auto_status': 'disabled',
+      });
+      return http.Response('', 404);
+    }));
+  });
+
+  testWidgets('owner automatic continuation uses only unified entry, never independent paid or drawing POST', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'appearance.design': 'glass', 'appearance.animations': false,
+      'location.cities': jsonEncode(catalog()), 'account.session': 'owner-fixture',
+    });
+    final path = '/v1/building-research/$_spbId';
+    final posts = <http.Request>[];
+    var admitted = false;
+    await http.runWithClient(() async {
+      await launch(tester, loadCities: true);
+      await _open(tester, 'spb', 'glass');
+      expect(posts, hasLength(1));
+      expect(posts.single.url.path, '$path/entry');
+      expect(posts.single.headers['authorization'], 'Bearer owner-fixture');
+      expect(posts.single.headers['x-steria-intent'], 'card-open');
+      expect(find.byType(ResearchDesk), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.text('Музей'), findsOneWidget);
+      expect(posts, hasLength(1));
+      Navigator.of(tester.element(find.byType(BuildingCardFacts))).pop();
+      await tester.pumpAndSettle();
+      await _open(tester, 'spb', 'glass');
+      expect(posts, hasLength(1));
+      expect(tester.takeException(), isNull);
+    }, () => MockClient((r) async {
+      if (r.url.path == '/v1/cities') return fixture.jsonResponse(catalog());
+      if (r.method != 'GET') {
+        posts.add(r);
+        expect(r.url.path, '$path/entry');
+        admitted = true;
+        return fixture.jsonResponse({
+          ...answer('spb', _spbId, 'running', stage: 'reading_sources'),
+          'quota': {'owner': true},
+          'entry_available': false, 'free_status': 'not_found',
+          'auto_status': 'running',
+        }, 202);
+      }
+      if (r.url.path == path) return fixture.jsonResponse({
+        ...answer('spb', _spbId, admitted ? 'partial' : 'not_tried', facts: admitted),
+        'quota': {'owner': true},
+        'entry_available': !admitted, 'free_status': 'not_found',
+        'auto_status': admitted ? 'completed' : 'not_tried',
+        if (admitted) 'facts_revision': 'revision-1',
+      });
+      return http.Response('', 404);
+    }));
+  });
+
+  for (final imageStatus in ['photo_lookup_pending', 'photo_not_found', 'photo_lookup_not_supported']) {
+    testWidgets('owner exact card entry recognizes image-only $imageStatus', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.design': 'glass', 'appearance.animations': false,
+        'location.cities': jsonEncode(catalog()), 'account.session': 'owner-fixture',
+      });
+      final path = '/v1/building-research/$_spbId';
+      final posts = <http.Request>[];
+      await http.runWithClient(() async {
+        await launch(tester, loadCities: true);
+        await _open(tester, 'spb', 'glass');
+        expect(posts, hasLength(1));
+        expect(posts.single.url.path, '$path/entry');
+        expect(posts.single.headers['x-steria-intent'], 'card-open');
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+        expect(posts, hasLength(1));
+        expect(tester.takeException(), isNull);
+      }, () => MockClient((r) async {
+        if (r.url.path == '/v1/cities') return fixture.jsonResponse(catalog());
+        if (r.method != 'GET') {
+          posts.add(r);
+          expect(r.url.path, '$path/entry');
+          return fixture.jsonResponse({
+            ...answer('spb', _spbId, 'not_tried'),
+            'quota': {'owner': true}, 'entry_available': false,
+            'free_status': 'not_found', 'auto_status': 'completed',
+            'auto_image_status': 'running',
+          }, 202);
+        }
+        if (r.url.path == path) return fixture.jsonResponse({
+          ...answer('spb', _spbId, 'not_tried'),
+          'quota': {'owner': true}, 'entry_available': posts.isEmpty,
+          'free_status': 'not_found', 'auto_status': 'completed',
+          'auto_image_status': posts.isEmpty ? imageStatus : 'cached',
+        });
+        return http.Response('', 404);
+      }));
+    });
+  }
+
+  test('auto evidence cannot replace established year and preserves a declared conflict', () {
+    const known = HouseData(name:'Точный дом',address:'Адрес',year:'1890');
+    final conflict = BuildingFact.parseMap({
+      'years':{'confidence':'conflict','conflict':true,'sources':[
+        {'value':'1901','confidence':'ai_found','source':{'title':'Архив','url':'https://example.org/year'}},
+      ]},
+    });
+    final projected = applyBuildingResearch(known,null,conflict);
+    expect(projected.year,'1890');
+    expect(projected.accuracy('years')?.conflict,isTrue);
+    expect(projected.accuracy('years')?.sources.single.value,'1901');
+    final strict = applyBuildingResearch(known,null,conflict,strict:true);
+    expect(strict.year,'1890');
+    expect(strict.accuracy('years')?.sources.where((s)=>s.value=='1901'),isEmpty);
+  });
+
+  testWidgets('restored/shared card is only a read even if owner auto entry is advertised', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'appearance.design':'glass','appearance.animations':false,
+      'location.cities':jsonEncode(catalog()),'account.session':'owner-fixture',
+    });
+    final posts = <http.Request>[];
+    await http.runWithClient(() async {
+      await launch(tester,loadCities:true);
+      final ctx = tester.element(find.byType(Scaffold).first);
+      GlassHousePage.open(ctx,_spb,allowEntry:false);
+      await tester.pumpAndSettle();
+      expect(posts,isEmpty);
+      Navigator.of(tester.element(find.byType(BuildingCardFacts))).pop();
+      await tester.pumpAndSettle();
+      // A direct/shared initial card constructor defaults to read-only.
+      Navigator.of(ctx).push(MaterialPageRoute(builder:(_)=>const GlassHousePage(house:_spb)));
+      await tester.pumpAndSettle();
+      expect(posts,isEmpty);
+    },()=>MockClient((r)async{
+      if(r.method!='GET')posts.add(r);
+      if(r.url.path=='/v1/cities')return fixture.jsonResponse(catalog());
+      if(r.url.path=='/v1/building-research/$_spbId')return fixture.jsonResponse({
+        ...answer('spb',_spbId,'not_tried'),
+        'quota':{'owner':true},'entry_available':true,
+        'free_status':'not_found','auto_status':'not_tried',
+      });
+      return http.Response('',404);
+    }));
+  });
+
 }

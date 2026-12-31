@@ -11,6 +11,7 @@ import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/osm_evidence_panel.dart';
 import 'package:steriaf/ui/widgets/house_section_scroll.dart';
 import 'package:steriaf/ui/widgets/photo_attribution.dart';
+import 'package:steriaf/ui/widgets/photo_reference_panel.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
 import 'package:steriaf/ui/widgets/fact_accuracy_badge.dart';
 
@@ -31,6 +32,7 @@ class GlassHousePage extends StatelessWidget {
     this.heroTag,
     this.drawingFirst = false,
     this.approximateFirst = false,
+    this.allowEntry = false,
   });
 
   final HouseData house;
@@ -39,7 +41,7 @@ class GlassHousePage extends StatelessWidget {
   final String? heroTag;
 
   /// Starts with the drawing even if there is a photo.
-  final bool drawingFirst, approximateFirst;
+  final bool drawingFirst, approximateFirst, allowEntry;
 
   /// The panel overlaps the picture so the glass shows it.
   static const _overlap = 64.0;
@@ -59,6 +61,7 @@ class GlassHousePage extends StatelessWidget {
     String? heroTag,
     bool drawingFirst = false,
     bool approximateFirst = false,
+    bool allowEntry = true,
   }) {
     final sharedPhoto =
         house.photo != null &&
@@ -71,6 +74,7 @@ class GlassHousePage extends StatelessWidget {
       heroTag: sharedPhoto ? heroTag : null,
       drawingFirst: drawingFirst,
       approximateFirst: approximateFirst,
+      allowEntry: allowEntry,
     );
     return Navigator.of(context).push(
       morph
@@ -85,6 +89,7 @@ class GlassHousePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => BuildingCardLoader(
     house: house,
+    allowEntry: allowEntry && !drawingFirst && !approximateFirst,
     deferInitialLoad: houseMorphEnabled(context, heroTag),
     builder: (context, card) => HouseSectionScroll(
       builder: (context, scroll, nearbyAnchor, jump) =>
@@ -189,10 +194,8 @@ class GlassHousePage extends StatelessWidget {
                                 FactStatusText(fact: nameAccuracy)
                               else if (house.fact('name')?.needsLabel == true)
                                 ResearchProvenance(fact: house.fact('name')),
-                              if (card.loading)
-                                const CardReadStatus(loading: true)
-                              else
-                                BuildingAtAGlance(facts: card.facts),
+                              BuildingAtAGlance(facts: card.facts),
+                              if (card.loading) const CardReadStatus(loading: true),
                               const ReviewedPlaceSummary(),
                               if (!card.loading)
                                 BuildingCardActions(house: house),
@@ -274,6 +277,7 @@ class GlassHousePage extends StatelessWidget {
                                     ),
                                   ),
                                 ),
+                              PhotoReferencePanel(house: house),
                               ?card.completion,
                             ],
                           ),

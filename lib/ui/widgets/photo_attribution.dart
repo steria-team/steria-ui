@@ -22,11 +22,19 @@ class PhotoAttribution extends StatelessWidget {
     children: [
       Semantics(
         link: true,
+        button: true,
+        label: 'Оригинал фотографии: ${photo.credit}',
         child: InkWell(
           onTap: () => launchUrl(photo.page),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Text(photo.credit, style: style),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Оригинал фотографии'),
+                Text(photo.credit, style: style),
+              ],
+            ),
           ),
         ),
       ),

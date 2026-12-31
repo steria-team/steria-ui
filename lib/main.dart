@@ -88,6 +88,7 @@ Future<OpenFeatureEvent?> restoreFeatureSignInTarget(
     id: target.pathSegments.single,
     name: 'Здание',
     address: '',
+    allowEntry: false,
   );
 }
 
@@ -166,6 +167,8 @@ class ClassicApp extends StatelessWidget {
             const ClassicShell(initialDestination: SteriaDestination.map),
         pages.favorites: (context) => NotFoundPage(),
         pages.house: (context) => HousePage(
+          allowEntry: context.read<HouseBloc>().state is SetHouseState &&
+              (context.read<HouseBloc>().state as SetHouseState).allowEntry,
           houseData:
               BlocProvider.of<HouseBloc>(context).state.houseData ??
               HouseData(name: '-', address: '-'),

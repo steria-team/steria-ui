@@ -37,7 +37,7 @@ class HomePage extends StatelessWidget {
             openCitySearchResult(context, house, (value) async {
               final cities = context.read<CityCubit>();
               await Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => HousePage(houseData: value)),
+                MaterialPageRoute(builder: (_) => HousePage(houseData: value, allowEntry: state.allowEntry)),
               );
               cities.notifyFeedChanged();
             });

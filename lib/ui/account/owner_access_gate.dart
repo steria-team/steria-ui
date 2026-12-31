@@ -222,7 +222,7 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && identical(_scope, scope) &&
             widget.transport.isOpen) {
-          scope.houses.add(SearchHouseEvent(scope.legacyReturn!));
+          scope.houses.add(SearchHouseEvent(scope.legacyReturn!, allowEntry: false));
         }
       });
     }

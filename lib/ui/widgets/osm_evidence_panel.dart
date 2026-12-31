@@ -361,6 +361,8 @@ class ReviewedPlaceSummary extends StatelessWidget {
               Text(
                 evidence.license == 'public factual identifiers only; no content or image license asserted'
                     ? 'Только общедоступные факты; права на текст и изображения не заявлены'
+                    : evidence.license.isEmpty
+                    ? 'Права не указаны · только ссылка и сведения о месте'
                     : 'Лицензия: ${evidence.license}',
               ),
               TextButton(
@@ -464,6 +466,7 @@ class _ReviewedSiteFacts extends StatelessWidget {
         'Creative Commons Attribution (версия в каталоге не указана)',
       'public factual identifiers only; no content or image license asserted' =>
         'Только общедоступные факты; права на текст и изображения не заявлены',
+      '' => 'Не указана; ссылка на источник без разрешения на копирование',
       _ => evidence.license,
     };
     final checked = evidence.checkedAt;

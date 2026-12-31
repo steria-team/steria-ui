@@ -556,4 +556,55 @@ void main() {
       }),
     );
   });
+  for (final glass in [false, true]) {
+    testWidgets('geometry-only cached drawing keeps conditional label in preview, viewer and story ($glass)', (tester) async {
+      final calls = <http.Request>[];
+      final raw = {
+        ...fixture('msk', available: false),
+        'illustration_approximate_geometry_only': true,
+        'illustration_approximate_geometry': 'compact_outline',
+      };
+      final house = HouseData.fromJson(raw, cityId: 'msk');
+      expect(house.illustrationApproximateGeometryOnly, isTrue);
+      expect(house.approximateDrawingLabel, 'Иллюстрация по контуру, внешний вид не подтверждён');
+      final legacy = HouseData.fromJson({
+        ...fixture('spb'),
+        'illustration_approximate_geometry_only': true,
+        'illustration_approximate_geometry': 'legacy_catalog',
+      });
+      expect(legacy.approximateDrawingLabel, 'Условная иллюстрация, фасад неизвестен');
+      await http.runWithClient(() async {
+        await mount(tester, house, glass: glass, width: 390);
+        await tester.pumpAndSettle();
+        final label = find.text('Иллюстрация по контуру, внешний вид не подтверждён');
+        expect(label, findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('open-drawing-viewer')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(label, findsWidgets);
+        Navigator.of(tester.element(label.last)).pop();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Промпт'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Это не фотография: фасад'), findsOneWidget);
+        expect(find.text('Основание: компактный контур здания.'), findsOneWidget);
+        expect(find.text('Сведения для рисунка'), findsNothing);
+        expect(calls.every((r) => r.method == 'GET'), isTrue);
+        expect(tester.takeException(), isNull);
+      }, () => MockClient((r) async {
+        calls.add(r);
+        expect(r.method, 'GET');
+        if (r.url.path.endsWith('/story')) {
+          return cityFixture.jsonResponse({
+            'prompt': 'Условный объём', 'unique': '', 'photos': 0,
+            'approximate': true, 'geometry_only': true,
+            'approximate_geometry': 'compact_outline',
+          });
+        }
+        if (r.url.path == path('msk')) return http.Response.bytes(png, 200);
+        return http.Response('', 404);
+      }));
+    });
+  }
+
 }

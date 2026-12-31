@@ -31,6 +31,7 @@ class HouseBloc extends Bloc<HouseEvent, HouseState> {
             cityId: event.city,
             featureId: event.id,
           ),
+          allowEntry: event.allowEntry,
         ),
       );
     });
@@ -39,7 +40,7 @@ class HouseBloc extends Bloc<HouseEvent, HouseState> {
       emit(HouseSearchLoading());
       try {
         final house = await _repository.search(event.address, city: event.city);
-        if (generation == _generation) emit(SetHouseState(house));
+        if (generation == _generation) emit(SetHouseState(house, allowEntry: event.allowEntry));
       } catch (_) {
         if (generation == _generation) emit(HouseSearchError());
       }
