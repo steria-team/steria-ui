@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/app_version.dart';
 import 'package:steriaf/ui/widgets/motion_settings.dart';
+import 'package:steriaf/ui/widgets/night_pilot_panel.dart';
 import 'package:steriaf/ui/widgets/city_controls.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/account/account.dart';
@@ -252,6 +253,7 @@ class SettingsPage extends StatelessWidget {
             if (compact) const SizedBox(height: 14) else const Spacer(),
             _versionInfo(),
             const MotionSettings(),
+            const OwnerPilotSettings(),
             if (context.watch<CityCubit>().available ||
                 !context.watch<CityCubit>().enabled)
               const Column(

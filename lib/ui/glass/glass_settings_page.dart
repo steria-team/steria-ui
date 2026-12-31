@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/app_version.dart';
 import 'package:steriaf/ui/widgets/motion_settings.dart';
+import 'package:steriaf/ui/widgets/night_pilot_panel.dart';
 import 'package:steriaf/ui/widgets/city_controls.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/account/account.dart';
@@ -124,6 +125,7 @@ class GlassSettingsPage extends StatelessWidget {
               ),
             ),
           ),
+          const OwnerPilotSettings(),
           _Group(
             title: 'О приложении',
             child: Column(

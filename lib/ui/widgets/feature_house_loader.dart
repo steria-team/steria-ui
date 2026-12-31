@@ -921,6 +921,9 @@ class _ResearchQuotaStatus extends StatelessWidget {
             style: TextStyle(color: text),
           ),
         ],
+
+        // This is the active managed-search admission count, not the
+        // completed night ledger. Keep it next to the action it governs.
         if (showManaged && value.pilotRemaining != null) ...[
           Text(
             'Осталось запусков экспериментального пилота: ${value.pilotRemaining}',
@@ -937,10 +940,11 @@ class _ResearchQuotaStatus extends StatelessWidget {
             'Сейчас выполняются два поиска. Попробуйте позже.',
             style: TextStyle(color: text),
           ),
-        TextButton(
-          onPressed: checking ? null : refresh,
-          child: Text(checking ? 'Проверяем лимит…' : 'Обновить лимит'),
-        ),
+        if (!value.unlimited || !value.enabled || value.busy)
+          TextButton(
+            onPressed: checking ? null : refresh,
+            child: Text(checking ? 'Проверяем лимит…' : 'Обновить лимит'),
+          ),
       ],
     );
   }
