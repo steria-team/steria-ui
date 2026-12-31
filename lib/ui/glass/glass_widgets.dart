@@ -187,11 +187,25 @@ class GlassPage extends StatefulWidget {
 }
 
 class _GlassPageState extends State<GlassPage> {
-  final _scroll = ScrollController();
+  final _headerProgress = ValueNotifier<double>(0);
+  late final _scroll = ScrollController(onAttach: (_) {
+    // A restored PageStorage offset is available after the first layout.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _updateHeaderProgress();
+    });
+  });
   StreamSubscription<int>? _reselect;
+
+  void _updateHeaderProgress() {
+    if (!_scroll.hasClients) return;
+    // ValueNotifier suppresses identical values: at either plateau, scrolling
+    // need not rebuild the identical header or allocate a new blur filter.
+    _headerProgress.value = ((_scroll.offset - 16) / 36).clamp(0.0, 1.0).toDouble();
+  }
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_updateHeaderProgress);
     if (widget.tabDestination != null) {
       _reselect = context.read<NavigatorBloc>().reselected.listen((target) {
         if (mounted && widget.tabDestination == target) scrollTabToTop(context, _scroll);
@@ -201,7 +215,9 @@ class _GlassPageState extends State<GlassPage> {
   @override
   void dispose() {
     _reselect?.cancel();
+    _scroll.removeListener(_updateHeaderProgress);
     _scroll.dispose();
+    _headerProgress.dispose();
     super.dispose();
   }
 
@@ -307,13 +323,12 @@ class _GlassPageState extends State<GlassPage> {
           top: 0,
           left: 0,
           right: 0,
-          child: AnimatedBuilder(
-            animation: _scroll,
-            builder: (context, _) {
-              final offset = _scroll.hasClients ? _scroll.offset : 0.0;
-              final t = ((offset - 16) / 36).clamp(0.0, 1.0);
+          child: ValueListenableBuilder<double>(
+            valueListenable: _headerProgress,
+            builder: (context, t, _) {
               if (t == 0) return const SizedBox.shrink();
               return _TopBar(
+                key: const ValueKey('glass-page-sticky-header'),
                 title: widget.title,
                 t: t,
                 top: insets.top,
@@ -339,6 +354,7 @@ class _GlassPageState extends State<GlassPage> {
 
 class _TopBar extends StatelessWidget {
   const _TopBar({
+    super.key,
     required this.title,
     required this.t,
     required this.top,

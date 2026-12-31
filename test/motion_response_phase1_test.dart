@@ -115,6 +115,49 @@ void main() {
     expect(index,greaterThanOrEqualTo(1)); expect(tester.binding.hasScheduledFrame,isFalse);
     expect(backdrop.debugAsymmetricPaintCount + backdrop.debugSymmetricPaintCount, initialPaints, reason: 'Moving the pill never repaints the full-screen decorative backdrop');
   });
+  for (final reduced in [false, true]) {
+    testWidgets('Glass sticky header only builds during its real progress interval, reduced=$reduced', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        theme: glassThemeData(Brightness.light),
+        home: MediaQuery(
+          data: MediaQueryData(disableAnimations: reduced),
+          child: Scaffold(body: GlassPage(title: 'Настройки', children: [
+            for (var i = 0; i < 30; i++) SizedBox(height: 100, child: Text('Строка $i')),
+          ])),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
+      final header = find.byKey(const ValueKey('glass-page-sticky-header'));
+      Future<void> position(double offset) async {
+        scroll.position.jumpTo(offset);
+        await tester.pumpAndSettle();
+        expect(scroll.position.pixels, offset);
+      }
+      expect(header, findsNothing);
+      await position(8);
+      expect(header, findsNothing);
+      await position(24);
+      expect(header, findsOneWidget);
+      final first = tester.widget(header);
+      await position(40);
+      expect(identical(tester.widget(header), first), isFalse);
+      await position(60);
+      final settled = tester.widget(header);
+      for (final offset in [100.0, 200.0, 300.0, 120.0, 58.0]) {
+        await position(offset);
+        expect(identical(tester.widget(header), settled), isTrue,
+          reason: 'No identical blur/decoration rebuild at the settled plateau');
+      }
+      await position(38);
+      expect(identical(tester.widget(header), settled), isFalse);
+      await position(12);
+      expect(header, findsNothing);
+      await position(0);
+      expect(header, findsNothing);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    });
+  }
   for(final design in ['glass','classic']) {
     testWidgets('$design reselect Search and Settings scrolls to top; same city map filter survives tab changes', (tester) async {
       SharedPreferences.setMockInitialValues({'appearance.design':design,'appearance.animations':false,'location.city':'msk','location.cities':json.encode(fixture.catalog())});
@@ -141,6 +184,12 @@ void main() {
         final state=tester.state<ScrollableState>(settingScroll);
         state.position.jumpTo(state.position.maxScrollExtent.clamp(0,200).toDouble()); await tester.pumpAndSettle();
         expect(state.position.pixels,greaterThan(0));
+        if (design == 'glass') {
+          final header = find.byKey(const ValueKey('glass-page-sticky-header'));
+          final settled = tester.widget(header);
+          state.position.jumpTo(100); await tester.pumpAndSettle();
+          expect(identical(tester.widget(header), settled), isTrue);
+        }
         await tester.tap(tab('Настройки')); await tester.pumpAndSettle(); expect(state.position.pixels,0);
         await tester.tap(tab('Карта')); await tester.pumpAndSettle();
         expect(find.descendant(of:filter,matching:find.text('Со сведениями')),findsOneWidget);
