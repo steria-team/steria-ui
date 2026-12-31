@@ -372,11 +372,9 @@ void main() {
                 'Фото карточки: Fixture author',
               );
               expect(photoCredit, findsOneWidget);
-              final picture = find.byType(HousePicture);
-              await tester.tapAt(
-                tester.getTopLeft(picture) +
-                    Offset(tester.getSize(picture).width / 2, 110),
-              );
+              final open = find.byKey(const ValueKey('open-drawing-viewer'));
+              expect(open.hitTestable(), findsOneWidget);
+              await tester.tap(open);
               await tester.pump();
               await tester.pump(const Duration(milliseconds: 300));
               final viewer = find.byType(PictureViewer);

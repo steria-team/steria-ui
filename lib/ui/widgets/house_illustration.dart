@@ -1184,6 +1184,39 @@ class _IllustrationState extends State<_Illustration> {
                             : 'Рисунок ИИ'}: ${widget.house.name}',
                     caption: _caption,
                   ),
+                  // In a compact preview the source and provenance captions
+                  // can occupy part of the picture. Give the viewer its own
+                  // visible, reachable control rather than making the user
+                  // guess which free part of the preview can be tapped.
+                  Positioned(
+                    left: 16 + MediaQuery.paddingOf(context).left,
+                    top: widget.topInset + (widget.showChoiceSwitch ? 56 : 0),
+                    child: Material(
+                      color: Colors.black54,
+                      shape: const CircleBorder(),
+                      child: IconButton(
+                        key: const ValueKey('open-drawing-viewer'),
+                        tooltip: 'Открыть рисунок целиком',
+                        color: Colors.white,
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        icon: const Icon(Icons.fullscreen),
+                        onPressed: () => showPicture(
+                          context,
+                          image: MemoryImage(picture),
+                          label:
+                              '${widget.approximate
+                                  ? 'ИИ по описанию · примерный вид'
+                                  : widget.beta
+                                  ? 'Рисунок ИИ Бета'
+                                  : 'Рисунок ИИ'}: ${widget.house.name}',
+                          caption: _caption,
+                        ),
+                      ),
+                    ),
+                  ),
                   Positioned(
                     left: 16 + MediaQuery.paddingOf(context).left,
                     right: 16 + MediaQuery.paddingOf(context).right,
