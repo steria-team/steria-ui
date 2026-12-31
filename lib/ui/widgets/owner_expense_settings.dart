@@ -119,7 +119,7 @@ class _OwnerExpenseSettingsState extends State<OwnerExpenseSettings> {
           formatExpenseRub(page.unknownExposure)),
       Text('Обращений без оценки цены: ${page.unpriced}'),
       const SizedBox(height: 8),
-      const Text('Резерв и оценка пересекаются: их нельзя складывать. Оценка не является счётом провайдера.'),
+      const Text('Резерв и оценка пересекаются: их нельзя складывать. Оценка может включать только известную часть цены и не является счётом провайдера.'),
       if (!page.historicalComplete)
         Text('Учёт с ${_time(page.coverageStartedAt)} (местное время). Более ранние расходы не восстановлены.'),
       if (page.byOperation.isNotEmpty)
@@ -158,6 +158,8 @@ class _OwnerExpenseSettingsState extends State<OwnerExpenseSettings> {
                 style: const TextStyle(fontWeight: FontWeight.w600)),
             if (expenseWorkflowLabel(call.workflow) case final workflow?) Text(workflow),
             Text('${_time(call.startedAt)} · ${expenseOutcomeLabel(call.outcome)}'),
+            if (expenseResultLabel(call.result) case final result?) Text(result),
+            if (expensePriceLabel(call.priceStatus) case final status?) Text(status),
             _amountRow('Оценка', call.estimated == null
                 ? 'Неизвестна' : '≈ ${formatExpenseRub(call.estimated!)}'),
             if (call.reserved != null)

@@ -1,0 +1,445 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:steriaf/bloc/house/building_research.dart';
+import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/ui/glass/glass_house_page.dart';
+import 'package:steriaf/ui/pages/house_page.dart';
+import 'package:steriaf/ui/widgets/research_desk.dart';
+
+import 'city_photo_parity_test.dart' as photo;
+import 'launch.dart';
+import 'metropolises_test.dart' as fixture;
+import 'nyc_manhattan_test.dart' as nyc;
+
+const _spbId = '46c21a0ced64be76';
+const _spb = HouseData(
+  name: 'Дом из каталога',
+  address: 'Новая улица, 1',
+  purposeUrl: '/v1/purpose/$_spbId',
+);
+
+Map<String, dynamic> catalog() => {
+  'cities': [
+    for (final city in photo.catalog()['cities'])
+      {
+        ...city as Map,
+        'building_research_enabled': true,
+        'purpose_search_enabled': true,
+      },
+    {...nyc.nyc, 'building_research_enabled': true},
+  ],
+};
+
+Map<String, dynamic> _fact(String value, String confidence) => {
+  'value': value,
+  'confidence': confidence,
+  'sources': [
+    {
+      'value': value,
+      'confidence': confidence,
+      'source': {'title': 'Архив', 'url': 'https://example.org/record'},
+    },
+  ],
+};
+
+Map<String, dynamic> answer(
+  String city,
+  String id,
+  String status, {
+  bool available = false,
+  String? reason,
+  String? stage,
+  bool job = false,
+  bool facts = false,
+}) => {
+  'city': city,
+  'id': id,
+  'requested_id': id,
+  'status': status,
+  'stage': stage ?? '',
+  'search_available': available,
+  if (reason != null) 'reason': reason,
+  if (job) 'job_id': 'test-job',
+  'building_facts': {if (facts) 'purpose': _fact(city == 'nyc' ? 'Офисы' : 'Музей', 'ai_found')},
+  'found_fields': [if (facts) 'purpose'],
+  'missing_fields': [if (city != 'nyc' || !facts) 'years'],
+  'quota': {'remaining': 3, 'global_remaining': 10},
+};
+
+Future<void> _open(WidgetTester tester, String city, String design) async {
+  if (city == 'spb') {
+    final context = tester.element(find.byType(Scaffold).first);
+    if (design == 'glass') {
+      GlassHousePage.open(context, _spb);
+    } else {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const HousePage(houseData: _spb)),
+      );
+    }
+  } else {
+    await tester.tap(find.text(city == 'nyc' ? nyc.title(nyc.empire) : 'Parity $city').first);
+  }
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  test('stable ID and exact response identity; no cross-city facts', () {
+    expect(BuildingResearchIdentity.of(_spb)?.id, _spbId);
+    final imported = HouseData.fromJson(nyc.house(nyc.empire), cityId: 'nyc');
+    expect(BuildingResearchIdentity.of(imported)?.id, nyc.empire);
+    expect(BuildingResearchIdentity.of(const HouseData(
+      cityId: 'nyc', featureId: 'nyc-osm-way-42', name: 'Faulty', address: 'Faulty',
+    )), isNull);
+    final preserved = applyBuildingResearch(imported, imported.purpose, {
+      'years': const BuildingFact(),
+      'architect': const BuildingFact(value: 'Unverified substitute',
+          confidence: BuildingFactConfidence.aiFound),
+    });
+    expect(preserved.year, imported.year);
+    expect(preserved.architect, imported.architect);
+    expect(preserved.architectOrBuilder, isTrue);
+
+    const identity = BuildingResearchIdentity('msk', 'msk-osm-way-42');
+    expect(
+      BuildingResearchAnswer.parse(
+        answer('samui', identity.id, 'partial'),
+        identity,
+      ),
+      isNull,
+    );
+    expect(
+      BuildingResearchAnswer.parse(
+        answer(identity.city, 'msk-osm-way-43', 'partial'),
+        identity,
+      ),
+      isNull,
+    );
+    expect(
+      BuildingResearchAnswer.parse({
+        ...answer(identity.city, identity.id, 'partial'),
+        'id': 'canonical-id',
+      }, identity),
+      isNotNull,
+    );
+    final parsed = BuildingResearchAnswer.parse(
+      answer(identity.city, identity.id, 'partial', facts: true),
+      identity,
+    )!;
+    final seed = HouseData.fromJson(
+      photo.house('msk', photo: true),
+      cityId: 'msk',
+    );
+    final updated = applyBuildingResearch(seed, seed.purpose, parsed.facts);
+    expect(updated.featureId, seed.featureId);
+    expect(updated.photo, same(seed.photo));
+    expect(updated.illustration, seed.illustration);
+    expect(updated.purpose?.now, 'Музей');
+    expect(
+      updated.accuracy('purpose')?.confidence,
+      BuildingFactConfidence.aiFound,
+    );
+  });
+
+  for (final (city, design, width) in [
+    ('spb', 'glass', 390.0),
+    ('samui', 'classic', 320.0),
+    ('msk', 'glass', 320.0),
+    ('bangkok', 'classic', 390.0),
+    ('nyc', 'glass', 390.0),
+  ]) {
+    testWidgets(
+      '$city $design has one information action and restores shared facts by GET',
+      (tester) async {
+        final id = city == 'spb' ? _spbId : city == 'nyc' ? nyc.empire : fixture.id(city);
+        final path = '/v1/building-research/$id';
+        SharedPreferences.setMockInitialValues({
+          'appearance.design': design,
+          'appearance.animations': false,
+          'appearance.themeMode': design == 'glass' ? 'dark' : 'light',
+          'location.city': city,
+          'location.cities': json.encode(catalog()),
+          'account.session': 'owner',
+        });
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        final calls = <http.Request>[];
+        var started = false;
+        await http.runWithClient(
+          () async {
+            await launch(tester, width: width, loadCities: true);
+            await _open(tester, city, design);
+            final action = find.byKey(const ValueKey('unified-research-start'));
+            await tester.scrollUntilVisible(
+              action,
+              140,
+              scrollable: find.byType(Scrollable).first,
+            );
+            await tester.ensureVisible(action);
+            await tester.pumpAndSettle();
+            expect(find.text('Найти сведения'), findsOneWidget);
+            expect(find.text('Найти назначение'), findsNothing);
+            expect(calls.where((r) => r.method == 'POST'), isEmpty);
+            await tester.tap(action);
+            await tester.pumpAndSettle();
+            expect(find.byType(ResearchDesk), findsOneWidget);
+            expect(find.text('Читаю источники'), findsOneWidget);
+            expect(action, findsNothing);
+            await tester.pump(const Duration(seconds: 3));
+            await tester.pumpAndSettle();
+            final result = find.text(city == 'nyc' ? 'Офисы' : 'Музей');
+            if (result.evaluate().isEmpty)
+              await tester.scrollUntilVisible(
+                result,
+                -120,
+                scrollable: find.byType(Scrollable).first,
+              );
+            expect(result, findsOneWidget);
+            expect(find.textContaining('Найдено ИИ'), findsWidgets);
+            expect(calls.where((r) => r.method == 'POST'), hasLength(1));
+            expect(action, findsNothing);
+            if (city != 'nyc') {
+              final missing = find.text('Не нашлись: год постройки.');
+              if (missing.evaluate().isEmpty)
+                await tester.scrollUntilVisible(
+                  missing,
+                  120,
+                  scrollable: find.byType(Scrollable).first,
+                );
+              expect(missing, findsOneWidget);
+            }
+            expect(tester.takeException(), isNull);
+          },
+          () => MockClient((r) async {
+            calls.add(r);
+            if (r.url.path == '/v1/cities')
+              return fixture.jsonResponse(catalog());
+            if (r.url.path == '/v1/city/houses')
+              return fixture.jsonResponse({
+                'houses': [city == 'nyc' ? nyc.house(id) : photo.house(city)],
+                'total': 1,
+              });
+            if (r.url.path == '/v1/feature/$id')
+              return fixture.jsonResponse({
+                ...(city == 'nyc' ? nyc.detail(id) : fixture.detail(city)),
+                'house': city == 'nyc' ? nyc.house(id) : photo.house(city),
+                'purpose_search_available': true,
+              });
+            if (r.url.path == '/v1/purpose/$_spbId')
+              return http.Response('', 204);
+            if (r.url.path == path) {
+              expect(r.url.queryParameters, {'city': city});
+              if (r.method == 'POST') {
+                expect(r.headers['authorization'], 'Bearer owner');
+                expect(r.headers['x-steria-intent'], 'explicit-search');
+                started = true;
+                return fixture.jsonResponse(
+                  answer(
+                    city,
+                    id,
+                    'running',
+                    job: true,
+                    stage: 'reading_sources',
+                  ),
+                  202,
+                );
+              }
+              expect(r.headers['x-steria-intent'], isNull);
+              return fixture.jsonResponse(
+                started
+                    ? answer(city, id, city == 'nyc' ? 'known' : 'partial', job: true, facts: true)
+                    : answer(city, id, 'not_tried', available: true),
+              );
+            }
+            return http.Response('', 404);
+          }),
+        );
+      },
+    );
+  }
+
+  testWidgets('close running card, reopen cached result with no duplicate POST', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'appearance.design': 'glass',
+      'appearance.animations': false,
+      'location.cities': json.encode(catalog()),
+      'account.session': 'owner',
+    });
+    final calls = <http.Request>[];
+    var started = false;
+    await http.runWithClient(
+      () async {
+        await launch(tester, loadCities: true);
+        await _open(tester, 'spb', 'glass');
+        final action = find.byKey(const ValueKey('unified-research-start'));
+        await tester.scrollUntilVisible(action, 120, scrollable: find.byType(Scrollable).first);
+        await tester.ensureVisible(action);
+        await tester.pumpAndSettle();
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        expect(find.byType(ResearchDesk), findsOneWidget);
+        expect(action, findsNothing);
+        Navigator.of(tester.element(find.byType(ResearchDesk))).pop();
+        await tester.pumpAndSettle();
+        await _open(tester, 'spb', 'glass');
+        expect(find.text('Музей'), findsOneWidget);
+        expect(action, findsNothing);
+        final research = calls.where((r) => r.url.path == '/v1/building-research/$_spbId');
+        expect(research.where((r) => r.method == 'POST'), hasLength(1));
+        expect(research.where((r) => r.method == 'GET').length, greaterThanOrEqualTo(2));
+        expect(tester.takeException(), isNull);
+      },
+      () => MockClient((r) async {
+        calls.add(r);
+        if (r.url.path == '/v1/cities') return fixture.jsonResponse(catalog());
+        if (r.url.path == '/v1/purpose/$_spbId') return http.Response('', 204);
+        if (r.url.path == '/v1/building-research/$_spbId') {
+          if (r.method == 'POST') {
+            started = true;
+            return fixture.jsonResponse(answer('spb', _spbId, 'running', job: true, stage: 'reading_sources'), 202);
+          }
+          return fixture.jsonResponse(started
+              ? answer('spb', _spbId, 'partial', job: true, facts: true)
+              : answer('spb', _spbId, 'not_tried', available: true));
+        }
+        return http.Response('', 404);
+      }),
+    );
+  });
+
+  testWidgets(
+    'lost submission allows only GET, even if server still says absent',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.design': 'glass',
+        'appearance.animations': false,
+        'location.cities': json.encode(catalog()),
+        'account.session': 'owner',
+      });
+      final calls = <http.Request>[];
+      await http.runWithClient(
+        () async {
+          await launch(tester, loadCities: true);
+          await _open(tester, 'spb', 'glass');
+          final action = find.byKey(const ValueKey('unified-research-start'));
+          await tester.scrollUntilVisible(
+            action,
+            120,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.ensureVisible(action);
+          await tester.tap(action);
+          await tester.pumpAndSettle();
+          expect(action, findsNothing);
+          final check = find.byKey(const ValueKey('unified-research-check'));
+          await tester.ensureVisible(check);
+          await tester.tap(check);
+          await tester.pumpAndSettle();
+          expect(action, findsNothing);
+          expect(calls.where((r) => r.method == 'POST'), hasLength(1));
+          expect(find.text('Найти назначение'), findsNothing);
+          expect(tester.takeException(), isNull);
+        },
+        () => MockClient((r) async {
+          calls.add(r);
+          if (r.url.path == '/v1/cities')
+            return fixture.jsonResponse(catalog());
+          if (r.url.path == '/v1/purpose/$_spbId')
+            return http.Response('', 204);
+          if (r.url.path == '/v1/building-research/$_spbId')
+            return r.method == 'POST'
+                ? http.Response('', 503)
+                : fixture.jsonResponse(
+                    answer('spb', _spbId, 'not_tried', available: true),
+                  );
+          return http.Response('', 404);
+        }),
+      );
+    },
+  );
+
+  for (final (status, reason, expected) in [
+    ('not_found', null, 'Новых сведений пока не найдено.'),
+    ('failed', 'research_failed', 'Поиск не завершился. Сохранённые сведения видны.'),
+    ('unknown', 'unknown_outcome', 'Результат пока не подтверждён.'),
+    ('not_tried', 'quota_exhausted', 'Лимит поиска на сегодня исчерпан.'),
+  ]) {
+    testWidgets('terminal/admission state $status/$reason is read-only', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.design': 'classic',
+        'appearance.animations': false,
+        'location.cities': json.encode(catalog()),
+        'account.session': 'owner',
+      });
+      final calls = <http.Request>[];
+      await http.runWithClient(
+        () async {
+          await launch(tester, loadCities: true);
+          await _open(tester, 'spb', 'classic');
+          final message = find.text(expected);
+          if (message.evaluate().isEmpty)
+            await tester.scrollUntilVisible(message, 120, scrollable: find.byType(Scrollable).first);
+          expect(message, findsOneWidget);
+          expect(find.byKey(const ValueKey('unified-research-start')), findsNothing);
+          if (reason == 'quota_exhausted') {
+            expect(find.textContaining('Лимит обновится'), findsOneWidget);
+          }
+          expect(calls.where((r) => r.method == 'POST'), isEmpty);
+          expect(tester.takeException(), isNull);
+        },
+        () => MockClient((r) async {
+          calls.add(r);
+          if (r.url.path == '/v1/cities') return fixture.jsonResponse(catalog());
+          if (r.url.path == '/v1/purpose/$_spbId') return http.Response('', 204);
+          if (r.url.path == '/v1/building-research/$_spbId') {
+            final response = answer('spb', _spbId, status, reason: reason);
+            response['quota'] = {'remaining': 0, 'global_remaining': 0, 'reset_at': '2027-01-01T00:00:00Z'};
+            return fixture.jsonResponse(response);
+          }
+          return http.Response('', 404);
+        }),
+      );
+    });
+  }
+
+  testWidgets('guest sees cached facts but cannot start; no paid fallback', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'appearance.design': 'glass',
+      'appearance.animations': false,
+      'location.cities': json.encode(catalog()),
+    });
+    final calls = <http.Request>[];
+    await http.runWithClient(
+      () async {
+        await launch(tester, loadCities: true);
+        await _open(tester, 'spb', 'glass');
+        expect(find.text('Музей'), findsOneWidget);
+        expect(find.text('Найти назначение'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('unified-research-start')),
+          findsNothing,
+        );
+        expect(calls.where((r) => r.method == 'POST'), isEmpty);
+      },
+      () => MockClient((r) async {
+        calls.add(r);
+        if (r.url.path == '/v1/cities') return fixture.jsonResponse(catalog());
+        if (r.url.path == '/v1/purpose/$_spbId') return http.Response('', 204);
+        if (r.url.path == '/v1/building-research/$_spbId')
+          return fixture.jsonResponse(
+            answer('spb', _spbId, 'partial', facts: true),
+          );
+        return http.Response('', 404);
+      }),
+    );
+  });
+}

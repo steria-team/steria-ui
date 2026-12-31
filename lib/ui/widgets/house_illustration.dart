@@ -452,11 +452,14 @@ class _HousePictureState extends State<HousePicture> {
                       (_progress[choice] ?? DrawingProgress.loading) ==
                       DrawingProgress.loading,
                 ),
-            notice:
-                widget.house.approximateAvailabilityNotice ??
-                (_offered.isEmpty
-                    ? null
-                    : 'Для рисунка пока недостаточно сведений.'),
+            notice: !widget.allowDrawings && !widget.allowApproximate
+                ? 'Рисование пока недоступно для этого города.'
+                : (widget.allowApproximate
+                      ? widget.house.approximateAvailabilityNotice
+                      : null) ??
+                    (_offered.isEmpty
+                        ? null
+                        : 'Для рисунка пока недостаточно сведений.'),
             onDraw: inviting && startable.isNotEmpty ? _offerDrawing : null,
           )
         else

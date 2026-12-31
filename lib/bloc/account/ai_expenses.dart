@@ -40,15 +40,36 @@ String expenseOperationLabel(String operation) => switch (operation) {
 };
 
 String? expenseWorkflowLabel(String? workflow) => switch (workflow) {
-  'classic' => 'ИИ',
-  'beta' => 'ИИ Бета',
-  'approx' || 'approximate' => 'ИИ по описанию',
-  'geometry' => 'Контрольная Бета',
-  'purpose' => 'Назначение',
+  'classic' || 'drawing_classic' => 'ИИ',
+  'beta' || 'drawing_beta' => 'ИИ Бета',
+  'approx' || 'approximate' || 'drawing_approximate' => 'ИИ по описанию',
+  'drawing_night_approximate' => 'Пилот · ИИ по описанию',
+  'geometry' || 'drawing_night_geometry' => 'Контрольная Бета',
+  'purpose' || 'city_purpose' => 'Назначение',
   'biography' => 'Биография',
-  'managed' => 'Управляемый поиск',
-  'night' => 'Пилот',
-  'unified' => 'Единый поиск',
+  'city_research' => 'Исследование здания',
+  'managed' || 'managed_research' => 'Управляемый поиск',
+  'night' || 'moscow_pilot' => 'Пилот',
+  'photo_discovery' => 'Поиск фото',
+  'unified' || 'unified_research' => 'Единый поиск',
+  _ => null,
+};
+
+String? expenseResultLabel(String? result) => switch (result) {
+  'invalid_response' => 'Некорректный ответ',
+  'provider_rejected' => 'Поставщик отклонил запрос',
+  'body_incomplete' || 'provider_incomplete' => 'Неполный ответ',
+  'network_unknown' => 'Сетевая ошибка, итог неизвестен',
+  'interrupted_unknown' => 'Прерывание, итог неизвестен',
+  'provider_filtered' => 'Ограничение поставщика',
+  'empty_answer' => 'Пустой ответ',
+  _ => null,
+};
+
+String? expensePriceLabel(String? status) => switch (status) {
+  'partial' => 'Учтена только известная часть цены.',
+  'unknown' => 'Цена неизвестна.',
+  'reserved' => 'Цена пока не установлена.',
   _ => null,
 };
 
@@ -90,6 +111,8 @@ class AiExpenseCall {
     required this.startedAt,
     required this.outcome,
     this.workflow,
+    this.result,
+    this.priceStatus,
     this.reserved,
     this.estimated,
     this.actual,
@@ -100,13 +123,15 @@ class AiExpenseCall {
     startedAt: _date(json['started_at']),
     outcome: json['outcome'] is String ? json['outcome'] as String : '',
     workflow: json['workflow'] is String ? json['workflow'] as String : null,
+    result: json['result'] is String ? json['result'] as String : null,
+    priceStatus: json['price_status'] is String ? json['price_status'] as String : null,
     reserved: _amount(json['reserved_milli_rub']),
     estimated: _amount(json['estimated_milli_rub']),
     actual: _amount(json['actual_milli_rub']),
   );
 
   final String operation, outcome;
-  final String? workflow;
+  final String? workflow, result, priceStatus;
   final DateTime startedAt;
   final int? reserved, estimated, actual;
 }

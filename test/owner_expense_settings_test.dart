@@ -36,11 +36,13 @@ Map<String, dynamic> ledger(String day, {int offset = 0}) => {
     {
       'id': 'fixture-$offset',
       'operation': 'drawing_image',
-      'workflow': 'beta',
+      'workflow': 'drawing_beta',
+      'price_status': offset == 0 ? 'unknown' : 'partial',
+      'result': offset == 0 ? 'network_unknown' : 'provider_incomplete',
       'started_at': '2026-12-31T00:10:00Z',
       'outcome': offset == 0 ? 'unknown' : 'observed',
       'reserved_milli_rub': 3000,
-      'estimated_milli_rub': null,
+      'estimated_milli_rub': offset == 0 ? null : 14280,
       'actual_milli_rub': null,
     },
   ],
@@ -63,6 +65,10 @@ void main() {
     expect(data.estimated, 14280);
     expect(data.unknownExposure, 4000);
     expect(data.calls.single.estimated, isNull);
+    expect(expenseWorkflowLabel(data.calls.single.workflow), 'ИИ Бета');
+    expect(expensePriceLabel(data.calls.single.priceStatus), 'Цена неизвестна.');
+    expect(expensePriceLabel('partial'), 'Учтена только известная часть цены.');
+    expect(expenseWorkflowLabel('unified_research'), 'Единый поиск');
     expect(data.nextOffset, 1);
     expect(() => AiExpenses.parse(input, requestedDay: 'all', offset: 0, limit: 25), throwsFormatException);
     expect(() => AiExpenses.parse({...input, 'estimated_milli_rub': -1}, requestedDay: '2026-12-31', offset: 0, limit: 25), throwsFormatException);
@@ -119,6 +125,8 @@ void main() {
           final history = find.text('История обращений');
           await tapVisible(tester, history);
           expect(find.textContaining('Итог неизвестен'), findsWidgets);
+          expect(find.text('ИИ Бета'), findsWidgets);
+          expect(find.text('Цена неизвестна.'), findsOneWidget);
           final next = find.text('Дальше');
           await tapVisible(tester, next);
           final requests = calls.where((r) => r.url.path == '/v1/admin/ai-expenses');

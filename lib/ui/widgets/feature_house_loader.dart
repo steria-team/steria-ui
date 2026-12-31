@@ -15,6 +15,7 @@ import 'package:steriaf/ui/glass/glass_house_morph_route.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 
 import 'research_desk.dart';
+import 'unified_building_research.dart';
 import 'card_completion.dart';
 import 'feature_photo_panel.dart';
 import 'building_data_disclosure.dart';
@@ -125,9 +126,19 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     if (!widget.deferInitialLoad) _startInitialLoad();
   }
 
+  int _unifiedMediaRevision = 0;
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final revision = UnifiedResearchScope.of(context)?.mediaRevision ?? 0;
+    if (revision > _unifiedMediaRevision) {
+      _unifiedMediaRevision = revision;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        // Refresh exact feature status/capabilities only; never pass a
+        // paid/automatic photo session after text research completes.
+        if (mounted) _load();
+      });
+    }
     if (!widget.deferInitialLoad) return;
     final route = ModalRoute.of(context);
     final animation = route?.animation;
@@ -502,6 +513,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     final city = context.watch<CityCubit>();
     final account = context.watch<AccountCubit>();
     final detail = _detail;
+    final unified = UnifiedResearchScope.of(context);
     final status = detail?.buildingStatus;
     final photoEnabled = city.state.photoSearchEnabled == true;
     final photoOnly =
@@ -512,6 +524,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     final sources = _cardDetail?.sources ?? const <Map<String, dynamic>>[];
     final photo = _house.photo;
     final canResearch =
+        unified == null &&
         !_busy &&
         !_photoBusy &&
         !_purposeBusy &&
@@ -529,7 +542,9 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     Widget button(String title, VoidCallback action) =>
         CardAction(title, action);
     final purposeSearch =
-        city.state.purposeSearchEnabled == true && detail != null;
+        (unified == null || _purposeBusy) &&
+        city.state.purposeSearchEnabled == true &&
+        detail != null;
     final offers =
         canResearch ||
         _submitting ||
@@ -561,7 +576,8 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
             siteStatus: detail?.siteStatus,
             siteReason: detail?.siteReason,
             siteAction:
-                account.state.signedIn &&
+                unified == null &&
+                    account.state.signedIn &&
                     _quotaAvailable(city) &&
                     _managedSiteEligible
                 ? button(
@@ -571,7 +587,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
                 : null,
             accuracyLabel: city.accuracy.title,
           ),
-        if (offers) const CardCompletionTitle(),
+        if (offers && unified == null) const CardCompletionTitle(),
         if (widget.seed.cityId == 'samui' &&
             widget.seed.featureId != null &&
             (!widget.deferInitialLoad || _initialLoadStarted))
@@ -582,7 +598,8 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
             feature: widget.seed.featureId!,
             title: _house.name,
           ),
-        if (_quota != null &&
+        if (unified == null &&
+            _quota != null &&
             widget.seed.cityId == 'samui' &&
             account.state.signedIn &&
             (!widget.deferInitialLoad || _initialLoadStarted))
@@ -629,18 +646,20 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           Text(_error!),
           button('Проверить состояние', _retry),
         ],
-        if (_unidentified)
+        if (unified == null && _unidentified)
           Text(
             detail?.siteSourceId != null && city.hiddenTreasures
                 ? 'Название самого здания не определено. Сведения о публичном объекте показаны отдельно, без архитектурных выводов.'
                 : 'Объект нельзя однозначно определить по названию или адресу. Чтобы не перепутать здания, поиск сведений пока недоступен.',
           )
-        else if (!_submitting &&
+        else if (unified == null &&
+            !_submitting &&
             !_researching &&
             !_awaitingStatus &&
             status == 'not_found')
           const Text('Сведений пока не найдено.')
-        else if (!_submitting &&
+        else if (unified == null &&
+            !_submitting &&
             !_researching &&
             !_awaitingStatus &&
             status == 'failed')
@@ -652,7 +671,12 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
             key: const ValueKey('city-photo-lookup'),
             house: _house,
             detail: detail,
-            blocked: _busy || _researching || _awaitingStatus || _purposeBusy,
+            blocked:
+                _busy ||
+                _researching ||
+                _awaitingStatus ||
+                _purposeBusy ||
+                unified?.inProgress == true,
             pollPaused:
                 detail.photoLookupRunning && (_pollPaused || _error != null),
             onBusy: (value) {
@@ -677,7 +701,12 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
             purpose: true,
             house: _house,
             detail: detail,
-            blocked: _busy || _researching || _awaitingStatus || _photoBusy,
+            blocked:
+                _busy ||
+                _researching ||
+                _awaitingStatus ||
+                _photoBusy ||
+                unified != null,
             pollPaused:
                 detail.purposeLookupRunning && (_pollPaused || _error != null),
             onBusy: (value) {
@@ -707,7 +736,8 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
               'Фото с подтверждённым разрешением пока нет. Рисунок ИИ недоступен до его появления.',
             ),
           ),
-        if (!_submitting &&
+        if (unified == null &&
+            !_submitting &&
             detail?.researchAlgorithm == 'managed' &&
             city.hiddenTreasures) ...[
           if (detail?.researchScope == 'site')
@@ -742,11 +772,13 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
               () => _research(),
             ),
         ],
-        if (canResearch ||
-            photoEnabled && detail?.photoSearchAvailable == true ||
-            purposeSearch && detail.purposeSearchAvailable)
+        if (unified?.signInShown != true &&
+            (canResearch ||
+                photoEnabled && detail?.photoSearchAvailable == true ||
+                purposeSearch && detail.purposeSearchAvailable))
           CardSignIn(house: widget.seed),
-        if (account.state.signedIn &&
+        if (unified == null &&
+            account.state.signedIn &&
             _quotaAvailable(city) &&
             _managedEligible) ...[
           const SizedBox(height: 10),
@@ -756,7 +788,8 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           ),
           button('Управляемый поиск · Бета', () => _research(managed: true)),
         ],
-        if (city.hiddenTreasures &&
+        if (unified == null &&
+            city.hiddenTreasures &&
             account.state.signedIn &&
             _nightQuota != null &&
             widget.seed.featureId != null)
