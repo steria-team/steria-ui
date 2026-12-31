@@ -329,6 +329,7 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
 
   bool _additionOnly() {
     if (!_sameIdentity || _shownMode != widget.mode ||
+        !setEquals(_shownFiltered, widget.filteredFields) ||
         !_sameFact(_nameFact(_shownHouse), _nameFact(widget.house)) ||
         _photoSignature(_shownHouse.photo) != _photoSignature(widget.house.photo)) return false;
     final old = _byField(_shownFacts);

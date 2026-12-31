@@ -172,7 +172,9 @@ class _GlassHousePageState extends State<GlassHousePage>
       }
     }
     if (notification is ScrollEndNotification) _finishPull();
-    _updateCompact(scroll);
+    // Scroll notifications may be dispatched during viewport layout.
+    // Measure the title only after that layout completes.
+    _scheduleTitleCheck(scroll);
     return false;
   }
 

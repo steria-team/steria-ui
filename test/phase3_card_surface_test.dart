@@ -178,14 +178,21 @@ void main() {
           FakeAccessibilityFeatures(disableAnimations: setting == 'system');
       addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
       if (reduced) {
-        tester.platformDispatcher.textScaleFactorTestValue = 2;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       }
       final requests = <http.Request>[];
       await http.runWithClient(() async {
-        await launch(tester, width: reduced ? 320 : 390);
+        // Enter the existing card through a visible home tile first.
+        // Then exercise the actual narrow large-text card, not the unrelated
+        // home screen under its bottom search overlay.
+        await launch(tester, width: 390);
         await tester.tap(find.text('Исаакиевский собор'));
         await tester.pumpAndSettle();
+        if (reduced) {
+          tester.view.physicalSize = const Size(320, 844);
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          await tester.pumpAndSettle();
+        }
         final media = find.byType(CardMediaStretch);
         expect(media, findsOneWidget);
         final scale = tester.widget<CardMediaStretch>(media).scale;
@@ -230,7 +237,8 @@ void main() {
       addTearDown(tester.view.reset);
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       final semantics = tester.ensureSemantics();
-      addTearDown(semantics.dispose);
+      // WidgetTester checks handles before addTearDown executes.
+      try {
       final copied = <Object?>[];
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.platform, (call) async {
@@ -269,6 +277,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(check, findsNothing);
       expect(tester.takeException(), isNull);
+      } finally {
+        semantics.dispose();
+      }
     });
   }
 }
