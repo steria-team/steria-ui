@@ -248,6 +248,8 @@ class _FactSheet extends StatelessWidget {
     'approximate' => 'Приблизительно',
     'approximate_or_sentinel' => 'Приблизительная или условная дата',
     'source_text' => 'Как указано источником',
+    'source_qualified_period' => 'Период в формулировке источника',
+    'source_expanded_literal' => 'Как указано источником (расширенный режим)',
     'construction_year_range' => 'Диапазон лет постройки по источнику',
     'exact_year' => 'Один год по источнику',
     'architect_or_builder' => 'Архитектор или строитель по источнику',

@@ -216,6 +216,34 @@ void main() {
     expect(expanded.purpose?.now, 'Кафе из поиска');
     expect(expanded.style, 'Найденный стиль');
     expect(expanded.accuracy('style')?.confidence, BuildingFactConfidence.aiFound);
+    final qualified = BuildingFact(
+      value: 'начало XX века', confidence: BuildingFactConfidence.aiFound,
+      sources: [const BuildingFactSource(value: 'начало XX века',
+          confidence: BuildingFactConfidence.aiFound,
+          precision: 'source_qualified_period')],
+    );
+    final literal = BuildingFact(
+      value: 'редкая формулировка', confidence: BuildingFactConfidence.aiFound,
+      sources: [const BuildingFactSource(value: 'редкая формулировка',
+          confidence: BuildingFactConfidence.aiFound,
+          precision: 'source_expanded_literal')],
+    );
+    final balanced = applyBuildingResearch(seed, seed.purpose,
+        {'style': literal, 'original_purpose': qualified}, balanced: true);
+    expect(balanced.style ?? '', isEmpty);
+    expect(balanced.purpose?.was, isEmpty);
+    expect(balanced.purpose?.now, 'Кафе из поиска');
+    expect(balanced.year, '1900');
+    expect(filteredResearchFields(seed,
+        {'style': literal, 'original_purpose': qualified}, balanced: true),
+        {'style', 'original_purpose'});
+    // Even an old cached response without expanded-only precision cannot
+    // resurrect a field the current server explicitly says it has filtered.
+    final authoritative = applyBuildingResearch(seed, seed.purpose, const {},
+        balanced: true, serverFiltered: {'purpose'});
+    expect(authoritative.purpose?.now, isEmpty);
+    expect(authoritative.year, '1900');
+    expect(authoritative.accuracy('purpose')?.sources, isEmpty);
     const identity = BuildingResearchIdentity('msk', 'msk-osm-way-42');
     expect(BuildingResearchAnswer.parse({
       ...answer(identity.city, identity.id, 'partial'),

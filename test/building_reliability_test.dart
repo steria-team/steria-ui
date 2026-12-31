@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/building_fact.dart';
+import 'package:steriaf/bloc/house/house_data.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/widgets/building_card_facts.dart';
 import 'package:steriaf/ui/widgets/building_reliability.dart';
@@ -30,6 +31,42 @@ void main() {
     expect(legacy.sources, isEmpty);
     expect(const BuildingReliabilitySummary(fields: []).statusLabel,
         'Сведения пока неизвестны');
+  });
+
+  testWidgets('photo provenance is explicit and old photos stay compatible', (tester) async {
+    final photo = HousePhoto.fromJson({
+      'url': '/v1/photo/example',
+      'page': 'https://commons.wikimedia.org/wiki/File:Example.jpg',
+      'author': 'Автор',
+      'license': 'CC BY-SA 4.0',
+      'license_url': 'https://creativecommons.org/licenses/by-sa/4.0/',
+      'usage': 'display_only',
+      'generation_eligible': false,
+      'capture_date': '1990-05-12',
+      'current_appearance_verified': false,
+    });
+    expect(photo.captureDate, '1990-05-12');
+    expect(photo.currentAppearanceVerified, isFalse);
+    expect(photo.generationEligible, isFalse);
+    const old = HousePhoto(asset: 'old.jpg', file: 'Old.jpg',
+        author: 'Автор', license: 'CC0');
+    expect(old.captureDate, isNull);
+    expect(old.currentAppearanceVerified, isNull);
+    await tester.pumpWidget(BlocProvider(
+      create: (_) => AppearanceCubit(),
+      child: MaterialApp(home: Scaffold(body: Center(
+        child: BuildingReliabilitySummary(fields: const [], photo: photo),
+      ))),
+    ));
+    await tester.tap(find.byKey(const ValueKey('building-reliability-summary')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('reliability-photo')));
+    expect(find.text('Дата съёмки по источнику: 1990-05-12'), findsOneWidget);
+    expect(find.text('Текущий внешний вид не подтверждён.'), findsOneWidget);
+    expect(find.text('Условия лицензии'), findsOneWidget);
+    expect(find.textContaining('Генерация ИИ выключена'), findsOneWidget);
+    expect(find.text('Текущий вид подтверждён по данным источника.'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   for (final glass in [true, false]) {

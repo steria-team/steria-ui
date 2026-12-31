@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/building_fact.dart';
+import 'package:steriaf/bloc/house/house_data.dart';
 import 'package:steriaf/ui/glass/adaptive_sheet.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 
 import 'fact_accuracy_badge.dart';
+import 'photo_attribution.dart';
 
 /// The displayed fact and its actual evidence, not an inferred score.
 class ReliabilityField {
@@ -42,9 +44,11 @@ class BuildingReliabilitySummary extends StatelessWidget {
     super.key,
     required this.fields,
     this.mode,
+    this.photo,
   });
   final List<ReliabilityField> fields;
   final ResearchAccuracy? mode;
+  final HousePhoto? photo;
 
   Set<BuildingFactConfidence> get known => {
     for (final field in fields)
@@ -137,6 +141,7 @@ class BuildingReliabilitySummary extends StatelessWidget {
       fields: fields,
       mode: mode,
       label: statusLabel,
+      photo: photo,
     ),
   );
 }
@@ -146,10 +151,12 @@ class _ReliabilitySheet extends StatelessWidget {
     required this.fields,
     required this.mode,
     required this.label,
+    required this.photo,
   });
   final List<ReliabilityField> fields;
   final ResearchAccuracy? mode;
   final String label;
+  final HousePhoto? photo;
 
   @override
   Widget build(BuildContext context) {
@@ -246,6 +253,21 @@ class _ReliabilitySheet extends StatelessWidget {
                           : () => openFactEvidence(context,
                               field: field.title, fact: field.fact),
                     ),
+                  ],
+                  if (photo case final photo?) ...[
+                    const Divider(),
+                    Text('Фотография', key: const ValueKey('reliability-photo'),
+                        style: theme.textTheme.titleMedium),
+                    PhotoAttribution(photo: photo),
+                    if (photo.captureDate == null)
+                      Text('Дата съёмки не указана в источнике.',
+                          style: TextStyle(color: muted)),
+                    if (photo.currentAppearanceVerified == null)
+                      Text('Текущий внешний вид не проверен в данных фотографии.',
+                          style: TextStyle(color: muted)),
+                    if (photo.displayOnly)
+                      Text('Оригинал для просмотра; такой снимок не используется для генерации.',
+                          style: TextStyle(color: muted)),
                   ],
                 ],
               ),

@@ -108,16 +108,18 @@ class BuildingCardLoader extends StatelessWidget {
           ? null
           : context.watch<CityCubit>().accuracy;
       final strict = accuracy == ResearchAccuracy.strict;
+      final balanced = accuracy == ResearchAccuracy.balanced;
       final incoming = answer?.facts ?? const <String, BuildingFact>{};
-      final filtered = <String>{
-        ...?answer?.filtered,
-        if (strict) ...strictFilteredResearchFields(house, incoming),
-      };
+      final serverFiltered = answer?.filtered.toSet() ?? const <String>{};
+      final filtered = filteredResearchFields(house, incoming,
+          strict: strict, balanced: balanced, serverFiltered: serverFiltered);
       final updated = applyBuildingResearch(
         house,
         legacyPurpose,
         incoming,
         strict: strict,
+        balanced: balanced,
+        serverFiltered: serverFiltered,
       );
       final purpose = identical(updated, house)
           ? legacyPurpose

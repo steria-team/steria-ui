@@ -25,8 +25,15 @@ class HouseSurroundingsLoader extends StatefulWidget {
       _HouseSurroundingsLoaderState();
 }
 
-class _HouseSurroundingsLoaderState extends State<HouseSurroundingsLoader> {
+class _HouseSurroundingsLoaderState extends State<HouseSurroundingsLoader>
+    with AutomaticKeepAliveClientMixin<HouseSurroundingsLoader> {
   late Future<HouseSurroundings> _future = _load();
+
+  // A compact card may briefly lay out this lazy section while aligning a
+  // sticky jump. Keep its exact request and scroll result for this card,
+  // rather than discarding the future and issuing a second read.
+  @override
+  bool get wantKeepAlive => true;
 
   Future<HouseSurroundings> _load() async {
     final found = await HouseRepository().surroundings(widget.house);
@@ -44,10 +51,13 @@ class _HouseSurroundingsLoaderState extends State<HouseSurroundingsLoader> {
   });
 
   @override
-  Widget build(BuildContext context) => FutureBuilder(
-    future: _future,
-    builder: (context, snapshot) => widget.builder(context, snapshot, _retry),
-  );
+  Widget build(BuildContext context) {
+    super.build(context);
+    return FutureBuilder(
+      future: _future,
+      builder: (context, snapshot) => widget.builder(context, snapshot, _retry),
+    );
+  }
 }
 
 /// Where the building is: from the page itself or from the backend.

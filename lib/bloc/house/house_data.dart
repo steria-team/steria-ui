@@ -727,6 +727,8 @@ class HousePhoto {
   }) : url = null,
        _page = 'https://commons.wikimedia.org/wiki/File:$file',
        licenseUrl = null,
+       captureDate = null,
+       currentAppearanceVerified = null,
        generationEligible = true;
 
   /// A photo that the backend loads from Commons.
@@ -737,6 +739,10 @@ class HousePhoto {
       author = json['author'] as String,
       license = json['license'] as String,
       licenseUrl = _safeLicenseUrl(json['license_url']),
+      captureDate = _safeCaptureDate(json['capture_date']),
+      currentAppearanceVerified = json['current_appearance_verified'] is bool
+          ? json['current_appearance_verified'] as bool
+          : null,
       generationEligible =
           (!json.containsKey('generation_eligible') ||
               json['generation_eligible'] == true) &&
@@ -749,6 +755,19 @@ class HousePhoto {
   final String author;
   final String license;
   final Uri? licenseUrl;
+
+  /// The source's verbatim capture date or period. It is not the date of
+  /// verification, nor proof of a building's current appearance.
+  final String? captureDate;
+  final bool? currentAppearanceVerified;
+  static String? _safeCaptureDate(Object? raw) {
+    if (raw is! String) return null;
+    final value = raw.trim();
+    return value.isNotEmpty && value.length <= 100 &&
+            !RegExp(r'[\x00-\x1F\x7F]').hasMatch(value)
+        ? value
+        : null;
+  }
 
   /// Missing capability is legacy-compatible. An explicit display-only or
   /// unknown new usage never authorizes derivative generation.

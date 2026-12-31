@@ -220,6 +220,16 @@ class BuildingCardFacts extends StatelessWidget {
       for (final fact in facts)
         if (!fact.known) fact,
     ];
+    final hidden = unknown.where((f) => filteredFields.contains(f.field)).toList();
+    final missing = unknown.where((f) => !filteredFields.contains(f.field)).toList();
+    final folded = [
+      if (missing.isNotEmpty)
+        known.isEmpty && hidden.isEmpty
+            ? 'О здании · пока нет сведений'
+            : 'Пока не знаем: ${missing.map((f) => _short(f.field)).join(', ')}',
+      if (hidden.isNotEmpty)
+        'Скрыто режимом: ${hidden.map((f) => _short(f.field)).join(', ')}',
+    ].join(' · ');
     final muted =
         Theme.of(context).extension<GlassColors>()?.secondaryLabel ??
         Theme.of(context).colorScheme.onSurfaceVariant;
@@ -234,6 +244,7 @@ class BuildingCardFacts extends StatelessWidget {
           fields: buildingReliabilityFields(house, facts,
               filteredFields: filteredFields),
           mode: mode,
+          photo: house.photo,
         ),
         for (final (i, fact) in known.indexed) row(i, fact),
         if (unchecked)
@@ -241,7 +252,7 @@ class BuildingCardFacts extends StatelessWidget {
             key: const ValueKey('unchecked-sources-note'),
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(
-              'Сведения из открытых источников, независимо не проверены. '
+              'Сведения из открытых источников без отметки «Проверено» независимо не проверены. '
               'Котик «Надёжность сведений» откроет поля и источники.',
               style: TextStyle(color: muted, fontSize: 13),
             ),
@@ -250,9 +261,7 @@ class BuildingCardFacts extends StatelessWidget {
           ExpansionTile(
             key: const ValueKey('unknown-building-disclosure'),
             title: Text(
-              known.isEmpty
-                  ? 'О здании · пока нет сведений'
-                  : 'Пока не знаем: ${unknown.map((f) => _short(f.field)).join(', ')}',
+              folded,
               style: TextStyle(color: muted, fontSize: 15),
             ),
             tilePadding: EdgeInsets.zero,
@@ -264,7 +273,14 @@ class BuildingCardFacts extends StatelessWidget {
             expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (final (i, fact) in unknown.indexed)
-                row(known.length + i, fact),
+                if (filteredFields.contains(fact.field))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text('${fact.title}: скрыто настройкой точности',
+                        style: TextStyle(color: muted)),
+                  )
+                else
+                  row(known.length + i, fact),
             ],
           ),
       ],

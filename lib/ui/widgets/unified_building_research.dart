@@ -317,7 +317,13 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
         : answer?.stage == 'free_sources'
         ? 'Сверяю открытые базы'
         : null;
-    final statusText = switch (answer?.status) {
+    final statusText = answer?.filtered.isNotEmpty == true &&
+            answer?.found.isEmpty == true &&
+            (answer?.status == BuildingResearchStatus.known ||
+                answer?.status == BuildingResearchStatus.partial ||
+                answer?.status == BuildingResearchStatus.notFound)
+        ? 'Поиск завершён. Новые сведения скрыты выбранным режимом.'
+        : switch (answer?.status) {
       BuildingResearchStatus.partial =>
         'Поиск завершён. Доступная часть сведений уже в карточке.',
       BuildingResearchStatus.notFound => 'Новых сведений пока не найдено.',

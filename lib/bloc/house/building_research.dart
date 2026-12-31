@@ -213,18 +213,52 @@ const researchProjectionFields = {
   'purpose', 'original_purpose', 'years', 'architect', 'style',
 };
 
-/// Strict has no new AI-found claim to display. Keep catalog/map claims in
-/// their original status, but never expose an unverified alternative through
-/// the field's evidence disclosure. An unresolved verified conflict remains
-/// visible without choosing a value.
-BuildingFact strictResearchProjection(BuildingFact fact) {
-  final permitted = fact.sources.where((source) =>
-      const {
+bool _expandedOnly(BuildingFactSource source) =>
+    source.confidence == BuildingFactConfidence.aiFound &&
+    const {'source_qualified_period', 'source_expanded_literal'}
+        .contains(source.precision);
+
+bool _hideSource(BuildingFactSource source, {
+  required bool strict,
+  required bool balanced,
+}) => strict
+    ? !const {
         BuildingFactConfidence.verified,
         BuildingFactConfidence.sourceReported,
         BuildingFactConfidence.mapDerived,
-      }.contains(source.confidence) && !source.searchSnippet).toList(growable: false);
-  if (fact.confidence == BuildingFactConfidence.aiFound) {
+      }.contains(source.confidence) || source.searchSnippet
+    : balanced && _expandedOnly(source);
+
+bool _hidePrimary(BuildingFact fact, {
+  required bool strict,
+  required bool balanced,
+  bool serverFiltered = false,
+}) {
+  if (fact.confidence != BuildingFactConfidence.aiFound) return false;
+  if (strict || serverFiltered) return true;
+  if (!balanced) return false;
+  final matching = fact.sources.where((source) => source.value == fact.value);
+  return matching.isNotEmpty && matching.every(_expandedOnly);
+}
+
+/// Strict excludes new unverified AI claims; balanced excludes the literal
+/// expanded-only claims. Keep catalogue/map claims with their status, and
+/// never leak a withheld alternative through the source sheet.
+BuildingFact projectResearchMode(BuildingFact fact, {
+  bool strict = false,
+  bool balanced = false,
+  bool serverFiltered = false,
+}) {
+  if (!strict && !balanced && !serverFiltered) return fact;
+  final permitted = fact.sources.where((source) =>
+      !_hideSource(source, strict: strict, balanced: balanced) &&
+      !(serverFiltered && const {
+        BuildingFactConfidence.aiFound,
+        BuildingFactConfidence.unknown,
+        BuildingFactConfidence.conflict,
+      }.contains(source.confidence))).toList(growable: false);
+  if (_hidePrimary(fact, strict: strict, balanced: balanced,
+      serverFiltered: serverFiltered)) {
     final verified = permitted.where((source) =>
         source.confidence == BuildingFactConfidence.verified).toList();
     return verified.isNotEmpty && fact.conflict
@@ -233,7 +267,8 @@ BuildingFact strictResearchProjection(BuildingFact fact) {
         : const BuildingFact();
   }
   if (fact.confidence == BuildingFactConfidence.conflict &&
-      permitted.isEmpty) return const BuildingFact();
+      permitted.isEmpty && (fact.sources.isNotEmpty || serverFiltered))
+    return const BuildingFact();
   return BuildingFact(
     value: fact.value,
     confidence: fact.confidence,
@@ -245,18 +280,25 @@ BuildingFact strictResearchProjection(BuildingFact fact) {
 
 /// Also catches a cached expanded ordinary card or an older server which
 /// ignores the mode. This is a display filter, not a search/retry instruction.
-Set<String> strictFilteredResearchFields(
+Set<String> filteredResearchFields(
   HouseData house,
-  Map<String, BuildingFact> incoming,
-) => {
+  Map<String, BuildingFact> incoming, {
+  bool strict = false,
+  bool balanced = false,
+  Set<String> serverFiltered = const {},
+}) => {
+  ...serverFiltered,
   for (final entry in [...house.buildingFacts.entries, ...incoming.entries])
     if (researchProjectionFields.contains(entry.key) &&
-        (entry.value.confidence == BuildingFactConfidence.aiFound ||
+        (_hidePrimary(entry.value, strict: strict, balanced: balanced) ||
             entry.value.sources.any((source) =>
-                source.confidence == BuildingFactConfidence.aiFound ||
-                source.searchSnippet)))
+                _hideSource(source, strict: strict, balanced: balanced))))
       entry.key,
 };
+
+Set<String> strictFilteredResearchFields(
+  HouseData house, Map<String, BuildingFact> incoming,
+) => filteredResearchFields(house, incoming, strict: true);
 
 /// Overlay server-owned building facts without changing media eligibility,
 /// exact identity, geometry, or cached drawings. Missing response fields are
@@ -266,21 +308,27 @@ HouseData applyBuildingResearch(
   HousePurpose? previousPurpose,
   Map<String, BuildingFact> incoming, {
   bool strict = false,
+  bool balanced = false,
+  Set<String> serverFiltered = const {},
 }) {
-  final filtered = strict
-      ? strictFilteredResearchFields(house, incoming)
-      : const <String>{};
+  final filtered = filteredResearchFields(house, incoming,
+      strict: strict, balanced: balanced, serverFiltered: serverFiltered);
   if (incoming.isEmpty && filtered.isEmpty) return house;
   final facts = <String, BuildingFact>{
     for (final entry in house.buildingFacts.entries)
-      entry.key: strict && researchProjectionFields.contains(entry.key)
-          ? strictResearchProjection(entry.value)
+      entry.key: researchProjectionFields.contains(entry.key)
+          ? projectResearchMode(entry.value,
+              strict: strict, balanced: balanced,
+              // The server says no value survives; a stale ordinary-card
+              // AI claim must not be resurrected by the merge below.
+              serverFiltered: serverFiltered.contains(entry.key))
           : entry.value,
   };
   for (final entry in incoming.entries) {
     final previous = facts[entry.key];
-    final next = strict && researchProjectionFields.contains(entry.key)
-        ? strictResearchProjection(entry.value)
+    final next = researchProjectionFields.contains(entry.key)
+        ? projectResearchMode(entry.value, strict: strict, balanced: balanced,
+            serverFiltered: serverFiltered.contains(entry.key))
         : entry.value;
     // A partial response must not blank an established source or replace it
     // with a new unverified guess. A server-declared conflict remains visible.
@@ -309,7 +357,8 @@ HouseData applyBuildingResearch(
     };
     for (final item in legacy.entries) {
       if ((!facts.containsKey(item.key) ||
-              (strict && filtered.contains(item.key) &&
+              ((strict || balanced || serverFiltered.isNotEmpty) &&
+                  filtered.contains(item.key) &&
                   facts[item.key]?.value == null &&
                   facts[item.key]?.conflict != true)) &&
           item.value?.trim().isNotEmpty == true) {
