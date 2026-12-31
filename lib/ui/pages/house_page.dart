@@ -89,7 +89,9 @@ class _HousePageState extends State<HousePage> {
       ),
       body: ListView(
         controller: scroll,
-        padding: EdgeInsets.all(20),
+        // Keep the last source/action reachable with comfortable clearance
+        // above the Classic navigation bar and device bottom inset.
+        padding: EdgeInsets.fromLTRB(20, 20, 20, 44 + MediaQuery.paddingOf(context).bottom),
         children: [
           // Mount the card's completion with the facts even on a short
           // screen. A running search can then reveal its real stage on reopen;

@@ -5,6 +5,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/house/building_share_target.dart';
+import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/ui/widgets/building_card_facts.dart';
 import 'package:steriaf/ui/glass/glass_house_detail_row.dart';
 import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
 
@@ -12,6 +14,18 @@ import 'building_share_test.dart' as fixture;
 import 'launch.dart';
 
 void main() {
+  testWidgets('hidden year stays explicit and is never a duplicate or a leaked value', (tester) async {
+    final house = HouseData(name: 'Дом', address: '', hasCanonicalFacts: true,
+        buildingFacts: {'years': const BuildingFact()});
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: BuildingCardFacts(
+      house: house, facts: buildingCardFacts(house, null), filteredFields: const {'years'},
+      row: (_, fact) => Text('${fact.title}: ${fact.value}'),
+    ))));
+    expect(find.text('Год постройки: скрыто настройкой точности'), findsOneWidget);
+    expect(find.byKey(const ValueKey('building-reliability-summary')), findsOneWidget);
+    expect(find.textContaining('Скрыто режимом: год'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
   // Same exact mocked, text-only shared card on all four narrow layouts.
   // The baseline and changed UI run this measurement with the same fixture.
   for (final design in ['glass', 'classic']) {
