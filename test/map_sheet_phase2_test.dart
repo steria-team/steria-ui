@@ -122,7 +122,6 @@ void main() {
         Future<void> settle() async { await tester.pumpAndSettle(); await tester.pump(const Duration(milliseconds:350)); await tester.pumpAndSettle(); }
         Future<void> tapPoint(LatLng p) async {
           final tap = tester.getTopLeft(map)+controller.camera.latLngToScreenOffset(p);
-          debugPrint('MAP_QA $design $width tap=$tap map=${tester.getRect(map)} status=${tester.getRect(find.byKey(const ValueKey("map-status-pane")))} zoom=${tester.getRect(find.byKey(const ValueKey("map-zoom-in")))} credit=${tester.getRect(find.byKey(const ValueKey("map-credit-osm")))}');
           await tester.tapAt(tap); await tester.pump();
         }
         controller.move(_center,17.5); await settle();
@@ -147,6 +146,17 @@ void main() {
         ]};
         controller.move(_center,18); await settle();
         final initialReads=reads();
+        // Polygon paint is not a second gesture owner. An absent layer-hit
+        // result must not consume the canonical map pointer tap.
+        expect(tester.widget<PolygonLayer<String>>(find.byType(PolygonLayer<String>)).hitNotifier, isNull);
+        final empty = tester.getTopLeft(map)+Offset(mapRect.width*.25+25,visibleY);
+        await tester.tapAt(empty); await settle();
+        expect(find.byKey(const ValueKey('map-preview-details')),findsNothing);
+        expect(reads(),initialReads);
+        final canceled = await tester.startGesture(tester.getTopLeft(map)+controller.camera.latLngToScreenOffset(upperA));
+        await canceled.cancel(); await settle();
+        expect(find.byKey(const ValueKey('map-preview-details')),findsNothing);
+        expect(reads(),initialReads);
         final oldA=poly(_a); final oldB=poly(_b);
         expect(tester.getSize(find.byKey(const ValueKey('feature-$_d'))).height,greaterThanOrEqualTo(44));
         expect(tester.getSize(find.byKey(const ValueKey('map-credit-osm'))).height,greaterThanOrEqualTo(44));

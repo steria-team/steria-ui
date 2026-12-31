@@ -80,7 +80,6 @@ String _infoLabel(CityFeature feature) => switch (feature.hasMeaningfulInfo) {
 class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStateMixin {
   final _controller = MapController();
   final _repository = CityFeatureRepository();
-  final LayerHitNotifier<String> _hits = ValueNotifier(null);
   final _cache = <String, FeaturePage>{};
   late final CityCubit _cities;
   Timer? _debounce;
@@ -196,7 +195,6 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _cameraMotion.dispose();
     _sheet.dispose();
     _status.dispose();
-    _hits.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -281,7 +279,6 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _animateCamera(camera.center, (_zoomTarget ?? camera.zoom) + delta, zoomStep: true);
   }
   void _mapDown(PointerDownEvent event) {
-    debugPrint('STERIA_MAP_DIAG down screen=${event.localPosition} detent=${_sheet.detent} selected=${_selected != null}');
     _pointerRevision++;
     _pointerOffset = event.localPosition;
     _mapPointers.add(event.pointer);
@@ -289,7 +286,6 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _debounce?.cancel();
   }
   void _mapUp(PointerEvent event) {
-    debugPrint('STERIA_MAP_DIAG up screen=${event.localPosition}');
     _mapPointers.remove(event.pointer);
     final revision = _pointerRevision;
     _pointerOffset = event.localPosition;
@@ -372,11 +368,9 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
       _cities.state.id == widget.city.id && CityIdentity.acceptsFeature(widget.city.id, feature.id);
 
   void _select(String id, {CityFeature? snapshot, String? snapshotCity, LatLng? anchor}) {
-    debugPrint('STERIA_MAP_DIAG select showing=$_showing mounted=$mounted current=${ModalRoute.of(context)?.isCurrent}');
     if (_showing || !mounted || ModalRoute.of(context)?.isCurrent == false) return;
     if (snapshot != null && (snapshotCity != widget.city.id || snapshot.id != id)) return;
     final feature = snapshot ?? _features.where((it) => it.id == id).firstOrNull;
-    debugPrint('STERIA_MAP_DIAG select found=${feature != null} valid=${feature != null && _validSelection(feature)}');
     if (feature == null || !_validSelection(feature)) return;
     if (_selectionCamera) { _stopCamera(); _schedule(); }
     _selectionGeneration++;
@@ -438,7 +432,6 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   }
 
   void _clearSelection() {
-    debugPrint("STERIA_MAP_DIAG clear detent=${_sheet.detent}");
     if (_selectionCamera) { _stopCamera(); _schedule(); }
     _selectionGeneration++;
     if (!mounted || (_selected == null && _ambiguous.isEmpty && !_opening)) return;
@@ -571,8 +564,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   }
 
   /// Prefer the smallest containing outline, excluding holes.
-  void _tapMap(LatLng point, {Set<String>? hitIds}) {
-    debugPrint('STERIA_MAP_DIAG tapMap showing=$_showing filtered=${_features.length} hits=${hitIds?.length}');
+  void _tapMap(LatLng point) {
     if (_showing) return;
     final best = <CityFeature>[];
     double smallest = double.infinity;
@@ -593,7 +585,6 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     }
 
     for (final feature in _features) {
-      if (hitIds != null && !hitIds.contains(feature.id)) continue;
       for (final part in feature.rings) {
         if (!inside(part.first) || part.skip(1).any(inside)) continue;
         var area = 0.0;
@@ -614,7 +605,6 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
         }
       }
     }
-    debugPrint('STERIA_MAP_DIAG best=${best.length}');
     if (best.length > 1) _chooseAmbiguous(best);
     else if (best.isNotEmpty) _select(best.single.id, anchor: point);
   }
@@ -723,7 +713,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                   _mapReady = true;
                   _schedule();
                 },
-                onTap: (_, point) { debugPrint('STERIA_MAP_DIAG map onTap'); _tapMap(point); },
+                onTap: (_, point) => _tapMap(point),
                 onPositionChanged: (camera, _) {
                   if (!_cameraMoving) {
                     _invalidateMovingRead();
@@ -740,33 +730,26 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                   )
                 else
                   const OsmTiles(),
-                GestureDetector(
-                  behavior: HitTestBehavior.deferToChild,
-                  onTap: () {
-                    final hit = _hits.value;
-                    debugPrint('STERIA_MAP_DIAG layer onTap hits=${hit?.hitValues.length}');
-                    if (hit != null) {
-                      _tapMap(hit.coordinate, hitIds: hit.hitValues.toSet());
-                    }
-                  },
-                  child: PolygonLayer<String>(
-                    hitNotifier: _hits,
-                    polygons: [
-                      for (final feature in renderedFeatures)
-                        for (final part in feature.rings)
-                          Polygon<String>(
-                            points: part.first,
-                            holePointsList: part.skip(1).toList(),
-                            color: _mapStyle(feature.hasMeaningfulInfo, dark).color
-                                .withValues(alpha: feature.id == selected?.id
-                                    ? math.min(.85, _mapStyle(feature.hasMeaningfulInfo, dark).fill + .33)
-                                    : _mapStyle(feature.hasMeaningfulInfo, dark).fill),
-                            borderColor: _mapStyle(feature.hasMeaningfulInfo, dark).color,
-                            borderStrokeWidth: _mapStyle(feature.hasMeaningfulInfo, dark).stroke + (feature.id == selected?.id ? 2.8 : 0),
-                            hitValue: feature.id,
-                          ),
-                    ],
-                  ),
+                // Keep one tap owner: FlutterMap projects the current
+                // camera at the actual pointer release. A separate polygon
+                // recognizer can consume a web semantic tap with a null
+                // (or previous-camera) LayerHitNotifier result.
+                PolygonLayer<String>(
+                  polygons: [
+                    for (final feature in renderedFeatures)
+                      for (final part in feature.rings)
+                        Polygon<String>(
+                          points: part.first,
+                          holePointsList: part.skip(1).toList(),
+                          color: _mapStyle(feature.hasMeaningfulInfo, dark).color
+                              .withValues(alpha: feature.id == selected?.id
+                                  ? math.min(.85, _mapStyle(feature.hasMeaningfulInfo, dark).fill + .33)
+                                  : _mapStyle(feature.hasMeaningfulInfo, dark).fill),
+                          borderColor: _mapStyle(feature.hasMeaningfulInfo, dark).color,
+                          borderStrokeWidth: _mapStyle(feature.hasMeaningfulInfo, dark).stroke + (feature.id == selected?.id ? 2.8 : 0),
+                          hitValue: feature.id,
+                        ),
+                  ],
                 ),
                 MarkerLayer(
                   markers: [
