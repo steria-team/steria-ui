@@ -390,21 +390,41 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
     final top = MediaQuery.paddingOf(context).top + 58;
     final bottom = MediaQuery.sizeOf(context).height -
         MediaQuery.paddingOf(context).bottom;
+    // Match the actual rendered order (year/address first, then known
+    // secondary facts). When a new row is inserted above an already visible
+    // unchanged fact, keep the downstream reading row in place instead of
+    // anchoring above the insertion and pushing the visible reader down.
+    // If nothing downstream is visible, keep the first visible old row.
+    final order = [
+      if (next.containsKey('years')) 'years',
+      if (next['address']?.known == true) 'address',
+      for (final fact in widget.facts)
+        if (fact.known && fact.field != 'years' && fact.field != 'address')
+          fact.field,
+    ];
+    final lastAdded = order.lastIndexWhere((field) =>
+        next[field]?.known == true && old[field]?.known != true);
     GlobalKey? chosen;
     double? chosenTop;
-    void consider(GlobalKey? key) {
+    var chosenDownstream = false;
+    void consider(GlobalKey? key, {bool downstream = false}) {
       if (key == null) return;
       final rect = _rect(key);
       if (rect == null || rect.bottom <= top || rect.top >= bottom) return;
-      if (chosenTop == null || rect.top < chosenTop!) {
+      if (chosenTop == null || (downstream && !chosenDownstream) ||
+          (downstream == chosenDownstream && rect.top < chosenTop!)) {
         chosen = key;
         chosenTop = rect.top;
+        chosenDownstream = downstream;
       }
     }
     for (final entry in old.entries) {
       final updated = next[entry.key];
       if (entry.value.known && updated?.known == true &&
-          _sameReadingFact(entry.value, updated!)) consider(_anchors[entry.key]);
+          _sameReadingFact(entry.value, updated!)) {
+        consider(_anchors[entry.key], downstream:
+          lastAdded >= 0 && order.indexOf(entry.key) > lastAdded);
+      }
     }
     if (chosen == null) consider(widget.externalAnchor);
     if (chosen == null && _shownLoading == widget.loading)
