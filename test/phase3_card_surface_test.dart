@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/semantics.dart';
@@ -7,6 +10,8 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/house/building_research.dart';
+import 'package:steriaf/ui/glass/glass_house_page.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/widgets/building_card_facts.dart';
 import 'package:steriaf/ui/widgets/card_media_stretch.dart';
@@ -166,6 +171,115 @@ void main() {
     scroll.dispose();
     expect(tester.takeException(), isNull);
   });
+
+  for (final cancel in [false, true]) {
+    testWidgets('Glass exact legacy partial purpose waits for held pointer and release (cancel=$cancel)', (tester) async {
+      final legacy = HouseData.fromJson({
+        'r_name': 'Тестовый дом',
+        'r_adress': 'Тестовая улица, дом 42',
+        'r_years_string': '1900',
+        'r_architect': 'Тестовый архитектор',
+        'r_style': 'Классицизм',
+        'lat': 59.9345,
+        'lon': 30.3075,
+      });
+      final exact = BuildingResearchIdentity.of(legacy)!;
+      final catalog = {'cities': [{...City.spb.toJson(), 'building_research_enabled': true}]};
+      SharedPreferences.setMockInitialValues({
+        'appearance.design': 'glass',
+        'appearance.animations': false,
+        'location.cities': jsonEncode(catalog),
+        'location.city': 'spb',
+      });
+      http.Response json(Object body) => http.Response.bytes(
+        utf8.encode(jsonEncode(body)), 200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+      final read = Completer<http.Response>();
+      final writes = <String>[];
+      var requested = false;
+      await http.runWithClient(() async {
+        await launch(tester);
+        GlassHousePage.open(tester.element(find.byType(Scaffold).first), legacy,
+            allowEntry: false);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(requested, isTrue);
+        expect(find.text('Тестовое назначение'), findsNothing);
+        final facts = find.byType(BuildingCardFacts);
+        final card = tester.widget<BuildingCardFacts>(facts);
+        final controller = card.scrollController!;
+        final architect = find.text('Тестовый архитектор');
+        expect(architect, findsOneWidget);
+        // Keep the existing architect row in the reading viewport, then
+        // physically hold a finger while the exact read finishes.
+        final above = tester.getTopLeft(architect).dy;
+        controller.jumpTo((controller.offset + above - 180)
+            .clamp(0.0, controller.position.maxScrollExtent).toDouble());
+        await tester.pump();
+        final gesture = await tester.startGesture(const Offset(195, 600));
+        await gesture.moveBy(const Offset(0, -24));
+        await tester.pump(const Duration(milliseconds: 40));
+        await gesture.moveBy(const Offset(0, -20));
+        await tester.pump(const Duration(milliseconds: 40));
+        expect(card.activeContact?.value, isTrue);
+        // Even if a browser's scroll activity pauses while the finger
+        // remains down, the raw contact must preserve the projection.
+        (controller.position as ScrollPositionWithSingleContext).goIdle();
+        await tester.pump();
+        // Align the architect row as the first readable unchanged row.
+        // The preceding style is above the sticky header, so the test must
+        // compensate the inserted purpose above the architect.
+        controller.jumpTo((controller.offset + tester.getTopLeft(architect).dy - 85)
+            .clamp(0.0, controller.position.maxScrollExtent).toDouble());
+        await tester.pump();
+        expect(controller.position.isScrollingNotifier.value, isFalse);
+        final heldY = tester.getTopLeft(architect).dy;
+        read.complete(json({
+          'city': 'spb', 'id': exact.id, 'requested_id': exact.id,
+          'status': 'partial', 'stage': 'done',
+          'search_available': false, 'entry_available': false,
+          'free_status': 'known', 'auto_status': 'disabled',
+          'auto_image_status': 'disabled', 'accuracy': 'balanced',
+          'building_facts': {'purpose': {
+            'value': 'Тестовое назначение', 'confidence': 'source_reported',
+            'sources': [{'value': 'Тестовое назначение', 'confidence': 'source_reported',
+              'source': {'url': 'https://example.org/mock/archive', 'title': 'Synthetic fixture'}}],
+          }},
+          'found_fields': ['purpose'], 'missing_fields': [], 'filtered_fields': [],
+        }));
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 40));
+          expect(find.text('Тестовое назначение'), findsNothing);
+          expect(tester.getTopLeft(architect).dy, closeTo(heldY, 1));
+          expect(card.activeContact?.value, isTrue);
+        }
+        if (cancel) {
+          await gesture.cancel();
+        } else {
+          await gesture.up();
+        }
+        await tester.pumpAndSettle();
+        expect(card.activeContact?.value, isFalse);
+        expect(find.text('Тестовое назначение'), findsOneWidget);
+        expect(tester.getTopLeft(architect).dy, closeTo(heldY, 1));
+        final actual = tester.widget<BuildingCardFacts>(facts);
+        final purpose = actual.facts.singleWhere((f) => f.field == 'purpose');
+        expect(purpose.accuracy?.confidence, BuildingFactConfidence.sourceReported);
+        expect(purpose.accuracy?.sources.single.url?.host, 'example.org');
+        expect(writes, isEmpty);
+        expect(tester.takeException(), isNull);
+      }, () => MockClient((request) async {
+        if (request.method != 'GET') writes.add(request.url.path);
+        if (request.url.path == '/v1/cities') return json(catalog);
+        if (request.url.path == '/v1/building-research/${exact.id}') {
+          requested = true;
+          return read.future;
+        }
+        return http.Response('', 404);
+      }));
+    });
+  }
 
   for (final setting in ['normal', 'system', 'app']) {
     testWidgets('Glass direct pull/cancel and compact title, motion=$setting', (tester) async {

@@ -1,6 +1,6 @@
 import 'press_feedback.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show listEquals, setEquals;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals, setEquals;
 import 'package:steriaf/bloc/house/building_research.dart';
 import 'steria_motion.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -212,6 +212,8 @@ class BuildingCardFacts extends StatefulWidget {
     this.stabilizeLateFacts = false,
     this.loading = false,
     this.scrollController,
+    this.activeContact,
+    this.beforePrimary,
     this.externalAnchor,
   });
 
@@ -227,6 +229,10 @@ class BuildingCardFacts extends StatefulWidget {
   /// arrive. Classic retains its existing layout and immediate projection.
   final bool stabilizeLateFacts, loading;
   final ScrollController? scrollController;
+  /// Raw card contacts may outlive a paused scroll activity on web/touch.
+  final ValueListenable<bool>? activeContact;
+  /// The name's actual evidence follows the same projection as other facts.
+  final Widget? Function(HouseData shown)? beforePrimary;
   final GlobalKey? externalAnchor;
 
 
@@ -256,6 +262,7 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
   void initState() {
     super.initState();
     _readLatest();
+    widget.activeContact?.addListener(_activityChanged);
     if (widget.stabilizeLateFacts) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _bindPosition();
@@ -327,16 +334,39 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
     accuracy: h.accuracy('name'), provenance: h.fact('name'),
   );
 
+  bool get _readingActive => widget.activeContact?.value == true ||
+      _position?.isScrollingNotifier.value == true;
+
+  // First partial canonical answer promotes old bare legacy literals to
+  // source_reported facts in applyBuildingResearch. That representation
+  // change is not a correction: only the precise no-evidence/no-conflict
+  // legacy fallback with identical literal and label qualifies. In particular
+  // a real source replacement, conflict, hidden value, or checked date wins
+  // immediately; do not infer that all confidence changes are additive.
+  bool _sameReadingFact(CardFact old, CardFact next) {
+    if (_sameFact(old, next)) return true;
+    final a = next.accuracy;
+    return !_shownHouse.hasCanonicalFacts && widget.house.hasCanonicalFacts &&
+        old.accuracy == null && old.provenance == null && next.provenance == null &&
+        old.purpose == null && next.purpose == null &&
+        old.field == next.field && old.title == next.title &&
+        old.value.isNotEmpty && old.value == next.value && old.note == next.note &&
+        old.known && next.known &&
+        a != null && a.value == next.value &&
+        a.confidence == BuildingFactConfidence.sourceReported &&
+        !a.conflict && a.checkedAt == null && a.sources.isEmpty;
+  }
+
   bool _additionOnly() {
     if (!_sameIdentity || _shownMode != widget.mode ||
         !setEquals(_shownFiltered, widget.filteredFields) ||
-        !_sameFact(_nameFact(_shownHouse), _nameFact(widget.house)) ||
+        !_sameReadingFact(_nameFact(_shownHouse), _nameFact(widget.house)) ||
         _photoSignature(_shownHouse.photo) != _photoSignature(widget.house.photo)) return false;
     final old = _byField(_shownFacts);
     final next = _byField(widget.facts);
     if (old.values.where((f) => f.known).any((f) =>
         next[f.field] == null || !next[f.field]!.known ||
-        !_sameFact(f, next[f.field]!))) return false;
+        !_sameReadingFact(f, next[f.field]!))) return false;
     return next.values.any((f) => f.known && old[f.field]?.known != true);
   }
 
@@ -353,7 +383,7 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
   /// Compensate only an idle position; never pull against real user input.
   ({GlobalKey key, double top, double pixels, ScrollPosition position})? _captureAnchor() {
     final pos = _position;
-    if (pos == null || !pos.hasPixels || pos.isScrollingNotifier.value ||
+    if (pos == null || !pos.hasPixels || _readingActive ||
         pos.pixels <= pos.minScrollExtent || !_sameIdentity) return null;
     final next = _byField(widget.facts);
     final old = _byField(_shownFacts);
@@ -374,7 +404,7 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
     for (final entry in old.entries) {
       final updated = next[entry.key];
       if (entry.value.known && updated?.known == true &&
-          _sameFact(entry.value, updated!)) consider(_anchors[entry.key]);
+          _sameReadingFact(entry.value, updated!)) consider(_anchors[entry.key]);
     }
     if (chosen == null) consider(widget.externalAnchor);
     if (chosen == null && _shownLoading == widget.loading)
@@ -393,7 +423,7 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
           !identical(_position, anchor.position)) return;
       final pos = anchor.position;
       if (!pos.hasPixels || !pos.hasContentDimensions ||
-          pos.isScrollingNotifier.value || (pos.pixels - anchor.pixels).abs() > .75) return;
+          _readingActive || (pos.pixels - anchor.pixels).abs() > .75) return;
       final rect = _rect(anchor.key);
       if (rect == null) return;
       final target = (pos.pixels + rect.top - anchor.top)
@@ -436,6 +466,10 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
   @override
   void didUpdateWidget(covariant BuildingCardFacts oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.activeContact, widget.activeContact)) {
+      oldWidget.activeContact?.removeListener(_activityChanged);
+      widget.activeContact?.addListener(_activityChanged);
+    }
     _bindPosition();
     if (!widget.stabilizeLateFacts) {
       _late.clear();
@@ -443,7 +477,7 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
       _readLatest();
       return;
     }
-    if (_additionOnly() && _position?.isScrollingNotifier.value == true) {
+    if (_additionOnly() && _readingActive) {
       // Only additive exact facts may wait until the gesture settles. A
       // mode change, correction, identity change or hidden/conflicting old
       // field immediately wins. Keep space for a shrinking load/status row
@@ -456,12 +490,11 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
   }
 
   void _activityChanged() {
-    if (!_pending || _position?.isScrollingNotifier.value != false ||
-        _settleScheduled) return;
+    if (!_pending || _readingActive || _settleScheduled) return;
     _settleScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _settleScheduled = false;
-      if (!mounted || !_pending || _position?.isScrollingNotifier.value != false) return;
+      if (!mounted || !_pending || _readingActive) return;
       setState(() => _projectLatest());
     });
     WidgetsBinding.instance.ensureVisualUpdate();
@@ -470,6 +503,7 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
   @override
   void dispose() {
     _position?.isScrollingNotifier.removeListener(_activityChanged);
+    widget.activeContact?.removeListener(_activityChanged);
     super.dispose();
   }
 
@@ -510,6 +544,7 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
     final facts = _shownFacts;
     final mode = _shownMode;
     final filteredFields = _shownFiltered;
+    final beforePrimary = widget.beforePrimary?.call(house);
     final afterPrimary = widget.afterPrimary;
     final row = widget.row;
     final year = facts.where((fact) => fact.field == 'years').firstOrNull;
@@ -546,6 +581,7 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (beforePrimary != null) beforePrimary,
         if (year != null)
           KeyedSubtree(
             key: const ValueKey('building-primary-year'),
