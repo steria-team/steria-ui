@@ -1,3 +1,4 @@
+import 'package:steriaf/ui/widgets/steria_feedback.dart';
 import 'package:flutter/material.dart';
 
 import 'package:steriaf/ui/pages/house_page.dart';
@@ -46,11 +47,7 @@ class MyDrawingsPage extends StatelessWidget {
                     final house = drawings[i - 1].house;
                     if (!await selectDrawingCity(context, house)) {
                       if (context.mounted)
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Этот город сейчас недоступен.'),
-                          ),
-                        );
+                        showSteriaNotice(context, 'Этот город сейчас недоступен.');
                       return;
                     }
                     if (!context.mounted) return;

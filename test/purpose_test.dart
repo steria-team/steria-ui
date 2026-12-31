@@ -1,3 +1,4 @@
+import 'package:steriaf/ui/widgets/press_feedback.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -132,7 +133,11 @@ void main() {
         expect(find.text('Жилой дом'), findsOneWidget);
         expect(find.text('Собрано ИИ'), findsOneWidget);
         expect(find.text('citywalls.ru'), findsOneWidget);
-        expect(find.byType(InkWell), findsOneWidget);
+        final link = find.ancestor(of: find.text('citywalls.ru'), matching: find.byType(SteriaPressable));
+        expect(link, findsOneWidget);
+        expect(tester.getSize(link).height, greaterThanOrEqualTo(44));
+        expect(tester.getSize(link).width, greaterThanOrEqualTo(44));
+        expect(tester.widget<SteriaPressable>(link).link, isTrue);
         await tester.pump(const Duration(seconds: 10));
         expect(requests, [
           'GET $_path',

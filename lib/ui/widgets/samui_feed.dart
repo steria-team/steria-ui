@@ -1,3 +1,4 @@
+import 'steria_motion.dart';
 import 'city_controls.dart';
 
 import 'dart:async';
@@ -14,6 +15,8 @@ import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/glass/glass_widgets.dart';
 
 import 'samui_examples.dart';
+import 'catalogue_loading.dart';
+import 'steria_feedback.dart';
 
 /// The shared read-only catalogue. Rows are built by the very same card
 /// widgets as Saint Petersburg; a city with no verified records has examples,
@@ -56,7 +59,7 @@ bool _hasDetails(HouseData house) {
   ].any((it) => it?.trim().isNotEmpty == true);
 }
 
-class _SamuiFeedState extends State<SamuiFeed> {
+class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMixin {
   // Metadata only; the rows remain in the existing owner-scoped CityCubit.
   // A new owner scope has a new cubit and cannot access this view state.
   static final _viewState = Expando<Map<String, ({
@@ -68,6 +71,8 @@ class _SamuiFeedState extends State<SamuiFeed> {
   bool _refreshPending = false;
   Timer? _refreshTimer;
   int _loadedPages = 0;
+  int _loadingOffset = 0;
+  late final AnimationController _filterFade;
   List<HouseData>? _houses;
   Set<String> _featuredIds = const {};
   bool _showCatalogue = false;
@@ -79,6 +84,11 @@ class _SamuiFeedState extends State<SamuiFeed> {
   @override
   void initState() {
     super.initState();
+    _filterFade = AnimationController(
+      vsync: this,
+      value: 1,
+      duration: SteriaMotion.reducedFade,
+    );
     final city = context.read<CityCubit>();
     _houses = city.feedCache(widget.cityId);
     _featuredIds = city.featuredFeedCache(widget.cityId);
@@ -105,6 +115,7 @@ class _SamuiFeedState extends State<SamuiFeed> {
     _changes.cancel();
     _facts.cancel();
     _refreshTimer?.cancel();
+    _filterFade.dispose();
     super.dispose();
   }
 
@@ -143,11 +154,27 @@ class _SamuiFeedState extends State<SamuiFeed> {
           ),
         );
 
+  void _chooseFilter(_FeedFilter value) {
+    if (_filter == value) return;
+    setState(() {
+      _filter = value;
+      _rememberView();
+    });
+    // Retain only the new local projection, never keep stale actionable rows.
+    // One short opacity transition for the current viewport, no idle ticker.
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _filterFade.value = 1;
+    } else {
+      _filterFade.forward(from: 0);
+    }
+  }
+
   Future<void> _fetch({int offset = 0}) async {
     if (!mounted) return;
     final city = context.read<CityCubit>();
     if (!city.enabled || city.state.id != widget.cityId) return;
     final generation = ++_generation;
+    _loadingOffset = offset;
     if (!_busy)
       setState(() {
         _busy = true;
@@ -242,16 +269,18 @@ class _SamuiFeedState extends State<SamuiFeed> {
       'nyc' => 'Здания Нью-Йорка',
       _ => 'Здания Самуи',
     };
+    final initialLoading = _busy && houses == null;
+    final loadingMore = _busy && _loadingOffset > 0;
     final header = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (metro)
           CityAdditionalInformation(cities: [city], total: _total, searchHome: true),
-        if (houses?.isNotEmpty != true &&
+        if (houses?.isNotEmpty != true && !initialLoading &&
             city.footprints &&
             context.watch<CityCubit>().enabled)
           Align(alignment: Alignment.centerLeft, child: _MapLink()),
-        if (houses?.isNotEmpty == true) ...[
+        if (houses?.isNotEmpty == true || initialLoading)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
             child: Row(
@@ -270,6 +299,7 @@ class _SamuiFeedState extends State<SamuiFeed> {
               ],
             ),
           ),
+        if (houses?.isNotEmpty == true) ...[
           // A one-item first page has nothing to compare. Keep the existing
           // card visible on compact screens; reveal filters once they help,
           // or retain them when a selected filter is active.
@@ -277,10 +307,7 @@ class _SamuiFeedState extends State<SamuiFeed> {
               (displayed!.length > 1 || _filter != _FeedFilter.all))
             _FeedFilters(
               selected: _filter,
-              onChanged: (value) => setState(() {
-                _filter = value;
-                _rememberView();
-              }),
+              onChanged: _chooseFilter,
               shown: visible.length,
               loaded: displayed!.length,
             ),
@@ -297,27 +324,17 @@ class _SamuiFeedState extends State<SamuiFeed> {
     final footer = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_busy)
-          const Padding(
-            padding: EdgeInsets.all(12),
-            child: LinearProgressIndicator(),
-          ),
-        if (failedOffset != null) ...[
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Text(
-              houses?.isNotEmpty == true
-                  ? 'Не удалось обновить базу. Показаны сохранённые сведения.'
-                  : metro
-                  ? 'Не удалось загрузить базу города. Попробуйте позже.'
-                  : 'Не удалось загрузить базу Самуи. Попробуйте позже.',
-            ),
-          ),
-          TextButton(
-            onPressed: () => _fetch(offset: failedOffset),
-            child: const Text('Повторить'),
-          ),
-        ] else if (houses != null && houses.isEmpty && !_busy)
+        if (failedOffset != null)
+          SteriaInlineNotice(
+            key: const ValueKey('feed-error-notice'),
+            message: houses?.isNotEmpty == true
+                ? 'Не удалось обновить базу. Показаны сохранённые сведения.'
+                : metro
+                ? 'Не удалось загрузить базу города. Попробуйте позже.'
+                : 'Не удалось загрузить базу Самуи. Попробуйте позже.',
+            retry: () => _fetch(offset: failedOffset),
+          )
+        else if (houses != null && houses.isEmpty && !_busy)
           if (metro)
             const Padding(
               padding: EdgeInsets.all(12),
@@ -328,7 +345,7 @@ class _SamuiFeedState extends State<SamuiFeed> {
           else
             const SamuiExamples(),
         if (curatedOnly && (houses?.length ?? 0) > _featuredIds.length ||
-            (!_busy && failedOffset == null && _next != null))
+            (failedOffset == null && _next != null && houses?.isNotEmpty == true))
           TextButton(
             key: ValueKey('${widget.cityId}-more'),
             onPressed: _busy ? null : () {
@@ -345,7 +362,18 @@ class _SamuiFeedState extends State<SamuiFeed> {
                 _fetch(offset: _next!);
               }
             },
-            child: const Text('Показать ещё'),
+            child: Text(_busy ? (loadingMore ? 'Загружаю ещё…' : 'Обновляю…') : 'Показать ещё'),
+          ),
+        if (initialLoading || loadingMore)
+          DelayedStaticLoading(
+            key: ValueKey('feed-skeleton-$_generation'),
+            reserveSpace: true,
+            child: const CatalogueSkeletonCards(),
+          )
+        else if (_busy)
+          DelayedStaticLoading(
+            key: ValueKey('feed-revalidate-$_generation'),
+            child: const StaticLoadingLabel('Обновляю сохранённые карточки…'),
           ),
       ],
     );
@@ -363,7 +391,14 @@ class _SamuiFeedState extends State<SamuiFeed> {
             final house = visible[index];
             return KeyedSubtree(
               key: ValueKey('feed-house-${house.cityId}-${house.featureId}'),
-              child: _bounded(widget.card(context, house)),
+              child: AnimatedBuilder(
+                animation: _filterFade,
+                child: _bounded(widget.card(context, house)),
+                builder: (context, child) =>
+                    _filterFade.value == 1 || MediaQuery.disableAnimationsOf(context)
+                        ? child!
+                        : Opacity(opacity: .72 + .28 * _filterFade.value, child: child),
+              ),
             );
           },
         ),
@@ -471,14 +506,15 @@ class _FeedFilters extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          Text(
-            'Показано $shown из $loaded загруженных',
-            key: const ValueKey('feed-filter-count'),
-            style: TextStyle(
-              color:
-                  colors?.secondaryLabel ??
-                  Theme.of(context).colorScheme.onSurfaceVariant,
-              fontSize: 12,
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              'Показано $shown из $loaded загруженных',
+              key: const ValueKey('feed-filter-count'),
+              style: TextStyle(
+                color: colors?.secondaryLabel ?? Theme.of(context).colorScheme.onSurfaceVariant,
+                fontSize: 12,
+              ),
             ),
           ),
         ],

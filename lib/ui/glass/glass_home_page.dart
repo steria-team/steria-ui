@@ -59,6 +59,7 @@ class GlassHomePage extends StatelessWidget {
   Widget _houses(BuildContext context) => GlassPage(
     key: PageStorageKey('glass-search-catalogue-${context.watch<CityCubit>().state.id}'),
     title: 'Поиск',
+    tabDestination: SteriaDestination.search,
     bottomSpace: GlassSearchBar.fieldHeight(context) + GlassSearchBar.gap,
     children: [
       const CityControls(),

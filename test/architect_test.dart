@@ -1,3 +1,4 @@
+import 'package:steriaf/ui/widgets/press_feedback.dart';
 import 'dart:convert';
 
 import 'package:flutter/cupertino.dart';
@@ -52,6 +53,9 @@ Future<void> _openWorks(WidgetTester tester) async {
   final name = find.text('Монферран О.');
   await tester.ensureVisible(name);
   await tester.pumpAndSettle();
+  final target = find.ancestor(of: name, matching: find.byType(SteriaPressable));
+  expect(tester.getSize(target).height, greaterThanOrEqualTo(44));
+  expect(tester.getSize(target).width, greaterThanOrEqualTo(44));
   await tester.tap(name);
   await tester.pumpAndSettle();
 }
@@ -91,7 +95,7 @@ void main() {
       await tester.ensureVisible(find.text('ТП серия 137'));
       expect(
         find.ancestor(
-            of: find.text('ТП серия 137'), matching: find.byType(InkWell)),
+            of: find.text('ТП серия 137'), matching: find.byType(SteriaPressable)),
         findsNothing,
       );
 

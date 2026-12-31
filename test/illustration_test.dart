@@ -1,3 +1,4 @@
+import 'package:steriaf/ui/widgets/press_feedback.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -284,6 +285,9 @@ void main() {
       expect(find.text(_label), findsOneWidget);
       expect(find.byType(ConstructionSite), findsNothing);
 
+      final promptTarget = find.ancestor(of: find.text('Промпт'), matching: find.byType(SteriaPressable));
+      expect(tester.getSize(promptTarget).height, greaterThanOrEqualTo(44));
+      expect(tester.getSize(promptTarget).width, greaterThanOrEqualTo(44));
       await tester.tap(find.text('Промпт'));
       await tester.pumpAndSettle();
       expect(find.text('Дом с башней'), findsOneWidget);
@@ -815,11 +819,19 @@ void main() {
         await tester.tap(find.text('Исаакиевский собор'));
         await tester.pumpAndSettle();
         expect(calls, isEmpty);
+        for (final choice in ['photo','classic']) {
+          final target = find.byKey(ValueKey('picture-choice-$choice'));
+          expect(tester.getSize(target).height, greaterThanOrEqualTo(44));
+          expect(tester.getSize(target).width, greaterThanOrEqualTo(44));
+        }
         await tester.tap(find.text('ИИ'));
         await tester.pump();
         await tester.pump();
         expect(calls, ['GET $old']);
         expect(find.text('ИИ Бета'), findsOneWidget);
+        final betaTarget = find.byKey(const ValueKey('picture-choice-beta'));
+        expect(tester.getRect(betaTarget).height, greaterThanOrEqualTo(44));
+        expect(tester.getRect(betaTarget).width, greaterThanOrEqualTo(44));
         await _create(tester);
         expect(calls, ['GET $old', 'POST $old']);
         await tester.ensureVisible(find.text('ИИ Бета'));
@@ -832,6 +844,9 @@ void main() {
         await tester.pump(const Duration(seconds: 3));
         await tester.pumpAndSettle();
         expect(find.text('Создано ИИ Бета · примерный вид'), findsOneWidget);
+        final promptTarget = find.ancestor(of: find.text('Промпт'), matching: find.byType(SteriaPressable));
+        expect(tester.getSize(promptTarget).height, greaterThanOrEqualTo(44));
+        expect(tester.getSize(promptTarget).width, greaterThanOrEqualTo(44));
         await tester.tap(find.text('Промпт'));
         await tester.pumpAndSettle();
         expect(find.text('Новый промпт'), findsOneWidget);

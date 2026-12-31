@@ -92,7 +92,7 @@ void main() {
     expect(find.byType(ClassicApp), findsNothing);
   });
 
-  testWidgets('Nothing moves when the system asks to reduce motion',
+  testWidgets('Reduce Motion replaces tab motion with only a short fade',
       (tester) async {
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures(disableAnimations: true);
@@ -104,6 +104,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(tester.widget<GlassTabBar>(find.byType(GlassTabBar)).index, 1);
+    await tester.pump(const Duration(milliseconds: 150));
     expect(tester.hasRunningAnimations, isFalse);
   });
 

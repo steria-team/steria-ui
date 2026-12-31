@@ -1,5 +1,7 @@
 import 'package:flutter/cupertino.dart' show CupertinoColors;
 import 'package:flutter/material.dart';
+import 'package:steriaf/ui/widgets/steria_motion.dart';
+import 'package:steriaf/ui/widgets/press_feedback.dart';
 
 /// Colours of the glass design that Material's [ColorScheme] has no place for.
 @immutable
@@ -105,7 +107,25 @@ ThemeData glassThemeData(Brightness brightness) {
     scaffoldBackgroundColor: colors.background,
     extensions: [colors],
   );
+  final plain = ButtonStyle(
+    minimumSize: const WidgetStatePropertyAll(Size(44, 44)),
+    splashFactory: NoSplash.splashFactory,
+    animationDuration: SteriaMotion.pressOut,
+    backgroundBuilder: steriaButtonFeedback,
+    shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+    foregroundColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.disabled)
+        ? colors.secondaryLabel : colors.accent),
+  );
   return base.copyWith(
+    textButtonTheme: TextButtonThemeData(style: plain),
+    outlinedButtonTheme: OutlinedButtonThemeData(style: plain.copyWith(
+      side: WidgetStateProperty.resolveWith((states) => BorderSide(color: states.contains(WidgetState.disabled) ? colors.separator : colors.accent.withValues(alpha:.38))),
+    )),
+    filledButtonTheme: FilledButtonThemeData(style: plain.copyWith(
+      foregroundColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.disabled) ? colors.secondaryLabel : brightness == Brightness.dark ? Colors.black : Colors.white),
+      backgroundColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.disabled) ? colors.fill : colors.accent),
+    )),
+    iconButtonTheme: IconButtonThemeData(style: plain),
     textTheme: base.textTheme.apply(
       bodyColor: colors.label,
       displayColor: colors.label,
@@ -115,15 +135,10 @@ ThemeData glassThemeData(Brightness brightness) {
 
 /// Motion shared by the glass design.
 abstract final class GlassMotion {
-  static const curve = Curves.easeOutCubic;
-  static final spring = SpringDescription.withDurationAndBounce(
-    duration: const Duration(milliseconds: 350),
-    bounce: 0.12,
-  );
+  static const curve = SteriaMotion.curve;
+  static final spring = SteriaMotion.flingSpring;
 
   /// [duration], or zero when the system asks to reduce motion.
   static Duration of(BuildContext context, int milliseconds) =>
-      MediaQuery.disableAnimationsOf(context)
-      ? Duration.zero
-      : Duration(milliseconds: milliseconds);
+      SteriaMotion.movement(context, Duration(milliseconds: milliseconds.clamp(0,350).toInt()));
 }

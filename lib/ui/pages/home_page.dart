@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/ui/widgets/search_box.dart';
+import 'package:steriaf/ui/widgets/tab_reselect_scroll.dart';
 import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
 import 'package:steriaf/ui/widgets/house_card.dart';
 
@@ -47,7 +48,9 @@ class HomePage extends StatelessWidget {
       child: Scaffold(
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         body: SearchBoxWidget(
-          child: CustomScrollView(
+          child: TabReselectScroll(destination: SteriaDestination.search,
+            builder: (scroll) => CustomScrollView(
+            controller: scroll,
             key: PageStorageKey('classic-search-catalogue-${context.watch<CityCubit>().state.id}'),
             slivers: [
               SliverPadding(
@@ -92,7 +95,7 @@ class HomePage extends StatelessWidget {
                 ),
               const SliverToBoxAdapter(child: SizedBox(height: 20)),
             ],
-          ),
+          )),
         ),
         floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
         bottomNavigationBar: showBottomBar

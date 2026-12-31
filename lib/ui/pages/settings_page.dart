@@ -4,6 +4,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/app_version.dart';
 import 'package:steriaf/ui/widgets/motion_settings.dart';
+import 'package:steriaf/ui/widgets/tab_reselect_scroll.dart';
+import 'package:steriaf/bloc/navigator/navigator.dart';
+import 'package:steriaf/ui/widgets/press_feedback.dart';
 import 'package:steriaf/ui/widgets/owner_expense_settings.dart';
 import 'package:steriaf/ui/widgets/night_pilot_panel.dart';
 import 'package:steriaf/ui/widgets/city_controls.dart';
@@ -102,14 +105,12 @@ class SettingsPage extends StatelessWidget {
       ),
       child: SizedBox(
         height: 70,
-        child: InkWell(
+        child: SteriaPressable(scale: 1, highlight: true,
           onTap:
               onTap ??
               () {
                 print('Tap on menu item');
               },
-          splashColor: theme.colorScheme.onSurface.withOpacity(0.12),
-          highlightColor: Colors.transparent,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -213,7 +214,9 @@ class SettingsPage extends StatelessWidget {
         context.watch<CityCubit>().available ||
         !context.watch<CityCubit>().enabled;
     return Scaffold(
-      body: _Scrolling(
+      body: TabReselectScroll(destination: SteriaDestination.settings,
+        builder: (scroll) => _Scrolling(
+        controller: scroll,
         compact: compact,
         padding: EdgeInsets.symmetric(vertical: 40, horizontal: 20),
         child: Column(
@@ -276,7 +279,7 @@ class SettingsPage extends StatelessWidget {
             ),
           ],
         ),
-      ),
+      )),
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       bottomNavigationBar: showBottomBar
           ? SteriaBottomAppBar(
@@ -294,15 +297,18 @@ class _Scrolling extends StatelessWidget {
     required this.padding,
     required this.child,
     required this.compact,
+    required this.controller,
   });
 
   final bool compact;
   final EdgeInsets padding;
   final Widget child;
+  final ScrollController controller;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) => SingleChildScrollView(
+      controller: controller,
       child: compact
           ? Padding(padding: padding, child: child)
           : ConstrainedBox(

@@ -1,3 +1,5 @@
+import 'package:steriaf/ui/widgets/catalogue_loading.dart';
+import 'package:steriaf/ui/widgets/steria_feedback.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
@@ -197,12 +199,11 @@ class _GlassSearchBarState extends State<GlassSearchBar>
         Icon(CupertinoIcons.search, color: colors.secondaryLabel),
         'Введите название или адрес.',
       ),
-      SearchPanel.loading => const Padding(
-        padding: EdgeInsets.all(18),
-        child: Center(heightFactor: 1, child: CupertinoActivityIndicator()),
+      SearchPanel.loading => const DelayedStaticLoading(
+        child: StaticLoadingLabel('Загружаю подсказки…'),
       ),
       SearchPanel.searching => _message(
-        CupertinoActivityIndicator(color: colors.label),
+        Icon(CupertinoIcons.search, color: colors.secondaryLabel),
         searchLoadingText,
       ),
       SearchPanel.error => _message(
@@ -217,18 +218,9 @@ class _GlassSearchBarState extends State<GlassSearchBar>
         Icon(CupertinoIcons.search, color: colors.secondaryLabel),
         'Подсказок нет. Попробуйте другое название или адрес.',
       ),
-      SearchPanel.unavailable => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _message(
-            Icon(CupertinoIcons.exclamationmark_circle, color: colors.accent),
-            'Не удалось получить подсказки.',
-          ),
-          TextButton(
-            onPressed: retrySuggestions,
-            child: const Text('Повторить'),
-          ),
-        ],
+      SearchPanel.unavailable => SteriaInlineNotice(
+        message: 'Не удалось получить подсказки.',
+        retry: retrySuggestions,
       ),
       SearchPanel.suggestions => SingleChildScrollView(
         padding: const EdgeInsets.symmetric(vertical: 6),

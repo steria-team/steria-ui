@@ -51,9 +51,12 @@ class SteriaBottomAppBar extends StatelessWidget {
         type: BottomNavigationBarType.fixed,
         onTap: (index) {
           FocusManager.instance.primaryFocus?.unfocus();
-          context.read<NavigatorBloc>().add(
-            NavigatorChangePageByIndex(destinations[index]),
-          );
+          final nav = context.read<NavigatorBloc>();
+          if (inShell && nav.state == destinations[index]) {
+            if (destinations[index] != SteriaDestination.map) nav.reselect(destinations[index]);
+          } else {
+            nav.add(NavigatorChangePageByIndex(destinations[index]));
+          }
           if (!inShell)
             Navigator.of(context).popUntil((route) => route.isFirst);
         },

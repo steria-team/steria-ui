@@ -1,3 +1,4 @@
+import 'press_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -359,9 +360,8 @@ class CardFactText extends StatelessWidget {
           children: [
             Text('Собрано ИИ', style: noteStyle),
             for (final page in purpose.sources)
-              Semantics(
-                link: true,
-                child: InkWell(
+              SteriaPressable(
+                link: true, scale: 1, highlight: true,
                   onTap: () => launchUrl(page),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
@@ -370,7 +370,6 @@ class CardFactText extends StatelessWidget {
                       style: noteStyle.copyWith(color: accent),
                     ),
                   ),
-                ),
               ),
           ],
         ),

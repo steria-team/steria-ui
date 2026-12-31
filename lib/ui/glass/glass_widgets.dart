@@ -1,8 +1,15 @@
+import 'dart:async';
 import 'dart:ui' as ui show Image, PictureRecorder;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/navigator/navigator.dart';
+import 'package:steriaf/ui/widgets/tab_reselect_scroll.dart';
+
+import 'package:steriaf/ui/widgets/press_feedback.dart';
+import 'package:steriaf/ui/widgets/steria_motion.dart';
 
 import 'glass_surface.dart';
 import 'glass_theme.dart';
@@ -10,64 +17,42 @@ import 'glass_theme.dart';
 /// Widest a column of content gets on tablets and desktops.
 const double glassContentWidth = 640;
 
-/// Soft colour spots that give the glass something to bend.
-/// They drift when [shift] (the tab index) changes and stand still otherwise.
+/// Stationary soft colour spots behind the glass. Only theme/size changes
+/// invalidate the baked backdrop; tab navigation moves the content and pill,
+/// not decorative full-screen gradients.
 class GlassBackground extends StatelessWidget {
-  const GlassBackground({super.key, this.shift = 0, required this.child});
-
-  final double shift;
+  const GlassBackground({super.key, required this.child});
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final colors = GlassColors.of(context);
-    return TweenAnimationBuilder<double>(
-      tween: Tween(end: shift),
-      duration: GlassMotion.of(context, 900),
-      curve: GlassMotion.curve,
-      builder: (context, value, child) => CustomPaint(
-        painter: _BlobPainter(
-          colors.background,
-          colors.blobs,
-          value,
-          resting: value == shift,
-        ),
-        child: child,
+    return Stack(fit: StackFit.expand, children: [
+      RepaintBoundary(
+        key: const ValueKey('glass-static-backdrop'),
+        child: CustomPaint(painter: _BlobPainter(colors.background, colors.blobs)),
       ),
-      child: RepaintBoundary(child: child),
-    );
+      RepaintBoundary(child: child),
+    ]);
   }
 }
 
 class _BlobPainter extends CustomPainter {
-  const _BlobPainter(
-    this.background,
-    this.blobs,
-    this.shift, {
-    required this.resting,
-  });
+  const _BlobPainter(this.background, this.blobs);
 
   final Color background;
   final List<Color> blobs;
-  final double shift;
-
-  /// Whether the spots stand still, so that one picture serves many frames.
-  final bool resting;
-
   /// The spots are smooth, so a small picture looks the same when stretched.
   static const _scale = 0.25;
-  static (Color, List<Color>, double, Size)? _bakedKey;
+  static (Color, List<Color>, Size)? _bakedKey;
   static ui.Image? _baked;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (!resting || size.isEmpty) {
-      _paintSpots(canvas, size);
-      return;
-    }
+    if (size.isEmpty) return;
     final width = (size.width * _scale).ceil();
     final height = (size.height * _scale).ceil();
-    final key = (background, blobs, shift, size);
+    final key = (background, blobs, size);
     if (_bakedKey != key) {
       final recorder = ui.PictureRecorder();
       final small = Canvas(recorder)
@@ -90,9 +75,9 @@ class _BlobPainter extends CustomPainter {
   void _paintSpots(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = background);
     final centers = [
-      Offset(0.1 + 0.3 * shift, 0.12 + 0.08 * shift),
-      Offset(1.0 - 0.35 * shift, 0.42 + 0.12 * shift),
-      Offset(0.15 + 0.35 * shift, 0.95 - 0.1 * shift),
+      const Offset(0.1, 0.12),
+      const Offset(1.0, 0.42),
+      const Offset(0.15, 0.95),
     ];
     final radius = size.longestSide * 0.42;
     for (var i = 0; i < centers.length; i++) {
@@ -114,69 +99,24 @@ class _BlobPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BlobPainter old) =>
-      old.shift != shift ||
-      old.background != background ||
-      old.blobs != blobs ||
-      old.resting != resting;
+      old.background != background || old.blobs != blobs;
 }
 
-/// Shrinks slightly under the finger, like iOS controls do.
-class Pressable extends StatefulWidget {
-  const Pressable({
-    super.key,
-    required this.onTap,
-    required this.child,
-    this.label,
-    this.scale = 0.97,
-  });
-
-  final VoidCallback onTap;
+/// Common Glass response; individual control actions still follow a tap.
+class Pressable extends StatelessWidget {
+  const Pressable({super.key, required this.onTap, required this.child,
+    this.label, this.scale = .97, this.highlight = false, this.disabledReason,
+    this.minimumTarget = true});
+  final VoidCallback? onTap;
   final Widget child;
-  final String? label;
+  final String? label, disabledReason;
   final double scale;
-
+  final bool highlight, minimumTarget;
   @override
-  State<Pressable> createState() => _PressableState();
-}
-
-class _PressableState extends State<Pressable> {
-  bool _down = false;
-
-  void _set(bool down) => setState(() => _down = down);
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: widget.label,
-      child: FocusableActionDetector(
-        mouseCursor: SystemMouseCursors.click,
-        actions: {
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap();
-              return null;
-            },
-          ),
-        },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (_) => _set(true),
-          onTapUp: (_) => _set(false),
-          onTapCancel: () => _set(false),
-          onTap: widget.onTap,
-          child: AnimatedScale(
-            scale: _down && !MediaQuery.disableAnimationsOf(context)
-                ? widget.scale
-                : 1,
-            duration: GlassMotion.of(context, _down ? 100 : 220),
-            curve: _down ? Curves.easeOut : GlassMotion.curve,
-            child: widget.child,
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => SteriaPressable(
+    onTap: onTap, label: label, scale: scale, highlight: highlight,
+    disabledReason: disabledReason, minimumTarget: minimumTarget, child: child,
+  );
 }
 
 /// Fades and lifts [child] into place once; a higher [order] starts later.
@@ -199,12 +139,12 @@ class _AppearState extends State<Appear> with AutomaticKeepAliveClientMixin {
   Widget build(BuildContext context) {
     super.build(context);
     if (MediaQuery.disableAnimationsOf(context)) return widget.child;
-    final order = widget.order;
-    final total = 300 + 60 * order;
+    final delay = widget.order.clamp(0, 3).toInt() * 24;
+    final total = 240 + delay;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: GlassMotion.of(context, total),
-      curve: Interval(60 * order / total, 1, curve: GlassMotion.curve),
+      curve: Interval(delay / total, 1, curve: GlassMotion.curve),
       builder: (context, t, child) => Opacity(
         opacity: t,
         child: Transform.translate(
@@ -226,6 +166,7 @@ class GlassPage extends StatefulWidget {
     this.bottomSpace = 0,
     this.onBack,
     this.contentSlivers,
+    this.tabDestination,
   });
 
   final String title;
@@ -233,6 +174,7 @@ class GlassPage extends StatefulWidget {
 
   /// Optional lazy collection after the ordinary bounded page header.
   final List<Widget>? contentSlivers;
+  final int? tabDestination;
 
   /// Height of what floats above the tab bar.
   final double bottomSpace;
@@ -245,11 +187,37 @@ class GlassPage extends StatefulWidget {
 }
 
 class _GlassPageState extends State<GlassPage> {
-  final _scroll = ScrollController();
+  final _headerProgress = ValueNotifier<double>(0);
+  late final _scroll = ScrollController(onAttach: (_) {
+    // A restored PageStorage offset is available after the first layout.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _updateHeaderProgress();
+    });
+  });
+  StreamSubscription<int>? _reselect;
 
+  void _updateHeaderProgress() {
+    if (!_scroll.hasClients) return;
+    // ValueNotifier suppresses identical values: at either plateau, scrolling
+    // need not rebuild the identical header or allocate a new blur filter.
+    _headerProgress.value = ((_scroll.offset - 16) / 36).clamp(0.0, 1.0).toDouble();
+  }
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_updateHeaderProgress);
+    if (widget.tabDestination != null) {
+      _reselect = context.read<NavigatorBloc>().reselected.listen((target) {
+        if (mounted && widget.tabDestination == target) scrollTabToTop(context, _scroll);
+      });
+    }
+  }
   @override
   void dispose() {
+    _reselect?.cancel();
+    _scroll.removeListener(_updateHeaderProgress);
     _scroll.dispose();
+    _headerProgress.dispose();
     super.dispose();
   }
 
@@ -355,13 +323,12 @@ class _GlassPageState extends State<GlassPage> {
           top: 0,
           left: 0,
           right: 0,
-          child: AnimatedBuilder(
-            animation: _scroll,
-            builder: (context, _) {
-              final offset = _scroll.hasClients ? _scroll.offset : 0.0;
-              final t = ((offset - 16) / 36).clamp(0.0, 1.0);
+          child: ValueListenableBuilder<double>(
+            valueListenable: _headerProgress,
+            builder: (context, t, _) {
               if (t == 0) return const SizedBox.shrink();
               return _TopBar(
+                key: const ValueKey('glass-page-sticky-header'),
                 title: widget.title,
                 t: t,
                 top: insets.top,
@@ -387,6 +354,7 @@ class _GlassPageState extends State<GlassPage> {
 
 class _TopBar extends StatelessWidget {
   const _TopBar({
+    super.key,
     required this.title,
     required this.t,
     required this.top,
@@ -491,9 +459,9 @@ class GlassSegments<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = GlassColors.of(context);
     final keys = options.keys.toList();
-    final x = lerpDouble(-1, 1, keys.indexOf(value) / (keys.length - 1))!;
+    final x = keys.length <= 1 ? 0.0 : lerpDouble(-1, 1, keys.indexOf(value) / (keys.length - 1))!;
     return Container(
-      height: 44,
+      height: 50,
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: colors.fill,
@@ -503,7 +471,7 @@ class GlassSegments<T> extends StatelessWidget {
         children: [
           AnimatedAlign(
             alignment: Alignment(x, 0),
-            duration: GlassMotion.of(context, 260),
+            duration: SteriaMotion.movement(context),
             curve: GlassMotion.curve,
             child: FractionallySizedBox(
               widthFactor: 1 / keys.length,

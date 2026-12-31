@@ -31,9 +31,9 @@ class _ReleaseHistoryNotesState extends State<ReleaseHistoryNotes>
   void _toggle() {
     setState(() => _expanded = !_expanded);
     updateKeepAlive();
-    if (_expanded) return;
-    // The full list can be several screens long. Without this the reader would
-    // land in the middle of older versions after folding it.
+    // The two text lists can have very different heights. Anchor the same
+    // release after either change so a short expanded list cannot strand
+    // the reader among older versions and a long list starts at its notes.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       Scrollable.ensureVisible(

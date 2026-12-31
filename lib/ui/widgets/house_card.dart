@@ -4,6 +4,7 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 import 'package:steriaf/ui/widgets/discovery_metadata.dart';
+import 'package:steriaf/ui/widgets/press_feedback.dart';
 
 class HouseCard extends StatelessWidget {
   const HouseCard({
@@ -32,7 +33,7 @@ class HouseCard extends StatelessWidget {
               child: Card(
                 clipBehavior: Clip.antiAlias,
                 shape: shape,
-                child: InkWell(
+                child: SteriaPressable(scale: 1, highlight: true,
                   onTap: () async {
                     await Navigator.of(context).push(
                       MaterialPageRoute(
@@ -40,9 +41,6 @@ class HouseCard extends StatelessWidget {
                       ),
                     );
                   },
-                  splashColor: Theme.of(context).colorScheme.onSurface
-                      .withValues(alpha: 0.12),
-                  highlightColor: Colors.transparent,
                   child: HouseCardItem(houseData: houseData, photo: photo),
                 ),
               ),

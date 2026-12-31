@@ -1,3 +1,4 @@
+import 'package:steriaf/ui/widgets/press_feedback.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -44,6 +45,14 @@ void main() {
     expect(
         find.descendant(of: viewer, matching: find.textContaining('CC BY-SA')),
         findsOneWidget);
+    final links = find.descendant(of: viewer, matching: find.byType(SteriaPressable));
+    final linkWidgets = tester.widgetList<SteriaPressable>(links).where((w) => w.link).toList();
+    expect(linkWidgets, isNotEmpty);
+    for (final link in linkWidgets) {
+      final box = tester.getSize(find.byWidget(link));
+      expect(box.height, greaterThanOrEqualTo(44));
+      expect(box.width, greaterThanOrEqualTo(44));
+    }
     expect(tester.binding.hasScheduledFrame, isFalse);
     await tester.tap(find.byIcon(CupertinoIcons.xmark));
     await tester.pumpAndSettle();

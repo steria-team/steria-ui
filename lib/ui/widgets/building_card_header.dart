@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'steria_feedback.dart';
 
 import 'package:steriaf/bloc/house/building_share_target.dart';
 import 'package:steriaf/bloc/house/house.dart';
@@ -10,7 +11,6 @@ import 'package:steriaf/ui/version/reload_stub.dart'
     as web_app;
 
 Future<void> _copyLink(BuildContext context, Uri link) async {
-  final messenger = ScaffoldMessenger.of(context);
   String message;
   try {
     await Clipboard.setData(ClipboardData(text: link.toString()));
@@ -32,13 +32,7 @@ Future<void> _copyLink(BuildContext context, Uri link) async {
     );
     return;
   }
-  if (messenger.mounted) {
-    messenger
-      ..removeCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
-      );
-  }
+  if (context.mounted) showSteriaNotice(context, message);
 }
 
 Future<void> shareBuilding(BuildContext context, Uri link) async {
@@ -49,18 +43,14 @@ Future<void> shareBuilding(BuildContext context, Uri link) async {
     await browser.shareLink(link);
   } catch (_) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-      ..removeCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: const Text('Ссылка не отправлена'),
-          action: SnackBarAction(
-            label: 'Копировать',
-            onPressed: () => _copyLink(context, link),
-          ),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+    showSteriaNotice(
+      context,
+      'Ссылка не отправлена',
+      action: SnackBarAction(
+        label: 'Копировать',
+        onPressed: () => _copyLink(context, link),
+      ),
+    );
   }
 }
 
@@ -69,8 +59,7 @@ Future<void> openBuildingDirections(BuildContext context, Uri link) async {
     if (await launchUrl(link, webOnlyWindowName: '_blank')) return;
   } catch (_) {}
   if (!context.mounted) return;
-  ScaffoldMessenger.of(context)
-      .showSnackBar(const SnackBar(content: Text('Не удалось открыть карту')));
+  showSteriaNotice(context, 'Не удалось открыть карту');
 }
 
 typedef PublicCardAction = Future<void> Function(

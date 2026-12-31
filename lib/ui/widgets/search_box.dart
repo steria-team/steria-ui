@@ -1,3 +1,5 @@
+import 'package:steriaf/ui/widgets/catalogue_loading.dart';
+import 'package:steriaf/ui/widgets/steria_feedback.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -160,24 +162,17 @@ class _SearchBoxWidgetState extends State<SearchBoxWidget>
     );
     final content = switch (panel) {
       SearchPanel.none => message('Введите название или адрес.', live: false),
-      SearchPanel.loading => const LinearProgressIndicator(),
-      SearchPanel.searching => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [const LinearProgressIndicator(), message(searchLoadingText)],
+      SearchPanel.loading => const DelayedStaticLoading(
+        child: StaticLoadingLabel('Загружаю подсказки…'),
       ),
+      SearchPanel.searching => message(searchLoadingText),
       SearchPanel.error => message(currentSearchError),
       SearchPanel.empty => message(
         'Подсказок нет. Попробуйте другое название или адрес.',
       ),
-      SearchPanel.unavailable => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          message('Не удалось получить подсказки.'),
-          TextButton(
-            onPressed: retrySuggestions,
-            child: const Text('Повторить'),
-          ),
-        ],
+      SearchPanel.unavailable => SteriaInlineNotice(
+        message: 'Не удалось получить подсказки.',
+        retry: retrySuggestions,
       ),
       SearchPanel.suggestions => ListView(
         shrinkWrap: true,

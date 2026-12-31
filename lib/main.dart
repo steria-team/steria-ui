@@ -12,6 +12,8 @@ import 'package:steriaf/ui/widgets/shared_building_page.dart';
 
 import 'package:steriaf/ui/glass/glass_app.dart';
 import 'package:steriaf/ui/widgets/motion_settings.dart';
+import 'package:steriaf/ui/widgets/steria_motion.dart';
+import 'package:steriaf/ui/widgets/press_feedback.dart';
 import 'package:steriaf/ui/version/update_banner.dart';
 import 'package:steriaf/ui/version/release_sheet.dart';
 import 'package:steriaf/ui/onboarding/onboarding.dart';
@@ -105,9 +107,7 @@ class SteriaApp extends StatelessWidget {
       child: Builder(
         builder: (context) => GlobalAppUpdate(
           child: AnimatedSwitcher(
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 300),
+            duration: SteriaMotion.movement(context),
             child: design == AppDesign.glass
                 ? GlassApp(shared: shared)
                 : ClassicApp(shared: shared),
@@ -131,8 +131,8 @@ class ClassicApp extends StatelessWidget {
           child: OnboardingGate(child: ReleaseGate(child: child!)),
         ),
       ),
-      theme: context.watch<ThemeBloc>().state.theme.themeData,
-      darkTheme: classicDarkThemeData(),
+      theme: withClassicResponse(context.watch<ThemeBloc>().state.theme.themeData),
+      darkTheme: withClassicResponse(classicDarkThemeData()),
       themeMode: context.select(
         (AppearanceCubit cubit) => cubit.state.themeMode,
       ),

@@ -1,3 +1,5 @@
+import 'catalogue_loading.dart';
+import 'press_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
@@ -55,7 +57,7 @@ class CityControls extends StatelessWidget {
                   shrinkWrap: true,
                   children: [
                     if (snapshot.connectionState != ConnectionState.done)
-                      const LinearProgressIndicator(minHeight: 2),
+                      const DelayedStaticLoading(child: StaticLoadingLabel('Обновляю список городов…')),
                     for (final item in cities)
                       if (glass)
                         Pressable(
@@ -211,11 +213,11 @@ class CityModeSwitch extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            CupertinoSwitch(
+            SteriaSwitchFeedback(child: CupertinoSwitch(
               value: cubit.enabled,
               onChanged: change,
               activeTrackColor: colors.accent,
-            ),
+            )),
           ],
         ),
       );
@@ -275,12 +277,12 @@ class MetropolisesSwitch extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            CupertinoSwitch(
+            SteriaSwitchFeedback(child: CupertinoSwitch(
               key: const ValueKey('metropolises-switch'),
               value: cubit.metropolises,
               onChanged: cubit.enabled ? change : null,
               activeTrackColor: colors.accent,
-            ),
+            )),
           ],
         ),
       );
@@ -332,12 +334,12 @@ class HiddenTreasuresSwitch extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            CupertinoSwitch(
+            SteriaSwitchFeedback(child: CupertinoSwitch(
               key: const ValueKey('hidden-treasures-switch'),
               value: cubit.hiddenTreasures,
               onChanged: cubit.enabled ? cubit.setHiddenTreasures : null,
               activeTrackColor: colors.accent,
-            ),
+            )),
           ],
         ),
       );

@@ -166,12 +166,27 @@ class CityCubit extends Cubit<City> {
         _hasCachedCatalogue = _cities.isNotEmpty;
         _available = _cities.any((city) => city.id != 'spb' || city.footprints);
       }
-      if (_enabled) emit(_selectedCity());
+      if (_enabled) _emitCity(_selectedCity());
     } catch (_) {
       _cities = const [City.spb];
       _hasCachedCatalogue = false;
       _available = false;
     }
+  }
+  // Viewport/preferences are owner-scope state, never a static global.
+  final _mapPositions = <String, ({double lat, double lon, double zoom})>{};
+  String _mapFilter = 'all';
+  ({double lat, double lon, double zoom})? mapPosition(String city) => _mapPositions[city];
+  String mapFilter(String city) => state.id == city ? _mapFilter : 'all';
+  void rememberMapPosition(String city, double lat, double lon, double zoom) {
+    if (!_closing && !isClosed && state.id == city) _mapPositions[city] = (lat:lat,lon:lon,zoom:zoom);
+  }
+  void rememberMapFilter(String city, String value) {
+    if (!_closing && !isClosed && state.id == city && const ['all','withInfo','outlines'].contains(value)) _mapFilter = value;
+  }
+  void _emitCity(City next) {
+    if (next.id != state.id) _mapFilter = 'all';
+    emit(next);
   }
   static const _cityKey = 'location.city';
   static const _metroKey = 'location.metropolises';
@@ -309,6 +324,8 @@ class CityCubit extends Cubit<City> {
     samuiFeedCache = null;
     _cityFeedCache.clear();
     _cityFeaturedFeedCache.clear();
+    _mapPositions.clear();
+    _mapFilter = 'all';
     _cities = const [City.spb];
     return _ownerCatalogueCleanup ??= clearPersistedCatalogue();
   }
@@ -375,7 +392,7 @@ class CityCubit extends Cubit<City> {
             // A terminal network error or timeout also releases the neutral
             // first-load screen, falling back to the old safe catalogue.
             _awaitingInitialCatalogue = false;
-            emit(City.fromJson(state.toJson()));
+            _emitCity(City.fromJson(state.toJson()));
           }
         });
 
@@ -411,7 +428,7 @@ class CityCubit extends Cubit<City> {
       final wasAwaiting = _awaitingInitialCatalogue;
       _awaitingInitialCatalogue = false;
       _hasCachedCatalogue = true;
-      if (!isClosed && (changed || wasAwaiting)) emit(City.fromJson(next.toJson()));
+      if (!isClosed && (changed || wasAwaiting)) _emitCity(City.fromJson(next.toJson()));
       try {
         if (_closing) return cities;
         await _prefs?.setString(
@@ -428,8 +445,9 @@ class CityCubit extends Cubit<City> {
   Future<void> setEnabled(bool enabled) async {
     if (_enabled == enabled || _closing || isClosed) return;
     _enabled = enabled;
+    if (!enabled) _mapFilter = 'all';
     final selected = _selectedCity();
-    emit(City.fromJson((enabled ? selected : City.spb).toJson()));
+    _emitCity(City.fromJson((enabled ? selected : City.spb).toJson()));
     try {
       await _prefs?.setBool(_enabledKey, enabled);
     } catch (_) {}
@@ -439,7 +457,7 @@ class CityCubit extends Cubit<City> {
   Future<void> setMetropolises(bool enabled) async {
     if (_metropolises == enabled || _closing || isClosed) return;
     _metropolises = enabled;
-    emit(City.fromJson((_enabled ? _selectedCity() : City.spb).toJson()));
+    _emitCity(City.fromJson((_enabled ? _selectedCity() : City.spb).toJson()));
     try {
       await _prefs?.setBool(_metroKey, enabled);
     } catch (_) {}
@@ -451,7 +469,7 @@ class CityCubit extends Cubit<City> {
     _hiddenTreasures = enabled;
     // Preserve selected city; changing this independent preference cannot
     // start research or switch the old city/map mode on.
-    emit(City.fromJson(state.toJson()));
+    _emitCity(City.fromJson(state.toJson()));
     try {
       await _prefs?.setBool(_treasuresKey, enabled);
     } catch (_) {}
@@ -460,7 +478,7 @@ class CityCubit extends Cubit<City> {
   Future<void> setResearchAccuracy(ResearchAccuracy accuracy) async {
     if (_accuracy == accuracy || _closing || isClosed) return;
     _accuracy = accuracy;
-    emit(City.fromJson(state.toJson()));
+    _emitCity(City.fromJson(state.toJson()));
     try {
       await _prefs?.setString(_accuracyKey, accuracy.name);
     } catch (_) {}
@@ -472,7 +490,7 @@ class CityCubit extends Cubit<City> {
     if (!state.metropolis) _lastCore = state.id;
     _remembered = selected.id;
     if (!selected.metropolis) _lastCore = selected.id;
-    emit(selected);
+    _emitCity(selected);
     try {
       await _prefs?.setString(_cityKey, selected.id);
       await _prefs?.setString(_coreKey, _lastCore);

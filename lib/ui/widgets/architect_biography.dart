@@ -1,3 +1,4 @@
+import 'press_feedback.dart';
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
@@ -329,9 +330,8 @@ class _Text extends StatelessWidget {
           spacing: 14,
           children: [
             for (final source in biography.sources)
-              Semantics(
-                link: true,
-                child: InkWell(
+              SteriaPressable(
+                link: true, scale: 1, highlight: true,
                   onTap: () => launchUrl(source),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 10),
@@ -344,7 +344,6 @@ class _Text extends StatelessWidget {
                       ),
                     ),
                   ),
-                ),
               ),
           ],
         ),
