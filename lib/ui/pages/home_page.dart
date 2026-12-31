@@ -15,14 +15,16 @@ import 'package:steriaf/ui/widgets/samui_feed.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/pages/pages.dart';
 
-import 'package:steriaf/ui/style.dart' as style;
-
 class HomePage extends StatelessWidget {
   HomePage({super.key, this.showBottomBar = true});
   final bool showBottomBar;
 
   @override
   Widget build(BuildContext context) {
+    final headingStyle = TextStyle(
+      fontSize: 18,
+      color: Theme.of(context).colorScheme.onSurface,
+    );
     return BlocListener<HouseBloc, HouseState>(
       listenWhen: (prev, cur) => cur is SetHouseState,
       listener: (context, state) {
@@ -53,7 +55,7 @@ class HomePage extends StatelessWidget {
               Text(
                 'Воспользуйся строкой поиска внизу',
                 textAlign: TextAlign.center,
-                style: style.main_text_style.copyWith(fontSize: 18),
+                style: headingStyle,
               ),
               SizedBox(height: 20),
               const CityControls(),
@@ -65,7 +67,7 @@ class HomePage extends StatelessWidget {
                 Text(
                   'Здания Петербурга',
                   textAlign: TextAlign.center,
-                  style: style.main_text_style.copyWith(fontSize: 18),
+                  style: headingStyle,
                 ),
               if (context.watch<CityCubit>().state.id != 'spb')
                 SamuiFeed(
