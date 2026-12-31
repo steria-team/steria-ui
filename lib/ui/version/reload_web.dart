@@ -31,6 +31,13 @@ Future<void> reload(String buildTime) async {
       // The new build may not have this file any more.
       _refresh(file).then((_) {}, onError: (_) {}),
   ]);
+  // The bootstrap can say that this launch follows an explicit update.
+  // This is a one-tab, one-load hint, not a completed-install marker.
+  try {
+    web.window.sessionStorage.setItem('steria.update.pending', '1');
+  } catch (_) {
+    // Blocked storage must never prevent the actual reload.
+  }
   web.window.location.reload();
 }
 
