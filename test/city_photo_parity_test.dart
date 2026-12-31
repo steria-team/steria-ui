@@ -373,7 +373,12 @@ void main() {
               );
               expect(photoCredit, findsOneWidget);
               final open = find.byKey(const ValueKey('open-drawing-viewer'));
-              await reveal(open);
+              // Align below the fixed Glass back button, not at y=0.
+              await Scrollable.ensureVisible(
+                tester.element(open),
+                alignment: .25,
+              );
+              await tester.pumpAndSettle();
               expect(
                 open.hitTestable(),
                 findsOneWidget,
