@@ -456,9 +456,59 @@ async function run({label,root},runIndex,short){
         assert(box&&box.width>0&&box.height>0,'No accessible named contour row bounds');
         report.routeProof.push('explicit named object list semantic button: '+fixtureFeatureTitle);
         await probePoint({x:box.x+box.width/2,y:box.y+box.height/2},'named accessible row');
-        await row.focus({timeout:8000});
-        report.behavior.push({kind:'named row focused',focused:await row.evaluate(e=>e.matches(':focus')||document.activeElement===e)});
-        await row.press('Enter',{timeout:8000});
+        // Natural Tab traversal is distinct from focusing an arbitrary
+        // browser semantic DOM node; Flutter owns its focus system.
+        const snapshotFocus=()=>page.evaluate(()=>{
+          const chain=[];let el=document.activeElement;
+          for(let i=0;el&&i<8;i++){
+            const r=el.getBoundingClientRect();chain.push({tag:el.tagName,id:el.id,
+              role:el.getAttribute('role'),label:el.getAttribute('aria-label'),
+              labelledby:el.getAttribute('aria-labelledby'),activeDescendant:el.getAttribute('aria-activedescendant'),
+              tabindex:el.getAttribute('tabindex'),focused:el.matches(':focus'),
+              text:(el.textContent||'').trim().slice(0,200),rect:[r.x,r.y,r.width,r.height]});
+            el=el.shadowRoot?.activeElement??null;
+          }
+          return chain;
+        });
+        const focusRing=async()=>{
+          const bytes=await page.screenshot({scale:'css'}),p=PNG.sync.read(bytes),b=await row.boundingBox();
+          if(!b)return 0;
+          // SteriaPressable draws a 2px theme-primary focus outline. Count
+          // saturated blue pixels only along the wide row's top/bottom rim,
+          // not text or icon. This confirms the visible engine focus even
+          // if browser document.activeElement remains the Flutter host.
+          let n=0;
+          for(let x=Math.ceil(b.x+20);x<Math.floor(b.x+b.width-20);x++){
+            for(const y0 of [b.y,b.y+b.height-1])for(let d=-2;d<=3;d++){
+              const y=Math.round(y0+d);
+              if(x<0||x>=p.width||y<0||y>=p.height)continue;
+              const i=(y*p.width+x)*4,r=p.data[i],g=p.data[i+1],bl=p.data[i+2];
+              if(r<90&&bl>140&&bl-r>75&&g-r>25)n++;
+            }
+          }
+          return n;
+        };
+        let reached=false,baseRing=await focusRing();
+        for(let attempt=0;attempt<11;attempt++){
+          const focus=await snapshotFocus();
+          const rowFocused=await row.evaluate(e=>e.matches(':focus')||document.activeElement===e||
+            e.contains(document.activeElement));
+          const ring=await focusRing();
+          const visibleFocus=ring>Math.max(100,baseRing+75);
+          report.behavior.push({kind:'natural Tab focus',attempt,rowFocused,focus,blueRimPixels:ring,initialRimPixels:baseRing,visibleFocus});
+          await shot('accessible-tab-'+report.routeProof.length+'-'+attempt);
+          if(rowFocused||focus.some(e=>e.role==='button'&&(e.label||e.text).includes(fixtureFeatureTitle))||visibleFocus){
+            reached=true;break;
+          }
+          if(attempt<10){await page.keyboard.press('Tab');await sleep(200);}
+        }
+        assert(reached,'Natural Tab traversal did not establish focus on exact named row');
+        await shot('accessible-keyboard-focused-'+report.routeProof.length);
+        // Alternate the two conventional activation keys on separate opens.
+        const keyboardOpens=report.behavior.filter(x=>x.kind==='keyboard row activation').length;
+        const key=keyboardOpens===0?'Enter':'Space';
+        report.behavior.push({kind:'keyboard row activation',key});
+        await page.keyboard.press(key);
         await selectedTitle();await expectSem('Подробнее');await expectSem('Развернуть шторку');
       };
       await selectNamed();await settleUI();await shot('accessible-first-open');

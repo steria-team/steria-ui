@@ -1,12 +1,12 @@
-name: steria phase2 exact fixed ordinary and accessible proof (research only)
+name: steria phase2 exact fixed ordinary and keyboard proof (research only)
 on:
   push:
-    branches: [research/ui-perf-phase2-accessibility-fixed]
+    branches: [research/ui-perf-phase2-keyboard-fixed]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: steria-ui-perf-phase2-accessibility-fixed
+  group: steria-ui-perf-phase2-keyboard-fixed
   cancel-in-progress: true
 jobs:
   diagnostic:
@@ -21,8 +21,8 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/steria-map-diag"/{web,results}
           cd "$RUNNER_TEMP/steria-map-diag"
-          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/18332508553/zip" > diagnostic.zip
-          printf '%s\n' '97607dc0dcc41b8e798b901517d9b82866295f2e36a676d30f7ff10eb52f9956  diagnostic.zip' | sha256sum -c -
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/18334945062/zip" > diagnostic.zip
+          printf '%s\n' 'ef513022915cf7b9f8c6e5132f150e9a283d48381477195324c3ccdb1c8bf742  diagnostic.zip' | sha256sum -c -
           unzip -q diagnostic.zip -d web
           node -e "const a=require('./web/version.json');if(a.version!=='7.1.0')process.exit(1);console.log(a)"
       - name: Pinned Playwright, PNG decoder, preinstalled Chrome
@@ -41,6 +41,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: steria-phase2-accessibility-fixed-results
+          name: steria-phase2-keyboard-fixed-results
           path: ${{ runner.temp }}/steria-map-diag/results/
           if-no-files-found: warn
