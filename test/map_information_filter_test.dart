@@ -106,6 +106,7 @@ void main() {
         expect(polygons().single.hitValue, 'samui-osm-way-1144600397');
         expect(find.byKey(const ValueKey('feature-samui-osm-way-1144600400')), findsOneWidget);
         expect(find.byKey(const ValueKey('feature-samui-osm-way-1144600401')), findsNothing);
+        expect(calls.where((r) => r.url.path == '/v1/map/features'), hasLength(requestCount));
         await tester.tap(find.byKey(const ValueKey('map-loaded-objects')));
         await tester.pumpAndSettle();
         expect(rows, findsOneWidget);
@@ -116,14 +117,19 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Дом 1'), findsOneWidget);
         expect(find.text('Подробнее'), findsOneWidget);
-        Navigator.of(tester.element(find.text('Подробнее'))).pop();
+        final selectedCenter = controller.camera.center;
+        await tester.tap(find.byKey(const ValueKey('steria-sheet-close')));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 350));
         await tester.pumpAndSettle();
         expect(controller.camera.zoom, originalZoom);
-        expect(controller.camera.center, originalCenter);
+        expect(controller.camera.center, selectedCenter);
+        final afterSelectionReads = calls.where((r) => r.url.path == '/v1/map/features').length;
+        expect(afterSelectionReads, inInclusiveRange(requestCount, requestCount + (selectedCenter == originalCenter ? 0 : 1)));
         await apply('all');
         expect(polygons(), hasLength(3));
         expect(markers(), hasLength(3));
-        expect(calls.where((r) => r.url.path == '/v1/map/features'), hasLength(requestCount));
+        expect(calls.where((r) => r.url.path == '/v1/map/features'), hasLength(afterSelectionReads));
         expect(calls.where((r) => r.method != 'GET'), isEmpty);
         if (design == 'classic' && width == 320) {
           final city = tester.element(find.byType(CityMapPage)).read<CityCubit>();

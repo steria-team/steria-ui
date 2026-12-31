@@ -114,11 +114,16 @@ void main() {
             expect(provider(), same(initialProvider));
             expect(controller().camera.zoom, 18);
             final zoom = controller().camera.zoom;
-            final center = controller().camera.center;
+            final initialCenter = controller().camera.center;
             // Map itself remains a root tab; a building detail is a separate route.
             await tester.tap(find.byKey(const ValueKey('feature-$featureId')));
             await tester.pumpAndSettle();
             expect(find.text('Bonny hotel'), findsWidgets);
+            final center = controller().camera.center;
+            // The selected building was at the map centre; this may be
+            // occluded by the half preview and its corrected camera persists.
+            expect(controller().camera.zoom, zoom);
+            expect(center.longitude, closeTo(initialCenter.longitude, .00001));
             await tester.tap(find.text('Подробнее'));
             await tester.pumpAndSettle();
             final details = design == 'glass'

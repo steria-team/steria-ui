@@ -11,6 +11,9 @@ import 'package:steriaf/bloc/city/city_identity.dart';
 import 'package:steriaf/bloc/house/house.dart';
 
 import 'osm_tiles.dart';
+import 'map_hit_target.dart';
+import 'press_feedback.dart';
+import 'steria_feedback.dart';
 
 /// A map with [house] in the middle and its numbered neighbours around it.
 ///
@@ -42,9 +45,12 @@ class _HouseMapState extends State<HouseMap> {
   static const _maxZoom = 18.0;
 
   /// Room for the markers between the outermost neighbour and the edge.
-  static const _margin = 30.0;
+  static const _margin = 44.0;
 
   final _map = MapController();
+  final _mapKey = GlobalKey();
+  Offset? _markerTapOffset;
+  int _pointerRevision = 0;
   double _zoomAtStart = 0;
 
   @override
@@ -64,7 +70,7 @@ class _HouseMapState extends State<HouseMap> {
       final away = crs.latLngToOffset(_point(item.house), 0) - center;
       for (final (distance, room) in [
         (away.dx.abs(), size.width / 2 - _margin),
-        (away.dy.abs(), size.height / 2 - _margin),
+        (away.dy.abs(), size.height / 2 - 52),
       ]) {
         if (distance > 0) {
           zoom = math.min(zoom, math.log(room / distance) / math.ln2);
@@ -96,6 +102,19 @@ class _HouseMapState extends State<HouseMap> {
     );
   }
 
+  void _openMarker(NearbyHouse item) {
+    final tap = _markerTapOffset;
+    if (tap == null) { widget.onOpen(item.house); return; }
+    final camera = _map.camera;
+    final nearest = nearestMapTargets(tap, widget.nearby,
+        (other) => camera.latLngToScreenOffset(_point(other.house)));
+    if (nearest.length > 1) {
+      showSteriaNotice(context, 'Несколько зданий в этой точке. Выберите точное здание в списке соседних.');
+      return;
+    }
+    widget.onOpen(nearest.isEmpty ? item.house : nearest.single.house);
+  }
+
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -116,7 +135,16 @@ class _HouseMapState extends State<HouseMap> {
                 ),
           },
           child: LayoutBuilder(
-            builder: (context, constraints) => FlutterMap(
+            builder: (context, constraints) => Listener(
+              key: _mapKey,
+              onPointerDown: (event) { _pointerRevision++; _markerTapOffset = event.localPosition; },
+              onPointerUp: (event) {
+                _markerTapOffset = event.localPosition;
+                final revision = _pointerRevision;
+                Future.microtask(() { if (_pointerRevision == revision) _markerTapOffset = null; });
+              },
+              onPointerCancel: (_) => _markerTapOffset = null,
+              child: FlutterMap(
               mapController: _map,
               options: MapOptions(
                 initialCenter: _point(widget.house),
@@ -141,20 +169,16 @@ class _HouseMapState extends State<HouseMap> {
                         in widget.nearby.indexed.toList().reversed)
                       Marker(
                         point: _point(item.house),
-                        width: 40,
-                        height: 40,
-                        child: Semantics(
-                          button: true,
+                        width: 44,
+                        height: 44,
+                        child: SteriaPressable(
+                          key: ValueKey('nearby-map-marker-$i'),
                           label: item.house.name,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => widget.onOpen(item.house),
-                            child: Center(
-                              child: ExcludeSemantics(
-                                child: HouseNumber(i + 1, color: widget.accent),
-                              ),
-                            ),
-                          ),
+                          onTap: () => _openMarker(item),
+                          scale: 1, highlight: true,
+                          child: Center(child: ExcludeSemantics(
+                            child: HouseNumber(i + 1, color: widget.accent),
+                          )),
                         ),
                       ),
                     Marker(
@@ -181,7 +205,7 @@ class _HouseMapState extends State<HouseMap> {
                   child: _MapCredit(nyc: widget.house.cityId == 'nyc'),
                 ),
               ],
-            ),
+            )),
           ),
         ),
       ),
@@ -236,18 +260,17 @@ class _MapCredit extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget credit(String label, Uri url) => Semantics(
-      link: true,
-      child: GestureDetector(
-        onTap: () => launchUrl(url),
-        child: Container(
-          color: const Color(0xCCFFFFFF),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: Text(
-            label,
-            style: const TextStyle(color: Color(0xFF1A4F9C), fontSize: 11),
-          ),
-        ),
+    Widget credit(String label, Uri url) => SteriaPressable(
+      link: true, scale: 1, highlight: true,
+      onTap: () => launchUrl(url),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+        color: const Color(0xCCFFFFFF),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Center(widthFactor: 1, heightFactor: 1, child: Text(
+          label,
+          style: const TextStyle(color: Color(0xFF1A4F9C), fontSize: 11),
+        )),
       ),
     );
     return nyc

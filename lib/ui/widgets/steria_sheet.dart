@@ -1,0 +1,840 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
+import 'package:flutter/services.dart';
+import 'package:steriaf/ui/glass/glass_surface.dart';
+import 'package:steriaf/ui/glass/glass_theme.dart';
+import 'package:steriaf/ui/glass/glass_widgets.dart';
+
+import 'press_feedback.dart';
+import 'steria_motion.dart';
+
+enum SteriaSheetDetent { closed, half, full }
+
+double _fraction(SteriaSheetDetent detent) => switch (detent) {
+  SteriaSheetDetent.closed => 0,
+  SteriaSheetDetent.half => .5,
+  SteriaSheetDetent.full => 1,
+};
+
+/// Requested detent and actual visible extent are separate. A map can keep a
+/// single controller while replacing its selected building and observe the
+/// actual extent without replacing its camera or opening routes.
+class SteriaSheetController extends ChangeNotifier {
+  SteriaSheetDetent _detent = SteriaSheetDetent.closed;
+  final _height = ValueNotifier<double>(0);
+  double _velocity = 0;
+  bool _fling = false;
+
+  SteriaSheetDetent get detent => _detent;
+  double get heightFraction => _height.value;
+  ValueListenable<double> get height => _height;
+  bool get isOpen => _detent != SteriaSheetDetent.closed || heightFraction > 0;
+
+  void showHalf() => _request(SteriaSheetDetent.half);
+  void showFull() => _request(SteriaSheetDetent.full);
+  void dismiss() => _request(SteriaSheetDetent.closed);
+  void toggle() => _request(
+    _detent == SteriaSheetDetent.full
+        ? SteriaSheetDetent.half
+        : SteriaSheetDetent.full,
+  );
+
+  void _request(
+    SteriaSheetDetent detent, {
+    double velocity = 0,
+    bool fling = false,
+  }) {
+    _detent = detent;
+    _velocity = velocity;
+    _fling = fling;
+    notifyListeners();
+  }
+
+  void _report(double fraction) {
+    final value = fraction.clamp(0.0, 1.0).toDouble();
+    if ((_height.value - value).abs() > .0001) _height.value = value;
+  }
+
+  @override
+  void dispose() {
+    _height.dispose();
+    super.dispose();
+  }
+}
+
+/// Resolve the destination by the release position *and* velocity in
+/// fractions of the sheet viewport per second. The projection is shared with
+/// the tab physics. A flick can skip a detent, a small release cannot.
+SteriaSheetDetent steriaSheetDestination(
+  double position,
+  double velocity, {
+  bool singleHeight = false,
+}) {
+  final projected =
+      position + velocity.clamp(-8.0, 8.0).toDouble() * .17;
+  if (singleHeight) {
+    return projected < .5 ? SteriaSheetDetent.closed : SteriaSheetDetent.full;
+  }
+  return SteriaSheetDetent.values[
+    (projected * 2).round().clamp(0, 2).toInt()
+  ];
+}
+
+/// Non-modal panel. Place inside a Positioned.fill in the map's Stack. Only
+/// the actual panel receives pointer hits; the exposed map stays interactive.
+/// The caller owns the exact selected ID and can replace header/content
+/// in place. The builder's scrollable uses the supplied controller.
+class SteriaSheetHost extends StatefulWidget {
+  const SteriaSheetHost({
+    super.key,
+    required this.controller,
+    required this.maxHeight,
+    required this.builder,
+    this.bottomInset = 0,
+    this.header,
+    this.onDismissed,
+    this.contentIdentity,
+    this.closeLabel = 'Закрыть',
+    this.expandLabel = 'Развернуть шторку',
+    this.collapseLabel = 'Свернуть шторку',
+  });
+
+  final SteriaSheetController controller;
+  /// Available panel height, excluding bottomInset.
+  final double maxHeight, bottomInset;
+  final Widget? header;
+  final Widget Function(BuildContext, ScrollController) builder;
+  final VoidCallback? onDismissed;
+  final Object? contentIdentity;
+  final String closeLabel, expandLabel, collapseLabel;
+
+  @override
+  State<SteriaSheetHost> createState() => _SteriaSheetHostState();
+}
+
+class _SteriaSheetHostState extends State<SteriaSheetHost>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _motion;
+  final _scroll = ScrollController();
+  Timer? _settleLimit;
+  double _raw = 0;
+  bool _dragging = false, _wasOpen = false;
+  SteriaSheetDetent _beforeDrag = SteriaSheetDetent.closed;
+
+  @override
+  void initState() {
+    super.initState();
+    // A controller can be requested before the widget is mounted.
+    _motion = AnimationController.unbounded(vsync: this, value: 0)
+      ..addListener(_tick);
+    widget.controller.addListener(_requested);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _requested();
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant SteriaSheetHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_requested);
+      widget.controller.addListener(_requested);
+      _requested();
+    }
+    if (oldWidget.contentIdentity != widget.contentIdentity) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _settleLimit?.cancel();
+    widget.controller.removeListener(_requested);
+    _motion.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _tick() {
+    // The value is already read by AnimatedBuilder; only the small panel
+    // extent changes. Camera data and the map are not rebuilt here.
+    final value = _motion.value;
+    widget.controller._report(value);
+    if (value > .001) _wasOpen = true;
+  }
+
+  void _stop() {
+    _settleLimit?.cancel();
+    _motion.stop();
+  }
+
+  void _finish(SteriaSheetDetent target) {
+    if (!mounted || _dragging || widget.controller.detent != target) return;
+    _stop();
+    _motion.value = _fraction(target);
+    if (target == SteriaSheetDetent.closed && _wasOpen) {
+      _wasOpen = false;
+      // Deliver once, only after the panel has actually gone away. A new
+      // open request that interrupts the closing motion wins.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.controller.detent == SteriaSheetDetent.closed &&
+            _motion.value <= .001) widget.onDismissed?.call();
+      });
+    }
+  }
+
+  void _requested() {
+    if (!mounted) return;
+    _stop();
+    _dragging = false;
+    final target = widget.controller.detent;
+    final end = _fraction(target);
+    if (target != SteriaSheetDetent.closed) _wasOpen = true;
+    if (SteriaMotion.reduced(context) || (_motion.value - end).abs() < .001) {
+      _finish(target);
+      return;
+    }
+    // The open/close motion is catchable. A release continues with the
+    // measured velocity, while a button/tap never introduces an overshoot.
+    final animation = widget.controller._fling
+        ? _motion.animateWith(SpringSimulation(
+            SteriaMotion.flingSpring, _motion.value, end,
+            widget.controller._velocity.clamp(-8.0, 8.0).toDouble(),
+          ))
+        : _motion.animateTo(
+            end, duration: SteriaMotion.transition, curve: SteriaMotion.curve,
+          );
+    _settleLimit = Timer(const Duration(milliseconds: 500), () => _finish(target));
+    animation.orCancel.then<void>((_) => _finish(target), onError: (_) {});
+  }
+
+  bool _catch() {
+    if (!_motion.isAnimating) return false;
+    _stop();
+    return true;
+  }
+
+  void _resume() {
+    if (!_dragging) _requested();
+  }
+
+  void _startDrag() {
+    _beforeDrag = widget.controller.detent;
+    _stop();
+    _raw = _motion.value;
+    _dragging = true;
+  }
+
+  void _moveDrag(double delta) {
+    if (!_dragging || widget.maxHeight <= 0) return;
+    _raw -= delta / widget.maxHeight;
+    // Inside the range the panel follows the pointer exactly. Overscroll
+    // is resisted at both limits; it never grows the layout past the map.
+    _motion.value = SteriaMotion.rubberBand(_raw, 1);
+  }
+
+  void _endDrag(double pixelsPerSecond) {
+    if (!_dragging) return;
+    _dragging = false;
+    final velocity = widget.maxHeight <= 0 ? 0.0 : -pixelsPerSecond / widget.maxHeight;
+    widget.controller._request(
+      steriaSheetDestination(_motion.value, velocity),
+      velocity: velocity, fling: velocity.abs() > .1,
+    );
+  }
+
+  void _cancelDrag() {
+    if (!_dragging) return;
+    _dragging = false;
+    widget.controller._request(_beforeDrag);
+  }
+
+  Widget _panel(BuildContext context) => ListenableBuilder(
+    listenable: widget.controller,
+    builder: (context, _) => _SheetFocus(
+      onClose: widget.controller.dismiss,
+      child: _SheetSurface(
+        child: Column(
+          children: [
+            _SheetHeader(
+              onClose: widget.controller.dismiss,
+              closeLabel: widget.closeLabel,
+              onToggle: widget.controller.toggle,
+              toggleLabel: widget.controller.detent == SteriaSheetDetent.full
+                  ? widget.collapseLabel : widget.expandLabel,
+              onCatch: _catch, onResume: _resume,
+              onStart: _startDrag, onDelta: _moveDrag,
+              onEnd: _endDrag, onCancel: _cancelDrag,
+              child: widget.header == null ? null : ConstrainedBox(
+                // Keep the fixed header usable at both detents, even with
+                // large text, while retaining space for its scrollable body.
+                constraints: BoxConstraints(
+                  maxHeight: math.max(0, widget.maxHeight * .5 - 90),
+                ),
+                child: SingleChildScrollView(child: widget.header),
+              ),
+            ),
+            Expanded(
+              child: _SheetBodyDrag(
+                atTop: () => !_scroll.hasClients || _scroll.offset <= .5,
+                onCatch: _catch, onResume: _resume,
+                onStart: _startDrag, onDelta: _moveDrag,
+                onEnd: _endDrag, onCancel: _cancelDrag,
+                child: widget.builder(context, _scroll),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _motion,
+    // The facts, controls, source rows and their scroll controller are
+    // retained during each drag frame. Only the panel's layout is changed.
+    child: _panel(context),
+    builder: (context, panel) {
+      final extent = _motion.value.clamp(0.0, 1.0).toDouble();
+      if (widget.maxHeight <= 0 ||
+          extent <= .001 && widget.controller.detent == SteriaSheetDetent.closed) {
+        return const SizedBox.shrink();
+      }
+      final height = extent * widget.maxHeight;
+      final layoutHeight = math.max(widget.maxHeight * .5, height);
+      final overflow = math.max(0.0, _motion.value - 1) * widget.maxHeight;
+      return Align(
+        alignment: Alignment.bottomCenter,
+        child: Padding(
+          padding: EdgeInsets.only(bottom: widget.bottomInset),
+          child: ClipRect(
+            child: SizedBox(
+              height: height,
+              width: double.infinity,
+              child: OverflowBox(
+                alignment: Alignment.topCenter,
+                minHeight: layoutHeight,
+                maxHeight: layoutHeight,
+                child: Transform.translate(
+                  offset: Offset(0, -overflow),
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: glassContentWidth),
+                      child: panel!,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
+}
+
+class _SheetFocus extends StatelessWidget {
+  const _SheetFocus({required this.onClose, required this.child});
+  final VoidCallback onClose;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    autofocus: true,
+    skipTraversal: true,
+    onKeyEvent: (_, event) {
+      if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
+        onClose();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    },
+    child: child,
+  );
+}
+
+class _SheetSurface extends StatelessWidget {
+  const _SheetSurface({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final glass = Theme.of(context).extension<GlassColors>();
+    return glass != null
+        ? GlassSurface(radius: 28, blur: false, shadow: false, minTint: .96, child: child)
+        : Material(
+            color: Theme.of(context).colorScheme.surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            clipBehavior: Clip.antiAlias,
+            child: child,
+          );
+  }
+}
+
+class _SheetHeader extends StatefulWidget {
+  const _SheetHeader({
+    required this.onClose, required this.closeLabel,
+    required this.onCatch, required this.onResume,
+    required this.onStart, required this.onDelta, required this.onEnd,
+    required this.onCancel, this.onToggle, this.toggleLabel, this.child,
+  });
+  final VoidCallback onClose, onResume, onStart, onCancel;
+  final bool Function() onCatch;
+  final ValueChanged<double> onDelta, onEnd;
+  final String closeLabel;
+  final VoidCallback? onToggle;
+  final String? toggleLabel;
+  final Widget? child;
+
+  @override
+  State<_SheetHeader> createState() => _SheetHeaderState();
+}
+
+class _SheetHeaderState extends State<_SheetHeader> {
+  int? _pointer;
+  bool _caught = false, _drag = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<GlassColors>();
+    final bar = (colors?.secondaryLabel ?? Theme.of(context).colorScheme.onSurfaceVariant);
+    final handle = Center(child: Container(
+      width: 36, height: 5,
+      decoration: BoxDecoration(color: bar.withValues(alpha: .55), borderRadius: BorderRadius.circular(3)),
+    ));
+    return Listener(
+      onPointerDown: (event) {
+        if (_pointer == null && event.buttons == kPrimaryButton) {
+          _pointer = event.pointer;
+          _caught = widget.onCatch();
+        }
+      },
+      onPointerUp: (event) {
+        if (_pointer != event.pointer) return;
+        _pointer = null;
+        if (_caught && !_drag) widget.onResume();
+        _caught = false;
+      },
+      onPointerCancel: (event) {
+        if (_pointer != event.pointer) return;
+        _pointer = null;
+        if (_caught && !_drag) widget.onResume();
+        _caught = false;
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        dragStartBehavior: DragStartBehavior.down,
+        onVerticalDragStart: (_) {
+          _drag = true;
+          widget.onStart();
+        },
+        onVerticalDragUpdate: (event) => widget.onDelta(event.delta.dy),
+        onVerticalDragEnd: (event) {
+          _drag = false;
+          widget.onEnd(event.primaryVelocity ?? 0);
+        },
+        onVerticalDragCancel: () {
+          _drag = false;
+          widget.onCancel();
+        },
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(
+                children: [
+                  const SizedBox(width: 46),
+                  Expanded(
+                    child: widget.onToggle == null
+                        ? Semantics(
+                            label: 'Потяните вниз, чтобы закрыть',
+                            child: SizedBox(height: 46, child: handle),
+                          )
+                        : SteriaPressable(
+                            key: const ValueKey('steria-sheet-detent'),
+                            label: widget.toggleLabel,
+                            onTap: widget.onToggle,
+                            child: SizedBox(height: 46, child: handle),
+                          ),
+                  ),
+                  colors != null
+                      ? GlassIconButton(
+                          key: const ValueKey('steria-sheet-close'),
+                          icon: CupertinoIcons.xmark, label: widget.closeLabel,
+                          onTap: widget.onClose,
+                        )
+                      : IconButton(
+                          key: const ValueKey('steria-sheet-close'),
+                          tooltip: widget.closeLabel,
+                          onPressed: widget.onClose,
+                          icon: const Icon(Icons.close),
+                          style: IconButton.styleFrom(minimumSize: const Size.square(46)),
+                        ),
+                ],
+              ),
+            ),
+            if (widget.child case final header?) header,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The nested list keeps its native swipe/scroll recognizer. When a downward
+/// drag reaches its top boundary, a raw pointer observer takes over sheet
+/// movement only, without creating an extra tap or scrolling the list below
+/// zero. The child is explicitly clamped, including iOS overscroll.
+class _SheetBodyDrag extends StatefulWidget {
+  const _SheetBodyDrag({
+    required this.child, required this.onCatch, required this.onResume,
+    required this.onStart, required this.onDelta, required this.onEnd,
+    required this.onCancel, this.atTop,
+  });
+  final Widget child;
+  final bool Function()? atTop;
+  final bool Function() onCatch;
+  final VoidCallback onResume, onStart, onCancel;
+  final ValueChanged<double> onDelta, onEnd;
+
+  @override
+  State<_SheetBodyDrag> createState() => _SheetBodyDragState();
+}
+
+class _SheetBodyDragState extends State<_SheetBodyDrag> {
+  int? _pointer;
+  Offset? _origin;
+  VelocityTracker? _velocity;
+  bool _dragging = false, _caught = false, _top = true, _horizontal = false;
+
+  bool get _isTop => widget.atTop?.call() ?? _top;
+
+  void _metrics(ScrollMetrics metrics) {
+    if (metrics.axis == Axis.vertical) _top = metrics.extentBefore <= .5;
+  }
+
+  void _down(PointerDownEvent event) {
+    if (_pointer != null || event.buttons != kPrimaryButton) return;
+    _pointer = event.pointer;
+    _origin = event.position;
+    _velocity = VelocityTracker.withKind(event.kind)
+      ..addPosition(event.timeStamp, event.position);
+    _horizontal = false;
+    _caught = widget.onCatch();
+  }
+
+  void _move(PointerMoveEvent event) {
+    if (_pointer != event.pointer || _origin == null) return;
+    _velocity?.addPosition(event.timeStamp, event.position);
+    final delta = event.position - _origin!;
+    if (!_dragging) {
+      if (delta.dx.abs() > kTouchSlop && delta.dx.abs() > delta.dy.abs()) {
+        _horizontal = true;
+      }
+      if (_horizontal || !_isTop || delta.dy <= kTouchSlop ||
+          delta.dy.abs() <= delta.dx.abs() || event.delta.dy <= 0) return;
+      setState(() => _dragging = true);
+      widget.onStart();
+    }
+    widget.onDelta(event.delta.dy);
+  }
+
+  void _end(PointerEvent event, {required bool cancelled}) {
+    if (_pointer != event.pointer) return;
+    final velocity = _velocity?.getVelocity().pixelsPerSecond.dy ?? 0;
+    if (_dragging) {
+      if (cancelled) widget.onCancel();
+      else widget.onEnd(velocity);
+    } else if (_caught) {
+      widget.onResume();
+    }
+    _pointer = null;
+    _origin = null;
+    _velocity = null;
+    if (_dragging) setState(() => _dragging = false);
+    _caught = false;
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    behavior: HitTestBehavior.translucent,
+    onPointerDown: _down, onPointerMove: _move,
+    onPointerUp: (event) => _end(event, cancelled: false),
+    onPointerCancel: (event) => _end(event, cancelled: true),
+    child: NotificationListener<ScrollMetricsNotification>(
+      onNotification: (notification) {
+        if (notification.depth == 0) _metrics(notification.metrics);
+        return false;
+      },
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          if (notification.depth == 0) _metrics(notification.metrics);
+          return false;
+        },
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(
+            physics: _dragging
+                ? const NeverScrollableScrollPhysics()
+                : const ClampingScrollPhysics(),
+          ),
+          child: widget.child,
+        ),
+      ),
+    ),
+  );
+}
+
+/// One-height ordinary action/evidence sheet. Use the navigator's native
+/// modal barrier and route result, but one shared surface and gesture policy
+/// for both designs. Dragging drives the route's actual transition rather
+/// than moving a second nested copy of the sheet.
+Future<T?> showSteriaModalSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+}) {
+  final navigator = Navigator.of(context);
+  return navigator.push<T>(_SteriaModalRoute<T>(
+    builder: builder,
+    themes: InheritedTheme.capture(from: context, to: navigator.context),
+    dismissLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    reduced: SteriaMotion.reduced(context),
+  ));
+}
+
+/// PopupRoute retains the native barrier, typed Navigator result, Back and
+/// route-completion semantics. A *linear* position transform is essential:
+/// evaluating a curved route progress while dragging would make the panel
+/// move a different number of pixels than the pointer. No second offset or
+/// competing BottomSheet drag recognizer is involved.
+class _SteriaModalRoute<T> extends PopupRoute<T> {
+  _SteriaModalRoute({
+    required this.builder, required this.themes,
+    required this.dismissLabel, required this.reduced,
+  });
+
+  final WidgetBuilder builder;
+  final CapturedThemes themes;
+  final String dismissLabel;
+  final bool reduced;
+  late final AnimationController _motion;
+
+  @override
+  Duration get transitionDuration => reduced ? Duration.zero : SteriaMotion.transition;
+  @override
+  Duration get reverseTransitionDuration => reduced ? Duration.zero : SteriaMotion.pressOut;
+  @override
+  bool get barrierDismissible => true;
+  @override
+  Color get barrierColor => Colors.black54;
+  @override
+  String get barrierLabel => dismissLabel;
+
+  @override
+  AnimationController createAnimationController() {
+    _motion = super.createAnimationController();
+    return _motion;
+  }
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => themes.wrap(
+    SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: SlideTransition(
+            position: animation.drive(Tween(
+              begin: const Offset(0, 1), end: Offset.zero,
+            )),
+            // Native BottomSheet material shell and route semantics, but
+            // gestures belong to the shared frame only. Parent is a modal
+            // route, unlike SteriaSheetHost's panel-only surface.
+            child: BottomSheet(
+              enableDrag: false,
+              showDragHandle: false,
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              onClosing: () {
+                if (isCurrent) navigator?.pop<T>();
+              },
+              builder: (_) => _ModalSheetFrame<T>(motion: _motion, builder: builder),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _ModalSheetFrame<T> extends StatefulWidget {
+  const _ModalSheetFrame({required this.motion, required this.builder});
+  final AnimationController motion;
+  final WidgetBuilder builder;
+
+  @override
+  State<_ModalSheetFrame<T>> createState() => _ModalSheetFrameState<T>();
+}
+
+class _ModalSheetFrameState<T> extends State<_ModalSheetFrame<T>> {
+  final _surface = GlobalKey();
+  double _raw = 1, _overflow = 0;
+  bool _drag = false, _closing = false;
+  Timer? _limit;
+  int _settleRevision = 0;
+
+  double get _height => _surface.currentContext?.size?.height ?? 1;
+  AnimationController get _motion => widget.motion;
+
+  void _stop() {
+    _limit?.cancel();
+    _settleRevision++;
+    _motion.stop();
+  }
+
+  bool _catch() {
+    if (!_motion.isAnimating || _closing) return false;
+    _stop();
+    return true;
+  }
+
+  void _resume() {
+    if (!_drag && !_closing) _settle(open: true);
+  }
+
+  void _start() {
+    if (_closing) return;
+    _stop();
+    _raw = _motion.value;
+    _drag = true;
+  }
+
+  void _delta(double pixels) {
+    if (!_drag || _closing || _height <= 0) return;
+    _raw -= pixels / _height;
+    final resisted = SteriaMotion.rubberBand(_raw, 1);
+    _motion.value = resisted.clamp(0.0, 1.0).toDouble();
+    final overflow = math.max(0.0, resisted - 1) * _height;
+    if (_overflow != overflow) setState(() => _overflow = overflow);
+  }
+
+  void _close() {
+    if (_closing || ModalRoute.of(context)?.isCurrent != true) return;
+    _closing = true;
+    _limit?.cancel();
+    _settleRevision++;
+    // Explicit close/back keeps native result and reverse route motion.
+    Navigator.of(context).pop<T>();
+  }
+
+  void _end(double velocity) {
+    if (!_drag || _closing) return;
+    _drag = false;
+    final fractionVelocity = _height <= 0 ? 0.0 : -velocity / _height;
+    final destination = steriaSheetDestination(
+      _motion.value, fractionVelocity, singleHeight: true,
+    );
+    _settle(
+      open: destination == SteriaSheetDetent.full,
+      velocity: fractionVelocity,
+      fling: fractionVelocity.abs() > .1,
+    );
+  }
+
+  void _cancel() {
+    if (!_drag) return;
+    _drag = false;
+    _settle(open: true);
+  }
+
+  void _settle({required bool open, double velocity = 0, bool fling = false}) {
+    if (_closing || !mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    _stop();
+    final revision = _settleRevision;
+    if (_overflow != 0) setState(() => _overflow = 0);
+    final target = open ? 1.0 : 0.0;
+    void finish() {
+      if (!mounted || _drag || _closing || revision != _settleRevision ||
+          ModalRoute.of(context)?.isCurrent != true) return;
+      _limit?.cancel();
+      _motion.value = target;
+      if (!open) _close();
+    }
+    if (SteriaMotion.reduced(context) || (_motion.value - target).abs() < .001) {
+      finish();
+      return;
+    }
+    final animation = fling
+        ? _motion.animateWith(SpringSimulation(
+            SteriaMotion.flingSpring, _motion.value, target,
+            velocity.clamp(-8.0, 8.0).toDouble(),
+          ))
+        : _motion.animateTo(
+            target, duration: SteriaMotion.transition, curve: SteriaMotion.curve,
+          );
+    _limit = Timer(const Duration(milliseconds: 500), finish);
+    animation.orCancel.then<void>((_) => finish(), onError: (_) {});
+  }
+
+  @override
+  void dispose() {
+    _limit?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final glass = Theme.of(context).extension<GlassColors>() != null;
+    return SafeArea(
+      key: _surface,
+      top: false,
+      minimum: EdgeInsets.all(glass ? 10 : 0),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: glassContentWidth),
+        child: Transform.translate(
+          offset: Offset(0, -_overflow),
+          child: _SheetFocus(
+            onClose: _close,
+            child: _SheetSurface(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _SheetHeader(
+                    onClose: _close, closeLabel: 'Закрыть',
+                    onCatch: _catch, onResume: _resume,
+                    onStart: _start, onDelta: _delta,
+                    onEnd: _end, onCancel: _cancel,
+                  ),
+                  Flexible(
+                    child: _SheetBodyDrag(
+                      onCatch: _catch, onResume: _resume,
+                      onStart: _start, onDelta: _delta,
+                      onEnd: _end, onCancel: _cancel,
+                      child: widget.builder(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

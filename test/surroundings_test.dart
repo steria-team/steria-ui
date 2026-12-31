@@ -83,6 +83,9 @@ void main() {
     expect(updated.tileProvider, same(initial.tileProvider));
     expect(updated.resolvedRetinaMode, RetinaMode.simulation);
     expect(find.byType(HouseNumber), findsOneWidget);
+    final marker = find.byKey(const ValueKey('nearby-map-marker-0'));
+    expect(tester.getRect(marker).width, greaterThanOrEqualTo(44));
+    expect(tester.getRect(marker).height, greaterThanOrEqualTo(44));
   });
 
   testWidgets('A house shows a map and opens its neighbours', (tester) async {

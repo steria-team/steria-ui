@@ -144,6 +144,7 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('map-zoom-in')));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
+        await tester.pump(const Duration(milliseconds: 350));
         await tester.pump();
         expect(find.text('Загружаем объекты…'), findsOneWidget);
         if (benchmark) {
@@ -292,8 +293,8 @@ void main() {
           debugPrintSynchronously('MAP pixels dark=${await pixels()}');
 
         final map = find.byType(FlutterMap);
-        final camera = tester.widget<FlutterMap>(map).mapController!.camera;
         Future<void> tapPoint(LatLng point) async {
+          final camera = tester.widget<FlutterMap>(map).mapController!.camera;
           await tester.tapAt(
             tester.getTopLeft(map) + camera.latLngToScreenOffset(point),
           );
@@ -305,7 +306,7 @@ void main() {
         expect(find.text('Подробнее'), findsNothing);
         await tapPoint(const LatLng(9.50064, 100.00010)); // inside the outline
         expect(find.text('Building 312'), findsOneWidget);
-        Navigator.of(tester.element(find.text('Подробнее'))).pop();
+        await tester.tap(find.byKey(const ValueKey('steria-sheet-close')));
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Building 315 · Контур без сведений'));
         await tester.pumpAndSettle();
