@@ -283,7 +283,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
               ),
             ),
             Expanded(
-              child: _SheetBodyDrag(
+              child: SteriaSheetBodyDrag(
                 atTop: () => !_scroll.hasClients || _scroll.offset <= .5,
                 onCatch: _catch, onResume: _resume,
                 onStart: _startDrag, onDelta: _moveDrag,
@@ -382,7 +382,71 @@ class _SheetSurface extends StatelessWidget {
   }
 }
 
-class _SheetHeader extends StatefulWidget {
+/// Shared direct handle gesture for ordinary, map and root overlay sheets.
+/// A raw down can catch settling motion; the vertical recognizer owns only
+/// its drag, not tap actions on embedded close/detent controls.
+class SteriaSheetHandleDrag extends StatefulWidget {
+  const SteriaSheetHandleDrag({
+    super.key, required this.child,
+    required this.onCatch, required this.onResume,
+    required this.onStart, required this.onDelta,
+    required this.onEnd, required this.onCancel,
+  });
+  final Widget child;
+  final VoidCallback onResume, onStart, onCancel;
+  final bool Function() onCatch;
+  final ValueChanged<double> onDelta, onEnd;
+
+  @override
+  State<SteriaSheetHandleDrag> createState() => _SteriaSheetHandleDragState();
+}
+
+class _SteriaSheetHandleDragState extends State<SteriaSheetHandleDrag> {
+  int? _pointer;
+  bool _caught = false, _drag = false;
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: (event) {
+      if (_pointer == null && event.buttons == kPrimaryButton) {
+        _pointer = event.pointer;
+        _caught = widget.onCatch();
+      }
+    },
+    onPointerUp: (event) {
+      if (_pointer != event.pointer) return;
+      _pointer = null;
+      if (_caught && !_drag) widget.onResume();
+      _caught = false;
+    },
+    onPointerCancel: (event) {
+      if (_pointer != event.pointer) return;
+      _pointer = null;
+      if (_caught && !_drag) widget.onResume();
+      _caught = false;
+    },
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      dragStartBehavior: DragStartBehavior.down,
+      onVerticalDragStart: (_) {
+        _drag = true;
+        widget.onStart();
+      },
+      onVerticalDragUpdate: (event) => widget.onDelta(event.delta.dy),
+      onVerticalDragEnd: (event) {
+        _drag = false;
+        widget.onEnd(event.primaryVelocity ?? 0);
+      },
+      onVerticalDragCancel: () {
+        _drag = false;
+        widget.onCancel();
+      },
+      child: widget.child,
+    ),
+  );
+}
+
+class _SheetHeader extends StatelessWidget {
   const _SheetHeader({
     required this.onClose, required this.closeLabel,
     required this.onCatch, required this.onResume,
@@ -398,14 +462,6 @@ class _SheetHeader extends StatefulWidget {
   final Widget? child;
 
   @override
-  State<_SheetHeader> createState() => _SheetHeaderState();
-}
-
-class _SheetHeaderState extends State<_SheetHeader> {
-  int? _pointer;
-  bool _caught = false, _drag = false;
-
-  @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<GlassColors>();
     final bar = (colors?.secondaryLabel ?? Theme.of(context).colorScheme.onSurfaceVariant);
@@ -413,41 +469,10 @@ class _SheetHeaderState extends State<_SheetHeader> {
       width: 36, height: 5,
       decoration: BoxDecoration(color: bar.withValues(alpha: .55), borderRadius: BorderRadius.circular(3)),
     ));
-    return Listener(
-      onPointerDown: (event) {
-        if (_pointer == null && event.buttons == kPrimaryButton) {
-          _pointer = event.pointer;
-          _caught = widget.onCatch();
-        }
-      },
-      onPointerUp: (event) {
-        if (_pointer != event.pointer) return;
-        _pointer = null;
-        if (_caught && !_drag) widget.onResume();
-        _caught = false;
-      },
-      onPointerCancel: (event) {
-        if (_pointer != event.pointer) return;
-        _pointer = null;
-        if (_caught && !_drag) widget.onResume();
-        _caught = false;
-      },
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        dragStartBehavior: DragStartBehavior.down,
-        onVerticalDragStart: (_) {
-          _drag = true;
-          widget.onStart();
-        },
-        onVerticalDragUpdate: (event) => widget.onDelta(event.delta.dy),
-        onVerticalDragEnd: (event) {
-          _drag = false;
-          widget.onEnd(event.primaryVelocity ?? 0);
-        },
-        onVerticalDragCancel: () {
-          _drag = false;
-          widget.onCancel();
-        },
+    return SteriaSheetHandleDrag(
+      onCatch: onCatch, onResume: onResume,
+      onStart: onStart, onDelta: onDelta,
+      onEnd: onEnd, onCancel: onCancel,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -457,38 +482,37 @@ class _SheetHeaderState extends State<_SheetHeader> {
                 children: [
                   const SizedBox(width: 46),
                   Expanded(
-                    child: widget.onToggle == null
+                    child: onToggle == null
                         ? Semantics(
                             label: 'Потяните вниз, чтобы закрыть',
                             child: SizedBox(height: 46, child: handle),
                           )
                         : SteriaPressable(
                             key: const ValueKey('steria-sheet-detent'),
-                            label: widget.toggleLabel,
-                            onTap: widget.onToggle,
+                            label: toggleLabel,
+                            onTap: onToggle,
                             child: SizedBox(height: 46, child: handle),
                           ),
                   ),
                   colors != null
                       ? GlassIconButton(
                           key: const ValueKey('steria-sheet-close'),
-                          icon: CupertinoIcons.xmark, label: widget.closeLabel,
-                          onTap: widget.onClose,
+                          icon: CupertinoIcons.xmark, label: closeLabel,
+                          onTap: onClose,
                         )
                       : IconButton(
                           key: const ValueKey('steria-sheet-close'),
-                          tooltip: widget.closeLabel,
-                          onPressed: widget.onClose,
+                          tooltip: closeLabel,
+                          onPressed: onClose,
                           icon: const Icon(Icons.close),
                           style: IconButton.styleFrom(minimumSize: const Size.square(46)),
                         ),
                 ],
               ),
             ),
-            if (widget.child case final header?) header,
+            if (child case final header?) header,
           ],
         ),
-      ),
     );
   }
 }
@@ -497,23 +521,26 @@ class _SheetHeaderState extends State<_SheetHeader> {
 /// drag reaches its top boundary, a raw pointer observer takes over sheet
 /// movement only, without creating an extra tap or scrolling the list below
 /// zero. The child is explicitly clamped, including iOS overscroll.
-class _SheetBodyDrag extends StatefulWidget {
-  const _SheetBodyDrag({
+class SteriaSheetBodyDrag extends StatefulWidget {
+  const SteriaSheetBodyDrag({
     required this.child, required this.onCatch, required this.onResume,
     required this.onStart, required this.onDelta, required this.onEnd,
-    required this.onCancel, this.atTop,
+    required this.onCancel, this.atTop, this.canStart, this.enabled,
   });
   final Widget child;
   final bool Function()? atTop;
+  /// Optional protected region (for example a live onboarding demonstration).
+  final bool Function(Offset globalPosition)? canStart;
+  final bool Function()? enabled;
   final bool Function() onCatch;
   final VoidCallback onResume, onStart, onCancel;
   final ValueChanged<double> onDelta, onEnd;
 
   @override
-  State<_SheetBodyDrag> createState() => _SheetBodyDragState();
+  State<SteriaSheetBodyDrag> createState() => SteriaSheetBodyDragState();
 }
 
-class _SheetBodyDragState extends State<_SheetBodyDrag> {
+class SteriaSheetBodyDragState extends State<SteriaSheetBodyDrag> {
   int? _pointer;
   Offset? _origin;
   VelocityTracker? _velocity;
@@ -526,7 +553,9 @@ class _SheetBodyDragState extends State<_SheetBodyDrag> {
   }
 
   void _down(PointerDownEvent event) {
-    if (_pointer != null || event.buttons != kPrimaryButton) return;
+    if (_pointer != null || event.buttons != kPrimaryButton ||
+        widget.canStart?.call(event.position) == false ||
+        widget.enabled?.call() == false) return;
     _pointer = event.pointer;
     _origin = event.position;
     _velocity = VelocityTracker.withKind(event.kind)
@@ -543,7 +572,7 @@ class _SheetBodyDragState extends State<_SheetBodyDrag> {
       if (delta.dx.abs() > kTouchSlop && delta.dx.abs() > delta.dy.abs()) {
         _horizontal = true;
       }
-      if (_horizontal || !_isTop || delta.dy <= kTouchSlop ||
+      if (_horizontal || widget.enabled?.call() == false || !_isTop || delta.dy <= kTouchSlop ||
           delta.dy.abs() <= delta.dx.abs() || event.delta.dy <= 0) return;
       setState(() => _dragging = true);
       widget.onStart();
@@ -822,7 +851,7 @@ class _ModalSheetFrameState<T> extends State<_ModalSheetFrame<T>> {
                     onEnd: _end, onCancel: _cancel,
                   ),
                   Flexible(
-                    child: _SheetBodyDrag(
+                    child: SteriaSheetBodyDrag(
                       onCatch: _catch, onResume: _resume,
                       onStart: _start, onDelta: _delta,
                       onEnd: _end, onCancel: _cancel,

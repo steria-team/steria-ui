@@ -8,6 +8,7 @@ import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/glass/glass_widgets.dart';
 
 import 'onboarding_examples.dart';
+import 'package:steriaf/ui/widgets/steria_overlay_drag.dart';
 
 /// Inside the existing navigator area (not a second navigator), so the
 /// update banner is still reachable and closing never changes the route.
@@ -81,22 +82,37 @@ class _OnboardingTourState extends State<_OnboardingTour> {
 
   int _index = 0;
   double _horizontal = 0;
-  double _vertical = 0;
   bool _draggingHorizontal = false;
-  bool _draggingVertical = false;
-  bool _dismissing = false;
+  final _bodyScroll = ScrollController(keepScrollOffset: false);
+  final _practiceKey = GlobalKey();
+  SteriaOverlayDrag? _activeDrag;
 
   static const _swipeThreshold = 56.0;
-  static const _dismissThreshold = 100.0;
   static const _minFlingDistance = 18.0;
 
   void _close() => context.read<OnboardingCubit>().closeTour();
 
+  @override
+  void dispose() {
+    _bodyScroll.dispose();
+    super.dispose();
+  }
+
+  // A live practice example (map, search, drawing selector) retains every
+  // pointer it needs. Outside that exact region the common top-bound body
+  // gesture works normally; the fixed sheet handle is always available.
+  bool _outsidePractice(Offset globalPosition) {
+    final box = _practiceKey.currentContext?.findRenderObject();
+    return box is! RenderBox || !box.hasSize ||
+        !(box.localToGlobal(Offset.zero) & box.size).contains(globalPosition);
+  }
+
   /// Gestures stop at the first/last page. Only the explicit final button
   /// finishes the tour; a stray horizontal swipe never closes it.
   void _step(int delta) {
-    if (_dismissing) return;
+    if (_activeDrag?.settlingDismiss == true || _activeDrag?.dragging == true) return;
     final next = (_index + delta).clamp(0, _steps.length - 1);
+    if (next != _index && _bodyScroll.hasClients) _bodyScroll.jumpTo(0);
     setState(() {
       _index = next;
       _horizontal = 0;
@@ -105,7 +121,7 @@ class _OnboardingTourState extends State<_OnboardingTour> {
   }
 
   void _horizontalStart(DragStartDetails _) {
-    if (_dismissing || _draggingVertical) return;
+    if (_activeDrag?.settlingDismiss == true || _activeDrag?.dragging == true) return;
     setState(() {
       _horizontal = 0;
       _draggingHorizontal = true;
@@ -113,12 +129,12 @@ class _OnboardingTourState extends State<_OnboardingTour> {
   }
 
   void _horizontalUpdate(DragUpdateDetails details) {
-    if (!_draggingHorizontal || _dismissing) return;
+    if (!_draggingHorizontal || _activeDrag?.settlingDismiss == true) return;
     setState(() => _horizontal += details.primaryDelta ?? 0);
   }
 
   void _horizontalEnd(DragEndDetails details) {
-    if (!_draggingHorizontal || _dismissing) return;
+    if (!_draggingHorizontal || _activeDrag?.settlingDismiss == true) return;
     final speed = details.primaryVelocity ?? 0;
     final distance = _horizontal;
     if (distance.abs() >= _swipeThreshold ||
@@ -136,53 +152,6 @@ class _OnboardingTourState extends State<_OnboardingTour> {
     setState(() {
       _draggingHorizontal = false;
       _horizontal = 0;
-    });
-  }
-
-  void _verticalStart(DragStartDetails _) {
-    if (_dismissing || _draggingHorizontal) return;
-    setState(() {
-      _vertical = 0;
-      _draggingVertical = true;
-    });
-  }
-
-  void _verticalUpdate(DragUpdateDetails details) {
-    if (!_draggingVertical || _dismissing) return;
-    setState(() {
-      _vertical = (_vertical + (details.primaryDelta ?? 0)).clamp(
-        0,
-        double.infinity,
-      );
-    });
-  }
-
-  void _verticalEnd(DragEndDetails details) {
-    if (!_draggingVertical || _dismissing) return;
-    final speed = details.primaryVelocity ?? 0;
-    if (_vertical >= _dismissThreshold ||
-        (_vertical >= _minFlingDistance && speed >= 700)) {
-      if (MediaQuery.disableAnimationsOf(context)) {
-        _close();
-        return;
-      }
-      // Let the sheet travel out of view, then persist dismissal via the
-      // same cubit used by Skip and the final button.
-      setState(() {
-        _draggingVertical = false;
-        _dismissing = true;
-        _vertical = MediaQuery.sizeOf(context).height + 24;
-      });
-    } else {
-      _cancelVertical();
-    }
-  }
-
-  void _cancelVertical() {
-    if (!_draggingVertical) return;
-    setState(() {
-      _draggingVertical = false;
-      _vertical = 0;
     });
   }
 
@@ -227,9 +196,12 @@ class _OnboardingTourState extends State<_OnboardingTour> {
           ),
           if (!compact) ...[const SizedBox(height: 10), description],
           const SizedBox(height: 16),
-          OnboardingExample(
-            key: ValueKey('onboarding-example-$_index'),
-            kind: step.example,
+          KeyedSubtree(
+            key: _practiceKey,
+            child: OnboardingExample(
+              key: ValueKey('onboarding-example-$_index'),
+              kind: step.example,
+            ),
           ),
           if (compact) ...[const SizedBox(height: 10), description],
         ],
@@ -313,6 +285,8 @@ class _OnboardingTourState extends State<_OnboardingTour> {
     );
     // Leave navigation within reach even when the content must scroll on
     // small screens or with enlarged text.
+    Widget surfaceBuilder(BuildContext context, SteriaOverlayDrag drag) {
+    _activeDrag = drag;
     final scrolling = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -324,17 +298,10 @@ class _OnboardingTourState extends State<_OnboardingTour> {
           label: 'Закрыть знакомство',
           hint: 'Потяните вниз, чтобы закрыть',
           onTap: _close,
-          child: GestureDetector(
+          child: drag.handle(
             key: const ValueKey('onboarding-drag-handle'),
-            behavior: HitTestBehavior.opaque,
-            excludeFromSemantics: true,
-            dragStartBehavior: DragStartBehavior.down,
-            onVerticalDragStart: _verticalStart,
-            onVerticalDragUpdate: _verticalUpdate,
-            onVerticalDragEnd: _verticalEnd,
-            onVerticalDragCancel: _cancelVertical,
             child: SizedBox(
-              height: 40,
+              height: 48,
               width: double.infinity,
               child: Center(
                 child: Container(
@@ -350,23 +317,44 @@ class _OnboardingTourState extends State<_OnboardingTour> {
           ),
         ),
         Flexible(
-          child: SingleChildScrollView(
-            key: ValueKey('onboarding-scroll-$_index'),
-            child: glass == null || MediaQuery.disableAnimationsOf(context)
-                ? content
-                : TweenAnimationBuilder<double>(
-                    key: ValueKey('onboarding-transition-$_index'),
-                    tween: Tween(begin: .65, end: 1),
-                    duration: GlassMotion.of(context, 180),
-                    builder: (_, opacity, child) =>
-                        Opacity(opacity: opacity, child: child),
-                    child: content,
-                  ),
+          child: drag.body(
+            atTop: () => !_bodyScroll.hasClients || _bodyScroll.offset <= .5,
+            canStart: _outsidePractice,
+            child: IgnorePointer(
+              ignoring: drag.settlingDismiss,
+              child: SingleChildScrollView(
+                key: ValueKey('onboarding-scroll-$_index'),
+                controller: _bodyScroll,
+                child: glass == null || MediaQuery.disableAnimationsOf(context)
+                    ? content
+                    : TweenAnimationBuilder<double>(
+                        key: ValueKey('onboarding-transition-$_index'),
+                        tween: Tween(begin: .65, end: 1),
+                        duration: GlassMotion.of(context, 180),
+                        builder: (_, opacity, child) =>
+                            Opacity(opacity: opacity, child: child),
+                        child: content,
+                      ),
+              ),
+            ),
           ),
         ),
-        controls,
+        IgnorePointer(ignoring: drag.settlingDismiss, child: controls),
       ],
     );
+    return glass != null
+        ? GlassSurface(
+            radius: 36,
+            minTint: 0.78,
+            child: scrolling,
+          )
+        : Material(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(28),
+            clipBehavior: Clip.antiAlias,
+            child: scrolling,
+          );
+    }
     return Material(
       color: glass != null
           ? Colors.black.withValues(alpha: 0.17)
@@ -396,43 +384,13 @@ class _OnboardingTourState extends State<_OnboardingTour> {
                   onHorizontalDragUpdate: _horizontalUpdate,
                   onHorizontalDragEnd: _horizontalEnd,
                   onHorizontalDragCancel: _cancelHorizontal,
-                  child: TweenAnimationBuilder<Offset>(
-                    tween: Tween(
-                      begin: Offset.zero,
-                      end: MediaQuery.disableAnimationsOf(context)
-                          ? Offset.zero
-                          : Offset(
-                              (_horizontal * 0.28).clamp(-36.0, 36.0),
-                              _vertical,
-                            ),
-                    ),
-                    duration: _draggingVertical || _draggingHorizontal
-                        ? Duration.zero
-                        : GlassMotion.of(context, 180),
-                    curve: GlassMotion.curve,
-                    onEnd: () {
-                      if (_dismissing) _close();
-                    },
-                    builder: (_, offset, child) => Transform.translate(
-                      key: const ValueKey('onboarding-drag-offset'),
-                      offset: offset,
-                      child: child,
-                    ),
-                    child: IgnorePointer(
-                      ignoring: _dismissing,
-                      child: glass != null
-                          ? GlassSurface(
-                              radius: 36,
-                              minTint: 0.78,
-                              child: scrolling,
-                            )
-                          : Material(
-                              color: colors.surface,
-                              borderRadius: BorderRadius.circular(28),
-                              clipBehavior: Clip.antiAlias,
-                              child: scrolling,
-                            ),
-                    ),
+                  child: SteriaOverlaySheetMotion(
+                    offsetKey: const ValueKey('onboarding-drag-offset'),
+                    onDismissed: _close,
+                    dragEnabled: !_draggingHorizontal,
+                    horizontalOffset: (_horizontal * .28).clamp(-36.0, 36.0),
+                    horizontalDragging: _draggingHorizontal,
+                    builder: surfaceBuilder,
                   ),
                 ),
               ),
