@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 
+import 'house_data.dart';
+
 abstract class HouseEvent extends Equatable {
   const HouseEvent();
 
@@ -31,4 +33,12 @@ class OpenFeatureEvent extends HouseEvent {
   final String city, id, name, address;
   @override
   List<Object?> get props => [city, id, name, address];
+}
+
+/// A read-only already verified house, e.g. exact shared return from sign-in.
+class OpenResolvedHouseEvent extends HouseEvent {
+  const OpenResolvedHouseEvent(this.house);
+  final HouseData house;
+  @override
+  List<Object?> get props => [house];
 }

@@ -183,7 +183,8 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     final cities = context.read<CityCubit>();
     final session = context.read<AccountCubit>().state.session;
     final autoSession =
-        session != null &&
+        !widget.seed.openedFromShare &&
+            session != null &&
             widget.seed.photo == null &&
             cities.claimAutoPhotoOpen(widget.seed.cityId, widget.seed.featureId)
         ? session

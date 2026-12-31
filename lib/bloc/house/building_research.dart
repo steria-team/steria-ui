@@ -205,7 +205,8 @@ HouseData applyBuildingResearch(
     final next = entry.value;
     // A partial response must not blank an established source or replace it
     // with a new unverified guess. A server-declared conflict remains visible.
-    if (previous != null && (previous.value != null || previous.conflict) &&
+    if (previous != null &&
+        (previous.value != null || previous.conflict) &&
         !next.conflict &&
         (next.value == null ||
             (next.value != previous.value &&
@@ -271,6 +272,7 @@ HouseData applyBuildingResearch(
     featureId: house.featureId,
     legacyId: house.legacyId,
     legacyIdentityAmbiguous: house.legacyIdentityAmbiguous,
+    openedFromShare: house.openedFromShare,
     architect: value('architect', house.architect),
     style: value('style', house.style),
     year: value('years', house.year),

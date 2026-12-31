@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/widgets/architect_works.dart';
 import 'package:steriaf/ui/widgets/building_card_facts.dart';
+import 'package:steriaf/ui/widgets/building_card_header.dart';
 import 'package:steriaf/ui/widgets/building_card_loader.dart';
 import 'package:steriaf/ui/widgets/copy_address.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
@@ -204,8 +205,13 @@ class GlassHousePage extends StatelessWidget {
                               else if (nameAccuracy == null &&
                                   house.fact('name')?.needsLabel == true)
                                 ResearchProvenance(fact: house.fact('name')),
-                              CardReadStatus(loading: card.loading),
+                              if (card.loading)
+                                const CardReadStatus(loading: true)
+                              else
+                                BuildingAtAGlance(facts: card.facts),
                               const ReviewedPlaceSummary(),
+                              if (!card.loading)
+                                BuildingCardActions(house: house),
                               BuildingCardFacts(
                                 house: house,
                                 facts: card.facts,

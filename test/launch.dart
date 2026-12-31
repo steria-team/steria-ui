@@ -12,6 +12,7 @@ import 'package:steriaf/bloc/theme/theme.dart';
 import 'package:steriaf/data/featured_houses.dart';
 import 'package:steriaf/main.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
+import 'package:steriaf/ui/widgets/shared_building_page.dart';
 
 /// Starts the app the way a launch does.
 Future<void> launch(
@@ -51,7 +52,9 @@ Future<void> launch(
         BlocProvider.value(value: account),
         BlocProvider.value(value: cities),
       ],
-      child: SteriaApp(),
+      child: SteriaApp(
+        shared: address == null ? null : SharedBuildingLaunch.fromUri(address),
+      ),
     ),
   );
   // Tests decode images only on request, and the loading indicators never stop

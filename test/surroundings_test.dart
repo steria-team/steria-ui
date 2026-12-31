@@ -90,13 +90,12 @@ void main() {
       await launch(tester);
       await tester.tap(find.text('Исаакиевский собор'));
       await tester.pumpAndSettle();
+      await _show(tester, find.byType(HouseMap));
       expect(requests.single.queryParameters, {
         'address': 'Исаакиевская площадь, 4, Санкт-Петербург',
         'lat': '59.934087',
         'lon': '30.306124',
       });
-
-      await _show(tester, find.byType(HouseMap));
       final map = tester.getRect(find.byType(HouseMap));
       final numbers =
           find.descendant(of: find.byType(HouseMap), matching: find.byType(HouseNumber));
@@ -110,6 +109,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(GlassHousePage), findsOneWidget);
       expect(find.byType(HouseImage), findsOneWidget);
+      await _show(tester, find.byType(HouseMap));
       expect(requests, hasLength(2));
 
       await tester.tap(find.byIcon(CupertinoIcons.chevron_back));

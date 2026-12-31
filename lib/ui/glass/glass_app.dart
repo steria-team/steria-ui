@@ -7,6 +7,7 @@ import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
+import 'package:steriaf/ui/widgets/shared_building_page.dart';
 
 import 'glass_house_page.dart';
 
@@ -23,7 +24,8 @@ import 'glass_widgets.dart';
 
 /// The iOS 27 style interface.
 class GlassApp extends StatelessWidget {
-  const GlassApp({super.key});
+  const GlassApp({super.key, this.shared});
+  final SharedBuildingLaunch? shared;
 
   static Route<void> _shell() => CupertinoPageRoute(
     settings: const RouteSettings(name: '/'),
@@ -44,7 +46,17 @@ class GlassApp extends StatelessWidget {
       // The classic design leaves addresses such as #/settings in the browser;
       // here every one of them opens the shell.
       onGenerateRoute: (_) => _shell(),
-      onGenerateInitialRoutes: (_) => [_shell()],
+      onGenerateInitialRoutes: (_) => [
+        _shell(),
+        if (shared?.claim() == true)
+          CupertinoPageRoute<void>(
+            settings: const RouteSettings(name: '/shared-building'),
+            builder: (_) => SharedBuildingPage(
+              launch: shared!,
+              card: (house) => GlassHousePage(house: house),
+            ),
+          ),
+      ],
       builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
         value: Theme.of(context).brightness == Brightness.dark
             ? SystemUiOverlayStyle.light

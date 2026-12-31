@@ -15,6 +15,7 @@ class HouseData {
     this.featureId,
     this.legacyId,
     this.legacyIdentityAmbiguous = false,
+    this.openedFromShare = false,
     this.architect,
     this.style,
     this.year,
@@ -37,6 +38,7 @@ class HouseData {
   factory HouseData.fromJson(
     Map<String, dynamic> json, {
     String cityId = 'spb',
+    bool openedFromShare = false,
   }) {
     String text(String key) => json[key]?.toString() ?? '';
     final metropolis = CityIdentity.importedCities.contains(cityId);
@@ -176,12 +178,14 @@ class HouseData {
           : null,
       // Without a complete raw coordinate pair, do not admit new paid
       // research against an address that may describe multiple buildings.
-      legacyIdentityAmbiguous: cityId == 'spb' &&
+      legacyIdentityAmbiguous:
+          cityId == 'spb' &&
           (!identityMatches ||
               json['lat'] is! num ||
               json['lon'] is! num ||
               !(json['lat'] as num).isFinite ||
               !(json['lon'] as num).isFinite),
+      openedFromShare: openedFromShare,
       architect: value('architect', 'r_architect'),
       style: value('style', 'r_style'),
       year: value('years', 'r_years_string'),
@@ -225,10 +229,14 @@ class HouseData {
   final String? city;
   final String cityId;
   final String? featureId;
+
   /// Exact legacy key from the raw backend record or an audited curated
   /// mapping; never computed from a shortened/canonical displayed address.
   final String? legacyId;
   final bool legacyIdentityAmbiguous;
+
+  /// A shared link is a read-only opening, without an automatic photo hint.
+  final bool openedFromShare;
   final String? architect;
   final String? style;
   final String? year;
@@ -332,15 +340,24 @@ class HouseData {
 
   /// Return from sign-in using an opaque city-feature target, not an address
   /// that the legacy SPB search would interpret incorrectly.
-  String? get signInTarget => cityId == 'spb'
-      ? fullAddress
-      : featureId == null
-      ? null
-      : Uri(
-          scheme: 'steria-feature',
-          host: cityId,
-          pathSegments: [featureId!],
-        ).toString();
+  String? get signInTarget {
+    final exact = cityId == 'spb' ? legacyId : featureId;
+    if (openedFromShare && exact != null) {
+      return Uri(
+        scheme: 'steria-shared',
+        host: cityId,
+        pathSegments: [exact],
+      ).toString();
+    }
+    if (cityId == 'spb') return fullAddress;
+    return featureId == null
+        ? null
+        : Uri(
+            scheme: 'steria-feature',
+            host: cityId,
+            pathSegments: [featureId!],
+          ).toString();
+  }
 
   /// The address without the postal code, the city and the letter:
   /// «Невский проспект, 28».
