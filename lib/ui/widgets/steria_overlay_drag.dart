@@ -85,7 +85,7 @@ class _SteriaOverlaySheetMotionState extends State<SteriaOverlaySheetMotion>
   double _extent = 1, _raw = 1;
   bool _dragging = false, _settlingDismiss = false, _closed = false;
 
-  bool _canDrag() => widget.dragEnabled && !_closed;
+  bool _canDrag() => !_closed && (widget.dragEnabled || _dragging);
 
   void _stop() {
     _limit?.cancel();
@@ -128,6 +128,7 @@ class _SteriaOverlaySheetMotionState extends State<SteriaOverlaySheetMotion>
   }
 
   void _delta(double pixels) {
+    debugPrint('SHEET_PROBE overlay delta=$pixels dragging=$_dragging enabled=${widget.dragEnabled} raw=$_raw extent=$_extent');
     if (!_dragging || !_canDrag()) return;
     _raw -= pixels / _extent;
     _motion.value = SteriaMotion.rubberBand(_raw, 1);

@@ -121,6 +121,7 @@ class _OnboardingTourState extends State<_OnboardingTour> {
   }
 
   void _horizontalStart(DragStartDetails _) {
+    debugPrint('SHEET_PROBE onboarding horizontal start active=${_activeDrag?.dragging}');
     if (_activeDrag?.settlingDismiss == true || _activeDrag?.dragging == true) return;
     setState(() {
       _horizontal = 0;
@@ -129,12 +130,13 @@ class _OnboardingTourState extends State<_OnboardingTour> {
   }
 
   void _horizontalUpdate(DragUpdateDetails details) {
-    if (!_draggingHorizontal || _activeDrag?.settlingDismiss == true) return;
+    if (!_draggingHorizontal || _activeDrag?.settlingDismiss == true || _activeDrag?.dragging == true) return;
     setState(() => _horizontal += details.primaryDelta ?? 0);
   }
 
   void _horizontalEnd(DragEndDetails details) {
     if (!_draggingHorizontal || _activeDrag?.settlingDismiss == true) return;
+    if (_activeDrag?.dragging == true) { _cancelHorizontal(); return; }
     final speed = details.primaryVelocity ?? 0;
     final distance = _horizontal;
     if (distance.abs() >= _swipeThreshold ||

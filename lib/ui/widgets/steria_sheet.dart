@@ -594,6 +594,7 @@ class SteriaSheetBodyDragState extends State<SteriaSheetBodyDrag> {
   }
 
   void _move(PointerMoveEvent event) {
+    if (!widget.lockScrollPhysics) debugPrint('SHEET_PROBE body move ptr=${event.pointer}/$_pointer delta=${event.delta} dragging=$_dragging top=$_isTop state=${identityHashCode(this)}');
     if (_pointer != event.pointer || _origin == null) return;
     _velocity?.addPosition(event.timeStamp, event.position);
     final delta = event.position - _origin!;
@@ -614,6 +615,7 @@ class SteriaSheetBodyDragState extends State<SteriaSheetBodyDrag> {
   }
 
   void _end(PointerEvent event, {required bool cancelled}) {
+    if (!widget.lockScrollPhysics) debugPrint('SHEET_PROBE body end ptr=${event.pointer}/$_pointer cancelled=$cancelled dragging=$_dragging');
     if (_pointer != event.pointer) return;
     final velocity = _velocity?.getVelocity().pixelsPerSecond.dy ?? 0;
     if (_dragging) {
