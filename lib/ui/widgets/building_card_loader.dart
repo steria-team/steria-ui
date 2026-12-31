@@ -20,9 +20,13 @@ class BuildingCard {
     required this.facts,
     required this.loading,
     this.completion,
+    this.accuracy,
+    this.filteredFields = const {},
   });
 
   final HouseData house;
+  final ResearchAccuracy? accuracy;
+  final Set<String> filteredFields;
   final List<CardFact> facts;
 
   /// The details are on their way. The page keeps a line for it.
@@ -100,10 +104,20 @@ class BuildingCardLoader extends StatelessWidget {
       Widget? completion,
       bool loading,
     ) {
+      final accuracy = unifiedControls == null
+          ? null
+          : context.watch<CityCubit>().accuracy;
+      final strict = accuracy == ResearchAccuracy.strict;
+      final incoming = answer?.facts ?? const <String, BuildingFact>{};
+      final filtered = <String>{
+        ...?answer?.filtered,
+        if (strict) ...strictFilteredResearchFields(house, incoming),
+      };
       final updated = applyBuildingResearch(
         house,
         legacyPurpose,
-        answer?.facts ?? const {},
+        incoming,
+        strict: strict,
       );
       final purpose = identical(updated, house)
           ? legacyPurpose
@@ -113,6 +127,8 @@ class BuildingCardLoader extends StatelessWidget {
         BuildingCard(
           house: updated,
           facts: buildingCardFacts(updated, purpose),
+          accuracy: accuracy,
+          filteredFields: filtered,
           loading: loading,
           completion: unifiedControls == null
               ? completion

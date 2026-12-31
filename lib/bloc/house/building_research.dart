@@ -63,6 +63,8 @@ class BuildingResearchAnswer {
     this.facts = const {},
     this.found = const [],
     this.missing = const [],
+    this.filtered = const [],
+    this.accuracy,
     this.remaining,
     this.globalRemaining,
     this.owner = false,
@@ -74,20 +76,28 @@ class BuildingResearchAnswer {
   final bool available;
   final String? reason, jobId;
   final Map<String, BuildingFact> facts;
-  final List<String> found, missing;
+  final List<String> found, missing, filtered;
+  final String? accuracy;
   final int? remaining, globalRemaining;
   final bool owner;
   final DateTime? resetAt;
 
   static BuildingResearchAnswer? parse(
     Object? raw,
-    BuildingResearchIdentity expected,
-  ) {
+    BuildingResearchIdentity expected, {
+    String? expectedAccuracy,
+  }) {
     if (raw is! Map ||
         raw['city'] != expected.city ||
         (raw['requested_id'] ?? raw['id']) != expected.id ||
         raw['search_available'] is! bool)
       return null;
+    final accuracy = raw['accuracy'];
+    if (accuracy != null &&
+        (!const {'strict', 'balanced', 'expanded'}.contains(accuracy) ||
+            (expectedAccuracy != null && accuracy != expectedAccuracy))) {
+      return null;
+    }
     final status = BuildingResearchStatus.parse(raw['status']);
     if (status == null) return null;
     final reason =
@@ -113,6 +123,8 @@ class BuildingResearchAnswer {
       facts: BuildingFact.parseMap(raw['building_facts']),
       found: fields(raw['found_fields']),
       missing: fields(raw['missing_fields']),
+      filtered: fields(raw['filtered_fields']),
+      accuracy: accuracy as String?,
       remaining: count(quota['remaining']),
       globalRemaining: count(quota['global_remaining']),
       owner: quota['owner'] == true,
@@ -129,20 +141,23 @@ class BuildingResearchRepository {
   Future<BuildingResearchAnswer> read(
     BuildingResearchIdentity identity, {
     String? session,
-  }) async => _request(identity, session: session, write: false);
+    String accuracy = 'balanced',
+  }) async => _request(identity, session: session, write: false, accuracy: accuracy);
 
   Future<BuildingResearchAnswer> start(
     BuildingResearchIdentity identity, {
     required String session,
+    String accuracy = 'balanced',
   }) async {
     if (session.isEmpty) throw const FormatException('missing session');
-    return _request(identity, session: session, write: true);
+    return _request(identity, session: session, write: true, accuracy: accuracy);
   }
 
   Future<BuildingResearchAnswer> _request(
     BuildingResearchIdentity identity, {
     String? session,
     required bool write,
+    required String accuracy,
   }) async {
     // Identity consists of known city and bounded opaque identifier.
     if (!const {
@@ -152,11 +167,12 @@ class BuildingResearchRepository {
           'bangkok',
           'nyc',
         }.contains(identity.city) ||
-        !RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(identity.id))
-      throw const FormatException('invalid identity');
+        !RegExp(r'^[A-Za-z0-9_-]{1,100}$').hasMatch(identity.id) ||
+        !const {'strict', 'balanced', 'expanded'}.contains(accuracy))
+      throw const FormatException('invalid identity or accuracy');
     final uri = Uri.parse(HouseRepository.baseUrl)
         .resolve('/v1/building-research/${identity.id}')
-        .replace(queryParameters: {'city': identity.city});
+        .replace(queryParameters: {'city': identity.city, 'accuracy': accuracy});
     final headers = {
       if (session != null) 'Authorization': 'Bearer $session',
       if (write) 'X-Steria-Intent': 'explicit-search',
@@ -183,6 +199,7 @@ class BuildingResearchRepository {
     final answer = BuildingResearchAnswer.parse(
       json.decode(utf8.decode(result.bodyBytes)),
       identity,
+      expectedAccuracy: accuracy,
     );
     if (answer == null)
       throw const FormatException('invalid research response');
@@ -190,19 +207,81 @@ class BuildingResearchRepository {
   }
 }
 
+/// Fields whose new research results may be projected. Name and address
+/// stay as the exact building's navigation identity, not an upgraded fact.
+const researchProjectionFields = {
+  'purpose', 'original_purpose', 'years', 'architect', 'style',
+};
+
+/// Strict has no new AI-found claim to display. Keep catalog/map claims in
+/// their original status, but never expose an unverified alternative through
+/// the field's evidence disclosure. An unresolved verified conflict remains
+/// visible without choosing a value.
+BuildingFact strictResearchProjection(BuildingFact fact) {
+  final permitted = fact.sources.where((source) =>
+      const {
+        BuildingFactConfidence.verified,
+        BuildingFactConfidence.sourceReported,
+        BuildingFactConfidence.mapDerived,
+      }.contains(source.confidence) && !source.searchSnippet).toList(growable: false);
+  if (fact.confidence == BuildingFactConfidence.aiFound) {
+    final verified = permitted.where((source) =>
+        source.confidence == BuildingFactConfidence.verified).toList();
+    return verified.isNotEmpty && fact.conflict
+        ? BuildingFact(confidence: BuildingFactConfidence.conflict,
+            conflict: true, checkedAt: fact.checkedAt, sources: verified)
+        : const BuildingFact();
+  }
+  if (fact.confidence == BuildingFactConfidence.conflict &&
+      permitted.isEmpty) return const BuildingFact();
+  return BuildingFact(
+    value: fact.value,
+    confidence: fact.confidence,
+    conflict: fact.conflict,
+    checkedAt: fact.checkedAt,
+    sources: permitted,
+  );
+}
+
+/// Also catches a cached expanded ordinary card or an older server which
+/// ignores the mode. This is a display filter, not a search/retry instruction.
+Set<String> strictFilteredResearchFields(
+  HouseData house,
+  Map<String, BuildingFact> incoming,
+) => {
+  for (final entry in [...house.buildingFacts.entries, ...incoming.entries])
+    if (researchProjectionFields.contains(entry.key) &&
+        (entry.value.confidence == BuildingFactConfidence.aiFound ||
+            entry.value.sources.any((source) =>
+                source.confidence == BuildingFactConfidence.aiFound ||
+                source.searchSnippet)))
+      entry.key,
+};
+
 /// Overlay server-owned building facts without changing media eligibility,
 /// exact identity, geometry, or cached drawings. Missing response fields are
 /// not fabricated, a rejected identity never reaches here.
 HouseData applyBuildingResearch(
   HouseData house,
   HousePurpose? previousPurpose,
-  Map<String, BuildingFact> incoming,
-) {
-  if (incoming.isEmpty) return house;
-  final facts = <String, BuildingFact>{...house.buildingFacts};
+  Map<String, BuildingFact> incoming, {
+  bool strict = false,
+}) {
+  final filtered = strict
+      ? strictFilteredResearchFields(house, incoming)
+      : const <String>{};
+  if (incoming.isEmpty && filtered.isEmpty) return house;
+  final facts = <String, BuildingFact>{
+    for (final entry in house.buildingFacts.entries)
+      entry.key: strict && researchProjectionFields.contains(entry.key)
+          ? strictResearchProjection(entry.value)
+          : entry.value,
+  };
   for (final entry in incoming.entries) {
     final previous = facts[entry.key];
-    final next = entry.value;
+    final next = strict && researchProjectionFields.contains(entry.key)
+        ? strictResearchProjection(entry.value)
+        : entry.value;
     // A partial response must not blank an established source or replace it
     // with a new unverified guess. A server-declared conflict remains visible.
     if (previous != null &&
@@ -218,7 +297,7 @@ HouseData applyBuildingResearch(
   // Older legacy catalogue fields lack individual evidence. Keep their
   // existing values if a genuinely partial envelope has omitted them; do
   // not mark them independently verified.
-  if (!house.hasCanonicalFacts && house.cityId == 'spb') {
+  if (!house.hasCanonicalFacts) {
     final legacy = <String, String?>{
       'name': house.name,
       'address': house.address,
@@ -229,18 +308,36 @@ HouseData applyBuildingResearch(
       'original_purpose': previousPurpose?.was ?? house.purpose?.was,
     };
     for (final item in legacy.entries) {
-      if (!facts.containsKey(item.key) &&
+      if ((!facts.containsKey(item.key) ||
+              (strict && filtered.contains(item.key) &&
+                  facts[item.key]?.value == null &&
+                  facts[item.key]?.conflict != true)) &&
           item.value?.trim().isNotEmpty == true) {
         final purpose = previousPurpose ?? house.purpose;
         final purposeField =
             item.key == 'purpose' || item.key == 'original_purpose';
-        final confidence = purposeField && purpose?.ai == true
+        final legacyFact = house.fact(item.key);
+        final confidence = legacyFact?.aiFound == true ||
+                (purposeField && purpose?.ai == true)
             ? BuildingFactConfidence.aiFound
             : BuildingFactConfidence.sourceReported;
         facts[item.key] = BuildingFact(
           value: item.value,
           confidence: confidence,
           sources: [
+            if (legacyFact != null &&
+                (legacyFact.source != null || legacyFact.sourceTitle != null))
+              BuildingFactSource(
+                value: legacyFact.value ?? item.value,
+                url: legacyFact.source,
+                title: legacyFact.sourceTitle,
+                confidence: confidence,
+                license: legacyFact.sourceLicense,
+                licenseUrl: legacyFact.sourceLicenseUrl,
+                match: legacyFact.sourceMatch,
+                snapshot: legacyFact.sourceSnapshot,
+                precision: legacyFact.precision,
+              ),
             if (purposeField)
               for (final source in purpose?.sources ?? const <Uri>[])
                 BuildingFactSource(

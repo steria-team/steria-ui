@@ -118,9 +118,7 @@ class GlassHousePage extends StatelessWidget {
         : MediaQuery.sizeOf(context).height * 0.42;
     final valueStyle = TextStyle(color: colors.label, fontSize: 17);
     final nameAccuracy = house.accuracy('name');
-    final compactName =
-        nameAccuracy != null && FactAccuracyBadge.compact(nameAccuracy);
-    final hasNearby = house.cityId == 'spb' || house.featureId != null;
+     final hasNearby = house.cityId == 'spb' || house.featureId != null;
     return GlassBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
@@ -187,22 +185,11 @@ class GlassHousePage extends StatelessWidget {
                                       ),
                                     ),
                                   ),
-                                  if (compactName)
-                                    FactAccuracyBadge(
-                                      field: 'Название',
-                                      fact: nameAccuracy,
-                                    ),
-                                ],
+                                 ],
                               ),
-                              if (nameAccuracy != null && !compactName)
-                                Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: FactAccuracyBadge(
-                                    field: 'Название',
-                                    fact: nameAccuracy,
-                                  ),
-                                )
-                              else if (nameAccuracy == null &&
+                              if (nameAccuracy != null)
+                                FactStatusText(fact: nameAccuracy)
+                              else if (
                                   house.fact('name')?.needsLabel == true)
                                 ResearchProvenance(fact: house.fact('name')),
                               if (card.loading)
@@ -215,6 +202,8 @@ class GlassHousePage extends StatelessWidget {
                               BuildingCardFacts(
                                 house: house,
                                 facts: card.facts,
+                                mode: card.accuracy,
+                                filteredFields: card.filteredFields,
                                 row: (i, fact) => reveal(
                                   i + 1,
                                   GlassHouseDetailRow(
@@ -225,6 +214,7 @@ class GlassHousePage extends StatelessWidget {
                                         : fact.value,
                                     provenance: fact.provenance,
                                     accuracy: fact.accuracy,
+                                    showAccuracyBadge: false,
                                     content: fact.value.isEmpty
                                         ? null
                                         : switch (fact.field) {

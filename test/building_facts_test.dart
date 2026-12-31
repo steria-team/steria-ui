@@ -13,6 +13,7 @@ import 'package:steriaf/bloc/map/city_features.dart';
 import 'package:steriaf/ui/glass/glass_house_page.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/widgets/fact_accuracy_badge.dart';
+import 'package:steriaf/ui/widgets/building_reliability.dart';
 import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
 import 'package:steriaf/ui/glass/glass_house_detail_row.dart';
 import 'package:steriaf/ui/widgets/copy_address.dart';
@@ -237,54 +238,46 @@ void main() {
                 design == 'glass' ? GlassHousePage : HousePage,
               );
               expect(card, findsOneWidget);
-              final badge = find.byWidgetPredicate(
-                (w) => w is FactAccuracyBadge && w.field == 'Назначение',
-              );
-              await reveal(badge);
+              final summary = find.byType(BuildingReliabilitySummary);
+              await reveal(summary);
+              expect(summary, findsOneWidget);
+              expect(find.byType(FactAccuracyBadge), findsNothing);
+              final fields = tester.widget<BuildingReliabilitySummary>(summary).fields;
               expect(find.text('Исследованное назначение'), findsOneWidget);
-              expect(
-                tester.widget<FactAccuracyBadge>(badge).fact.displayConfidence,
-                BuildingFactConfidence.aiFound,
-              );
+              expect(fields.singleWhere((f) => f.field == 'purpose').fact
+                  .displayConfidence, BuildingFactConfidence.aiFound);
+              expect(fields.singleWhere((f) => f.field == 'original_purpose').fact
+                  .displayConfidence, BuildingFactConfidence.conflict);
+              expect(fields.singleWhere((f) => f.field == 'years').fact.value, isNull);
               expect(find.textContaining('Старое назначение'), findsNothing);
-              await tester.tap(badge);
+              await tester.tap(find.byKey(const ValueKey('building-reliability-summary')));
               await tester.pumpAndSettle();
-              expect(
-                find.text('Область: здание, не организация внутри него.'),
-                findsOneWidget,
-              );
+              expect(find.text('Надёжность сведений'), findsWidgets);
+              Future<void> openField(String field) async {
+                final row = find.byKey(ValueKey('reliability-field-$field'));
+                await tester.ensureVisible(row);
+                await tester.pumpAndSettle();
+                await tester.tap(row);
+                await tester.pumpAndSettle();
+                expect(find.text('Область: здание, не организация внутри него.'),
+                    findsOneWidget);
+              }
+              Future<void> closeDetails() async {
+                Navigator.of(tester.element(
+                  find.text('Область: здание, не организация внутри него.'),
+                )).pop();
+                await tester.pumpAndSettle();
+              }
+              await openField('purpose');
               expect(find.text('Дата проверки: 30.12.2026'), findsOneWidget);
-              expect(find.text('Архивный источник'), findsOneWidget);
-              final close = find.text('Закрыть').last;
-              await tester.ensureVisible(close);
-              await tester.tap(close);
-              await tester.pumpAndSettle();
-              final conflicted = find.byWidgetPredicate(
-                (w) =>
-                    w is FactAccuracyBadge &&
-                    w.field == 'Первоначальное назначение',
-              );
-              await reveal(conflicted);
-              expect(
-                tester
-                    .widget<FactAccuracyBadge>(conflicted)
-                    .fact
-                    .displayConfidence,
-                BuildingFactConfidence.conflict,
-              );
-              await tester.tap(conflicted);
-              await tester.pumpAndSettle();
-              // Both alternatives are in the evidence sheet, not silently merged.
+              expect(find.text('Архивный источник'), findsWidgets);
+              await closeDetails();
+              await openField('original_purpose');
               expect(find.text('Другое назначение'), findsOneWidget);
-              Navigator.of(tester.element(find.text('Другое назначение')))
-                  .pop();
-              await tester.pumpAndSettle();
-              final year = find.byWidgetPredicate(
-                (w) => w is FactAccuracyBadge && w.field == 'Год постройки',
-              );
-              await reveal(year);
-              expect(tester.widget<FactAccuracyBadge>(year).fact.value, isNull);
+              await closeDetails();
+              await openField('years');
               expect(find.text('1890'), findsNothing);
+              await closeDetails();
               final copied = <Object?>[];
               tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
                 SystemChannels.platform,
@@ -299,23 +292,15 @@ void main() {
                 () => tester.binding.defaultBinaryMessenger
                     .setMockMethodCallHandler(SystemChannels.platform, null),
               );
-              final addressEvidence = find.byWidgetPredicate(
-                (w) => w is FactAccuracyBadge && w.field == 'Адрес',
-              );
-              await reveal(addressEvidence, delta: -150);
-              await tester.tap(addressEvidence);
-              await tester.pumpAndSettle();
-              expect(
-                find.text('Область: здание, не организация внутри него.'),
-                findsOneWidget,
-              );
+              await openField('address');
               expect(copied, isEmpty);
-              Navigator.of(
-                tester.element(
-                  find.text('Область: здание, не организация внутри него.'),
-                ),
-              ).pop();
+              await closeDetails();
+              Navigator.of(tester.element(
+                find.byKey(const ValueKey('reliability-field-address')),
+              )).pop();
               await tester.pumpAndSettle();
+              expect(find.byType(FactAccuracyBadge), findsNothing);
+              expect(find.byType(BuildingReliabilitySummary), findsOneWidget);
               final copy = find.byKey(const ValueKey('house-copy-address'));
               await reveal(copy);
               expect(tester.getSize(copy).height, greaterThanOrEqualTo(44));

@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 
 import 'fact_accuracy_badge.dart';
+import 'building_reliability.dart';
 
 /// One field of the building card. Every city and both designs show the same
 /// list, made by [buildingCardFacts].
@@ -117,6 +119,68 @@ List<CardFact> buildingCardFacts(HouseData house, HousePurpose? purpose) {
   ];
 }
 
+/// Preserve old catalogue values without inventing independent verification.
+BuildingFact reliabilityFact(
+  String? value,
+  BuildingFact? canonical,
+  ResearchFact? legacy, {
+  HousePurpose? purpose,
+}) {
+  if (canonical != null) return canonical;
+  final text = value?.trim().isNotEmpty == true ? value!.trim() : null;
+  if (text == null) return const BuildingFact();
+  final confidence = legacy?.aiFound == true || purpose?.ai == true
+      ? BuildingFactConfidence.aiFound
+      : legacy?.sourceReported == true || legacy?.verifiedPurpose == true
+      ? BuildingFactConfidence.sourceReported
+      : BuildingFactConfidence.unknown;
+  return BuildingFact(
+    value: text,
+    confidence: confidence,
+    sources: [
+      if (legacy != null &&
+          (legacy.source != null || legacy.sourceTitle != null))
+        BuildingFactSource(
+          value: legacy.value ?? text,
+          url: legacy.source,
+          title: legacy.sourceTitle,
+          confidence: confidence,
+          precision: legacy.precision,
+          match: legacy.sourceMatch,
+          license: legacy.sourceLicense,
+          licenseUrl: legacy.sourceLicenseUrl,
+          snapshot: legacy.sourceSnapshot,
+        ),
+      for (final page in purpose?.sources ?? const <Uri>[])
+        BuildingFactSource(value: text, url: page, confidence: confidence),
+    ],
+  );
+}
+
+List<ReliabilityField> buildingReliabilityFields(
+  HouseData house,
+  List<CardFact> facts, {
+  Set<String> filteredFields = const {},
+}) => [
+  ReliabilityField(
+    field: 'name',
+    title: 'Название',
+    // The fallback title may be just an address ("Здание") and is not
+    // evidence of an official name.
+    fact: reliabilityFact(house.name, house.accuracy('name'), house.fact('name')),
+    filtered: filteredFields.contains('name'),
+  ),
+  for (final fact in facts)
+    ReliabilityField(
+      field: fact.field,
+      title: fact.title,
+      fact: reliabilityFact(fact.value, fact.accuracy, fact.provenance,
+          purpose: fact.purpose),
+      filtered: filteredFields.contains(fact.field),
+      note: fact.note,
+    ),
+];
+
 /// The known fields first. The rest are named in one line that opens.
 class BuildingCardFacts extends StatelessWidget {
   const BuildingCardFacts({
@@ -124,10 +188,14 @@ class BuildingCardFacts extends StatelessWidget {
     required this.house,
     required this.facts,
     required this.row,
+    this.mode,
+    this.filteredFields = const {},
   });
 
   final HouseData house;
   final List<CardFact> facts;
+  final ResearchAccuracy? mode;
+  final Set<String> filteredFields;
 
   /// Draws a field in the current design.
   final Widget Function(int index, CardFact fact) row;
@@ -162,6 +230,11 @@ class BuildingCardFacts extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        BuildingReliabilitySummary(
+          fields: buildingReliabilityFields(house, facts,
+              filteredFields: filteredFields),
+          mode: mode,
+        ),
         for (final (i, fact) in known.indexed) row(i, fact),
         if (unchecked)
           Padding(
@@ -169,7 +242,7 @@ class BuildingCardFacts extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(
               'Сведения из открытых источников, независимо не проверены. '
-              'Котик рядом с полем откроет источник.',
+              'Котик «Надёжность сведений» откроет поля и источники.',
               style: TextStyle(color: muted, fontSize: 13),
             ),
           ),

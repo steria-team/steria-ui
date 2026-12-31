@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/bloc/account/account.dart';
+import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/building_research.dart';
 import 'package:steriaf/bloc/house/building_share_target.dart';
 import 'package:steriaf/bloc/house/shared_house_repository.dart';
@@ -70,10 +71,12 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
   Timer? _timer;
   bool _reading = false, _submitting = false, _paused = false, _error = false;
   int _generation = 0, _polls = 0, _revision = -1;
+  late ResearchAccuracy _accuracy;
 
   @override
   void initState() {
     super.initState();
+    _accuracy = context.read<CityCubit>().accuracy;
     _read();
   }
 
@@ -89,6 +92,7 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
     final account = context.read<AccountCubit>();
     final session = account.state.session;
     final generation = _generation;
+    final accuracy = _accuracy.name;
     final revision = account.legacySearchRevision(widget.identity.key);
     final isStart = explicitSession != null;
     if (!isStart) _polls++;
@@ -96,8 +100,10 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
     BuildingResearchAnswer? answer;
     try {
       answer = isStart
-          ? await _repository.start(widget.identity, session: explicitSession)
-          : await _repository.read(widget.identity, session: session);
+          ? await _repository.start(widget.identity, session: explicitSession,
+              accuracy: accuracy)
+          : await _repository.read(widget.identity, session: session,
+              accuracy: accuracy);
     } catch (_) {
       // Ambiguous admission and failures can only be recovered with GET.
     }
@@ -235,6 +241,24 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
     _read();
   }
 
+  void _modeChanged() {
+    final next = context.read<CityCubit>().accuracy;
+    if (_accuracy == next) return;
+    // A mode selects a projection of the same durable job. Invalidate
+    // old-mode reads; an already admitted or uncertain POST retains the
+    // account's original attempt claim and can never be restarted here.
+    _generation++;
+    _timer?.cancel();
+    setState(() {
+      _accuracy = next;
+      _answer = null;
+      _reading = _submitting = _paused = _error = false;
+      _polls = 0;
+      _revision = -1;
+    });
+    _read();
+  }
+
   String? _reason(BuildingResearchAnswer answer) => switch (answer.reason) {
     'all_known' => null,
     'unidentified_building' ||
@@ -323,6 +347,7 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
         signIn ||
         signInAgain ||
         canStart ||
+        answer?.filtered.isNotEmpty == true ||
         attempted && answer?.status == BuildingResearchStatus.notTried;
     final controls = showControls
         ? Column(
@@ -350,6 +375,9 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
                       answer?.status == BuildingResearchStatus.notFound) &&
                   missing.isNotEmpty)
                 Text('Не нашлись: $missing.'),
+              if (!active && answer?.filtered.isNotEmpty == true)
+                const Text('Часть новых сведений скрыта выбранным режимом. '
+                    'Можно посмотреть их в другом режиме без повторного поиска.'),
               if (reason != null && !active) Text(reason),
               if (_error)
                 const Text(
@@ -404,7 +432,9 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
             ],
           )
         : const SizedBox.shrink();
-    return BlocListener<AccountCubit, AccountState>(
+    return BlocListener<CityCubit, City>(
+      listener: (_, _) => _modeChanged(),
+      child: BlocListener<AccountCubit, AccountState>(
       listenWhen: (a, b) => a.session != b.session,
       listener: (_, _) => _accountChanged(),
       child: UnifiedResearchScope(
@@ -415,6 +445,7 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
         child: Builder(
           builder: (context) => widget.builder(context, answer, controls),
         ),
+      ),
       ),
     );
   }

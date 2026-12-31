@@ -53,9 +53,7 @@ class HousePage extends StatelessWidget {
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     final valueStyle = TextStyle(color: onPage, fontSize: 16);
     final nameAccuracy = houseData.accuracy('name');
-    final compactName =
-        nameAccuracy != null && FactAccuracyBadge.compact(nameAccuracy);
-    final hasNearby = houseData.cityId == 'spb' || houseData.featureId != null;
+     final hasNearby = houseData.cityId == 'spb' || houseData.featureId != null;
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
@@ -93,16 +91,11 @@ class HousePage extends StatelessWidget {
                   style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
                 ),
               ),
-              if (compactName)
-                FactAccuracyBadge(field: 'Название', fact: nameAccuracy),
-            ],
+             ],
           ),
-          if (nameAccuracy != null && !compactName)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: FactAccuracyBadge(field: 'Название', fact: nameAccuracy),
-            )
-          else if (nameAccuracy == null &&
+          if (nameAccuracy != null)
+            FactStatusText(fact: nameAccuracy)
+          else if (
               houseData.fact('name')?.needsLabel == true)
             ResearchProvenance(fact: houseData.fact('name')),
           if (card.loading)
@@ -114,12 +107,15 @@ class HousePage extends StatelessWidget {
           BuildingCardFacts(
             house: houseData,
             facts: card.facts,
+            mode: card.accuracy,
+            filteredFields: card.filteredFields,
             row: (_, fact) => ClassicHouseDetailRow(
               title: '${fact.title}:',
               value: fact.value.isEmpty ? 'Пока неизвестно' : fact.value,
               stacked: fact.field == 'address',
               provenance: fact.provenance,
               accuracy: fact.accuracy,
+              showAccuracyBadge: false,
               content: fact.value.isEmpty
                   ? null
                   : switch (fact.field) {

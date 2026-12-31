@@ -13,6 +13,7 @@ class ClassicHouseDetailRow extends StatelessWidget {
     this.provenance,
     this.accuracy,
     this.stacked = false,
+    this.showAccuracyBadge = true,
   });
 
   final String title;
@@ -21,6 +22,7 @@ class ClassicHouseDetailRow extends StatelessWidget {
   final ResearchFact? provenance;
   final BuildingFact? accuracy;
   final bool stacked;
+  final bool showAccuracyBadge;
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +33,8 @@ class ClassicHouseDetailRow extends StatelessWidget {
     final label = dark ? Colors.white70 : Colors.black54;
     final foreground = dark ? Colors.white : Colors.black;
     if (accuracy != null || stacked) {
-      final compact = accuracy != null && FactAccuracyBadge.compact(accuracy!);
+      final compact = showAccuracyBadge &&
+          accuracy != null && FactAccuracyBadge.compact(accuracy!);
       final body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -41,7 +44,7 @@ class ClassicHouseDetailRow extends StatelessWidget {
             spacing: 6,
             children: [
               Text(title, style: TextStyle(color: label, fontSize: 14)),
-              if (accuracy case final evidence? when !compact)
+              if (accuracy case final evidence? when showAccuracyBadge && !compact)
                 FactAccuracyBadge(
                   field: title.replaceFirst(RegExp(r':$'), ''),
                   fact: evidence,
@@ -57,6 +60,8 @@ class ClassicHouseDetailRow extends StatelessWidget {
           else
             content ??
                 Text(text, style: TextStyle(color: foreground, fontSize: 16)),
+          if (!showAccuracyBadge && accuracy != null)
+            FactStatusText(fact: accuracy!),
         ],
       );
       return Padding(
