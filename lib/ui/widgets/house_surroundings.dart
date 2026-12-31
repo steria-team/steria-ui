@@ -9,16 +9,30 @@ typedef SurroundingsBuilder = Widget Function(
   VoidCallback retry,
 );
 
+/// A lazy map's one GET is retained by the owning route, not global state.
+/// Retrying is an explicit user action that replaces the memoized request.
+class HouseSurroundingsMemo {
+  Future<HouseSurroundings>? _future;
+
+  Future<HouseSurroundings> read(Future<HouseSurroundings> Function() load) =>
+      _future ??= load();
+
+  Future<HouseSurroundings> retry(Future<HouseSurroundings> Function() load) =>
+      _future = load();
+}
+
 /// Loads the neighbours of [house] for the pages of both designs.
 class HouseSurroundingsLoader extends StatefulWidget {
   const HouseSurroundingsLoader({
     super.key,
     required this.house,
     required this.builder,
+    this.memo,
   });
 
   final HouseData house;
   final SurroundingsBuilder builder;
+  final HouseSurroundingsMemo? memo;
 
   @override
   State<HouseSurroundingsLoader> createState() =>
@@ -26,7 +40,7 @@ class HouseSurroundingsLoader extends StatefulWidget {
 }
 
 class _HouseSurroundingsLoaderState extends State<HouseSurroundingsLoader> {
-  late Future<HouseSurroundings> _future = _load();
+  late Future<HouseSurroundings> _future = widget.memo?.read(_load) ?? _load();
 
   Future<HouseSurroundings> _load() async {
     final found = await HouseRepository().surroundings(widget.house);
@@ -39,8 +53,16 @@ class _HouseSurroundingsLoaderState extends State<HouseSurroundingsLoader> {
     );
   }
 
+  @override
+  void didUpdateWidget(covariant HouseSurroundingsLoader oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.memo != widget.memo) {
+      _future = widget.memo?.read(_load) ?? _load();
+    }
+  }
+
   void _retry() => setState(() {
-    _future = _load();
+    _future = widget.memo?.retry(_load) ?? _load();
   });
 
   @override

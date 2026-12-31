@@ -948,6 +948,16 @@ void main() {
           await tester.pumpAndSettle();
           expect(gets, 1);
           expect(posts, 0);
+          final quotaLabel = find.text(owner
+              ? 'Лимит поиска для администратора не установлен'
+              : 'Осталось сегодня: 2');
+          if (quotaLabel.evaluate().isEmpty)
+            await tester.scrollUntilVisible(
+              quotaLabel, 120, scrollable: find.byType(Scrollable).first,
+            );
+          await tester.ensureVisible(quotaLabel);
+          await tester.pumpAndSettle();
+          expect(quotaLabel.hitTestable(), findsOneWidget);
           expect(
             find.text('Лимит поиска для администратора не установлен'),
             owner ? findsOneWidget : findsNothing,

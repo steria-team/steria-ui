@@ -2,10 +2,14 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/house/building_research.dart';
+import 'package:steriaf/bloc/city/city.dart';
+import 'package:steriaf/ui/widgets/building_reliability.dart';
+import 'package:steriaf/ui/widgets/building_card_facts.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/data/featured_houses.dart';
 import 'package:steriaf/ui/glass/glass_house_page.dart';
@@ -180,6 +184,138 @@ void main() {
     );
   });
 
+  test('strict projection hides cached AI claims but preserves catalogue and identity', () {
+    final seed = HouseData.fromJson({
+      ...photo.house('msk', photo: true),
+      'building_facts': {
+        'name': _fact('Точный дом', 'source_reported'),
+        'address': _fact('Точный адрес', 'map_derived'),
+        'years': _fact('1900', 'source_reported'),
+        'purpose': _fact('Кафе из поиска', 'ai_found'),
+      },
+    }, cityId: 'msk');
+    final incoming = BuildingFact.parseMap({
+      'style': _fact('Найденный стиль', 'ai_found'),
+      'architect': _fact('Проверенный архитектор', 'verified'),
+    });
+    final hidden = strictFilteredResearchFields(seed, incoming);
+    expect(hidden, {'purpose', 'style'});
+    final projected = applyBuildingResearch(seed, seed.purpose, incoming, strict: true);
+    expect(projected.name, seed.name);
+    expect(projected.address, seed.address);
+    expect(projected.featureId, seed.featureId);
+    expect(projected.photo, same(seed.photo));
+    expect(projected.year, '1900');
+    expect(projected.accuracy('years')?.confidence, BuildingFactConfidence.sourceReported);
+    expect(projected.purpose?.now, isEmpty);
+    expect(projected.style ?? '', isEmpty);
+    expect(projected.architect, 'Проверенный архитектор');
+    expect(projected.accuracy('purpose')?.sources, isEmpty);
+    expect(projected.accuracy('style')?.sources, isEmpty);
+    final expanded = applyBuildingResearch(seed, seed.purpose, incoming);
+    expect(expanded.purpose?.now, 'Кафе из поиска');
+    expect(expanded.style, 'Найденный стиль');
+    expect(expanded.accuracy('style')?.confidence, BuildingFactConfidence.aiFound);
+    final qualified = BuildingFact(
+      value: 'начало XX века', confidence: BuildingFactConfidence.aiFound,
+      sources: [const BuildingFactSource(value: 'начало XX века',
+          confidence: BuildingFactConfidence.aiFound,
+          precision: 'source_qualified_period')],
+    );
+    final literal = BuildingFact(
+      value: 'редкая формулировка', confidence: BuildingFactConfidence.aiFound,
+      sources: [const BuildingFactSource(value: 'редкая формулировка',
+          confidence: BuildingFactConfidence.aiFound,
+          precision: 'source_expanded_literal')],
+    );
+    final balanced = applyBuildingResearch(seed, seed.purpose,
+        {'style': literal, 'original_purpose': qualified}, balanced: true);
+    expect(balanced.style ?? '', isEmpty);
+    expect(balanced.purpose?.was, isEmpty);
+    expect(balanced.purpose?.now, 'Кафе из поиска');
+    expect(balanced.year, '1900');
+    expect(filteredResearchFields(seed,
+        {'style': literal, 'original_purpose': qualified}, balanced: true),
+        {'style', 'original_purpose'});
+    // Even an old cached response without expanded-only precision cannot
+    // resurrect a field the current server explicitly says it has filtered.
+    final authoritative = applyBuildingResearch(seed, seed.purpose, const {},
+        balanced: true, serverFiltered: {'purpose'});
+    expect(authoritative.purpose?.now, isEmpty);
+    expect(authoritative.year, '1900');
+    expect(authoritative.accuracy('purpose')?.sources, isEmpty);
+    const identity = BuildingResearchIdentity('msk', 'msk-osm-way-42');
+    expect(BuildingResearchAnswer.parse({
+      ...answer(identity.city, identity.id, 'partial'),
+      'accuracy': 'expanded',
+      'filtered_fields': ['style'],
+    }, identity, expectedAccuracy: 'strict'), isNull);
+  });
+
+  testWidgets('changing accuracy rereads one durable job and never POSTs', (tester) async {
+    const city = 'msk';
+    final id = fixture.id(city);
+    final path = '/v1/building-research/$id';
+    SharedPreferences.setMockInitialValues({
+      'appearance.design': 'glass',
+      'appearance.animations': false,
+      'appearance.themeMode': 'dark',
+      'location.city': city,
+      'location.cities': json.encode(catalog()),
+      'location.research_accuracy': 'expanded',
+      'account.session': 'owner',
+    });
+    final calls = <http.Request>[];
+    await http.runWithClient(
+      () async {
+        await launch(tester, width: 390, loadCities: true);
+        await _open(tester, city, 'glass');
+        final summary = find.byType(BuildingReliabilitySummary);
+        final card = find.byType(BuildingCardFacts);
+        await tester.ensureVisible(summary);
+        final context = tester.element(card);
+        final cubit = context.read<CityCubit>();
+        expect(tester.widget<BuildingCardFacts>(card).house.purpose?.now, 'Музей');
+        await cubit.setResearchAccuracy(ResearchAccuracy.strict);
+        await tester.pumpAndSettle();
+        final strict = tester.widget<BuildingCardFacts>(card);
+        expect(strict.house.purpose?.now, isNot('Музей'));
+        expect(strict.filteredFields, contains('purpose'));
+        expect(strict.house.year, '1920');
+        expect(strict.mode, ResearchAccuracy.strict);
+        await cubit.setResearchAccuracy(ResearchAccuracy.expanded);
+        await tester.pumpAndSettle();
+        expect(tester.widget<BuildingCardFacts>(card).house.purpose?.now, 'Музей');
+        expect(calls.where((r) => r.method != 'GET'), isEmpty);
+        expect(calls.where((r) => r.url.path == path)
+            .map((r) => r.url.queryParameters['accuracy']), containsAll(['expanded', 'strict']));
+        expect(find.byKey(const ValueKey('unified-research-start')), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+      () => MockClient((r) async {
+        calls.add(r);
+        if (r.url.path == '/v1/cities') return fixture.jsonResponse(catalog());
+        if (r.url.path == '/v1/city/houses') return fixture.jsonResponse({
+          'houses': [photo.house(city)], 'total': 1,
+        });
+        if (r.url.path == '/v1/feature/$id') return fixture.jsonResponse({
+          ...fixture.detail(city),
+          'house': photo.house(city),
+        });
+        if (r.url.path == path) {
+          final accuracy = r.url.queryParameters['accuracy'];
+          final strict = accuracy == 'strict';
+          return fixture.jsonResponse({
+            ...answer(city, id, 'partial', job: true, facts: !strict),
+            'accuracy': accuracy,
+            'filtered_fields': [if (strict) 'purpose'],
+          });
+        }
+        return http.Response('', 404);
+      }),
+    );
+  });
+
   for (final (city, design, width) in [
     ('spb', 'glass', 390.0),
     ('samui', 'classic', 320.0),
@@ -270,7 +406,7 @@ void main() {
             if (r.url.path == '/v1/purpose/$_spbId')
               return http.Response('', 204);
             if (r.url.path == path) {
-              expect(r.url.queryParameters, {'city': city});
+              expect(r.url.queryParameters, {'city': city, 'accuracy': 'balanced'});
               if (r.method == 'POST') {
                 expect(r.headers['authorization'], 'Bearer owner');
                 expect(r.headers['x-steria-intent'], 'explicit-search');
@@ -401,14 +537,23 @@ void main() {
             scrollable: find.byType(Scrollable).first,
           );
           await tester.ensureVisible(action);
+          await tester.pumpAndSettle();
+          expect(action.hitTestable(), findsOneWidget);
           await tester.tap(action);
           await tester.pumpAndSettle();
           expect(action, findsNothing);
           final check = find.byKey(const ValueKey('unified-research-check'));
           await tester.ensureVisible(check);
+          await tester.pumpAndSettle();
           await tester.tap(check);
           await tester.pumpAndSettle();
           expect(action, findsNothing);
+          final cubit = tester.element(find.byType(BuildingCardFacts)).read<CityCubit>();
+          await cubit.setResearchAccuracy(ResearchAccuracy.strict);
+          await tester.pumpAndSettle();
+          expect(action, findsNothing);
+          expect(calls.where((r) => r.url.queryParameters['accuracy'] == 'strict' &&
+              r.method == 'GET'), isNotEmpty);
           expect(calls.where((r) => r.method == 'POST'), hasLength(1));
           expect(find.text('Найти назначение'), findsNothing);
           expect(tester.takeException(), isNull);

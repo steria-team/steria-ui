@@ -307,7 +307,8 @@ class ResearchAccuracySettings extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cubit = context.watch<CityCubit>();
-    if ((!forceVisible && !cubit.hiddenTreasures) || !cubit.enabled)
+    final unified = cubit.cities.any((city) => city.buildingResearchEnabled == true);
+    if ((!forceVisible && !cubit.hiddenTreasures && !unified) || !cubit.enabled)
       return const SizedBox.shrink();
     final glass = Theme.of(context).extension<GlassColors>();
     final secondary = TextStyle(
@@ -321,14 +322,15 @@ class ResearchAccuracySettings extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Точность проверки (управляемый поиск)',
-            style: TextStyle(fontWeight: FontWeight.w600),
+          Text(
+            unified ? 'Точность поиска сведений' : 'Точность проверки (управляемый поиск)',
+            style: const TextStyle(fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 10),
           LayoutBuilder(
             builder: (context, constraints) {
-              if (glass != null) {
+              final largeText = MediaQuery.textScalerOf(context).scale(12) > 17;
+              if (glass != null && !largeText) {
                 return SizedBox(
                   width: double.infinity,
                   child: CupertinoSlidingSegmentedControl<ResearchAccuracy>(
@@ -354,7 +356,7 @@ class ResearchAccuracySettings extends StatelessWidget {
                 );
               }
               return SegmentedButton<ResearchAccuracy>(
-                direction: constraints.maxWidth < 390
+                direction: constraints.maxWidth < 390 || largeText
                     ? Axis.vertical
                     : Axis.horizontal,
                 segments: [
@@ -368,10 +370,21 @@ class ResearchAccuracySettings extends StatelessWidget {
             },
           ),
           const SizedBox(height: 8),
-          Text(cubit.accuracy.description, style: secondary),
+          Text(
+            unified
+                ? switch (cubit.accuracy) {
+                    ResearchAccuracy.strict => 'Из новых результатов видны только независимо проверенные сведения.',
+                    ResearchAccuracy.balanced => 'Проверенные сведения и допустимые результаты поиска с явным статусом.',
+                    ResearchAccuracy.expanded => 'Все допустимые находки о точном здании, включая отдельно отмеченные сведения ИИ и разночтения.',
+                  }
+                : cubit.accuracy.description,
+            style: secondary,
+          ),
           const SizedBox(height: 4),
           Text(
-            'Строгая проверяет подтверждающие страницы; в остальных режимах могут появиться отдельно отмеченные результаты поиска Яндекса. Идентичность здания, год и права на фото по-прежнему проверяются.',
+            unified
+                ? 'Прежние данные каталога остаются со своим статусом. Смена режима не запускает поиск и не тратит лимит. Идентичность здания и права на фото не ослабляются.'
+                : 'Строгая проверяет подтверждающие страницы; в остальных режимах могут появиться отдельно отмеченные результаты поиска Яндекса. Идентичность здания, год и права на фото по-прежнему проверяются.',
             style: secondary,
           ),
         ],

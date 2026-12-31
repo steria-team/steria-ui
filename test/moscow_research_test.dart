@@ -10,7 +10,7 @@ import 'package:steriaf/bloc/map/research_trace.dart';
 import 'package:steriaf/ui/widgets/metropolis_house_loader.dart';
 import 'package:steriaf/ui/widgets/moscow_research_panel.dart';
 import 'package:steriaf/ui/widgets/research_desk.dart';
-import 'package:steriaf/ui/widgets/fact_accuracy_badge.dart';
+import 'package:steriaf/ui/widgets/building_reliability.dart';
 
 import 'launch.dart';
 import 'metropolises_test.dart' as fixture;
@@ -203,21 +203,26 @@ void main() {
                 .first;
             tester.state<ScrollableState>(list).position.jumpTo(0);
             await tester.pumpAndSettle();
-            final year = find.byWidgetPredicate(
-              (w) => w is FactAccuracyBadge && w.field == 'Год постройки',
-            );
-            await reveal(year);
-            final fact = tester.widget<FactAccuracyBadge>(year).fact;
+            final summary = find.byType(BuildingReliabilitySummary);
+            await reveal(summary);
+            final fact = tester.widget<BuildingReliabilitySummary>(summary)
+                .fields.singleWhere((field) => field.field == 'years').fact;
             expect(fact.conflict, isTrue);
             expect(fact.value, '1925');
             expect(
               fact.sources.map((s) => s.value),
               containsAll(['1920', '1925']),
             );
+            await tester.tap(find.byKey(const ValueKey('building-reliability-summary')));
+            await tester.pumpAndSettle();
+            final year = find.byKey(const ValueKey('reliability-field-years'));
+            await tester.ensureVisible(year);
             await tester.tap(year);
             await tester.pumpAndSettle();
             expect(find.text('1920'), findsWidgets);
             Navigator.of(tester.element(find.text('1920').last)).pop();
+            await tester.pumpAndSettle();
+            Navigator.of(tester.element(year)).pop();
             await tester.pumpAndSettle();
             await reveal(find.byType(MoscowResearchPanel));
             expect(find.text('Поиск сведений'), findsNothing);

@@ -44,6 +44,14 @@ class PhotoAttribution extends StatelessWidget {
             child: const Text('Условия лицензии'),
           ),
         ),
+      if (photo.captureDate case final captureDate?)
+        Text('Дата съёмки по источнику: $captureDate',
+            style: Theme.of(context).textTheme.bodySmall),
+      if (photo.currentAppearanceVerified != null)
+        Text(photo.currentAppearanceVerified == true
+            ? 'Текущий вид подтверждён по данным источника.'
+            : 'Текущий внешний вид не подтверждён.',
+            style: Theme.of(context).textTheme.bodySmall),
       if (photo.displayOnly)
         Text(
           'В Steria это фото доступно только для просмотра. Генерация ИИ выключена.',

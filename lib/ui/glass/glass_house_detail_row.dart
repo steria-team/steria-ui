@@ -15,6 +15,7 @@ class GlassHouseDetailRow extends StatelessWidget {
     this.trailing,
     this.provenance,
     this.accuracy,
+    this.showAccuracyBadge = true,
   });
 
   final IconData icon;
@@ -28,12 +29,14 @@ class GlassHouseDetailRow extends StatelessWidget {
   final IconData? trailing;
   final ResearchFact? provenance;
   final BuildingFact? accuracy;
+  final bool showAccuracyBadge;
 
   @override
   Widget build(BuildContext context) {
     final colors = GlassColors.of(context);
     // The cat alone stands at the end of the row and leaves the text as it is.
-    final compact = accuracy != null && FactAccuracyBadge.compact(accuracy!);
+    final compact = showAccuracyBadge &&
+        accuracy != null && FactAccuracyBadge.compact(accuracy!);
     final row = Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Row(
@@ -45,7 +48,7 @@ class GlassHouseDetailRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (accuracy case final evidence? when !compact)
+                if (accuracy case final evidence? when showAccuracyBadge && !compact)
                   Wrap(
                     alignment: WrapAlignment.spaceBetween,
                     crossAxisAlignment: WrapCrossAlignment.center,
@@ -78,6 +81,8 @@ class GlassHouseDetailRow extends StatelessWidget {
                           : 'Пока неизвестно',
                       style: TextStyle(color: colors.label, fontSize: 17),
                     ),
+                if (!showAccuracyBadge && accuracy != null)
+                  FactStatusText(fact: accuracy!),
                 if (accuracy == null && provenance?.needsLabel == true)
                   ResearchProvenance(fact: provenance),
               ],

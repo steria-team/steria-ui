@@ -158,6 +158,55 @@ class FactAccuracyBadge extends StatelessWidget {
   );
 }
 
+/// A visible textual warning without an additional mascot or nested action.
+/// The building-wide reliability button owns source navigation on the card.
+class FactStatusText extends StatelessWidget {
+  const FactStatusText({super.key, required this.fact});
+  final BuildingFact fact;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = fact.displayConfidence;
+    if (FactAccuracyBadge.compact(fact)) return const SizedBox.shrink();
+    final label = status == BuildingFactConfidence.aiFound && fact.searchSnippet
+        ? 'В выдаче Яндекса · не проверено'
+        : status.label;
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: status.color(Theme.of(context).brightness),
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+/// Reuse the same evidence detail sheet from a building-wide disclosure.
+Future<void> openFactEvidence(
+  BuildContext context, {
+  required String field,
+  required BuildingFact fact,
+}) => showSteriaSheet<void>(
+  context: context,
+  builder: (context) => _FactSheet(field: field, fact: fact, showCat: false),
+);
+
+class EvidenceCat extends StatelessWidget {
+  const EvidenceCat({super.key, required this.status, this.size = 30});
+  final BuildingFactConfidence status;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size,
+    child: CustomPaint(painter: _EvidenceCat(status)),
+  );
+}
+
 class _EvidenceCat extends CustomPainter {
   const _EvidenceCat(this.status);
   final BuildingFactConfidence status;
@@ -169,9 +218,14 @@ class _EvidenceCat extends CustomPainter {
 }
 
 class _FactSheet extends StatelessWidget {
-  const _FactSheet({required this.field, required this.fact});
+  const _FactSheet({
+    required this.field,
+    required this.fact,
+    this.showCat = true,
+  });
   final String field;
   final BuildingFact fact;
+  final bool showCat;
 
   String _day(DateTime date) =>
       '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year}';
@@ -179,6 +233,10 @@ class _FactSheet extends StatelessWidget {
     'exact_building' || 'exact' => 'Точное здание',
     'yandex_search_snippet' => 'В выдаче Яндекса, источник не проверен',
     'exact_address_geometry' => 'Адрес и контур',
+    'bin_bbl_geometry' => 'Идентификаторы BIN, BBL и контур',
+    'exact_address_bbl_geometry' => 'Адрес, BBL и контур',
+    'unique_bin_and_containment' => 'Уникальный BIN и попадание в контур',
+    'building_footprint' => 'Контур здания',
     'exact_name_geometry' => 'Название и контур',
     'unique_public_poi_inside' => 'Публичный объект внутри контура',
     'building' => 'Здание',
@@ -190,6 +248,8 @@ class _FactSheet extends StatelessWidget {
     'approximate' => 'Приблизительно',
     'approximate_or_sentinel' => 'Приблизительная или условная дата',
     'source_text' => 'Как указано источником',
+    'source_qualified_period' => 'Период в формулировке источника',
+    'source_expanded_literal' => 'Как указано источником (расширенный режим)',
     'construction_year_range' => 'Диапазон лет постройки по источнику',
     'exact_year' => 'Один год по источнику',
     'architect_or_builder' => 'Архитектор или строитель по источнику',
@@ -232,11 +292,10 @@ class _FactSheet extends StatelessWidget {
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    SizedBox.square(
-                      dimension: 48,
-                      child: CustomPaint(painter: _EvidenceCat(status)),
-                    ),
-                    const SizedBox(width: 8),
+                    if (showCat) ...[
+                      EvidenceCat(status: status, size: 48),
+                      const SizedBox(width: 8),
+                    ],
                     Expanded(
                       child: Text(
                         status.label,
