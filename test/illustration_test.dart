@@ -16,6 +16,7 @@ import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/widgets/construction_site.dart';
 import 'package:steriaf/ui/account/sign_in_prompt.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
+import 'package:steriaf/ui/widgets/house_picture_switch.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 import 'package:steriaf/ui/widgets/reset_illustrations.dart';
 
@@ -866,6 +867,25 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Создано ИИ Бета · примерный вид'), findsOneWidget);
         expect(calls.where((call) => call.startsWith('POST')), ['POST $old']);
+        if(design=='glass') {
+          // Allow native image codec work to finish; actual decoded variants
+          // (not merely backend-ready bytes) determine swipe eligibility.
+          final swipe=find.byKey(const ValueKey('ready-picture-swipe'));
+          for(var i=0;i<8 && swipe.evaluate().isEmpty;i++) {
+            await tester.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:30)));
+            await tester.pump(); await tester.pumpAndSettle();
+          }
+          expect(swipe,findsOneWidget);
+          final before=List<String>.of(calls);
+          final center=tester.getTopLeft(find.byType(HousePicture))+const Offset(195,180);
+          await tester.dragFrom(center,const Offset(115,0)); await tester.pumpAndSettle();
+          expect(tester.widget<HousePictureSwitch>(find.byType(HousePictureSwitch)).selected,PictureChoice.classic);
+          await tester.dragFrom(center,const Offset(115,0)); await tester.pumpAndSettle();
+          expect(tester.widget<HousePictureSwitch>(find.byType(HousePictureSwitch)).selected,PictureChoice.photo);
+          await tester.dragFrom(center,const Offset(-115,0)); await tester.pumpAndSettle();
+          expect(tester.widget<HousePictureSwitch>(find.byType(HousePictureSwitch)).selected,PictureChoice.classic);
+          expect(calls,before,reason:'Swipe between decoded cached variants starts no read or paid write');
+        }
       }, () => client);
     });
   }

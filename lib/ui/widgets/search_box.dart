@@ -57,7 +57,7 @@ class _SearchBoxWidgetState extends State<SearchBoxWidget>
                                 maxWidth: 560,
                                 maxHeight: panelHeight + 12,
                               ),
-                              child: _panel(panel, items, panelHeight),
+                              child: searchPanelFocus(_panel(panel, items, panelHeight)),
                             ),
                           ),
                         ),
@@ -73,10 +73,10 @@ class _SearchBoxWidgetState extends State<SearchBoxWidget>
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 560),
                         child: TextFieldTapRegion(
-                          child: _field(
+                          child: searchFieldFocus(_field(
                             fieldHeight,
                             compactCancel: compactCancel,
-                          ),
+                          )),
                         ),
                       ),
                     ),

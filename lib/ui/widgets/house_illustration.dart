@@ -105,6 +105,7 @@ class _HousePictureState extends State<HousePicture> {
   double _swipeDx=0;
   bool get _glass => Theme.of(context).extension<GlassColors>() != null;
   final _drawn = <PictureChoice>{};
+  final _decodedChoices=<PictureChoice>{};
   final _explicitChoices = <PictureChoice>{};
   // Drawings cost money: mount one only after it has been selected. Both
   // variants are read-only views; the server may start their pair after
@@ -235,6 +236,7 @@ class _HousePictureState extends State<HousePicture> {
         !_hasApproximate) {
       _wanted.remove(PictureChoice.approximate);
       _drawn.remove(PictureChoice.approximate);
+      _decodedChoices.remove(PictureChoice.approximate);
     }
     if (_choice == PictureChoice.approximate && _hasApproximate)
       _wanted.add(_choice);
@@ -274,10 +276,12 @@ class _HousePictureState extends State<HousePicture> {
     if (old.house.illustration != widget.house.illustration) {
       _wanted.remove(PictureChoice.classic);
       _drawn.remove(PictureChoice.classic);
+      _decodedChoices.remove(PictureChoice.classic);
     }
     if (old.house.illustrationBeta != _betaPath) {
       _wanted.remove(PictureChoice.beta);
       _drawn.remove(PictureChoice.beta);
+      _decodedChoices.remove(PictureChoice.beta);
     }
     // New research may add photos and generation capabilities. Keep the
     // photo selected until the user explicitly selects a drawing.
@@ -306,7 +310,7 @@ class _HousePictureState extends State<HousePicture> {
 
   List<PictureChoice> get _readyChoices => [
     if (_photoReady && widget.house.photo!=null) PictureChoice.photo,
-    for(final choice in _offered) if(_progress[choice]==DrawingProgress.ready) choice,
+    for(final choice in _offered) if(_progress[choice]==DrawingProgress.ready && _decodedChoices.contains(choice)) choice,
   ];
   void _swipeEnd(DragEndDetails event) {
     final choices=_readyChoices;
@@ -514,6 +518,7 @@ class _HousePictureState extends State<HousePicture> {
                   bottomInset: widget.bottomInset,
                   overlap: widget.overlap,
                   onDrawn: () => setState(() => _drawn.add(entry.key)),
+                  onDecoded:(){if(mounted && !_decodedChoices.contains(entry.key)) setState(()=>_decodedChoices.add(entry.key));},
                   onProgress: (progress) => _progressed(entry.key, progress),
                 ),
               )),
@@ -773,6 +778,7 @@ class _Illustration extends StatefulWidget {
     required this.bottomInset,
     required this.overlap,
     required this.onDrawn,
+    required this.onDecoded,
     required this.onProgress,
   });
 
@@ -787,6 +793,7 @@ class _Illustration extends StatefulWidget {
 
   /// Called when there is a drawing to look at.
   final VoidCallback onDrawn;
+  final VoidCallback onDecoded;
   final ValueChanged<DrawingProgress> onProgress;
 
   @override
@@ -822,11 +829,10 @@ class _IllustrationState extends State<_Illustration> {
   /// Null until the backend says that it is drawing.
   IllustrationStage? _stage;
   Uint8List? _picture;
-  Uint8List? _decoding;
-  bool _decoded=false, _decodeFailed=false;
+  bool _decoded=false;
   IllustrationStage? _decodingStage;
   bool get _glass => Theme.of(context).extension<GlassColors>()!=null;
-  bool get _pictureVisible => _picture!=null && (!_glass || _decoded);
+  bool get _pictureVisible => _picture!=null;
   String? _problem;
   bool _signIn = false;
   bool _started = false;
@@ -946,7 +952,7 @@ class _IllustrationState extends State<_Illustration> {
           _decodingStage = _stage;
           _stage = null;
           if(!identical(_picture,answer.picture)) {
-            _decoded=false; _decodeFailed=false;
+            _decoded=false;
             _picture = answer.picture;
           }
         case IllustrationStatus.drawing:
@@ -1014,21 +1020,6 @@ class _IllustrationState extends State<_Illustration> {
       }
     });
     if (_pictureVisible) widget.onDrawn();
-    if (_glass && _picture!=null && !_decoded && !_decodeFailed) _decode(_picture!);
-    _report();
-  }
-
-  // Decode only already-returned bytes. No provider request is made by a
-  // media transition, and the old construction visual remains until the
-  // actual decoded frame is available.
-  Future<void> _decode(Uint8List bytes) async {
-    if(identical(_decoding,bytes)) return;
-    _decoding=bytes;
-    var failed=false;
-    await precacheImage(MemoryImage(bytes),context,onError:(_,__)=>failed=true);
-    if(!mounted || !identical(_picture,bytes)) return;
-    setState(() { _decoded=!failed; _decodeFailed=failed; _decoding=null; });
-    if(_decoded) widget.onDrawn();
     _report();
   }
 
@@ -1136,10 +1127,6 @@ class _IllustrationState extends State<_Illustration> {
   void _report() => widget.onProgress(
     _pictureVisible
         ? DrawingProgress.ready
-        : _decodeFailed
-        ? DrawingProgress.trouble
-        : _picture!=null
-        ? (_decodingStage!=null ? DrawingProgress.running : DrawingProgress.loading)
         : _stage != null || _submitting
         ? DrawingProgress.running
         : _canStart && !_needsFreshRead
@@ -1204,6 +1191,24 @@ class _IllustrationState extends State<_Illustration> {
                     child: visual(Image.memory(
                       picture,
                       fit: BoxFit.contain,
+                      frameBuilder:_glass ? (context,child,frame,sync) {
+                        if(frame!=null && !_decoded) {
+                          final bytes=picture;
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if(mounted && !_decoded && identical(_picture,bytes)) {
+                              _decoded=true; widget.onDecoded();
+                            }
+                          });
+                        }
+                        if(sync && frame!=null) return child;
+                        return AnimatedSwitcher(duration:SteriaMotion.fade(context),
+                          layoutBuilder:(current,previous)=>Stack(fit:StackFit.expand,children:[...previous,?current]),
+                          child:frame!=null ? KeyedSubtree(key:const ValueKey('decoded-drawing-frame'),child:child)
+                            : _decodingStage!=null ? ConstructionSite(key:const ValueKey('finished-drawing-placeholder'),
+                                stage:_decodingStage!,finishedPreview:true,approximate:widget.approximate,
+                                topInset:widget.topInset,bottomInset:widget.bottomInset-8)
+                              : const Center(key:ValueKey('ready-drawing-placeholder'),child:Text('Рисунок загружается…')));
+                      } : null,
                       errorBuilder: (_, _, _) => const ColoredBox(
                         color: Color(0xFF8E9AA8),
                         child: NoPicture('Рисунок не загрузился'),
@@ -1265,13 +1270,6 @@ class _IllustrationState extends State<_Illustration> {
                   ),
                 ],
               )
-            : _decodeFailed
-            ? const NoPicture('Рисунок не загрузился')
-            : _glass && _picture!=null && !_decoded
-            ? (_decodingStage!=null
-                ? ConstructionSite(stage:_decodingStage!,approximate:widget.approximate,
-                    topInset:widget.topInset,bottomInset:widget.bottomInset-8)
-                : const Center(child:Text('Рисунок загружается…',style:TextStyle(color:Colors.white))))
             : _signIn
             ? Padding(
                 padding: EdgeInsets.only(

@@ -18,10 +18,11 @@ class ConstructionSite extends StatefulWidget {
     this.bottomInset = 0,
     this.approximate = false,
     this.awaitingStart = false,
+    this.finishedPreview = false,
   });
 
   final IllustrationStage stage;
-  final bool approximate, awaitingStart;
+  final bool approximate, awaitingStart, finishedPreview;
 
   /// Parts of the picture hidden by what lies over it.
   final double topInset;
@@ -52,7 +53,7 @@ class _ConstructionSiteState extends State<ConstructionSite>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
+    if (widget.finishedPreview || MediaQuery.disableAnimationsOf(context)) {
       _ticker.stop();
       _stand();
     } else if (!_ticker.isActive) {
@@ -63,7 +64,8 @@ class _ConstructionSiteState extends State<ConstructionSite>
   @override
   void didUpdateWidget(ConstructionSite old) {
     super.didUpdateWidget(old);
-    if (!_ticker.isActive) _stand();
+    if(widget.finishedPreview) { _ticker.stop(); _stand(); }
+    else if (!_ticker.isActive) _stand();
   }
 
   @override
@@ -111,12 +113,14 @@ class _ConstructionSiteState extends State<ConstructionSite>
           bottom: widget.bottomInset,
           height: _textSpace - 8,
           child: SteriaProgressCaption(
-            title: widget.awaitingStart
+            title: widget.finishedPreview
+                ? 'Рисунок готов, открываю изображение…'
+                : widget.awaitingStart
                 ? 'Отправляю запрос…'
                 : widget.approximate && stage == IllustrationStage.painting
                 ? 'Рисую по описанию'
                 : ConstructionSite.texts[stage]!,
-            help: 'Займёт пару минут, карточку можно закрыть',
+            help: widget.finishedPreview ? 'Загружаю готовое изображение' : 'Займёт пару минут, карточку можно закрыть',
             count: widget.approximate ? 2 : IllustrationStage.values.length,
             current: widget.approximate
                 ? (stage == IllustrationStage.painting ? 1 : 0)

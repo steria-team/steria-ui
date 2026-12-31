@@ -119,6 +119,7 @@ void main() {
     final start=tester.getRect(clip);
     expect(start.top,closeTo(source.top,2));
     expect(start.width,closeTo(source.width,2));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds:100));
     expect(tester.getRect(clip).height,greaterThan(start.height));
     await tester.pumpAndSettle();
