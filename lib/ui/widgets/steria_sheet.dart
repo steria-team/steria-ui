@@ -86,6 +86,23 @@ SteriaSheetDetent steriaSheetDestination(
   ];
 }
 
+/// The same close decision for every one-height sheet. Long evidence or
+/// announcement sheets should not require dragging half the visible screen:
+/// cap the physical decision range at 200pt, while projecting the measured
+/// release velocity in the same units. Movement remains actual sheet pixels.
+SteriaSheetDetent steriaModalDestinationForPixels(
+  double displacement,
+  double downwardVelocity,
+  double travelExtent,
+) {
+  final decisionExtent = math.min(math.max(1.0, travelExtent), 200.0);
+  return steriaSheetDestination(
+    1 - displacement / decisionExtent,
+    -downwardVelocity / decisionExtent,
+    singleHeight: true,
+  );
+}
+
 /// Non-modal panel. Place inside a Positioned.fill in the map's Stack. Only
 /// the actual panel receives pointer hits; the exposed map stays interactive.
 /// The caller owns the exact selected ID and can replace header/content
@@ -533,12 +550,17 @@ class SteriaSheetBodyDrag extends StatefulWidget {
     required this.child, required this.onCatch, required this.onResume,
     required this.onStart, required this.onDelta, required this.onEnd,
     required this.onCancel, this.atTop, this.canStart, this.enabled,
+    this.lockScrollPhysics = true,
   });
   final Widget child;
   final bool Function()? atTop;
   /// Optional protected region (for example a live onboarding demonstration).
   final bool Function(Offset globalPosition)? canStart;
   final bool Function()? enabled;
+  /// Interactive root overlays may keep the native scroll recognizer
+  /// attached and hold its controller at zero rather than replace physics
+  /// mid-pointer. Other sheets lock the nested physics during the drag.
+  final bool lockScrollPhysics;
   final bool Function() onCatch;
   final VoidCallback onResume, onStart, onCancel;
   final ValueChanged<double> onDelta, onEnd;
@@ -581,7 +603,11 @@ class SteriaSheetBodyDragState extends State<SteriaSheetBodyDrag> {
       }
       if (_horizontal || widget.enabled?.call() == false || !_isTop || delta.dy <= kTouchSlop ||
           delta.dy.abs() <= delta.dx.abs() || event.delta.dy <= 0) return;
-      setState(() => _dragging = true);
+      if (widget.lockScrollPhysics) {
+        setState(() => _dragging = true);
+      } else {
+        _dragging = true;
+      }
       widget.onStart();
     }
     widget.onDelta(event.delta.dy);
@@ -599,7 +625,13 @@ class SteriaSheetBodyDragState extends State<SteriaSheetBodyDrag> {
     _pointer = null;
     _origin = null;
     _velocity = null;
-    if (_dragging) setState(() => _dragging = false);
+    if (_dragging) {
+      if (widget.lockScrollPhysics) {
+        setState(() => _dragging = false);
+      } else {
+        _dragging = false;
+      }
+    }
     _caught = false;
   }
 
@@ -621,7 +653,7 @@ class SteriaSheetBodyDragState extends State<SteriaSheetBodyDrag> {
         },
         child: ScrollConfiguration(
           behavior: ScrollConfiguration.of(context).copyWith(
-            physics: _dragging
+            physics: _dragging && widget.lockScrollPhysics
                 ? const NeverScrollableScrollPhysics()
                 : const ClampingScrollPhysics(),
           ),
@@ -783,8 +815,8 @@ class _ModalSheetFrameState<T> extends State<_ModalSheetFrame<T>> {
     if (!_drag || _closing) return;
     _drag = false;
     final fractionVelocity = _height <= 0 ? 0.0 : -velocity / _height;
-    final destination = steriaSheetDestination(
-      _motion.value, fractionVelocity, singleHeight: true,
+    final destination = steriaModalDestinationForPixels(
+      (1 - _motion.value) * _height, velocity, _height,
     );
     _settle(
       open: destination == SteriaSheetDetent.full,

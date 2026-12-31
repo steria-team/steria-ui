@@ -636,6 +636,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     final left = insets.left;
     final right = insets.right;
     final dark = theme.brightness == Brightness.dark;
+    // At narrow widths keep the map canvas usable with enlarged text.
+    final compactControls = size.width < 380;
     final visibleFeatures = _features;
     final selected = _selected;
     // One polygon layer; selected exact physical object draws last, while all
@@ -924,7 +926,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (_selected == null || status != _MapLoadStatus.ready)
+                        if ((!compactControls && _selected == null) || status != _MapLoadStatus.ready || _page?.truncated == true || visibleFeatures.isEmpty)
                         Row(
                           children: [
                             Expanded(
@@ -967,7 +969,13 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                           dark: dark,
                           hasUnknown: hasUnknownInfo,
                           listAction: status == _MapLoadStatus.ready && visibleFeatures.isNotEmpty
-                            ? TextButton.icon(
+                            ? (compactControls ? IconButton(
+                              key: const ValueKey('map-loaded-objects'),
+                              onPressed: _openLoadedObjects,
+                              tooltip: 'Объекты в этой области',
+                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                              icon: const Icon(CupertinoIcons.list_bullet, size: 22),
+                            ) : TextButton.icon(
                               key: const ValueKey('map-loaded-objects'),
                               onPressed: _openLoadedObjects,
                               icon: const Icon(
@@ -975,7 +983,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                                 size: 18,
                               ),
                               label: const Text('Объекты в этой области'),
-                            ) : null,
+                            )) : null,
                         ),
                       ],
                     ),

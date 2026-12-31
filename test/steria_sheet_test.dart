@@ -46,6 +46,9 @@ void main() {
     expect(steriaSheetDestination(.5, -5), SteriaSheetDetent.closed);
     expect(steriaSheetDestination(.5, 5), SteriaSheetDetent.full);
     expect(steriaSheetDestination(.8, -3, singleHeight: true), SteriaSheetDetent.closed);
+    expect(steriaModalDestinationForPixels(35, 0, 680), SteriaSheetDetent.full);
+    expect(steriaModalDestinationForPixels(220, 0, 680), SteriaSheetDetent.closed);
+    expect(steriaModalDestinationForPixels(25, 900, 680), SteriaSheetDetent.closed);
   });
 
   for (final glass in [false, true]) {
