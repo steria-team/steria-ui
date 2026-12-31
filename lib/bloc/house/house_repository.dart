@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'house_data.dart';
+import '../city/city_identity.dart';
 import 'my_drawing.dart';
 
 class HouseRepository {
@@ -28,8 +29,7 @@ class HouseRepository {
         json.decode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
     if (city != 'spb' &&
         (data['city_id'] != city ||
-            data['feature_id'] is! String ||
-            (data['feature_id'] as String).isEmpty)) {
+            !CityIdentity.acceptsFeature(city, data['feature_id']))) {
       throw const FormatException('unverified city result');
     }
     return HouseData.fromJson(data, cityId: city);
@@ -257,7 +257,7 @@ class HouseRepository {
   /// The buildings of the architect, the oldest first. Empty when the backend
   /// knows none.
   Future<List<HouseData>> works(String architect, {String city = 'spb'}) async {
-    if (!['spb', 'samui', 'msk', 'bangkok'].contains(city))
+    if (!CityIdentity.ids.contains(city))
       throw const FormatException('unsupported architect city');
     final uri = Uri.parse('$baseUrl/v1/architect').replace(
       queryParameters: {'name': architect, if (city != 'spb') 'city': city},
@@ -279,9 +279,7 @@ class HouseRepository {
       for (final item in (body['works'] as List).cast<Map<String, dynamic>>())
         if (city == 'spb' ||
             (item['city_id'] == city &&
-                item['feature_id'] is String &&
-                RegExp('^$city-osm-(way|relation)-[0-9]+\$')
-                    .hasMatch(item['feature_id'] as String) &&
+                CityIdentity.isExactFeature(city, item['feature_id']) &&
                 item['r_architect'] is String &&
                 exactCredit(item['r_architect'] as String) ==
                     exactCredit(architect)))
@@ -324,7 +322,10 @@ class HouseRepository {
               item['lon'] is num &&
               (house.cityId == 'spb' ||
                   (item['city_id'] == house.cityId &&
-                      item['feature_id'] is String &&
+                      CityIdentity.acceptsFeature(
+                        house.cityId,
+                        item['feature_id'],
+                      ) &&
                       item['feature_id'] != house.featureId)))
             NearbyHouse(
               house: HouseData.fromJson(item, cityId: house.cityId),

@@ -8,6 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/house/house_repository.dart';
 import 'package:steriaf/bloc/house/house_data.dart';
 
+import 'city_identity.dart';
+
 class City {
   const City({
     required this.id,
@@ -77,12 +79,14 @@ class City {
       autoPhotoEnabled,
       purposeSearchEnabled;
   bool get metropolis => isMetropolis(id);
-  static bool isMetropolis(String id) => id == 'msk' || id == 'bangkok';
+  static bool isMetropolis(String id) =>
+      CityIdentity.importedCities.contains(id);
 
   /// Localized known coverage, not global claims about all buildings.
   String get coverageLabel => switch (id) {
     'msk' => 'Москва в административных границах, включая ТиНАО и Зеленоград',
     'bangkok' => 'Пять исторических районов у реки, не весь Бангкок',
+    'nyc' => NycSources.coverage,
     _ => coverage ?? '',
   };
 
@@ -175,6 +179,7 @@ class CityCubit extends Cubit<City> {
   bool _metropolises = true;
   bool get metropolises => _metropolises;
   bool get metropolitanAvailable => _cities.any((city) => city.metropolis);
+  bool get hasNewYork => _cities.any((city) => city.id == 'nyc');
   String _lastCore = 'spb';
   City _selectedCity() {
     final visible = cities;
@@ -226,7 +231,7 @@ class CityCubit extends Cubit<City> {
         state.id != city ||
         state.autoPhotoEnabled != true ||
         city == 'spb' ||
-        featureId?.isNotEmpty != true)
+        !CityIdentity.acceptsFeature(city, featureId))
       return false;
     final key = '$city/$featureId';
     if (!_autoPhotoOpened.add(key)) return false;
@@ -270,10 +275,13 @@ class CityCubit extends Cubit<City> {
     for (final item in body['cities'] as List) {
       try {
         final city = City.fromJson(item as Map<String, dynamic>);
-        if (!['spb', 'samui', 'msk', 'bangkok'].contains(city.id) ||
+        if (!CityIdentity.ids.contains(city.id) ||
             cities.any((c) => c.id == city.id))
           continue;
         if (city.metropolis && (!city.footprints || city.buildingCount == 0))
+          continue;
+        if (city.id == 'nyc' &&
+            (city.snapshot == null || (city.buildingCount ?? 0) <= 0))
           continue;
         cities.add(city);
       } catch (_) {

@@ -145,6 +145,7 @@ class _SamuiFeedState extends State<SamuiFeed> {
     final heading = switch (widget.cityId) {
       'msk' => 'Здания Москвы',
       'bangkok' => 'Здания Бангкока',
+      'nyc' => 'Здания Нью-Йорка',
       _ => 'Здания Самуи',
     };
     return Column(

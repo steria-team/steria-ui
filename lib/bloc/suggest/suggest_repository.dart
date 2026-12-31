@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'package:steriaf/bloc/house/house_repository.dart';
+import 'package:steriaf/bloc/city/city_identity.dart';
 import 'package:steriaf/bloc/map/osm_evidence.dart';
 
 import 'suggestion.dart';
@@ -83,7 +84,16 @@ class SuggestRepository {
         json.decode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
     return [
       for (final item in body['suggestions'] as List)
-        Suggestion.fromJson(item as Map<String, dynamic>),
+        if (Suggestion.fromJson(item as Map<String, dynamic>)
+            case final suggestion
+            when city != 'nyc' ||
+                suggestion.cityId == city &&
+                    (suggestion.type == SuggestionType.street ||
+                        CityIdentity.isExactFeature(
+                          city,
+                          suggestion.featureId,
+                        )))
+          suggestion,
     ];
   }
 }

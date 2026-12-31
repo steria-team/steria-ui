@@ -190,6 +190,12 @@ class _FactSheet extends StatelessWidget {
     'approximate' => 'Приблизительно',
     'approximate_or_sentinel' => 'Приблизительная или условная дата',
     'source_text' => 'Как указано источником',
+    'construction_year_range' => 'Диапазон лет постройки по источнику',
+    'exact_year' => 'Один год по источнику',
+    'architect_or_builder' => 'Архитектор или строитель по источнику',
+    'designation_address' => 'Адрес на момент охранной записи',
+    'secondary_use_at_designation' =>
+      'Дополнительное назначение на момент охранной записи',
     'exact' => 'Точная по источнику',
     'search_snippet' ||
     'search_snippet_title' => 'Фрагмент результатов поиска, не проверено',
@@ -303,7 +309,7 @@ class _FactSheet extends StatelessWidget {
                     ),
                   if (source.checkedAt != null)
                     Text(
-                      '${source.searchSnippet ? 'Получено' : 'Проверено'}: ${_day(source.checkedAt!)}',
+                      '${source.searchSnippet || source.confidence == BuildingFactConfidence.sourceReported ? 'Получено' : 'Проверено'}: ${_day(source.checkedAt!)}',
                       style: TextStyle(color: muted),
                     ),
                   if (source.snapshot != null)

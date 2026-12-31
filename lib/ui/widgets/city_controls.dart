@@ -5,6 +5,8 @@ import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/glass/glass_widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/city/city.dart';
+import 'package:steriaf/bloc/city/city_identity.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:steriaf/bloc/house/house.dart';
 
 class CityControls extends StatelessWidget {
@@ -187,6 +189,8 @@ class MetropolisesSwitch extends StatelessWidget {
         ? 'Доступно в новом режиме городов и карты.'
         : !cubit.metropolitanAvailable
         ? 'Москва и Бангкок появятся, когда сервер подключит данные.'
+        : cubit.hasNewYork
+        ? 'Москва, Бангкок и Нью-Йорк. Выключите, чтобы оставить только прежние города.'
         : 'Москва и Бангкок. Выключите, чтобы оставить только прежние города.';
     void change(bool value) {
       context.read<HouseBloc>().add(const ResetHouseSearch());
@@ -472,10 +476,50 @@ class CityAdditionalInformation extends StatelessWidget {
                   ? 'История из открытых источников; фотографии только с подтверждённой лицензией.'
                   : 'Сведения из открытых источников. Поиск ИИ и рисунки пока недоступны.',
             ),
-            const Text('© OpenStreetMap · данные из открытых источников'),
+            if (city.id == 'nyc')
+              const NycDataAttribution()
+            else
+              const Text('© OpenStreetMap · данные из открытых источников'),
             const SizedBox(height: 8),
           ],
         ),
+    ],
+  );
+}
+
+/// Shared attribution for the city selector, feed and building card; sources
+/// describe historical facts and geometry separately, not verified history.
+class NycDataAttribution extends StatelessWidget {
+  const NycDataAttribution({super.key});
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text(NycSources.scope),
+      const Text(NycSources.credit),
+      const Text(
+        'Данные города отфильтрованы и сопоставлены Steria; город не подтверждает результаты.',
+      ),
+      Wrap(
+        children: [
+          TextButton(
+            onPressed: () => launchUrl(NycSources.footprints),
+            child: const Text('Контуры OTI'),
+          ),
+          TextButton(
+            onPressed: () => launchUrl(NycSources.addressPoints),
+            child: const Text('Адресные точки OTI'),
+          ),
+          TextButton(
+            onPressed: () => launchUrl(NycSources.landmarks),
+            child: const Text('Сведения LPC'),
+          ),
+          TextButton(
+            onPressed: () => launchUrl(NycSources.terms),
+            child: const Text('Условия использования'),
+          ),
+        ],
+      ),
     ],
   );
 }

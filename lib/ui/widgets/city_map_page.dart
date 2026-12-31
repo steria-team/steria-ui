@@ -17,6 +17,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/city/city.dart';
+import 'package:steriaf/bloc/city/city_identity.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 
@@ -633,10 +634,29 @@ class _CityMapPageState extends State<CityMapPage> {
                         ),
                         child: const Text('© how-old-is-this.house · ODbL'),
                       ),
+                    if (city.id == 'nyc')
+                      TextButton(
+                        onPressed: () => launchUrl(NycSources.footprints),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(0, 44),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          textStyle: const TextStyle(fontSize: 11),
+                        ),
+                        child: const Text('NYC Open Data · OTI / LPC'),
+                      ),
                     TextButton(
                       onPressed: () => launchUrl(
                         Uri.parse('https://www.openstreetmap.org/copyright'),
                       ),
+                      style: city.id == 'nyc'
+                          ? TextButton.styleFrom(
+                              minimumSize: const Size(0, 44),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              textStyle: const TextStyle(fontSize: 11),
+                            )
+                          : null,
                       child: const Text('© OpenStreetMap'),
                     ),
                   ],
@@ -830,6 +850,8 @@ Future<void> openCityFeature(
   ValueChanged<HouseData> onOpen,
 ) async {
   if (city.id != 'spb') {
+    if (city.id == 'nyc' && !CityIdentity.isExactFeature(city.id, feature.id))
+      return;
     var point = feature.point;
     if (point == null && feature.rings.isNotEmpty) {
       final points = feature.rings.first.first;
@@ -865,7 +887,13 @@ Future<void> openCityFeature(
               ),
               if (seed.address.isNotEmpty) Text(seed.address),
               const SizedBox(height: 10),
-              const Text('© OpenStreetMap'),
+              if (city.id == 'nyc')
+                TextButton(
+                  onPressed: () => launchUrl(NycSources.footprints),
+                  child: const Text(NycSources.credit),
+                )
+              else
+                const Text('© OpenStreetMap'),
               _FeatureAction(
                 onPressed: () => Navigator.of(sheetContext).pop(true),
                 child: const Text('Подробнее'),
