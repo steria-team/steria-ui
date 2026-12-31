@@ -142,6 +142,61 @@ void main() {
     final backdrop = find.byKey(const ValueKey('search-backdrop'));
     final cancel = find.byKey(const ValueKey('search-cancel'));
 
+    testWidgets('$design keyboard focus reaches and activates current suggestion', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.design': design,
+        'appearance.animations': false,
+      });
+      final calls = <http.Request>[];
+      final row = find.byKey(const ValueKey('suggestion-Keyboard selected'));
+      await http.runWithClient(() async {
+        await launch(tester, width: 320);
+        await tester.enterText(field, 'Key');
+        await tester.pump(SuggestCubit.pause);
+        await tester.pumpAndSettle();
+        expect(row, findsOneWidget);
+        bool rowFocused() {
+          final focusContext = FocusManager.instance.primaryFocus?.context;
+          if (focusContext == null || row.evaluate().isEmpty) return false;
+          final rowElement = tester.element(row);
+          var found = identical(focusContext, rowElement);
+          focusContext.visitAncestorElements((ancestor) {
+            if (identical(ancestor, rowElement)) {
+              found = true;
+              return false;
+            }
+            return true;
+          });
+          return found;
+        }
+        for (var i = 0; i < 8 && !rowFocused(); i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pumpAndSettle();
+          expect(row, findsOneWidget);
+        }
+        expect(rowFocused(), isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(tester.widget<EditableText>(field).controller.text, 'Keyboard selected');
+        expect(tester.widget<EditableText>(field).focusNode.hasFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(backdrop, findsNothing);
+        expect(calls.where((r) => r.url.path == '/v1/house'), isEmpty);
+        expect(calls.where((r) => r.method == 'POST'), isEmpty);
+        expect(tester.takeException(), isNull);
+      }, () => MockClient((r) async {
+        calls.add(r);
+        if (r.url.path == '/v1/suggest') {
+          return jsonResponse({'suggestions': [
+            {'type':'street','title':'Keyboard avenue','subtitle':'',
+             'query':'Keyboard selected'},
+          ]});
+        }
+        return http.Response('', 404);
+      }));
+    });
+
     testWidgets('$design city change removes outgoing results immediately', (tester) async {
       SharedPreferences.setMockInitialValues({
         'appearance.design': design,

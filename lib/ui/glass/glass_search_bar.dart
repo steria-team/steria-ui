@@ -103,15 +103,15 @@ class _GlassSearchBarState extends State<GlassSearchBar>
                                   constraints: BoxConstraints(
                                     maxHeight: panelHeight + GlassSearchBar.gap,
                                   ),
-                                  child: _SearchPanelReveal(
+                                  child: searchPanelFocus(_SearchPanelReveal(
                                     // A city/scope change destroys any retained
                                     // outgoing content immediately.
                                     key: ValueKey(searchScope),
                                     open: active,
                                     child: _panel(panel, items, panelHeight),
-                                  ),
+                                  )),
                                 ),
-                              _field(fieldHeight, compactCancel: compactCancel),
+                              searchFieldFocus(_field(fieldHeight, compactCancel: compactCancel)),
                             ],
                           ),
                         );

@@ -27,6 +27,8 @@ enum SearchPanel {
 mixin HouseSearch<T extends StatefulWidget> on State<T> {
   final text = TextEditingController();
   final focus = FocusNode();
+  final _panelFocus = FocusNode(skipTraversal: true, canRequestFocus: false);
+  final _fieldControlsFocus = FocusNode(skipTraversal: true, canRequestFocus: false);
   final suggest = SuggestCubit();
 
   /// The text of the last search: its error goes away once the text changes.
@@ -79,7 +81,7 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || city != _city || osm != _osm) return;
         text.clear();
-        focus.unfocus();
+        _unfocusSearch();
       });
     }
   }
@@ -90,6 +92,8 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
     focus.removeListener(_onFocus);
     text.dispose();
     focus.dispose();
+    _panelFocus.dispose();
+    _fieldControlsFocus.dispose();
     suggest.close();
     super.dispose();
   }
@@ -125,13 +129,13 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
     _pendingSearch = true;
     text.text = shown;
     suggest.type('');
-    focus.unfocus();
+    _unfocusSearch();
     context.read<HouseBloc>().add(SearchHouseEvent(query, city: _city));
   }
 
   bool get searchActive {
     final house = context.read<HouseBloc>().state;
-    return focus.hasFocus ||
+    return _searchInteractionFocused ||
         _pressingSuggestion ||
         (_searched != null &&
             text.text == _searched &&
@@ -152,12 +156,13 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
         _invalidateSubmitted();
       _pressingSuggestion = false;
       suggest.type('');
-      focus.unfocus();
+      _unfocusSearch();
     });
   }
 
   void retrySuggestions() {
-    if (!focus.hasFocus || text.text.trim().isEmpty) return;
+    if (!_searchInteractionFocused || text.text.trim().isEmpty) return;
+    focus.requestFocus();
     suggest.type('');
     suggest.type(text.text);
   }
@@ -234,7 +239,7 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
         _pendingSearch = false;
         text.text = item.title;
         suggest.type('');
-        focus.unfocus();
+        _unfocusSearch();
         context.read<HouseBloc>().add(
           OpenFeatureEvent(
             city: _city,
@@ -262,6 +267,27 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
     focus.requestFocus();
   }
 
+  bool get _searchInteractionFocused =>
+      focus.hasFocus || _panelFocus.hasFocus || _fieldControlsFocus.hasFocus;
+
+  void _unfocusSearch() {
+    _panelFocus.unfocus();
+    _fieldControlsFocus.unfocus();
+    focus.unfocus();
+  }
+
+  // The text field, Cancel/retry and suggestion rows form one keyboard flow.
+  // A focus transfer from the editor to a genuine result must not close it.
+  Widget searchFieldFocus(Widget child) => FocusTraversalOrder(
+    order: const NumericFocusOrder(1),
+    child: Focus(focusNode: _fieldControlsFocus, child: child),
+  );
+
+  Widget searchPanelFocus(Widget child) => FocusTraversalOrder(
+    order: const NumericFocusOrder(2),
+    child: Focus(focusNode: _panelFocus, child: child),
+  );
+
   Widget withSearchDismissal(Widget child) => PopScope(
     canPop: !searchActive,
     onPopInvokedWithResult: (didPop, result) {
@@ -272,7 +298,10 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
         if (searchActive)
           const SingleActivator(LogicalKeyboardKey.escape): cancelSearch,
       },
-      child: child,
+      child: FocusTraversalGroup(
+        policy: OrderedTraversalPolicy(),
+        child: child,
+      ),
     ),
   );
 
@@ -306,7 +335,7 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
         builder: (context, house) => BlocBuilder<SuggestCubit, SuggestState>(
           bloc: suggest,
           builder: (context, state) => ListenableBuilder(
-            listenable: Listenable.merge([text, focus]),
+            listenable: Listenable.merge([text, focus, _panelFocus, _fieldControlsFocus]),
             builder: (context, _) {
               final panel = _panel(house, state);
               return builder(
@@ -330,7 +359,7 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
         return SearchPanel.searching;
       if (house is HouseSearchError) return SearchPanel.error;
     }
-    if (!focus.hasFocus && !_pressingSuggestion) return SearchPanel.none;
+    if (!_searchInteractionFocused && !_pressingSuggestion) return SearchPanel.none;
     if (text.text.trim().isEmpty || text.text == _searched)
       return SearchPanel.none;
     if (state.loading || state.text != text.text) return SearchPanel.loading;
