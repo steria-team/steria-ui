@@ -8,6 +8,7 @@ import 'package:steriaf/bloc/house/illustration_stats.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
+import 'package:steriaf/ui/widgets/owner_msk_photo_experiment.dart';
 
 /// The same authenticated, read-only section in both settings designs.
 /// An owner is determined only by an authenticated backend response, never
@@ -241,6 +242,8 @@ class _OwnerExpenseSettingsState extends State<OwnerExpenseSettings> {
           if (_loading) const LinearProgressIndicator(semanticsLabel: 'Читаю расходы'),
           if (_failed) const Text('Журнал расходов временно недоступен. Попробуйте обновить.'),
           if (_page case final page?) _summary(page),
+          if (visible && _page != null && account.session != null)
+            OwnerMskPhotoExperiment(session: account.session!),
         ],
       ),
     );
