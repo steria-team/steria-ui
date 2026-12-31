@@ -510,7 +510,12 @@ void main() {
         (r) => r.app != null && r.artwork != null,
       );
       final art = find.byKey(ValueKey('release-history-artwork-${latest.app}'));
-      await tester.ensureVisible(art);
+      // Server-only entries above it can push the lazy card out of view.
+      await tester.scrollUntilVisible(
+        art,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
       final size = tester.getSize(art);
       expect(size.width, lessThanOrEqualTo(320));
