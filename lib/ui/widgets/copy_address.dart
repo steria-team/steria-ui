@@ -89,10 +89,11 @@ class _CopyAddressValueState extends State<CopyAddressValue> {
     value: _copied ? 'Адрес скопирован' : null,
     liveRegion: _copied,
     button: true,
-    onTap: _copy,
-    excludeSemantics: true,
+    // Merge native button focus/action semantics; do not replace them with
+    // a duplicate synthetic tap (the web DOM must remain keyboard focusable).
     child: Tooltip(
       message: 'Скопировать адрес',
+      excludeFromSemantics: true,
       child: TextButton(
         key: const ValueKey('house-copy-address'),
         onPressed: _copy,
@@ -102,7 +103,7 @@ class _CopyAddressValueState extends State<CopyAddressValue> {
           minimumSize: const Size(44, 44),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
-        child: Row(
+        child: ExcludeSemantics(child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(child: Text(widget.address, style: widget.style)),
@@ -114,7 +115,7 @@ class _CopyAddressValueState extends State<CopyAddressValue> {
               color: widget.iconColor,
             ),
           ],
-        ),
+        )),
       ),
     ),
   );

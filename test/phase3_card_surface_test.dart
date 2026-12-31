@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -262,7 +263,10 @@ void main() {
       final check = find.byKey(const ValueKey('house-copy-address-confirmed'));
       final label = find.bySemanticsLabel('Скопировать адрес: $address');
       expect(tester.getSize(button).height, greaterThanOrEqualTo(44));
+      expect(tester.getSemantics(label).getSemanticsData().hasFlag(SemanticsFlag.isFocusable), isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(tester.getSemantics(label).getSemanticsData().hasFlag(SemanticsFlag.isFocused), isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pump();
       expect(copied, [address]);
@@ -275,6 +279,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1900));
       expect(check, findsOneWidget);
       await tester.pump(const Duration(milliseconds: 200));
+      expect(check, findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(copied, [address, address]);
+      expect(check, findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
       expect(check, findsNothing);
       expect(tester.takeException(), isNull);
       } finally {
