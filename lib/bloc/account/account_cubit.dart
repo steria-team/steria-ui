@@ -33,6 +33,7 @@ class AccountCubit extends Cubit<AccountState> {
   final void Function(Uri page) _leave;
   final void Function(Uri address) _replaceAddress;
   final _repository = AccountRepository();
+  Future<void>? _signOutCleanup;
 
   // In-memory admission guard for legacy explicit searches. Closing or
   // opening a card cannot turn a lost/limited POST into another paid request.
@@ -102,6 +103,7 @@ class AccountCubit extends Cubit<AccountState> {
 
     if (ticket == null) {
       _fail(error == 'denied' ? 'Вы не вошли' : 'Войти не получилось');
+      await _forget([_sessionKey, _providerKey]);
       return house;
     }
     try {
@@ -114,6 +116,7 @@ class AccountCubit extends Cubit<AccountState> {
       ));
     } catch (_) {
       _fail('Войти не получилось');
+      await _forget([_sessionKey, _providerKey]);
     }
     return house;
   }
@@ -138,6 +141,9 @@ class AccountCubit extends Cubit<AccountState> {
   /// Leaves the app for the page of [provider]. The [house], an address, opens
   /// again on return.
   Future<void> signIn(SignInProvider provider, {String? house}) async {
+    // A quick new sign-in must not race the previous sign-out removing its
+    // new verifier or exact return target.
+    await _signOutCleanup;
     final random = Random.secure();
     final verifier = _encode([for (var i = 0; i < 32; i++) random.nextInt(256)]);
     if (!await _save(_verifierKey, verifier)) {
@@ -164,8 +170,13 @@ class AccountCubit extends Cubit<AccountState> {
   }
 
   Future<void> signOut() async {
+    // Keep opaque unresolved legacy admission claims until the app closes;
+    // ending a session is not permission to repeat potentially paid work.
     emit(AccountState(providers: state.providers));
-    await _forget([_sessionKey, _providerKey]);
+    final cleanup = _forget([_sessionKey, _providerKey, _verifierKey, _houseKey]);
+    _signOutCleanup = cleanup;
+    await cleanup;
+    if (identical(_signOutCleanup, cleanup)) _signOutCleanup = null;
   }
 
   Future<bool> _save(String key, String value) async {

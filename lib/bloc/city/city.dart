@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:http/http.dart' as http;
+import 'package:steriaf/api/owner_http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:steriaf/bloc/house/house_repository.dart';
@@ -210,6 +210,15 @@ class CityCubit extends Cubit<City> {
       cities.any((city) => city.id != 'spb' || city.footprints);
   bool get available => _available;
   Future<List<City>>? _refreshing;
+  bool _closing = false;
+
+  /// City metadata is backend data, not an unprotected UI preference.
+  static Future<void> clearPersistedCatalogue() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_catalogKey);
+    } catch (_) {}
+  }
 
   List<HouseData>? samuiFeedCache;
   final _cityFeedCache = <String, List<HouseData>>{};
@@ -231,8 +240,20 @@ class CityCubit extends Cubit<City> {
 
   @override
   Future<void> close() async {
+    _closing = true;
     await _feedChanges.close();
     await super.close();
+  }
+
+  Future<void> closeOwnerScope() async {
+    await close();
+    try {
+      await _refreshing;
+    } catch (_) {}
+    samuiFeedCache = null;
+    _cityFeedCache.clear();
+    _cities = const [City.spb];
+    await clearPersistedCatalogue();
   }
 
   static Future<CityCubit> load() async {
@@ -282,7 +303,7 @@ class CityCubit extends Cubit<City> {
         .toList();
   }
 
-  Future<List<City>> refresh() => !_enabled
+  Future<List<City>> refresh() => !_enabled || _closing
       ? Future.value(cities)
       : _refreshing ??= _request().whenComplete(() {
           _refreshing = null;
@@ -293,6 +314,7 @@ class CityCubit extends Cubit<City> {
       final res = await http
           .get(Uri.parse('${HouseRepository.baseUrl}/v1/cities'))
           .timeout(const Duration(seconds: 5));
+      if (_closing) return cities;
       if (res.statusCode == 404) {
         _available = false;
         _cities = const [City.spb];
@@ -311,6 +333,7 @@ class CityCubit extends Cubit<City> {
       final next = _selectedCity();
       if (!isClosed) emit(City.fromJson((_enabled ? next : City.spb).toJson()));
       try {
+        if (_closing) return cities;
         await _prefs?.setString(
           _catalogKey,
           json.encode({'cities': _cities.map((it) => it.toJson()).toList()}),

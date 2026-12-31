@@ -1,10 +1,12 @@
 import 'dart:convert';
 
-import 'package:http/http.dart' as http;
+import 'package:steriaf/api/owner_http.dart' as http;
 
 import 'package:steriaf/bloc/house/house_repository.dart';
 
 import 'account_state.dart';
+
+enum OwnerVerification { owner, expired, forbidden, unavailable }
 
 class AccountRepository {
   static final _server = Uri.parse(HouseRepository.baseUrl);
@@ -19,6 +21,25 @@ class AccountRepository {
     final names = (json.decode(res.body) as Map<String, dynamic>)['providers'];
     final known = SignInProvider.values.asNameMap();
     return [for (final name in names as List) ?known[name]];
+  }
+
+  /// A local token or a successful OAuth exchange is not owner confirmation.
+  Future<OwnerVerification> verifyOwner(String session) async {
+    try {
+      final res = await http.get(
+        _server.resolve('/v1/auth/owner'),
+        headers: {'Authorization': 'Bearer $session'},
+      ).timeout(const Duration(seconds: 10));
+      if (res.statusCode == 401) return OwnerVerification.expired;
+      if (res.statusCode == 403) return OwnerVerification.forbidden;
+      if (res.statusCode != 200) return OwnerVerification.unavailable;
+      final body = json.decode(utf8.decode(res.bodyBytes));
+      return body is Map && body['owner'] == true
+          ? OwnerVerification.owner
+          : OwnerVerification.unavailable;
+    } catch (_) {
+      return OwnerVerification.unavailable;
+    }
   }
 
   /// The page that starts the sign-in.

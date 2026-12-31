@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:http/http.dart' as http;
+import 'package:steriaf/api/owner_http.dart' as http;
 
 import 'house.dart';
 

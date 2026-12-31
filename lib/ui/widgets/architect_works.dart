@@ -1,3 +1,4 @@
+import 'package:steriaf/api/owner_backend_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -133,8 +134,8 @@ class HouseThumbnail extends StatelessWidget {
   Widget build(BuildContext context) {
     const icon = Icon(Icons.apartment, size: 32, color: Colors.white70);
     final image = switch ((drawing, photo)) {
-      (final path?, _) => NetworkImage(
-        Uri.parse(HouseRepository.baseUrl).resolve(path).toString(),
+      (final path?, _) => backendImage(
+        Uri.parse(HouseRepository.baseUrl).resolve(path),
       ),
       (_, final photo?) => houseImage(photo),
       _ => null,

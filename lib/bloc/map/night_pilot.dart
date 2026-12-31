@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:http/http.dart' as http;
+import 'package:steriaf/api/owner_http.dart' as http;
 import 'package:steriaf/bloc/house/house.dart';
 
 /// Optional owner-only, read-only server reservation ledger. Never derive
