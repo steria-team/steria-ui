@@ -1,4 +1,5 @@
 import 'house_data.dart';
+import '../city/city_identity.dart';
 
 /// A drawing that the visitor has asked for.
 class MyDrawing {
@@ -22,16 +23,14 @@ class MyDrawing {
 
   static HouseData _house(Map<String, dynamic> data) {
     final city = data['city_id'] ?? 'spb';
-    if (!['spb', 'samui', 'msk', 'bangkok'].contains(city)) {
+    if (city is! String || !CityIdentity.ids.contains(city)) {
       throw const FormatException('unsupported drawing city');
     }
     if (city != 'spb' &&
-        (data['feature_id'] is! String ||
-            !RegExp('^$city-osm-(way|relation)-[0-9]+\$')
-                .hasMatch(data['feature_id'] as String))) {
+        !CityIdentity.isExactFeature(city, data['feature_id'])) {
       throw const FormatException('invalid drawing feature identity');
     }
-    return HouseData.fromJson(data, cityId: city as String);
+    return HouseData.fromJson(data, cityId: city);
   }
 
   final HouseData house;

@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 
 import 'package:flutter/material.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/city/city_identity.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 
 import 'glass_surface.dart';
@@ -16,11 +17,11 @@ String? houseMorphIdentity(HouseData house) {
   final photo = house.photo;
   if (photo == null) return null;
   final feature = house.featureId?.trim();
-  if (['samui', 'msk', 'bangkok'].contains(house.cityId)) {
+  if (CityIdentity.featureCities.contains(house.cityId)) {
     // Match the verified, backend-proxied Commons contract of the city feed.
     // Local examples and textual search results must not invent a flight.
     if (feature == null ||
-        feature.isEmpty ||
+        !CityIdentity.acceptsFeature(house.cityId, feature) ||
         photo.url !=
             '/v1/photo/${house.cityId}-${sha256.convert(utf8.encode('${house.cityId}/$feature')).toString().substring(0, 16)}' ||
         photo.page.scheme != 'https' ||

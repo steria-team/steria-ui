@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/city/city.dart';
+import 'package:steriaf/bloc/city/city_identity.dart';
 import 'package:steriaf/bloc/suggest/suggest.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 
@@ -34,11 +35,16 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
   bool _osm = false;
   bool _pressingSuggestion = false;
   bool _pendingSearch = false;
-  String get currentSearchHint =>
-      _city == 'spb' ? searchHint : 'Название места или адрес';
-  String get currentSearchError => _city == 'spb'
-      ? searchErrorText
-      : 'Место не найдено. Выберите подсказку или найдите его на карте.';
+  String get currentSearchHint => switch (_city) {
+    'spb' => searchHint,
+    'nyc' => 'Название или адрес (350 5th Ave)',
+    _ => 'Название места или адрес',
+  };
+  String get currentSearchError => switch (_city) {
+    'spb' => searchErrorText,
+    'nyc' => 'Здание не найдено на Манхэттене. Уточните адрес или найдите его на карте.',
+    _ => 'Место не найдено. Выберите подсказку или найдите его на карте.',
+  };
 
   @override
   void initState() {
@@ -213,7 +219,7 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
     if (item.type == SuggestionType.house) {
       if (_city != 'spb' &&
           item.cityId == _city &&
-          item.featureId?.isNotEmpty == true) {
+          CityIdentity.acceptsFeature(_city, item.featureId)) {
         _searched = item.title;
         _pendingSearch = false;
         text.text = item.title;

@@ -23,6 +23,7 @@ import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/bloc/theme/theme.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/city/city.dart';
+import 'package:steriaf/bloc/city/city_identity.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -89,14 +90,13 @@ Future<OpenFeatureEvent?> restoreFeatureSignInTarget(
 ) async {
   if (!cities.enabled ||
       target.scheme != 'steria-feature' ||
-      !['samui', 'msk', 'bangkok'].contains(target.host) ||
+      !CityIdentity.featureCities.contains(target.host) ||
       target.userInfo.isNotEmpty ||
       target.hasPort ||
       target.hasQuery ||
       target.hasFragment ||
       target.pathSegments.length != 1 ||
-      !RegExp('^${target.host}-osm-(way|relation)-[0-9]+\$')
-          .hasMatch(target.pathSegments.single))
+      !CityIdentity.isExactFeature(target.host, target.pathSegments.single))
     return null;
   final catalog = await cities.refresh();
   final city = catalog.where((value) => value.id == target.host).firstOrNull;

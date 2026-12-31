@@ -1,0 +1,904 @@
+{
+  "fixture_notes": "Representative real NYC OTI footprint polygons and LPC values from audit snapshot acquired 2026-12-31; the JSON API envelope is an offline fixture, not a live response. No authenticated or paid requests. Unmatched ID 504294 has OTI address only.",
+  "houses": [
+    {
+      "city_id": "nyc",
+      "feature_id": "nyc-oti-778052",
+      "r_name": "Empire State Building",
+      "r_adress": "350 5 Ave, Manhattan",
+      "r_architect": "Shreve, Lamb & Harmon [William Lamb]",
+      "r_style": "Art Deco",
+      "r_years_string": "1929 - 1931",
+      "lat": 40.748441007789495,
+      "lon": -73.9856556665523,
+      "research_info": {
+        "address": {
+          "value": "350 5 Ave, Manhattan",
+          "confidence": "source_reported",
+          "verified": false,
+          "evidence": "source_dataset",
+          "source": {
+            "url": "https://data.cityofnewyork.us/d/uf93-f8nk",
+            "title": "NYC Open Data · OTI AddressPoint",
+            "license": "NYC Open Data Terms of Use",
+            "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+            "snapshot": "2026-07-07T08:10:05Z",
+            "match": "exact_address_geometry"
+          },
+          "precision": "address_point"
+        },
+        "name": {
+          "value": "Empire State Building",
+          "confidence": "source_reported",
+          "verified": false,
+          "evidence": "source_dataset",
+          "source": {
+            "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+            "title": "NYC Open Data · LPC",
+            "license": "NYC Open Data Terms of Use",
+            "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+            "snapshot": "2026-12-03T16:40:24Z",
+            "match": "exact_address_geometry"
+          }
+        },
+        "years": {
+          "value": "1929 - 1931",
+          "confidence": "source_reported",
+          "verified": false,
+          "evidence": "source_dataset",
+          "source": {
+            "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+            "title": "NYC Open Data · LPC",
+            "license": "NYC Open Data Terms of Use",
+            "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+            "snapshot": "2026-12-03T16:40:24Z",
+            "match": "exact_address_geometry"
+          },
+          "precision": "construction_year_range"
+        },
+        "architect": {
+          "value": "Shreve, Lamb & Harmon [William Lamb]",
+          "confidence": "source_reported",
+          "verified": false,
+          "evidence": "source_dataset",
+          "source": {
+            "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+            "title": "NYC Open Data · LPC",
+            "license": "NYC Open Data Terms of Use",
+            "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+            "snapshot": "2026-12-03T16:40:24Z",
+            "match": "exact_address_geometry"
+          },
+          "precision": "architect_or_builder"
+        },
+        "style": {
+          "value": "Art Deco",
+          "confidence": "source_reported",
+          "verified": false,
+          "evidence": "source_dataset",
+          "source": {
+            "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+            "title": "NYC Open Data · LPC",
+            "license": "NYC Open Data Terms of Use",
+            "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+            "snapshot": "2026-12-03T16:40:24Z",
+            "match": "exact_address_geometry"
+          }
+        },
+        "original_purpose": {
+          "value": "Commercial, offices",
+          "confidence": "source_reported",
+          "verified": false,
+          "evidence": "source_dataset",
+          "source": {
+            "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+            "title": "NYC Open Data · LPC",
+            "license": "NYC Open Data Terms of Use",
+            "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+            "snapshot": "2026-12-03T16:40:24Z",
+            "match": "exact_address_geometry"
+          }
+        },
+        "historical_address": {
+          "value": "350 Fifth Avenue, Manhattan",
+          "confidence": "source_reported",
+          "verified": false,
+          "evidence": "source_dataset",
+          "source": {
+            "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+            "title": "NYC Open Data · LPC",
+            "license": "NYC Open Data Terms of Use",
+            "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+            "snapshot": "2026-12-03T16:40:24Z",
+            "match": "exact_address_geometry"
+          },
+          "precision": "designation_address"
+        },
+        "historical_secondary_use": {
+          "value": "Commercial, offices and stores",
+          "confidence": "source_reported",
+          "verified": false,
+          "evidence": "source_dataset",
+          "source": {
+            "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+            "title": "NYC Open Data · LPC",
+            "license": "NYC Open Data Terms of Use",
+            "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+            "snapshot": "2026-12-03T16:40:24Z",
+            "match": "exact_address_geometry"
+          },
+          "precision": "secondary_use_at_designation"
+        }
+      },
+      "building_facts": {
+        "address": {
+          "value": "350 5 Ave, Manhattan",
+          "confidence": "source_reported",
+          "sources": [
+            {
+              "value": "350 5 Ave, Manhattan",
+              "confidence": "source_reported",
+              "verified": false,
+              "evidence": "source_dataset",
+              "source": {
+                "url": "https://data.cityofnewyork.us/d/uf93-f8nk",
+                "title": "NYC Open Data · OTI AddressPoint",
+                "license": "NYC Open Data Terms of Use",
+                "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+                "snapshot": "2026-07-07T08:10:05Z",
+                "match": "exact_address_geometry"
+              },
+              "precision": "address_point"
+            }
+          ]
+        },
+        "name": {
+          "value": "Empire State Building",
+          "confidence": "source_reported",
+          "sources": [
+            {
+              "value": "Empire State Building",
+              "confidence": "source_reported",
+              "verified": false,
+              "evidence": "source_dataset",
+              "source": {
+                "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+                "title": "NYC Open Data · LPC",
+                "license": "NYC Open Data Terms of Use",
+                "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+                "snapshot": "2026-12-03T16:40:24Z",
+                "match": "exact_address_geometry"
+              }
+            }
+          ]
+        },
+        "years": {
+          "value": "1929 - 1931",
+          "confidence": "source_reported",
+          "sources": [
+            {
+              "value": "1929 - 1931",
+              "confidence": "source_reported",
+              "verified": false,
+              "evidence": "source_dataset",
+              "source": {
+                "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+                "title": "NYC Open Data · LPC",
+                "license": "NYC Open Data Terms of Use",
+                "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+                "snapshot": "2026-12-03T16:40:24Z",
+                "match": "exact_address_geometry"
+              },
+              "precision": "construction_year_range"
+            }
+          ]
+        },
+        "architect": {
+          "value": "Shreve, Lamb & Harmon [William Lamb]",
+          "confidence": "source_reported",
+          "sources": [
+            {
+              "value": "Shreve, Lamb & Harmon [William Lamb]",
+              "confidence": "source_reported",
+              "verified": false,
+              "evidence": "source_dataset",
+              "source": {
+                "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+                "title": "NYC Open Data · LPC",
+                "license": "NYC Open Data Terms of Use",
+                "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+                "snapshot": "2026-12-03T16:40:24Z",
+                "match": "exact_address_geometry"
+              },
+              "precision": "architect_or_builder"
+            }
+          ]
+        },
+        "style": {
+          "value": "Art Deco",
+          "confidence": "source_reported",
+          "sources": [
+            {
+              "value": "Art Deco",
+              "confidence": "source_reported",
+              "verified": false,
+              "evidence": "source_dataset",
+              "source": {
+                "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+                "title": "NYC Open Data · LPC",
+                "license": "NYC Open Data Terms of Use",
+                "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+                "snapshot": "2026-12-03T16:40:24Z",
+                "match": "exact_address_geometry"
+              }
+            }
+          ]
+        },
+        "original_purpose": {
+          "value": "Commercial, offices",
+          "confidence": "source_reported",
+          "sources": [
+            {
+              "value": "Commercial, offices",
+              "confidence": "source_reported",
+              "verified": false,
+              "evidence": "source_dataset",
+              "source": {
+                "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+                "title": "NYC Open Data · LPC",
+                "license": "NYC Open Data Terms of Use",
+                "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+                "snapshot": "2026-12-03T16:40:24Z",
+                "match": "exact_address_geometry"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "city_id": "nyc",
+      "feature_id": "nyc-oti-830792",
+      "r_name": "32 Leroy St, Manhattan",
+      "r_adress": "32 Leroy St, Manhattan",
+      "r_architect": "James W. Cole (architect), J. W. Warner Co. (builder)",
+      "r_style": "Altered Renaissance Revival",
+      "r_years_string": "1889 - 1890",
+      "lat": 40.7304421330895,
+      "lon": -74.00385599076368,
+      "research_info": {
+        "address": {
+          "value": "32 Leroy St, Manhattan",
+          "confidence": "source_reported",
+          "verified": false,
+          "evidence": "source_dataset",
+          "source": {
+            "url": "https://data.cityofnewyork.us/d/uf93-f8nk",
+            "title": "NYC Open Data · OTI AddressPoint",
+            "license": "NYC Open Data Terms of Use",
+            "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+            "snapshot": "2026-07-07T08:10:05Z",
+            "match": "exact_address_geometry"
+          },
+          "precision": "address_point"
+        },
+        "years": {
+          "value": "1889 - 1890",
+          "confidence": "source_reported",
+          "verified": false,
+          "evidence": "source_dataset",
+          "source": {
+            "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+            "title": "NYC Open Data · LPC",
+            "license": "NYC Open Data Terms of Use",
+            "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+            "snapshot": "2026-12-03T16:40:24Z",
+            "match": "exact_address_geometry"
+          },
+          "precision": "construction_year_range"
+        },
+        "architect": {
+          "value": "James W. Cole (architect), J. W. Warner Co. (builder)",
+          "confidence": "source_reported",
+          "verified": false,
+          "evidence": "source_dataset",
+          "source": {
+            "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+            "title": "NYC Open Data · LPC",
+            "license": "NYC Open Data Terms of Use",
+            "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+            "snapshot": "2026-12-03T16:40:24Z",
+            "match": "exact_address_geometry"
+          },
+          "precision": "architect_or_builder"
+        },
+        "style": {
+          "value": "Altered Renaissance Revival",
+          "confidence": "source_reported",
+          "verified": false,
+          "evidence": "source_dataset",
+          "source": {
+            "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+            "title": "NYC Open Data · LPC",
+            "license": "NYC Open Data Terms of Use",
+            "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+            "snapshot": "2026-12-03T16:40:24Z",
+            "match": "exact_address_geometry"
+          }
+        },
+        "original_purpose": {
+          "value": "Residential, multi-family",
+          "confidence": "source_reported",
+          "verified": false,
+          "evidence": "source_dataset",
+          "source": {
+            "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+            "title": "NYC Open Data · LPC",
+            "license": "NYC Open Data Terms of Use",
+            "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+            "snapshot": "2026-12-03T16:40:24Z",
+            "match": "exact_address_geometry"
+          }
+        },
+        "historical_address": {
+          "value": "32 Leroy Street, Manhattan",
+          "confidence": "source_reported",
+          "verified": false,
+          "evidence": "source_dataset",
+          "source": {
+            "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+            "title": "NYC Open Data · LPC",
+            "license": "NYC Open Data Terms of Use",
+            "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+            "snapshot": "2026-12-03T16:40:24Z",
+            "match": "exact_address_geometry"
+          },
+          "precision": "designation_address"
+        }
+      },
+      "building_facts": {
+        "address": {
+          "value": "32 Leroy St, Manhattan",
+          "confidence": "source_reported",
+          "sources": [
+            {
+              "value": "32 Leroy St, Manhattan",
+              "confidence": "source_reported",
+              "verified": false,
+              "evidence": "source_dataset",
+              "source": {
+                "url": "https://data.cityofnewyork.us/d/uf93-f8nk",
+                "title": "NYC Open Data · OTI AddressPoint",
+                "license": "NYC Open Data Terms of Use",
+                "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+                "snapshot": "2026-07-07T08:10:05Z",
+                "match": "exact_address_geometry"
+              },
+              "precision": "address_point"
+            }
+          ]
+        },
+        "years": {
+          "value": "1889 - 1890",
+          "confidence": "source_reported",
+          "sources": [
+            {
+              "value": "1889 - 1890",
+              "confidence": "source_reported",
+              "verified": false,
+              "evidence": "source_dataset",
+              "source": {
+                "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+                "title": "NYC Open Data · LPC",
+                "license": "NYC Open Data Terms of Use",
+                "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+                "snapshot": "2026-12-03T16:40:24Z",
+                "match": "exact_address_geometry"
+              },
+              "precision": "construction_year_range"
+            }
+          ]
+        },
+        "architect": {
+          "value": "James W. Cole (architect), J. W. Warner Co. (builder)",
+          "confidence": "source_reported",
+          "sources": [
+            {
+              "value": "James W. Cole (architect), J. W. Warner Co. (builder)",
+              "confidence": "source_reported",
+              "verified": false,
+              "evidence": "source_dataset",
+              "source": {
+                "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+                "title": "NYC Open Data · LPC",
+                "license": "NYC Open Data Terms of Use",
+                "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+                "snapshot": "2026-12-03T16:40:24Z",
+                "match": "exact_address_geometry"
+              },
+              "precision": "architect_or_builder"
+            }
+          ]
+        },
+        "style": {
+          "value": "Altered Renaissance Revival",
+          "confidence": "source_reported",
+          "sources": [
+            {
+              "value": "Altered Renaissance Revival",
+              "confidence": "source_reported",
+              "verified": false,
+              "evidence": "source_dataset",
+              "source": {
+                "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+                "title": "NYC Open Data · LPC",
+                "license": "NYC Open Data Terms of Use",
+                "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+                "snapshot": "2026-12-03T16:40:24Z",
+                "match": "exact_address_geometry"
+              }
+            }
+          ]
+        },
+        "original_purpose": {
+          "value": "Residential, multi-family",
+          "confidence": "source_reported",
+          "sources": [
+            {
+              "value": "Residential, multi-family",
+              "confidence": "source_reported",
+              "verified": false,
+              "evidence": "source_dataset",
+              "source": {
+                "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+                "title": "NYC Open Data · LPC",
+                "license": "NYC Open Data Terms of Use",
+                "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+                "snapshot": "2026-12-03T16:40:24Z",
+                "match": "exact_address_geometry"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "city_id": "nyc",
+      "feature_id": "nyc-oti-397738",
+      "r_name": "148 Rear West 4th Street, Manhattan",
+      "r_adress": "148 Rear West 4th Street, Manhattan",
+      "r_architect": "",
+      "r_style": "",
+      "r_years_string": "Pre-1854",
+      "lat": 40.731276631789,
+      "lon": -74.00069908813691,
+      "research_info": {
+        "address": {
+          "value": "148 Rear West 4th Street, Manhattan",
+          "confidence": "source_reported",
+          "verified": false,
+          "evidence": "source_dataset",
+          "source": {
+            "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+            "title": "NYC Open Data · LPC",
+            "license": "NYC Open Data Terms of Use",
+            "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+            "snapshot": "2026-12-03T16:40:24Z",
+            "match": "exact_address_geometry"
+          }
+        },
+        "years": {
+          "value": "Pre-1854",
+          "confidence": "source_reported",
+          "verified": false,
+          "evidence": "source_dataset",
+          "source": {
+            "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+            "title": "NYC Open Data · LPC",
+            "license": "NYC Open Data Terms of Use",
+            "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+            "snapshot": "2026-12-03T16:40:24Z",
+            "match": "exact_address_geometry"
+          },
+          "precision": "source_text"
+        },
+        "original_purpose": {
+          "value": "Commercial",
+          "confidence": "source_reported",
+          "verified": false,
+          "evidence": "source_dataset",
+          "source": {
+            "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+            "title": "NYC Open Data · LPC",
+            "license": "NYC Open Data Terms of Use",
+            "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+            "snapshot": "2026-12-03T16:40:24Z",
+            "match": "exact_address_geometry"
+          }
+        }
+      },
+      "building_facts": {
+        "address": {
+          "value": "148 Rear West 4th Street, Manhattan",
+          "confidence": "source_reported",
+          "sources": [
+            {
+              "value": "148 Rear West 4th Street, Manhattan",
+              "confidence": "source_reported",
+              "verified": false,
+              "evidence": "source_dataset",
+              "source": {
+                "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+                "title": "NYC Open Data · LPC",
+                "license": "NYC Open Data Terms of Use",
+                "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+                "snapshot": "2026-12-03T16:40:24Z",
+                "match": "exact_address_geometry"
+              }
+            }
+          ]
+        },
+        "years": {
+          "value": "Pre-1854",
+          "confidence": "source_reported",
+          "sources": [
+            {
+              "value": "Pre-1854",
+              "confidence": "source_reported",
+              "verified": false,
+              "evidence": "source_dataset",
+              "source": {
+                "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+                "title": "NYC Open Data · LPC",
+                "license": "NYC Open Data Terms of Use",
+                "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+                "snapshot": "2026-12-03T16:40:24Z",
+                "match": "exact_address_geometry"
+              },
+              "precision": "source_text"
+            }
+          ]
+        },
+        "original_purpose": {
+          "value": "Commercial",
+          "confidence": "source_reported",
+          "sources": [
+            {
+              "value": "Commercial",
+              "confidence": "source_reported",
+              "verified": false,
+              "evidence": "source_dataset",
+              "source": {
+                "url": "https://data.cityofnewyork.us/d/gpmc-yuvp",
+                "title": "NYC Open Data · LPC",
+                "license": "NYC Open Data Terms of Use",
+                "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+                "snapshot": "2026-12-03T16:40:24Z",
+                "match": "exact_address_geometry"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "city_id": "nyc",
+      "feature_id": "nyc-oti-504294",
+      "r_name": "72 W 82 ST, Manhattan",
+      "r_adress": "72 W 82 ST, Manhattan",
+      "r_architect": "",
+      "r_style": "",
+      "r_years_string": "",
+      "lat": 40.783528207755,
+      "lon": -73.97362003090146,
+      "research_info": {
+        "address": {
+          "value": "72 W 82 ST, Manhattan",
+          "confidence": "source_reported",
+          "verified": false,
+          "evidence": "source_dataset",
+          "source": {
+            "url": "https://data.cityofnewyork.us/d/5zhs-2jue",
+            "title": "NYC Open Data · OTI",
+            "license": "NYC Open Data Terms of Use",
+            "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+            "snapshot": "2026-12-29T00:39:19Z",
+            "match": "exact_address_geometry"
+          }
+        }
+      },
+      "building_facts": {
+        "address": {
+          "value": "72 W 82 ST, Manhattan",
+          "confidence": "source_reported",
+          "sources": [
+            {
+              "value": "72 W 82 ST, Manhattan",
+              "confidence": "source_reported",
+              "verified": false,
+              "evidence": "source_dataset",
+              "source": {
+                "url": "https://data.cityofnewyork.us/d/5zhs-2jue",
+                "title": "NYC Open Data · OTI",
+                "license": "NYC Open Data Terms of Use",
+                "license_url": "https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje/",
+                "snapshot": "2026-12-29T00:39:19Z",
+                "match": "exact_address_geometry"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "features": [
+    {
+      "type": "Feature",
+      "id": "nyc-oti-778052",
+      "properties": {
+        "name": "Empire State Building",
+        "address": "350 5 Ave, Manhattan",
+        "source": "NYC Open Data · OTI",
+        "has_info": true
+      },
+      "geometry": {
+        "type": "MultiPolygon",
+        "coordinates": [
+          [
+            [
+              [
+                -73.98608527878,
+                40.748921498021
+              ],
+              [
+                -73.98482339139,
+                40.74839078918
+              ],
+              [
+                -73.984909832216,
+                40.748271913883
+              ],
+              [
+                -73.985031089296,
+                40.74810515772
+              ],
+              [
+                -73.985157291953,
+                40.747931600537
+              ],
+              [
+                -73.98648794223,
+                40.748491226399
+              ],
+              [
+                -73.986469871701,
+                40.748516078254
+              ],
+              [
+                -73.986682947706,
+                40.748605687253
+              ],
+              [
+                -73.98655560005,
+                40.748780826345
+              ],
+              [
+                -73.98635802669,
+                40.748697735913
+              ],
+              [
+                -73.986345130771,
+                40.748715469858
+              ],
+              [
+                -73.98632962892,
+                40.748708950154
+              ],
+              [
+                -73.986312563843,
+                40.748732419825
+              ],
+              [
+                -73.986154048034,
+                40.748950418863
+              ],
+              [
+                -73.98608527878,
+                40.748921498021
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "nyc-oti-830792",
+      "properties": {
+        "name": "32 Leroy St, Manhattan",
+        "address": "32 Leroy St, Manhattan",
+        "source": "NYC Open Data · OTI",
+        "has_info": true
+      },
+      "geometry": {
+        "type": "MultiPolygon",
+        "coordinates": [
+          [
+            [
+              [
+                -74.003815765317,
+                40.730438403841
+              ],
+              [
+                -74.00380634753,
+                40.730420969406
+              ],
+              [
+                -74.003801231422,
+                40.730422568878
+              ],
+              [
+                -74.003796941033,
+                40.730414625633
+              ],
+              [
+                -74.00380205714,
+                40.730413027062
+              ],
+              [
+                -74.003778481326,
+                40.730369385588
+              ],
+              [
+                -74.00382662738,
+                40.730354334697
+              ],
+              [
+                -74.00382404415,
+                40.730349552181
+              ],
+              [
+                -74.003836062607,
+                40.730345794859
+              ],
+              [
+                -74.003838645838,
+                40.730350577375
+              ],
+              [
+                -74.003852461204,
+                40.730346258073
+              ],
+              [
+                -74.003886185316,
+                40.730408687402
+              ],
+              [
+                -74.003877586662,
+                40.73041137571
+              ],
+              [
+                -74.003898015787,
+                40.73044919368
+              ],
+              [
+                -74.003908669411,
+                40.730445862338
+              ],
+              [
+                -74.003944204976,
+                40.73051164328
+              ],
+              [
+                -74.003914737031,
+                40.73052094654
+              ],
+              [
+                -74.003868277711,
+                40.730535613794
+              ],
+              [
+                -74.00386112467,
+                40.730522372055
+              ],
+              [
+                -74.003815765317,
+                40.730438403841
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "nyc-oti-397738",
+      "properties": {
+        "name": "148 Rear West 4th Street, Manhattan",
+        "address": "148 Rear West 4th Street, Manhattan",
+        "source": "NYC Open Data · OTI",
+        "has_info": true
+      },
+      "geometry": {
+        "type": "MultiPolygon",
+        "coordinates": [
+          [
+            [
+              [
+                -74.000613093881,
+                40.731320742372
+              ],
+              [
+                -74.000717355755,
+                40.731198966001
+              ],
+              [
+                -74.000785082059,
+                40.731232521206
+              ],
+              [
+                -74.000705031681,
+                40.731326019724
+              ],
+              [
+                -74.00068082144,
+                40.731354297639
+              ],
+              [
+                -74.000613093881,
+                40.731320742372
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "nyc-oti-504294",
+      "properties": {
+        "name": "72 W 82 ST, Manhattan",
+        "address": "72 W 82 ST, Manhattan",
+        "source": "NYC Open Data · OTI",
+        "has_info": false
+      },
+      "geometry": {
+        "type": "MultiPolygon",
+        "coordinates": [
+          [
+            [
+              [
+                -73.973546366331,
+                40.78358290898
+              ],
+              [
+                -73.973664134116,
+                40.783420961808
+              ],
+              [
+                -73.973693239721,
+                40.783433190965
+              ],
+              [
+                -73.973670890056,
+                40.783463925388
+              ],
+              [
+                -73.973693695305,
+                40.78347350653
+              ],
+              [
+                -73.973598277265,
+                40.783604720228
+              ],
+              [
+                -73.973546366331,
+                40.78358290898
+              ]
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}

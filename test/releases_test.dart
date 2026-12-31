@@ -44,6 +44,19 @@ void main() {
     }
   });
 
+  test('5.5.0 explains NYC coverage and current limits before expansion', () {
+    final release = releases.singleWhere((r) => r.app == '5.5.0');
+    expect(release.server, '0.23.0');
+    expect(release.artwork, 'lib/data/release_art/5.5.0.webp');
+    expect(release.highlights.join(' '), contains('только Манхэттен'));
+    expect(release.highlights.join(' '), contains('рисунки пока недоступны'));
+    expect(release.notes.join(' '), contains('45 014'));
+    expect(release.notes.join(' '), contains('10 044'));
+    expect(
+      release.notes.join(' '),
+      contains('Текущее назначение не выводится из исторического'),
+    );
+  });
   test('5.4.0 tells about one card, folded fields and the paid button', () {
     final release = releases.singleWhere((r) => r.app == '5.4.0');
     expect(release.headline, 'Единая карточка');

@@ -106,9 +106,12 @@ bool cardAllowsDrawings(BuildContext context, HouseData house) {
       (city.illustrationEnabled ?? !house.metropolis);
 }
 
-bool cardAllowsApproximate(BuildContext context, HouseData house) =>
-    house.cityId == 'spb' ||
-    context.watch<CityCubit>().state.id == house.cityId;
+bool cardAllowsApproximate(BuildContext context, HouseData house) {
+  if (house.cityId == 'spb') return true;
+  final city = context.watch<CityCubit>().state;
+  return city.id == house.cityId &&
+      (house.cityId != 'nyc' || city.illustrationEnabled == true);
+}
 
 /// The cat that looks for a photo takes the place of the missing one.
 bool cardLooksForPhoto(BuildContext context, HouseData house) =>

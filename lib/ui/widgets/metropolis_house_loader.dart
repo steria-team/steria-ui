@@ -18,6 +18,7 @@ import 'card_completion.dart';
 import 'feature_house_loader.dart' show CityCardBuilder;
 import 'feature_photo_panel.dart';
 import 'building_data_disclosure.dart';
+import 'city_controls.dart';
 import 'geometry_canary_panel.dart';
 import 'moscow_research_panel.dart';
 
@@ -568,6 +569,13 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
                     : 'Поиск ИИ и создание рисунков пока недоступны.',
                 style: TextStyle(color: muted),
               ),
+            if (metro?.id == 'nyc') ...[
+              if (metro!.snapshot case final snapshot?)
+                Text(
+                  'Снимок: ${snapshot.day}.${snapshot.month}.${snapshot.year}',
+                ),
+              const NycDataAttribution(),
+            ],
             if (detail != null)
               _ImportedSourceIdentity(info: detail.json['info']),
             if (metro?.coverageNote?.isNotEmpty == true)
@@ -722,17 +730,22 @@ class _ImportedSourceIdentity extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final key in const ['imported_name', 'imported_address'])
+        for (final key in const [
+          'imported_name',
+          'imported_address',
+          'historical_address',
+          'historical_secondary_use',
+        ])
           if (raw[key] case final Map value)
             if (value['value'] case final String text when text.isNotEmpty)
               if (facts[key]?.sourceReported == true) ...[
                 const SizedBox(height: 8),
-                Text(
-                  key == 'imported_name'
-                      ? 'Название по другому источнику'
-                      : 'Адрес по другому источнику',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
+                Text(switch (key) {
+                  'imported_name' => 'Название по другому источнику',
+                  'historical_address' => 'Адрес по историческому реестру',
+                  'historical_secondary_use' => 'Дополнительное назначение на момент охранной записи (не текущее)',
+                  _ => 'Адрес по другому источнику',
+                }, style: const TextStyle(fontWeight: FontWeight.w600)),
                 Text(text),
                 ResearchProvenance(fact: facts[key]),
               ],

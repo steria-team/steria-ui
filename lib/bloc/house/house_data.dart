@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 import 'building_fact.dart';
+import '../city/city_identity.dart';
 
 class HouseData {
   const HouseData({
@@ -36,13 +37,14 @@ class HouseData {
     String cityId = 'spb',
   }) {
     String text(String key) => json[key]?.toString() ?? '';
-    final metropolis = cityId == 'msk' || cityId == 'bangkok';
+    final metropolis = CityIdentity.importedCities.contains(cityId);
     final featureId = json['feature_id'] is String
         ? json['feature_id'] as String
         : null;
     final identityMatches = cityId == 'spb'
         ? json['city_id'] == null || json['city_id'] == cityId
-        : json['city_id'] == cityId && featureId?.isNotEmpty == true;
+        : json['city_id'] == cityId &&
+              CityIdentity.acceptsFeature(cityId, featureId);
     final hasCanonical = identityMatches && json['building_facts'] is Map;
     final facts = hasCanonical
         ? BuildingFact.parseMap(json['building_facts'])
@@ -61,9 +63,8 @@ class HouseData {
     if (json['photo'] case final Map<String, dynamic> raw) {
       if (cityId == 'spb') {
         photo = HousePhoto.fromJson(raw);
-      } else if (['samui', 'msk', 'bangkok'].contains(cityId) &&
-          json['city_id'] == cityId &&
-          featureId?.isNotEmpty == true) {
+      } else if (CityIdentity.featureCities.contains(cityId) &&
+          identityMatches) {
         final url = raw['url'];
         final exactId =
             '$cityId-${sha256.convert(utf8.encode('$cityId/$featureId')).toString().substring(0, 16)}';
@@ -126,9 +127,8 @@ class HouseData {
             uri.queryParameters.keys.any((key) => key != 'v'))
           return null;
       } else {
-        if (!['samui', 'msk', 'bangkok'].contains(cityId) ||
-            featureId == null ||
-            !RegExp('^$cityId-osm-(way|relation)-[0-9]+\$').hasMatch(featureId))
+        if (featureId == null ||
+            !CityIdentity.isExactFeature(cityId, featureId))
           return null;
         final exactId =
             '$cityId-${sha256.convert(utf8.encode('$cityId/$featureId')).toString().substring(0, 16)}';
@@ -196,7 +196,7 @@ class HouseData {
       researchFacts:
           (cityId == 'samui' || metropolis) &&
               json['city_id'] == cityId &&
-              featureId?.isNotEmpty == true
+              CityIdentity.acceptsFeature(cityId, featureId)
           ? ResearchFact.parseMap(
               json['research_info'],
               sourceReportedOnly: metropolis,
@@ -256,11 +256,23 @@ class HouseData {
         fact('architect')?.value?.trim() == architect?.trim();
   }
 
+  /// Some registers use one column for architect or builder without
+  /// resolving which. Render the actual source label, not an inferred role.
+  bool get architectOrBuilder =>
+      accuracy('architect')?.sources.any(
+            (source) =>
+                source.value == architect &&
+                source.precision == 'architect_or_builder',
+          ) ==
+          true ||
+      (!hasCanonicalFacts &&
+          fact('architect')?.precision == 'architect_or_builder');
+
   /// Whether the list of the architect's works can be opened. Outside St
   /// Petersburg only for a credit exactly as its source gives it.
   bool get architectHasWorks => cityId == 'spb' || sourcedArchitectCredit;
 
-  bool get metropolis => cityId == 'msk' || cityId == 'bangkok';
+  bool get metropolis => CityIdentity.importedCities.contains(cityId);
   ResearchFact? fact(String field) =>
       researchFacts[ResearchFact.canonicalField(field)];
   final HousePhoto? photo;
@@ -388,6 +400,8 @@ class ResearchFact {
         'style',
         'imported_name',
         'imported_address',
+        'historical_address',
+        'historical_secondary_use',
       }.contains(field))
         continue;
       final data = entry.value as Map;
@@ -405,7 +419,9 @@ class ResearchFact {
               confidence == 'verified' &&
               data['verified'] == true))
         continue;
-      if (field.startsWith('imported_') && !sourceReported) continue;
+      if ((field.startsWith('imported_') || field.startsWith('historical_')) &&
+          !sourceReported)
+        continue;
       final aiFound = confidence == 'ai_found' || data['verified'] == false;
       // An explicit unrecognised confidence is not a verified claim.
       final uncertain =

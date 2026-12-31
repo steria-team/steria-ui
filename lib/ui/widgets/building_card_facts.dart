@@ -107,7 +107,11 @@ List<CardFact> buildingCardFacts(HouseData house, HousePurpose? purpose) {
         purpose: purpose?.ai == true ? purpose : null,
       ),
     plain('address', 'Адрес', house.fullAddress),
-    plain('architect', 'Архитекторы', house.architect),
+    plain(
+      'architect',
+      house.architectOrBuilder ? 'Архитекторы или строители' : 'Архитекторы',
+      house.architect,
+    ),
     plain('years', 'Год постройки', house.year),
     plain('style', 'Стиль', house.style),
   ];

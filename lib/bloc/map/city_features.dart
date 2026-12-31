@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/city/city_identity.dart';
 
 class CityFeature {
   const CityFeature({
@@ -303,8 +304,7 @@ class CityFeatureRepository {
     for (final item in data['houses'] as List) {
       if (item is! Map<String, dynamic> ||
           item['city_id'] != city ||
-          item['feature_id'] is! String ||
-          (item['feature_id'] as String).isEmpty)
+          !CityIdentity.acceptsFeature(city, item['feature_id']))
         continue;
       final house = HouseData.fromJson(item, cityId: city);
       if (house.name.isNotEmpty) houses.add(house);
@@ -336,7 +336,10 @@ class CityFeatureRepository {
     final features = <CityFeature>[];
     for (final element in jsonValue['features'] as List) {
       try {
-        features.add(CityFeature.fromJson(element as Map<String, dynamic>));
+        final feature = CityFeature.fromJson(element as Map<String, dynamic>);
+        if (city == 'nyc' && !CityIdentity.isExactFeature(city, feature.id))
+          continue;
+        features.add(feature);
         if (features.length >= 500) break;
       } catch (_) {
         // An invalid geometry must not hide all the other features.
@@ -375,6 +378,9 @@ class CityFeatureRepository {
     bool yandexPhotoDiscovery = false,
     String? autoPhotoSession,
   }) async {
+    if (city == 'nyc' && !CityIdentity.isExactFeature(city, id)) {
+      throw const FormatException('invalid NYC contour identity');
+    }
     // A distinct read-only authorization parameter prevents accidentally
     // entering the explicit research/illustration POST path.
     if (autoPhotoSession != null &&
@@ -385,7 +391,7 @@ class CityFeatureRepository {
             night ||
             yandexPhotoDiscovery ||
             accuracy != null ||
-            !['samui', 'msk', 'bangkok'].contains(city))) {
+            !CityIdentity.featureCities.contains(city))) {
       throw const FormatException(
         'auto photo is an initial city detail GET only',
       );
@@ -426,7 +432,7 @@ class CityFeatureRepository {
         (session == null || !['samui', 'msk', 'bangkok'].contains(city)))
       throw const FeatureRequestFailure(422, reason: 'purpose_search_disabled');
     if (photoOnly &&
-        (session == null || !['samui', 'msk', 'bangkok'].contains(city))) {
+        (session == null || !CityIdentity.featureCities.contains(city))) {
       throw const FeatureRequestFailure(422, reason: 'photo_search_disabled');
     }
     if (!photoOnly &&
