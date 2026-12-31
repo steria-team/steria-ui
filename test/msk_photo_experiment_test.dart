@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:http/http.dart' as http;
@@ -114,6 +115,36 @@ void main() {
         expect(posts.single.headers['Authorization'] ?? posts.single.headers['authorization'], 'Bearer owner');
         expect(find.text('Ответ получен · источники не проверены'), findsOneWidget);
         expect(find.text('Непроверенный источник: pastvu.com'), findsOneWidget);
+        expect(find.text('File:Example photo.jpg'), findsOneWidget);
+        expect(find.text('https://pastvu.com/p/42'), findsOneWidget);
+        expect(find.textContaining('token=secret'), findsNothing);
+        String? copied;
+        final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+        final commons = Uri(scheme: 'https', host: 'commons.wikimedia.org', pathSegments: ['wiki', 'File:Example_photo.jpg']);
+        final copy = find.byKey(ValueKey('msk-photo-copy-$id-$commons'));
+        // Position the lazy settings row first. Its ordinary GETs must not
+        // be attributed to the subsequent clipboard-only action.
+        await tester.ensureVisible(copy);
+        await tester.pumpAndSettle();
+        if (copy.hitTestable().evaluate().isEmpty) {
+          await tester.scrollUntilVisible(copy.hitTestable(), 120,
+              scrollable: find.byType(Scrollable).hitTestable().first);
+          await tester.pumpAndSettle();
+        }
+        expect(copy.hitTestable(), findsOneWidget);
+        final beforeCopy = requests.length;
+        await tester.tap(copy.hitTestable());
+        await tester.pumpAndSettle();
+        expect(copied, commons.toString());
+        expect(requests.skip(beforeCopy).where((r) => r.method != 'GET' ||
+            r.url.path.startsWith(path) || r.url.host == 'commons.wikimedia.org' ||
+            r.url.host == 'pastvu.com'), isEmpty);
+        expect(requests.where((r) => r.method == 'POST'), hasLength(1));
         expect(tester.widget<OutlinedButton>(start(id)).onPressed, isNull);
         expect(tester.widget<OutlinedButton>(start(other)).onPressed, isNotNull);
         await tapVisible(tester, find.byKey(const ValueKey('msk-photo-refresh')));
@@ -129,7 +160,10 @@ void main() {
         if (request.url.path == '/v1/admin/ai-expenses') return expenseResponse(request);
         if (request.url.path == path && request.method == 'GET') return expenses.jsonResponse(status(attempts: rows));
         if (request.url.path == '$path/$id/1' && request.method == 'POST') {
-          rows.add(attempt(id, 'complete_unverified', candidates: [{'source_page': 'https://pastvu.com/p/42'}]));
+          rows.add(attempt(id, 'complete_unverified', candidates: [
+            {'source_page': 'https://pastvu.com/p/42', 'commons_title': 'File:Example photo.jpg'},
+            {'source_page': 'https://pastvu.com/p/42?token=secret'},
+          ]));
           return expenses.jsonResponse({'attempts': rows});
         }
         return http.Response('', 404);
