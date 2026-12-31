@@ -89,7 +89,9 @@ class _HousePageState extends State<HousePage> {
       ),
       body: ListView(
         controller: scroll,
-        padding: EdgeInsets.all(20),
+        // Keep the last source/action reachable with comfortable clearance
+        // above the Classic navigation bar and device bottom inset.
+        padding: EdgeInsets.fromLTRB(20, 20, 20, 44 + MediaQuery.paddingOf(context).bottom),
         children: [
           // Mount the card's completion with the facts even on a short
           // screen. A running search can then reveal its real stage on reopen;
@@ -115,23 +117,35 @@ class _HousePageState extends State<HousePage> {
                 FactStatusText(fact: nameAccuracy)
               else if (houseData.fact('name')?.needsLabel == true)
                 ResearchProvenance(fact: houseData.fact('name')),
-              BuildingAtAGlance(facts: card.facts),
-              if (card.loading) const CardReadStatus(loading: true),
-              const ReviewedPlaceSummary(),
-              if (!card.loading) BuildingCardActions(house: houseData),
               BuildingCardFacts(
                 house: houseData,
                 facts: card.facts,
                 mode: card.accuracy,
                 filteredFields: card.filteredFields,
+                afterPrimary: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (card.loading) const CardReadStatus(loading: true),
+                    const ReviewedPlaceSummary(),
+                    if (!card.loading) BuildingCardActions(house: houseData),
+                  ],
+                ),
                 row: (_, fact) => ClassicHouseDetailRow(
                   title: '${fact.title}:',
                   value: fact.value.isEmpty ? 'Пока неизвестно' : fact.value,
-                  stacked: fact.field == 'address',
+                  stacked: fact.field == 'address' || fact.field == 'years',
                   provenance: fact.provenance,
                   accuracy: fact.accuracy,
                   showAccuracyBadge: false,
-                  content: fact.value.isEmpty
+                  content: fact.field == 'years'
+                      ? Text(
+                          primaryYearText(fact).isEmpty ? 'Пока неизвестно' : primaryYearText(fact),
+                          style: valueStyle.copyWith(
+                            fontSize: primaryYearText(fact).isEmpty ? 16 : 26,
+                            fontWeight: primaryYearText(fact).isEmpty ? FontWeight.w400 : FontWeight.w700,
+                          ),
+                        )
+                      : fact.value.isEmpty
                       ? null
                       : switch (fact.field) {
                           'address' => CopyAddressValue(

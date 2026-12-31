@@ -118,6 +118,10 @@ class GlassHousePage extends StatelessWidget {
             child: child,
           )
         : Appear(order: order, child: child);
+    Widget revealFact(int order, CardFact fact, Widget child) =>
+        !morph && ['years', 'address'].contains(fact.field)
+            ? child
+            : reveal(order, child);
     final photoHeight = MediaQuery.sizeOf(context).height * 0.42;
     final valueStyle = TextStyle(color: colors.label, fontSize: 17);
     final nameAccuracy = house.accuracy('name');
@@ -194,18 +198,22 @@ class GlassHousePage extends StatelessWidget {
                                 FactStatusText(fact: nameAccuracy)
                               else if (house.fact('name')?.needsLabel == true)
                                 ResearchProvenance(fact: house.fact('name')),
-                              BuildingAtAGlance(facts: card.facts),
-                              if (card.loading) const CardReadStatus(loading: true),
-                              const ReviewedPlaceSummary(),
-                              if (!card.loading)
-                                BuildingCardActions(house: house),
                               BuildingCardFacts(
                                 house: house,
                                 facts: card.facts,
                                 mode: card.accuracy,
                                 filteredFields: card.filteredFields,
-                                row: (i, fact) => reveal(
+                                afterPrimary: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    if (card.loading) const CardReadStatus(loading: true),
+                                    const ReviewedPlaceSummary(),
+                                    if (!card.loading) BuildingCardActions(house: house),
+                                  ],
+                                ),
+                                row: (i, fact) => revealFact(
                                   i + 1,
+                                  fact,
                                   GlassHouseDetailRow(
                                     icon: _icon(fact.field),
                                     title: fact.title,
@@ -215,7 +223,16 @@ class GlassHousePage extends StatelessWidget {
                                     provenance: fact.provenance,
                                     accuracy: fact.accuracy,
                                     showAccuracyBadge: false,
-                                    content: fact.value.isEmpty
+                                    content: fact.field == 'years'
+                                        ? (primaryYearText(fact).isEmpty
+                                            ? Text('Пока неизвестно', style: valueStyle)
+                                            : GlassHouseMorphText(
+                                                identity: morph ? morphIdentity : null,
+                                                part: 'year',
+                                                text: primaryYearText(fact),
+                                                style: valueStyle.copyWith(fontSize: 26, fontWeight: FontWeight.w700),
+                                              ))
+                                        : fact.value.isEmpty
                                         ? null
                                         : switch (fact.field) {
                                             'address' => CopyAddressValue(
@@ -240,13 +257,6 @@ class GlassHousePage extends StatelessWidget {
                                                     city: house.cityId,
                                                   ),
                                             ),
-                                            'years' when morph =>
-                                              GlassHouseMorphText(
-                                                identity: morphIdentity,
-                                                part: 'year',
-                                                text: fact.value,
-                                                style: valueStyle,
-                                              ),
                                             'purpose' => CardFactText(
                                               fact: fact,
                                               style: valueStyle,
