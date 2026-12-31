@@ -34,7 +34,7 @@ jobs:
           test -n "$chrome"
           "$chrome" --version
           printf 'CHROME_PATH=%s\n' "$chrome" >> "$GITHUB_ENV"
-          npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/perf-deps" playwright-core@1.62.1
+          npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/perf-deps" playwright-core@1.62.1 pngjs@7.0.0
           printf 'NODE_PATH=%s/perf-deps/node_modules\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
           node --version
           uname -a

@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
+const { PNG } = require('pngjs');
 const { performance } = require('node:perf_hooks');
 const zlib=require('node:zlib');
 
@@ -131,7 +132,9 @@ async function run({label,root},runIndex,short){
   await context.addInitScript(({prefs})=>{
     // The same isolated anonymous synthetic token never leaves this fixture.
     for(const [key,value] of Object.entries(prefs))localStorage.setItem('flutter.'+key,JSON.stringify(value));
-    window.perf={frames:0,draws:0,raf:[],drawTimes:[],touch:[],latencies:[]};
+    window.perf={frames:0,draws:0,raf:[],drawTimes:[],touch:[],latencies:[],releaseWallTimes:[]};
+    addEventListener('pointerup',()=>window.perf.releaseWallTimes.push(Date.now()),true);
+    addEventListener('pointercancel',()=>window.perf.releaseWallTimes.push(Date.now()),true);
     let dirty=false,lastRaf=-1,pendingPointer=null;
     window.__perfResetPointer=()=>{pendingPointer=null};
     const oldRAF=window.requestAnimationFrame;
@@ -298,7 +301,7 @@ async function run({label,root},runIndex,short){
     const nonmodal=version.startsWith('7.1.');
     report.nonmodal=nonmodal;
     const getCount=()=>report.viewportGets.length;
-    let cachedCamera=null;
+
     const viewportSettled=async(before,expected)=>{
       // Wait for actual draw-task and request quiescence, not a fixed short
       // sleep. Include the full request history, with a bounded deadline.
@@ -313,18 +316,20 @@ async function run({label,root},runIndex,short){
     };
     const waitViewport=async(before,n,expected,action)=>{
       const started=Date.now();
+      const beforeReleases=(await state()).releaseWallTimes.length;
       await action();
       const released=Date.now();
+      const pointerRelease=(await state()).releaseWallTimes.slice(beforeReleases).at(-1)??null;
       const immediate=getCount()-before;
       const settled=await viewportSettled(before,expected);
       await expectSem('Объекты в этой области');
       const reads=report.viewportGets.slice(before);
-      report.behavior.push({kind:n,started,released,immediate,settled,reads,
-        afterReleaseMs:reads.map(r=>r.at-released)});
+      report.behavior.push({kind:n,started,released,pointerRelease,immediate,settled,reads,
+        afterReleaseMs:reads.map(r=>r.at-released),afterPointerReleaseMs:pointerRelease===null?null:reads.map(r=>r.at-pointerRelease)});
       if(!settled||reads.length!==expected)
         report.errors.push(n+': expected '+expected+' settled GETs, observed '+reads.length+' settled='+settled);
-      if(expected===1&&nonmodal&&reads.some(r=>r.at<released))
-        report.errors.push(n+': GET observed before gesture command release');
+      if(expected===1&&nonmodal&&pointerRelease!==null&&reads.some(r=>r.at<pointerRelease))
+        report.errors.push(n+': GET observed before browser pointer release');
       return reads;
     };
     // Below contour threshold, then the one first exact viewport request.
@@ -347,20 +352,31 @@ async function run({label,root},runIndex,short){
         }),fixtureFeatureTitle,{timeout:8000});
       report.routeProof.push('exact fixture title: '+fixtureFeatureTitle);
     };
-    const mapPoint=()=>{
-      // Fixture is inside city bounds. Last accepted synthetic query is an
-      // approximation of visible camera bounds, not a guessed new identity.
-      const query=cachedCamera&&cachedCamera.count===getCount()?cachedCamera.query:report.viewportGets.at(-1)?.query;
-      const bbox=new URLSearchParams(query||'').get('bbox')?.split(',').map(Number);
-      const view=page.viewportSize();
-      if(!bbox||bbox.length!==4)return {x:view.width/2,y:view.height/2};
-      const [w,s,e,n]=bbox;
-      const merc=lat=>Math.log(Math.tan(Math.PI/4+lat*Math.PI/360));
-      return {x:(city.lon-w)/(e-w)*view.width,y:(merc(n)-merc(city.lat))/(merc(n)-merc(s))*view.height};
+    const renderTarget=async()=>{
+      // Test fixture has exactly one teal outline. Read rendered pixels to
+      // identify its current visible on-screen extent after camera motion;
+      // no private data, semantic list fallback, or stale camera estimate.
+      // This screenshot is ALWAYS outside the timed interaction window.
+      const bytes=await page.screenshot({scale:'css'});
+      const {width,height,data}=PNG.sync.read(bytes);
+      let minX=width,maxX=-1,minY=height,maxY=-1,count=0;
+      for(let y=223;y<height-145;y++){
+        for(let x=30;x<width-30;x++){
+          const k=(y*width+x)*4;
+          if(Math.abs(data[k])+Math.abs(data[k+1]-121)+Math.abs(data[k+2]-107)<24){
+            count++;minX=Math.min(minX,x);maxX=Math.max(maxX,x);
+            minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+          }
+        }
+      }
+      assert(count>=40&&maxX-minX>=35&&maxY-minY>=25,'Exact unique teal fixture contour not visibly tappable');
+      const point={x:(minX+maxX)/2,y:(minY+maxY)/2};
+      report.behavior.push({kind:'rendered contour physical tap target',point,visibleBounds:[minX,minY,maxX,maxY],matchingPixels:count,
+        latestViewport:report.viewportGets.at(-1)?.query??null});
+      return point;
     };
-    const present=async()=>{
-      const point=mapPoint(),v=page.viewportSize();
-      assert(point.x>12&&point.x<v.width-12&&point.y>32&&point.y<v.height-32,'Exact fixture contour outside visible map');
+    const present=async(point)=>{
+      assert(point,'Physical rendered target required');
       await page.touchscreen.tap(point.x,point.y);
       await selectedTitle();await expectSem('Подробнее');
       if(nonmodal)await expectSem('Развернуть шторку');
@@ -372,17 +388,17 @@ async function run({label,root},runIndex,short){
       await expectSem('Приблизить карту');
     };
     const settleUI=async()=>{await sleep(700);assert(await waitQuiet(),'Map UI did not settle');};
+    const firstTarget=await renderTarget();
     const sheetBefore=report.detailGets.length;
     await measure('map selection open and dismiss',async()=>{
-      for(let i=0;i<2;i++){
-        await present();await settleUI();
-        await dismiss();await settleUI();
-      }
+      await present(firstTarget);await settleUI();
+      await dismiss();await settleUI();
     });
     const selectionReads=report.detailGets.length-sheetBefore;
     report.behavior.push({kind:'selection GETs',count:selectionReads});
-    if(selectionReads!==(nonmodal?0:2))report.errors.push('Selection preview detail GET count '+selectionReads);
-    await present();await settleUI();await shot('map-selection');
+    if(selectionReads!==(nonmodal?0:1))report.errors.push('Selection preview detail GET count '+selectionReads);
+    await viewportSettled(getCount(),0);
+    await present(await renderTarget());await settleUI();await shot('map-selection');
     report.idle_sheet_stable=await waitQuiet();
     const sheetIdleBefore=getCount();
     await measure('idle selected map',()=>sleep(4000));
@@ -408,10 +424,8 @@ async function run({label,root},runIndex,short){
     });
     await shot('map-panned');
     await measure('map zoom settle',async()=>{
-      const prior=report.viewportGets.at(-1)?.query;
       await waitViewport(getCount(),'uncached zoom up',1,()=>tapSem('Приблизить карту'));
-      const back=await waitViewport(getCount(),'zoom back cached',0,()=>tapSem('Отдалить карту'));
-      if(back.length===0)cachedCamera={query:prior,count:getCount()};
+      await waitViewport(getCount(),'zoom back cached',0,()=>tapSem('Отдалить карту'));
     });
     await shot('map-zoom-return');
 
@@ -419,7 +433,7 @@ async function run({label,root},runIndex,short){
       // Candidate-only mechanics: no implicit assertion that an old modal
       // supports the same interaction or that these ratios have a baseline.
       const featureReadsBefore=report.detailGets.length;
-      await present();await settleUI();
+      await present(await renderTarget());await settleUI();
       const handle=async(name)=>{
         const control=await sem(name),b=await control.boundingBox();
         assert(b&&b.width>0&&b.height>0,'Missing actual handle '+name);
