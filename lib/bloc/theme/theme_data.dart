@@ -32,6 +32,27 @@ class ThemeBlack implements Theme {
   );
 }
 
+/// The Classic layout stays unchanged; the dark palette uses the same blue
+/// accent and Material contrast pairs instead of placing dark text on grey.
+ThemeData classicDarkThemeData() {
+  final colors = ColorScheme.fromSeed(
+    seedColor: Colors.lightBlue,
+    brightness: Brightness.dark,
+  );
+  return ThemeData(
+    colorScheme: colors,
+    brightness: Brightness.dark,
+    scaffoldBackgroundColor: colors.surface,
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: colors.onPrimaryContainer,
+        backgroundColor: colors.primaryContainer,
+        side: BorderSide(color: colors.outline),
+      ),
+    ),
+  );
+}
+
 Theme getThemeByType(ThemeType themeType) {
   if (themeType == ThemeType.black) {
     return ThemeBlack();

@@ -35,7 +35,10 @@ class MyDrawingsPage extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
                   child: Text(
                     myDrawingsNote(drawings),
-                    style: const TextStyle(color: Colors.black54, fontSize: 14),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      fontSize: 14,
+                    ),
                   ),
                 )
               : InkWell(
@@ -68,9 +71,9 @@ class MyDrawingsPage extends StatelessWidget {
                     ),
                     child: MyDrawingRow(
                       drawing: drawings[i - 1],
-                      color: Colors.black,
-                      secondaryColor: Colors.black54,
-                      accent: Colors.black,
+                      color: Theme.of(context).colorScheme.onSurface,
+                      secondaryColor: Theme.of(context).colorScheme.onSurfaceVariant,
+                      accent: Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
                 ),

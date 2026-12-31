@@ -14,7 +14,7 @@ class AppearanceState extends Equatable {
 
   final AppDesign design;
 
-  /// Used by the glass design only.
+  /// Shared across Glass and Classic; system follows the platform theme.
   final ThemeMode themeMode;
 
   /// 0 is the clearest glass, 1 is the most tinted one.
