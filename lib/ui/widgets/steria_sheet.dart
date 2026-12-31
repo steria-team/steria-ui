@@ -524,12 +524,20 @@ class _SheetHeader extends StatelessWidget {
                           icon: CupertinoIcons.xmark, label: closeLabel,
                           onTap: onClose,
                         )
-                      : IconButton(
+                      : SteriaPressable(
                           key: const ValueKey('steria-sheet-close'),
-                          tooltip: closeLabel,
-                          onPressed: onClose,
-                          icon: const Icon(Icons.close),
-                          style: IconButton.styleFrom(minimumSize: const Size.square(46)),
+                          label: closeLabel,
+                          onTap: onClose,
+                          scale: 1,
+                          highlight: true,
+                          child: ExcludeSemantics(child: Tooltip(
+                            message: closeLabel,
+                            excludeFromSemantics: true,
+                            child: const SizedBox.square(
+                              dimension: 46,
+                              child: Icon(Icons.close),
+                            ),
+                          )),
                         ),
                 ],
               ),

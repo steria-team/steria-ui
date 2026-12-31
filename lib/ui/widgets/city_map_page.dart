@@ -25,6 +25,7 @@ import 'osm_tiles.dart';
 import 'map_hit_target.dart';
 import 'steria_motion.dart';
 import 'steria_sheet.dart';
+import 'press_feedback.dart';
 
 class CityMapPage extends StatefulWidget {
   const CityMapPage({
@@ -991,27 +992,31 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                           dark: dark,
                           hasUnknown: hasUnknownInfo,
                           listAction: status == _MapLoadStatus.ready && visibleFeatures.isNotEmpty
-                            ? Semantics(
-                              container: true,
-                              button: true,
+                            ? SteriaPressable(
+                              key: const ValueKey('map-loaded-objects'),
                               label: 'Объекты в этой области',
                               onTap: _openLoadedObjects,
-                              excludeSemantics: true,
-                              child: compactControls ? IconButton(
-                              key: const ValueKey('map-loaded-objects'),
-                              onPressed: _openLoadedObjects,
-                              tooltip: 'Объекты в этой области',
-                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                              icon: const Icon(CupertinoIcons.list_bullet, size: 22),
-                            ) : TextButton.icon(
-                              key: const ValueKey('map-loaded-objects'),
-                              onPressed: _openLoadedObjects,
-                              icon: const Icon(
-                                CupertinoIcons.list_bullet,
-                                size: 18,
-                              ),
-                              label: const Text('Объекты в этой области'),
-                            )) : null,
+                              scale: 1,
+                              highlight: true,
+                              child: ExcludeSemantics(child: compactControls
+                                ? const Tooltip(
+                                  message: 'Объекты в этой области',
+                                  excludeFromSemantics: true,
+                                  child: SizedBox(width: 48, height: 48,
+                                    child: Icon(CupertinoIcons.list_bullet, size: 22)),
+                                )
+                                : Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                    Icon(CupertinoIcons.list_bullet, size: 18,
+                                      color: Theme.of(context).colorScheme.primary),
+                                    const SizedBox(width: 8),
+                                    Flexible(child: Text('Объекты в этой области',
+                                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                                        color: Theme.of(context).colorScheme.primary))),
+                                  ]),
+                                )),
+                            ) : null,
                         ),
                       ],
                     ),
@@ -1281,27 +1286,26 @@ class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
                   _infoLabel(feature),
                 ].join(' · ');
                 void select() => Navigator.pop(context, feature.id);
-                return Semantics(
-                  container: true,
-                  button: true,
+                return SteriaPressable(
+                  key: ValueKey('map-list-${feature.id}'),
                   label: '$title · $subtitle',
                   onTap: select,
-                  excludeSemantics: true,
-                  child: ListTile(
-                  key: ValueKey('map-list-${feature.id}'),
-                  title: Text(
-                    title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(
-                    subtitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: const Icon(CupertinoIcons.chevron_right, size: 18),
-                  onTap: select,
-                ));
+                  scale: 1,
+                  highlight: true,
+                  child: ExcludeSemantics(child: ListTile(
+                    title: Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: const Icon(CupertinoIcons.chevron_right, size: 18),
+                  )),
+                );
               },
             ),
           ),

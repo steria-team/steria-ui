@@ -1,5 +1,6 @@
 import 'dart:async';
-import 'dart:ui' show SemanticsAction;
+import 'dart:ui' show SemanticsAction, SemanticsFlag;
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
@@ -242,18 +243,42 @@ void main() {
         // route for both polygon and point-marker objects. Invoke its actual
         // semantic actions, not a synthetic coordinate at a node's centre.
         await tester.tap(close); await settle();
-        for (var i=0;i<2;i++) {
-          tester.semantics.tap(find.semantics.byLabel('Объекты в этой области'));
-          await tester.pumpAndSettle();
+        Future<void> pressNamed(String label, LogicalKeyboardKey key) async {
+          final target = find.semantics.byLabel(label);
+          expect(target.evaluate(),hasLength(1));
+          expect(target.evaluate().single.getSemanticsData().hasFlag(SemanticsFlag.isFocusable),isTrue,
+            reason:'Named target must expose focusability: $label');
+          bool focused() => target.evaluate().single.getSemanticsData().hasFlag(SemanticsFlag.isFocused);
+          for (var step=0;step<40 && !focused();step++) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+            await tester.pumpAndSettle();
+          }
+          expect(focused(),isTrue, reason:'Tab traversal reaches $label');
+          await tester.sendKeyEvent(key);
+          await settle();
+        }
+        const listLabel='Объекты в этой области';
+        const rowLabel='Нижний В · Адрес Нижний В · Есть сведения';
+        for (var i=0;i<3;i++) {
+          if(i==0) {
+            tester.semantics.tap(find.semantics.byLabel(listLabel));
+            await tester.pumpAndSettle();
+          } else {
+            await pressNamed(listLabel, i==1 ? LogicalKeyboardKey.enter : LogicalKeyboardKey.space);
+          }
           expect(find.text('Объекты в этой области'),findsWidgets);
-          final row = find.semantics.byLabel('Нижний В · Адрес Нижний В · Есть сведения');
+          final row = find.semantics.byLabel(rowLabel);
           expect(row.evaluate(),hasLength(1));
           expect(row.evaluate().single.getSemanticsData().hasAction(SemanticsAction.tap),isTrue);
-          tester.semantics.tap(row); await settle();
+          if(i==0) { tester.semantics.tap(row); await settle(); }
+          else { await pressNamed(rowLabel, i==1 ? LogicalKeyboardKey.enter : LogicalKeyboardKey.space); }
           expect(find.text('Нижний В'),findsOneWidget);
           expect(sheet.detent,SteriaSheetDetent.half);
           expect(reads(),afterClose);
-          if(i==0) { await tester.tap(close); await settle(); }
+          if(i<2) {
+            await pressNamed('Закрыть', i==0 ? LogicalKeyboardKey.enter : LogicalKeyboardKey.space);
+            expect(sheet.detent,SteriaSheetDetent.closed);
+          }
         }
         // Real map can be dragged while the nonmodal panel stays selected.
         final beforeDrag = reads();
