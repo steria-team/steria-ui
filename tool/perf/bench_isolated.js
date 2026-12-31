@@ -437,7 +437,9 @@ async function run({label,root},runIndex,short){
       const handle=async(name)=>{
         const control=await sem(name),b=await control.boundingBox();
         assert(b&&b.width>0&&b.height>0,'Missing actual handle '+name);
-        return {x:b.x+b.width/2,y:b.y+b.height/2};
+        const point={x:b.x+b.width/2,y:b.y+b.height/2};
+        report.behavior.push({kind:'sheet handle',name,point,bounds:b});
+        return point;
       };
       await measure('new only drag expand collapse cancel',async()=>{
         let p=await handle('Развернуть шторку');
