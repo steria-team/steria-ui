@@ -19,6 +19,7 @@ import 'launch.dart';
 import 'metropolises_test.dart' as cityFixture;
 import 'city_photo_parity_test.dart' as cityPhoto;
 import 'building_facts_test.dart' as building;
+import 'draw_building.dart';
 
 final png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -164,9 +165,8 @@ void main() {
           () async {
             await mount(tester, house, glass: glass, width: width);
             await tester.pumpAndSettle();
-            expect(find.text('Создать примерный рисунок'), findsOneWidget);
             expect(requests.map((r) => r.method), ['GET']);
-            await tester.tap(find.text('Создать примерный рисунок'));
+            await pickDrawing(tester, 'approximate');
             await tester.pump();
             expect(find.text('Отправляю запрос…'), findsOneWidget);
             expect(find.byType(ConstructionSite), findsOneWidget);
@@ -283,7 +283,11 @@ void main() {
             HouseData.fromJson(fixture('spb', available: false)),
           );
           await tester.pumpAndSettle();
-          expect(find.text('Создать примерный рисунок'), findsNothing);
+          expect(drawBuilding, findsNothing);
+          expect(
+            find.text('Для рисунка пока недостаточно сведений.'),
+            findsOneWidget,
+          );
           await tester.pumpWidget(const SizedBox());
           await mount(
             tester,
@@ -291,7 +295,7 @@ void main() {
             signed: false,
           );
           await tester.pumpAndSettle();
-          await tester.tap(find.text('Создать примерный рисунок'));
+          await pickDrawing(tester, 'approximate');
           await tester.pumpAndSettle();
           expect(requests.where((r) => r.method == 'POST'), isEmpty);
         },
@@ -341,12 +345,9 @@ void main() {
             await launch(tester, width: width, loadCities: true);
             await tester.tap(find.text('Parity $city').first);
             await tester.pumpAndSettle();
-            final action = find.text('Создать примерный рисунок');
-            expect(action, findsOneWidget);
+            expect(drawBuilding, findsOneWidget);
             expect(requests.where((r) => r.method == 'POST'), isEmpty);
-            await tester.ensureVisible(action);
-            await tester.pumpAndSettle();
-            await tester.tap(action);
+            await pickDrawing(tester, 'approximate');
             await tester.pumpAndSettle();
             expect(requests.where((r) => r.method == 'POST'), hasLength(1));
             expect(find.text('Рисую по описанию'), findsOneWidget);
@@ -454,8 +455,7 @@ void main() {
             );
             await tester.tap(find.text(name).first);
             await tester.pumpAndSettle();
-            final action = find.text('Создать примерный рисунок');
-            expect(action, findsOneWidget);
+            expect(drawBuilding, findsOneWidget);
             final picture = tester.widget<HousePicture>(
               find.byType(HousePicture),
             );
@@ -515,7 +515,7 @@ void main() {
       () async {
         await mount(tester, HouseData.fromJson(fixture('spb')));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Создать примерный рисунок'));
+        await pickDrawing(tester, 'approximate');
         await tester.pumpAndSettle();
         expect(find.text('Рисунок пока недоступен'), findsOneWidget);
         await tester.tap(find.text('Проверить состояние'));
@@ -539,7 +539,7 @@ void main() {
       () async {
         await mount(tester, HouseData.fromJson(fixture('spb')));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Создать примерный рисунок'));
+        await pickDrawing(tester, 'approximate');
         await tester.pumpAndSettle();
         expect(
           find.text('Ваши рисунки на сегодня закончились'),

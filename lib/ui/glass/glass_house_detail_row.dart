@@ -32,6 +32,8 @@ class GlassHouseDetailRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = GlassColors.of(context);
+    // The cat alone stands at the end of the row and leaves the text as it is.
+    final compact = accuracy != null && FactAccuracyBadge.compact(accuracy!);
     final row = Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Row(
@@ -43,7 +45,7 @@ class GlassHouseDetailRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (accuracy case final evidence?)
+                if (accuracy case final evidence? when !compact)
                   Wrap(
                     alignment: WrapAlignment.spaceBetween,
                     crossAxisAlignment: WrapCrossAlignment.center,
@@ -81,6 +83,10 @@ class GlassHouseDetailRow extends StatelessWidget {
               ],
             ),
           ),
+          if (compact) ...[
+            const SizedBox(width: 4),
+            FactAccuracyBadge(field: title, fact: accuracy!),
+          ],
           if (trailing case final trailing?) ...[
             const SizedBox(width: 12),
             Icon(trailing, size: 18, color: colors.secondaryLabel),

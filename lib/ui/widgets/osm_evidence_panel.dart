@@ -397,45 +397,6 @@ class ReviewedPlaceSummary extends StatelessWidget {
   }
 }
 
-/// Only an authoritative all-unknown physical record may collapse. Conflict,
-/// source, map-derived or legacy known facts must stay visible as before.
-bool onlyUnknownBuildingFacts(HouseData house) =>
-    house.cityId == 'samui' &&
-    house.hasCanonicalFacts &&
-    house.buildingFacts.values.every(
-      (fact) =>
-          fact.confidence == BuildingFactConfidence.unknown &&
-          !fact.conflict &&
-          fact.value == null &&
-          fact.sources.isEmpty,
-    ) &&
-    house.photo == null &&
-    house.researchFacts.values.every(
-      (fact) => fact.value == null && fact.source == null,
-    );
-
-List<Widget> placeAwareBuildingRows(
-  BuildContext context,
-  HouseData house,
-  List<Widget> rows,
-) {
-  if (ReviewedPlaceSummary.evidenceOf(context) == null ||
-      !onlyUnknownBuildingFacts(house))
-    return rows;
-  return [
-    ExpansionTile(
-      key: const ValueKey('unknown-building-disclosure'),
-      title: const Text('О здании · пока нет сведений'),
-      tilePadding: EdgeInsets.zero,
-      expansionAnimationStyle: MediaQuery.disableAnimationsOf(context)
-          ? AnimationStyle.noAnimation
-          : null,
-      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-      children: rows,
-    ),
-  ];
-}
-
 /// Site-only facts are constrained to name and purpose; never project them
 /// into HouseData, photo, architect, year, style, or building identity.
 class _SiteFacts extends StatelessWidget {

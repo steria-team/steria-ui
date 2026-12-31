@@ -11,12 +11,11 @@ import 'package:steriaf/bloc/map/night_pilot.dart';
 
 import 'night_pilot_panel.dart';
 
-import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/glass/glass_house_morph_route.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
-import 'package:steriaf/ui/glass/glass_widgets.dart';
 
 import 'research_desk.dart';
+import 'card_completion.dart';
 import 'feature_photo_panel.dart';
 import 'building_data_disclosure.dart';
 import 'photo_lookup_scope.dart';
@@ -24,11 +23,13 @@ import 'osm_evidence_panel.dart';
 
 import 'package:steriaf/ui/research/owner_research_trace_button.dart';
 
-typedef FeatureHouseBuilder = Widget Function(
+/// What every city gives to the card: the building, what can still be found
+/// out about it, and whether the details are being read.
+typedef CityCardBuilder = Widget Function(
   BuildContext context,
   HouseData house,
-  Widget? research,
-  Widget readStatus,
+  Widget completion,
+  bool loading,
 );
 
 /// Wraps the ordinary house page for a city-scoped feature. Reading and
@@ -42,7 +43,7 @@ class FeatureHouseLoader extends StatefulWidget {
     this.deferInitialLoad = false,
   });
   final HouseData seed;
-  final FeatureHouseBuilder builder;
+  final CityCardBuilder builder;
 
   /// For a verified photo flight, keep the synchronous feed seed unchanged
   /// until the entrance is complete. An ordinary/text route loads immediately.
@@ -500,7 +501,6 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   Widget build(BuildContext context) {
     final city = context.watch<CityCubit>();
     final account = context.watch<AccountCubit>();
-    final colors = Theme.of(context).extension<GlassColors>();
     final detail = _detail;
     final status = detail?.buildingStatus;
     final photoEnabled = city.state.photoSearchEnabled == true;
@@ -526,28 +526,23 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
             status == 'failed' ||
             (detail.researchRefreshAvailable != false &&
                 ['partial', 'not_found'].contains(status)));
-    Widget button(String title, VoidCallback action) {
-      if (colors == null)
-        return OutlinedButton(onPressed: action, child: Text(title));
-      return Pressable(
-        onTap: action,
-        child: GlassSurface(
-          radius: 22,
-          blur: false,
-          minTint: .75,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Center(
-            child: Text(
-              title,
-              style: TextStyle(
-                color: colors.accent,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ),
-      );
-    }
+    Widget button(String title, VoidCallback action) =>
+        CardAction(title, action);
+    final purposeSearch =
+        city.state.purposeSearchEnabled == true && detail != null;
+    final offers =
+        canResearch ||
+        _submitting ||
+        _researching ||
+        _awaitingStatus ||
+        _error != null ||
+        _unidentified ||
+        ['not_found', 'failed'].contains(status) ||
+        photoEnabled &&
+            detail != null &&
+            FeaturePhotoPanel.offers(_house, detail) ||
+        purposeSearch &&
+            FeaturePhotoPanel.offers(_house, detail, purpose: true);
 
     final showOsm =
         city.enabled &&
@@ -558,12 +553,6 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     final panel = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 14),
-        const Text(
-          'Сведения об объекте',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 8),
         if (showOsm)
           OsmEvidencePanel(
             key: ValueKey('osm-${widget.seed.featureId}'),
@@ -582,10 +571,13 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
                 : null,
             accuracyLabel: city.accuracy.title,
           ),
+        if (offers) const CardCompletionTitle(),
         if (widget.seed.cityId == 'samui' &&
             widget.seed.featureId != null &&
             (!widget.deferInitialLoad || _initialLoadStarted))
           OwnerResearchTraceButton(
+            // Keeps its answer when what is above it changes.
+            key: const ValueKey('owner-trace-check'),
             city: widget.seed.cityId,
             feature: widget.seed.featureId!,
             title: _house.name,
@@ -646,22 +638,6 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         else if (!_submitting &&
             !_researching &&
             !_awaitingStatus &&
-            status == 'metadata_only')
-          const Text('Дополнительных сведений пока нет.')
-        else if (!_submitting &&
-            !_researching &&
-            !_awaitingStatus &&
-            status == 'partial')
-          Text(
-            _house.hasCanonicalFacts
-                ? 'Найдена часть сведений. Точность указана рядом с каждым полем.'
-                : _house.hasAiFound
-                ? 'Найдены сведения. Данные с пометкой ИИ требуют проверки.'
-                : 'Найдены подтверждённые сведения. Остальное пока неизвестно.',
-          )
-        else if (!_submitting &&
-            !_researching &&
-            !_awaitingStatus &&
             status == 'not_found')
           const Text('Сведений пока не найдено.')
         else if (!_submitting &&
@@ -695,7 +671,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
                 _timer = Timer(const Duration(seconds: 3), _load);
             },
           ),
-        if (city.state.purposeSearchEnabled == true && detail != null)
+        if (purposeSearch)
           FeaturePhotoPanel(
             key: const ValueKey('city-purpose-lookup'),
             purpose: true,
@@ -764,16 +740,12 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
                   ? 'Повторить поиск сведений'
                   : 'Найти сведения',
               () => _research(),
-            )
-          else ...[
-            const Text('Войдите, чтобы запустить поиск сведений.'),
-            for (final provider in account.state.providers)
-              button(
-                'Войти через ${provider.title}',
-                () => account.signIn(provider, house: widget.seed.signInTarget),
-              ),
-          ],
+            ),
         ],
+        if (canResearch ||
+            photoEnabled && detail?.photoSearchAvailable == true ||
+            purposeSearch && detail.purposeSearchAvailable)
+          CardSignIn(house: widget.seed),
         if (account.state.signedIn &&
             _quotaAvailable(city) &&
             _managedEligible) ...[
@@ -841,7 +813,6 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
               ),
           ],
         ),
-        const SizedBox(height: 12),
       ],
     );
     return BlocListener<AccountCubit, AccountState>(
@@ -880,21 +851,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
                     _busy &&
                     _detail == null &&
                     PhotoLookupScope.of(context)?.showHeader != true;
-                // Keep one line under the title while the seed becomes a full card.
-                return widget.builder(
-                  context,
-                  _house,
-                  panel,
-                  Semantics(
-                    liveRegion: reading,
-                    child: Text(
-                      reading ? 'Загружаю сведения…' : '',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ),
-                );
+                return widget.builder(context, _house, panel, reading);
               },
             ),
           ),

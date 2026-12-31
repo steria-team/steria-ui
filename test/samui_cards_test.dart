@@ -13,6 +13,7 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 import 'package:steriaf/bloc/map/osm_evidence.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/ui/widgets/building_card_facts.dart';
 import 'package:steriaf/ui/glass/glass_house_page.dart';
 import 'package:steriaf/ui/glass/glass_house_morph.dart';
 import 'package:steriaf/ui/widgets/feature_house_loader.dart';
@@ -23,7 +24,6 @@ import 'package:steriaf/ui/glass/glass_house_detail_row.dart';
 import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
 import 'package:steriaf/ui/widgets/house_picture_switch.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
-import 'package:steriaf/ui/widgets/osm_evidence_panel.dart';
 
 import 'launch.dart';
 
@@ -732,6 +732,7 @@ void main() {
               170,
               scrollable: find.byType(Scrollable).last,
             );
+            await reveal(button);
             await tester.tap(button);
             await tester.pumpAndSettle();
             expect(find.text('Отправляю запрос…'), findsOneWidget);
@@ -768,12 +769,6 @@ void main() {
             await tester.pumpAndSettle();
             expect(find.byType(ResearchDesk), findsNothing);
             expect(calls.where((r) => r.method == 'POST'), hasLength(1));
-            expect(
-              find.text(
-                'Найдены сведения. Данные с пометкой ИИ требуют проверки.',
-              ),
-              findsOneWidget,
-            );
             expect(find.text('Дополнить сведения'), findsNothing);
             // Not just one global disclaimer: adjacent field-specific provenance.
             final rowType = design == 'glass'
@@ -1070,7 +1065,7 @@ void main() {
           await tester.tap(find.text('Fixture Research Hotel').first);
           await tester.pumpAndSettle();
           expect(
-            find.text('Войдите, чтобы запустить поиск сведений.'),
+            find.text('Войдите, чтобы искать недостающие сведения.'),
             findsOneWidget,
           );
           expect(
@@ -1581,13 +1576,18 @@ void main() {
   Map<String, dynamic> placeFixture(String id, String kind) =>
       json.decode(File('test/fixtures/place-$id-$kind.json').readAsStringSync())
           as Map<String, dynamic>;
-  test('Only entirely unknown authoritative physical facts can collapse', () {
+  test('Only unknown fields collapse: conflicts and any known fact stay', () {
+    Set<String> known(Map<String, dynamic> raw) {
+      final house = HouseData.fromJson(raw, cityId: 'samui');
+      return {
+        for (final fact in buildingCardFacts(house, house.purpose))
+          if (fact.known) fact.field,
+      };
+    }
+
     final original =
         placeFixture('528060872', 'detail')['house'] as Map<String, dynamic>;
-    expect(
-      onlyUnknownBuildingFacts(HouseData.fromJson(original, cityId: 'samui')),
-      isTrue,
-    );
+    expect(known(original), isEmpty);
     final facts = original['building_facts'] as Map;
     for (final field in [
       {
@@ -1605,29 +1605,9 @@ void main() {
         ...original,
         'building_facts': {...facts, 'years': field},
       };
-      expect(
-        onlyUnknownBuildingFacts(HouseData.fromJson(changed, cityId: 'samui')),
-        isFalse,
-      );
+      expect(known(changed), {'years'});
     }
-    expect(
-      onlyUnknownBuildingFacts(
-        HouseData.fromJson(
-          {...original}..remove('building_facts'),
-          cityId: 'samui',
-        ),
-      ),
-      isFalse,
-    );
-    expect(
-      onlyUnknownBuildingFacts(
-        HouseData.fromJson(
-          placeFixture('179791388', 'detail')['house'],
-          cityId: 'samui',
-        ),
-      ),
-      isFalse,
-    );
+    expect(known(placeFixture('179791388', 'detail')['house']), isNotEmpty);
   });
 
   for (final design in ['glass', 'classic']) {
@@ -1880,11 +1860,9 @@ void main() {
               scrollable: find.byType(Scrollable).last,
             );
             expect(style, findsOneWidget);
-            expect(find.textContaining('Год постройки'), findsOneWidget);
-            expect(
-              find.byKey(const ValueKey('unknown-building-disclosure')),
-              findsNothing,
-            );
+            // Only what is not known is folded.
+            expect(find.textContaining('Год постройки'), findsNothing);
+            expect(find.textContaining('Пока не знаем:'), findsOneWidget);
             expect(
               find.byKey(const ValueKey('reviewed-site-evidence')),
               findsNothing,

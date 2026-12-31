@@ -3,10 +3,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
-import 'package:steriaf/ui/glass/glass_surface.dart';
-import 'package:steriaf/ui/glass/glass_theme.dart';
-import 'package:steriaf/ui/glass/glass_widgets.dart';
 
+import 'card_completion.dart';
 import 'research_desk.dart';
 
 /// Owner-only explicit Moscow pilot. The surrounding card owns the job
@@ -38,31 +36,11 @@ class MoscowResearchPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<GlassColors>();
     final account = context.watch<AccountCubit>();
     final running = detail.moscowResearchRunning;
     final active = submitting || running || unknown;
     final owner = quota?.moscowManagedRetrievalAvailable == true;
-    Widget action(String title, VoidCallback tap) => colors == null
-        ? OutlinedButton(onPressed: tap, child: Text(title))
-        : Pressable(
-            onTap: tap,
-            child: GlassSurface(
-              radius: 22,
-              blur: false,
-              minTint: .75,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              child: Center(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    color: colors.accent,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-          );
+    Widget action(String title, VoidCallback tap) => CardAction(title, tap);
     return Column(
       key: const ValueKey('moscow-research-panel'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -70,7 +48,7 @@ class MoscowResearchPanel extends StatelessWidget {
         const SizedBox(height: 10),
         const Text(
           'Управляемый поиск',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
         const Text(
           'Экспериментальный поиск · строгая проверка источников. Уже известные факты сохраняются; на попытку резервируется 3 ₽.',

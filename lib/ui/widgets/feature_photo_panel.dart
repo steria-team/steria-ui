@@ -4,10 +4,9 @@ import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
-import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
-import 'package:steriaf/ui/glass/glass_widgets.dart';
 
+import 'card_completion.dart';
 import 'research_desk.dart';
 import 'photo_lookup_scope.dart';
 
@@ -30,6 +29,19 @@ class FeaturePhotoPanel extends StatefulWidget {
   final ValueChanged<FeatureDetail> onChanged;
   final ValueChanged<bool>? onBusy;
   final bool blocked, pollPaused, purpose, allowYandexDiscovery;
+
+  /// Whether there is anything to say or to do here.
+  static bool offers(
+    HouseData house,
+    FeatureDetail detail, {
+    bool purpose = false,
+  }) => purpose
+      ? detail.purposeLookupRunning ||
+            detail.purposeSearchAvailable ||
+            detail.purposeStatus != 'ready'
+      : detail.photoLookupRunning ||
+            house.photo == null ||
+            house.photo!.displayOnly;
 
   @override
   State<FeaturePhotoPanel> createState() => _FeaturePhotoPanelState();
@@ -186,7 +198,6 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
   Widget build(BuildContext context) {
     super.build(context);
     final account = context.watch<AccountCubit>();
-    final colors = Theme.of(context).extension<GlassColors>();
     final status = _status;
     final active = _request || _running || _unknown;
     final headerShowing =
@@ -200,34 +211,16 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
       return const SizedBox.shrink();
     if (_purpose && !active && !_available && _status == 'ready')
       return const SizedBox.shrink();
-    Widget action(String title, VoidCallback callback) => colors == null
-        ? OutlinedButton(onPressed: callback, child: Text(title))
-        : Pressable(
-            onTap: callback,
-            child: GlassSurface(
-              radius: 22,
-              blur: false,
-              minTint: .75,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              child: Center(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    color: colors.accent,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-          );
+    Widget action(String title, VoidCallback callback) =>
+        CardAction(title, callback);
     return Column(
       key: ValueKey(_purpose ? 'feature-purpose-panel' : 'feature-photo-panel'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 10),
         Text(
-          _purpose ? 'Поиск назначения здания' : 'Фотография здания',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          _purpose ? 'Назначение' : 'Фотография',
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
         if (active && !headerShowing)
           ResearchDesk(
@@ -310,33 +303,18 @@ class _FeaturePhotoPanelState extends State<FeaturePhotoPanel>
               Text(
                 'Повторная попытка после ${_retryTime(date)} (местное время).',
               ),
-          if (!widget.blocked && _available)
-            if (account.state.signedIn)
-              action(
-                _purpose
-                    ? 'Найти назначение'
-                    : widget.detail.commonsManualProbeRequired
-                    ? 'Проверить Commons и найти фото'
-                    : widget.house.photo?.displayOnly == true
-                    ? 'Найти фото для ИИ'
-                    : 'Найти фото',
-                _start,
-              )
-            else ...[
-              Text(
-                _purpose
-                    ? 'Войдите, чтобы найти назначение здания.'
-                    : 'Войдите, чтобы найти фото здания.',
-              ),
-              for (final provider in account.state.providers)
-                action(
-                  'Войти через ${provider.title}',
-                  () => account.signIn(
-                    provider,
-                    house: widget.house.signInTarget,
-                  ),
-                ),
-            ],
+          // A guest gets one invitation to sign in below all the searches.
+          if (!widget.blocked && _available && account.state.signedIn)
+            action(
+              _purpose
+                  ? 'Найти назначение'
+                  : widget.detail.commonsManualProbeRequired
+                  ? 'Проверить Commons и найти фото'
+                  : widget.house.photo?.displayOnly == true
+                  ? 'Найти фото для ИИ'
+                  : 'Найти фото',
+              _start,
+            ),
         ],
         if (!active && !_purpose && widget.house.photo == null)
           if (widget.detail.photoFailure case final failure?)

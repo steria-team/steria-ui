@@ -237,7 +237,7 @@ void main() {
           await tester.ensureVisible(panel);
           await tester.pumpAndSettle();
           expect(
-            find.text('Войдите, чтобы найти фото здания.'),
+            find.text('Войдите, чтобы искать недостающие сведения.'),
             findsOneWidget,
           );
           expect(find.text('Найти фото'), findsNothing);

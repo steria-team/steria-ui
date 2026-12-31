@@ -2,43 +2,37 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/house/house.dart';
 
+import 'card_completion.dart';
 import 'research_desk.dart';
 
 /// Current and original use. Initial reads and polls are free/read-only;
 /// only an explicit authenticated action asks the backend to start research.
-class HousePurposeView extends StatefulWidget {
-  const HousePurposeView({
+class HousePurposeLoader extends StatefulWidget {
+  const HousePurposeLoader({
     super.key,
     required this.house,
-    required this.style,
-    required this.noteStyle,
-    required this.accent,
-    required this.row,
-    this.canonicalRow,
+    required this.builder,
   });
 
   final HouseData house;
-  final TextStyle style;
-  final TextStyle noteStyle;
 
-  /// Colour of the links to the sources.
-  final Color accent;
-
-  /// Puts the text into a row of the page.
-  final Widget Function(Widget content) row;
-  final Widget Function(String field, Widget content, BuildingFact accuracy)?
-  canonicalRow;
+  /// The controls are null when there is nothing to do or to report.
+  final Widget Function(
+    BuildContext context,
+    HousePurpose? purpose,
+    Widget? controls,
+  )
+  builder;
 
   @override
-  State<HousePurposeView> createState() => _HousePurposeViewState();
+  State<HousePurposeLoader> createState() => _HousePurposeLoaderState();
 }
 
-class _HousePurposeViewState extends State<HousePurposeView> {
+class _HousePurposeLoaderState extends State<HousePurposeLoader> {
   static const _pause = Duration(seconds: 3);
   static const _attempts = 60;
 
@@ -57,7 +51,7 @@ class _HousePurposeViewState extends State<HousePurposeView> {
   }
 
   @override
-  void didUpdateWidget(HousePurposeView old) {
+  void didUpdateWidget(HousePurposeLoader old) {
     super.didUpdateWidget(old);
     if (old.house.purposeUrl == widget.house.purposeUrl &&
         old.house.cityId == widget.house.cityId)
@@ -163,15 +157,9 @@ class _HousePurposeViewState extends State<HousePurposeView> {
     if (path == null || widget.house.cityId != 'spb') return null;
     final account = context.watch<AccountCubit>();
     final attempted = account.hasLegacySearchAttempt(_attemptKey(path));
-    Widget button(String text, VoidCallback onPressed) => TextButton(
-      onPressed: onPressed,
-      style: TextButton.styleFrom(
-        foregroundColor: widget.accent,
-        minimumSize: const Size(44, 44),
-      ),
-      child: Text(text),
-    );
-    Widget note(String text) => Text(text, style: widget.noteStyle);
+    Widget button(String text, VoidCallback onPressed) =>
+        CardAction(text, onPressed);
+    Widget note(String text) => Text(text);
     if (_submitting || _status == PurposeStatus.searching)
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -194,10 +182,10 @@ class _HousePurposeViewState extends State<HousePurposeView> {
         account.state.signedIn &&
         _readRevision == account.legacySearchRevision(_attemptKey(path)))
       return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           note(
-            'Результата поиска пока нет. ИИ запускается только по вашему нажатию.',
+            'ИИ может поискать назначение в открытых источниках. Поиск начнётся только по нажатию.',
           ),
           button('Найти назначение', () => _start(path)),
         ],
@@ -205,17 +193,7 @@ class _HousePurposeViewState extends State<HousePurposeView> {
     if ((_status == PurposeStatus.absent && !attempted ||
             _status == PurposeStatus.signIn) &&
         !account.state.signedIn)
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          note('Войдите, чтобы начать поиск назначения вручную.'),
-          for (final provider in account.state.providers)
-            button(
-              'Войти через ${provider.title}',
-              () => account.signIn(provider, house: widget.house.signInTarget),
-            ),
-        ],
-      );
+      return CardSignIn(house: widget.house);
     final message = switch (_status) {
       PurposeStatus.absent =>
         attempted
@@ -233,7 +211,7 @@ class _HousePurposeViewState extends State<HousePurposeView> {
       _ => 'Не удалось подтвердить состояние поиска. Повторный поиск не запускается.',
     };
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         note(message),
         if (_status != PurposeStatus.unavailable && !_requesting)
@@ -243,112 +221,9 @@ class _HousePurposeViewState extends State<HousePurposeView> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final purpose = _fetchedPurpose ?? widget.house.purpose;
-    final now = purpose?.now ?? '';
-    final was = purpose?.was ?? '';
-    final sources = purpose?.sources ?? const <Uri>[];
-    final controls = _controls(context);
-    if (widget.canonicalRow case final canonicalRow?) {
-      if (widget.house.hasCanonicalFacts ||
-          purpose?.hasCanonicalFacts == true) {
-        BuildingFact evidence(String field, String value) {
-          final fact = purpose?.accuracy(field) ?? widget.house.accuracy(field);
-          if (fact != null && (value.isEmpty || fact.value == value))
-            return fact;
-          // Compatibility with an older purpose-only endpoint. Never infer
-          // verified status from its value. AI is explicitly marked by it.
-          return BuildingFact(
-            value: value.isEmpty ? null : value,
-            confidence: purpose?.ai == true && value.isNotEmpty
-                ? BuildingFactConfidence.aiFound
-                : BuildingFactConfidence.unknown,
-            sources: [
-              for (final source in sources)
-                BuildingFactSource(
-                  url: source,
-                  confidence: purpose?.ai == true
-                      ? BuildingFactConfidence.aiFound
-                      : BuildingFactConfidence.unknown,
-                ),
-            ],
-          );
-        }
-
-        Widget text(String value) => Text(
-          value.isEmpty ? 'Пока неизвестно' : value,
-          style: widget.style,
-        );
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            canonicalRow('purpose', text(now), evidence('purpose', now)),
-            canonicalRow(
-              'original_purpose',
-              text(was),
-              evidence('original_purpose', was),
-            ),
-            if (controls != null) controls,
-          ],
-        );
-      }
-    }
-    final notes = [
-      if (now.isNotEmpty && was.isNotEmpty) 'Изначально: ${_inside(was)}',
-      if (now.isEmpty && was.isNotEmpty) 'Это первоначальное назначение',
-    ];
-    final title = [
-      now,
-      was,
-      if (notes.isNotEmpty || controls != null) 'Пока неизвестно',
-    ].firstWhere((text) => text.isNotEmpty, orElse: () => '');
-    if (title.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        widget.row(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: widget.style),
-              for (final note in notes)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Text(note, style: widget.noteStyle),
-                ),
-              if (purpose?.ai ?? false)
-                Wrap(
-                  spacing: 10,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text('Собрано ИИ', style: widget.noteStyle),
-                    for (final page in sources)
-                      Semantics(
-                        link: true,
-                        child: InkWell(
-                          onTap: () => launchUrl(page),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            child: Text(
-                              page.host.replaceFirst('www.', ''),
-                              style: widget.noteStyle.copyWith(
-                                color: widget.accent,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-            ],
-          ),
-        ),
-        if (controls != null) controls,
-      ],
-    );
-  }
-
-  /// For the middle of a sentence.
-  static String _inside(String text) =>
-      text.substring(0, 1).toLowerCase() + text.substring(1);
+  Widget build(BuildContext context) => widget.builder(
+    context,
+    _fetchedPurpose ?? widget.house.purpose,
+    _controls(context),
+  );
 }

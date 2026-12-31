@@ -20,6 +20,7 @@ import 'package:steriaf/ui/widgets/house_picture_switch.dart';
 import 'package:steriaf/ui/widgets/photo_attribution.dart';
 import 'package:steriaf/ui/widgets/illustration_story.dart';
 import 'package:steriaf/ui/widgets/picture_viewer.dart';
+import 'package:steriaf/ui/glass/adaptive_sheet.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/glass/glass_house_morph.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
@@ -32,6 +33,7 @@ class HousePicture extends StatefulWidget {
     super.key,
     required this.house,
     required this.height,
+    this.emptyHeight,
     this.heroTag,
     this.morph = false,
     this.radius = BorderRadius.zero,
@@ -51,6 +53,9 @@ class HousePicture extends StatefulWidget {
   /// square and must be seen whole.
   final double height;
 
+  /// The height while there is neither a photo nor a drawing to look at.
+  final double? emptyHeight;
+
   /// Set when the photo flies in from a card.
   final String? heroTag;
   final bool morph;
@@ -67,13 +72,6 @@ class HousePicture extends StatefulWidget {
   /// Starts with the drawing even if there is a photo.
   final bool drawingFirst;
   final bool allowDrawings, allowApproximate, approximateFirst;
-
-  /// Whether there is, or may soon be, something to look at.
-  static bool offered(HouseData house) =>
-      house.photo != null ||
-      house.illustration != null ||
-      house.illustrationBeta != null ||
-      house.illustrationApproximate != null;
 
   @override
   State<HousePicture> createState() => _HousePictureState();
@@ -106,8 +104,90 @@ class _HousePictureState extends State<HousePicture> {
   // Drawings cost money: mount one only after it has been selected. Both
   // variants are read-only views; the server may start their pair after
   // one explicit create action.
-  late final Set<PictureChoice> _wanted = {_choice};
+  late final Set<PictureChoice> _wanted = {
+    _choice,
+    // Without a photo every variant is read, free of charge, to show what
+    // has already been drawn.
+    if (widget.house.photo == null) ..._offered,
+  };
   bool _checkedBeta = false;
+
+  Set<PictureChoice> get _offered => {
+    if (widget.allowDrawings && !_displayOnly) ...[
+      if (widget.house.illustration != null) PictureChoice.classic,
+      if (_betaPath != null) PictureChoice.beta,
+    ],
+    if (_hasApproximate) PictureChoice.approximate,
+  };
+
+  final _progress = <PictureChoice, DrawingProgress>{};
+  final _views = <String, GlobalKey<_IllustrationState>>{};
+
+  void _progressed(PictureChoice choice, DrawingProgress progress) {
+    if (!mounted) return;
+    final news = progress.visible && _progress[choice] != progress;
+    setState(() {
+      _progress[choice] = progress;
+      // Nothing was chosen by hand: show the first drawing there is.
+      if (widget.house.photo == null &&
+          _explicitChoices.isEmpty &&
+          _progress[_choice]?.visible != true &&
+          progress.visible) {
+        _choice = choice;
+      }
+    });
+    if (!news || choice == PictureChoice.approximate) return;
+    // ИИ and ИИ Бета are drawn by one request: read how the other one is.
+    for (final other in const [PictureChoice.classic, PictureChoice.beta]) {
+      if (other != choice) _views[_path(other)]?.currentState?._catchUp();
+    }
+  }
+
+  String? _path(PictureChoice choice) => switch (choice) {
+    PictureChoice.photo => null,
+    PictureChoice.classic => widget.house.illustration,
+    PictureChoice.beta => _betaPath,
+    PictureChoice.approximate => widget.house.illustrationApproximate,
+  };
+
+  /// No photo, no drawing and nobody has asked for one: a single button.
+  bool get _inviting {
+    if (widget.house.photo != null || _explicitChoices.isNotEmpty) return false;
+    final states = [
+      for (final choice in _offered)
+        _progress[choice] ?? DrawingProgress.loading,
+    ];
+    if (states.any((state) => state.visible)) return false;
+    return states.every((state) => state != DrawingProgress.trouble) ||
+        states.any((state) => state == DrawingProgress.startable);
+  }
+
+  List<PictureChoice> get _startable => [
+    for (final choice in _offered)
+      if (_progress[choice] == DrawingProgress.startable) choice,
+  ];
+
+  /// The kind is chosen after the button. A tap in the sheet is the explicit
+  /// request that may start a paid drawing; closing the sheet starts nothing.
+  Future<void> _offerDrawing() async {
+    final choices = [
+      for (final choice in _startable)
+        if (!_explicitChoices.contains(choice)) choice,
+    ];
+    if (choices.isEmpty) return;
+    final choice = await showSteriaSheet<PictureChoice>(
+      context: context,
+      builder: (_) => _DrawingKinds(choices: choices),
+    );
+    if (choice == null || !mounted || !_offered.contains(choice)) return;
+    _choose(choice);
+    // After the frame that shows the chosen variant: if what it knows has
+    // become outdated meanwhile, it reads again and starts nothing.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _choice == choice)
+        _views[_path(choice)]?.currentState?._startExplicitDrawing();
+    });
+  }
 
   // The bundled home cards predate beta and have no live JSON metadata.
   // Discover the optional path on the first selection of their drawing;
@@ -176,6 +256,17 @@ class _HousePictureState extends State<HousePicture> {
       _choice = PictureChoice.approximate;
       _wanted.add(_choice);
     }
+    if (old.house.photo == null &&
+        widget.house.photo != null &&
+        _explicitChoices.isEmpty &&
+        !widget.approximateFirst &&
+        !widget.drawingFirst &&
+        _progress[_choice]?.visible != true) {
+      // The photo has been found meanwhile.
+      _choice = PictureChoice.photo;
+      _wanted.add(_choice);
+    }
+    if (widget.house.photo == null) _wanted.addAll(_offered);
     if (widget.house.cityId == 'spb') return;
     if (!widget.allowDrawings && _choice != PictureChoice.approximate) {
       _wanted.clear();
@@ -197,11 +288,14 @@ class _HousePictureState extends State<HousePicture> {
       _choice = PictureChoice.photo;
       _wanted.add(_choice);
     }
+    if (widget.house.photo == null) _wanted.addAll(_offered);
+    _progress.removeWhere((choice, _) => !_wanted.contains(choice));
   }
 
   bool get _showDrawing =>
-      _choice == PictureChoice.approximate && _hasApproximate ||
-      !_displayOnly && _choice != PictureChoice.photo;
+      !_inviting &&
+      (_choice == PictureChoice.approximate && _hasApproximate ||
+          !_displayOnly && _choice != PictureChoice.photo);
 
   void _choose(PictureChoice choice) {
     if (_displayOnly &&
@@ -229,6 +323,10 @@ class _HousePictureState extends State<HousePicture> {
         tween: Tween(
           end: _showDrawing && _drawn.contains(_choice)
               ? math.max(whole, widget.height)
+              : widget.house.photo == null &&
+                    !_showDrawing &&
+                    PhotoLookupScope.of(context)?.showHeader != true
+              ? widget.emptyHeight ?? widget.height
               : widget.height,
         ),
         duration: MediaQuery.disableAnimationsOf(context)
@@ -265,15 +363,28 @@ class _HousePictureState extends State<HousePicture> {
       if (_hasApproximate)
         PictureChoice.approximate: widget.house.illustrationApproximate!,
     };
+    final inviting = _inviting;
+    final startable = _startable;
     final choices = [
       if (photo != null) PictureChoice.photo,
       if (_displayOnly) ...[
         PictureChoice.classic,
         PictureChoice.beta,
         if (_hasApproximate) PictureChoice.approximate,
-      ] else
-        ...paths.keys,
+      ] else if (photo != null)
+        ...paths.keys
+      else if (!inviting)
+        // Without a photo only what there is to see. The rest is behind «Ещё».
+        for (final choice in paths.keys)
+          if (choice == _choice ||
+              _explicitChoices.contains(choice) ||
+              _progress[choice]?.visible == true)
+            choice,
     ];
+    final more =
+        photo == null &&
+        !inviting &&
+        startable.any((choice) => !choices.contains(choice));
     final image = ClipRRect(
       borderRadius: widget.radius,
       child: HouseImage(photo: photo, height: height),
@@ -326,6 +437,26 @@ class _HousePictureState extends State<HousePicture> {
             transitionOnUserGestures: true,
             child: image,
           )
+        else if (photo == null)
+          _DrawingInvitation(
+            radius: widget.radius,
+            topInset: widget.topInset,
+            bottomInset: widget.bottomInset,
+            checking:
+                inviting &&
+                startable.isEmpty &&
+                _offered.any(
+                  (choice) =>
+                      (_progress[choice] ?? DrawingProgress.loading) ==
+                      DrawingProgress.loading,
+                ),
+            notice:
+                widget.house.approximateAvailabilityNotice ??
+                (_offered.isEmpty
+                    ? null
+                    : 'Для рисунка пока недостаточно сведений.'),
+            onDraw: inviting && startable.isNotEmpty ? _offerDrawing : null,
+          )
         else
           image,
         // Over the photo and not around it, so that the flight from a card
@@ -371,20 +502,24 @@ class _HousePictureState extends State<HousePicture> {
           if (_wanted.contains(entry.key))
             Visibility(
               key: ValueKey(entry.key),
-              visible: _choice == entry.key,
+              visible: _showDrawing && _choice == entry.key,
               maintainState: true,
               child: ClipRRect(
                 borderRadius: widget.radius,
                 child: _Illustration(
-                  key: ValueKey(entry.value),
+                  // A new path is another drawing with a state of its own.
+                  key: _views.putIfAbsent(
+                    entry.value,
+                    () => GlobalKey<_IllustrationState>(),
+                  ),
                   house: widget.house,
                   path: entry.value,
                   beta: entry.key == PictureChoice.beta,
                   approximate: entry.key == PictureChoice.approximate,
                   approximateAvailable:
                       widget.house.illustrationApproximateAvailable,
-                  showChoiceSwitch: choices.length > 1,
-                  visible: _choice == entry.key,
+                  showChoiceSwitch: choices.length > 1 || more,
+                  visible: _showDrawing && _choice == entry.key,
                   paired:
                       paths.containsKey(PictureChoice.classic) &&
                       paths.containsKey(PictureChoice.beta),
@@ -399,6 +534,7 @@ class _HousePictureState extends State<HousePicture> {
                   bottomInset: widget.bottomInset,
                   overlap: widget.overlap,
                   onDrawn: () => setState(() => _drawn.add(entry.key)),
+                  onProgress: (progress) => _progressed(entry.key, progress),
                 ),
               ),
             ),
@@ -411,7 +547,7 @@ class _HousePictureState extends State<HousePicture> {
               child: Center(child: _Label(displayOnlyPhotoNotice)),
             ),
           ),
-        if (choices.length > 1)
+        if (choices.length > 1 || more)
           Positioned(
             top: widget.topInset,
             left: 64 + MediaQuery.paddingOf(context).left,
@@ -430,6 +566,7 @@ class _HousePictureState extends State<HousePicture> {
                           ? const {PictureChoice.classic, PictureChoice.beta}
                           : const {},
                       onChanged: _choose,
+                      onMore: more ? _offerDrawing : null,
                     ),
                   );
                   // New full-size accessible controls wrap on narrow screens
@@ -450,6 +587,179 @@ class _HousePictureState extends State<HousePicture> {
   }
 }
 
+/// What is known about one variant of the drawing.
+enum DrawingProgress {
+  loading,
+  startable,
+  running,
+  ready,
+  unavailable,
+
+  /// Something to tell the visitor: a limit, a lost answer, a sign-in.
+  trouble;
+
+  bool get visible => this == running || this == ready;
+}
+
+/// In place of a photo: the only button, or why there is none.
+class _DrawingInvitation extends StatelessWidget {
+  const _DrawingInvitation({
+    required this.radius,
+    required this.topInset,
+    required this.bottomInset,
+    required this.checking,
+    required this.notice,
+    required this.onDraw,
+  });
+
+  final BorderRadius radius;
+  final double topInset, bottomInset;
+  final bool checking;
+  final String? notice;
+  final VoidCallback? onDraw;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: radius,
+    child: Container(
+      width: double.infinity,
+      height: double.infinity,
+      color: const Color(0xFF8E9AA8),
+      padding: EdgeInsets.fromLTRB(20, topInset, 20, bottomInset),
+      alignment: Alignment.center,
+      // Large text shrinks instead of scrolling inside the page.
+      child: LayoutBuilder(
+        builder: (context, constraints) => FittedBox(
+          fit: BoxFit.scaleDown,
+          child: SizedBox(
+            width: constraints.maxWidth,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.apartment, size: 44, color: Colors.white70),
+                const SizedBox(height: 4),
+                const Text(
+                  'Фото пока нет',
+                  style: TextStyle(color: Colors.white, fontSize: 15),
+                ),
+                if (onDraw case final draw?) ...[
+                  const SizedBox(height: 10),
+                  FilledButton.icon(
+                    key: const ValueKey('draw-building'),
+                    onPressed: draw,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: const Color(0xFF1C1C1E),
+                      minimumSize: const Size(44, 44),
+                      shape: const StadiumBorder(),
+                    ),
+                    icon: const Icon(Icons.brush_outlined, size: 20),
+                    label: const Text('Нарисовать'),
+                  ),
+                ] else if (checking) ...[
+                  const SizedBox(height: 10),
+                  const CupertinoActivityIndicator(color: Colors.white),
+                ] else if (notice case final notice?) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    notice,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The kinds of a new drawing. Each row starts one.
+class _DrawingKinds extends StatelessWidget {
+  const _DrawingKinds({required this.choices});
+
+  final List<PictureChoice> choices;
+
+  static (IconData, String) _about(PictureChoice choice) => switch (choice) {
+    PictureChoice.approximate => (
+      Icons.notes,
+      'Примерный вид по известным сведениям, без фотографии',
+    ),
+    PictureChoice.beta => (
+      Icons.science_outlined,
+      'Новый способ: сначала сверяет найденные фотографии',
+    ),
+    _ => (Icons.brush_outlined, 'Находит фотографии здания и рисует по ним'),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<GlassColors>();
+    final muted =
+        colors?.secondaryLabel ??
+        Theme.of(context).colorScheme.onSurfaceVariant;
+    final paired =
+        choices.contains(PictureChoice.classic) &&
+        choices.contains(PictureChoice.beta);
+    return Material(
+      type: MaterialType.transparency,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  'Как нарисовать?',
+                  style: TextStyle(
+                    color: colors?.label,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            for (final choice in choices)
+              ListTile(
+                key: ValueKey('draw-${choice.name}'),
+                leading: Icon(_about(choice).$1, color: colors?.accent),
+                title: Text(
+                  HousePictureSwitch.title(choice),
+                  style: TextStyle(
+                    color: colors?.label,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  _about(choice).$2,
+                  style: TextStyle(color: muted),
+                ),
+                onTap: () => Navigator.of(context).pop(choice),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Text(
+                [
+                  'Рисунок начнётся сразу и расходует дневной лимит.',
+                  if (paired) 'ИИ и ИИ Бета готовятся одним запросом.',
+                ].join(' '),
+                style: TextStyle(color: muted, fontSize: 13),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _Illustration extends StatefulWidget {
   const _Illustration({
     super.key,
@@ -466,6 +776,7 @@ class _Illustration extends StatefulWidget {
     required this.bottomInset,
     required this.overlap,
     required this.onDrawn,
+    required this.onProgress,
   });
 
   final HouseData house;
@@ -479,6 +790,7 @@ class _Illustration extends StatefulWidget {
 
   /// Called when there is a drawing to look at.
   final VoidCallback onDrawn;
+  final ValueChanged<DrawingProgress> onProgress;
 
   @override
   State<_Illustration> createState() => _IllustrationState();
@@ -554,13 +866,13 @@ class _IllustrationState extends State<_Illustration> {
     super.didUpdateWidget(oldWidget);
     // A previously mounted absent variant may have been created together
     // with its sibling. Returning to that view can read the new status.
-    if (widget.visible &&
-        !oldWidget.visible &&
-        _picture == null &&
-        _stage == null &&
-        (_waiting || _needsFreshRead)) {
+    if (widget.visible && !oldWidget.visible) _catchUp();
+  }
+
+  /// Only a GET, and only if the last answer may have become outdated.
+  void _catchUp() {
+    if (_picture == null && _stage == null && (_waiting || _needsFreshRead))
       _ask();
-    }
   }
 
   @override
@@ -683,6 +995,7 @@ class _IllustrationState extends State<_Illustration> {
       }
     });
     if (_picture != null) widget.onDrawn();
+    _report();
   }
 
   /// The only entry point for an ordinary paid drawing: the create button.
@@ -782,6 +1095,20 @@ class _IllustrationState extends State<_Illustration> {
     });
     _ask();
   }
+
+  /// Tells the picture what there is to see. A guest may start too: the sign-in
+  /// follows the tap.
+  void _report() => widget.onProgress(
+    _picture != null
+        ? DrawingProgress.ready
+        : _stage != null || _submitting
+        ? DrawingProgress.running
+        : _canStart && !_needsFreshRead
+        ? DrawingProgress.startable
+        : !_available
+        ? DrawingProgress.unavailable
+        : DrawingProgress.trouble,
+  );
 
   static const _paper = Color(0xFFF3EEE3);
 

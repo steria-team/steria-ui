@@ -28,6 +28,21 @@ bool newestFirst(List<String> versions) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('5.4.0 tells about one card, folded fields and the paid button', () {
+    final release = releases.singleWhere((r) => r.app == '5.4.0');
+    expect(release.headline, 'Единая карточка');
+    final notes = release.notes.join(' ');
+    for (final phrase in [
+      'одинаковой во всех городах',
+      'Пока не знаем',
+      'Поле с разночтениями не сворачивается',
+      'ничего не запускает',
+      'виден только владельцу',
+    ]) {
+      expect(notes, contains(phrase));
+    }
+    expect(release.highlights.last, contains('дневной лимит'));
+  });
   test(
     '5.3.6 documents compact site-first scope and unchanged physical facts',
     () {

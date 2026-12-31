@@ -369,12 +369,12 @@ void main() {
               await tester.testTextInput.receiveAction(TextInputAction.search);
               await tester.pumpAndSettle();
               await tester.scrollUntilVisible(
-                find.text('Дополнительных сведений пока нет.'),
+                find.text('Дополнить карточку'),
                 180,
                 scrollable: find.byType(Scrollable).last,
               );
               expect(
-                find.text('Дополнительных сведений пока нет.'),
+                find.text('Дополнить карточку'),
                 findsOneWidget,
               );
               expect(
@@ -384,7 +384,7 @@ void main() {
                 1,
               );
               Navigator.of(
-                tester.element(find.text('Дополнительных сведений пока нет.')),
+                tester.element(find.text('Дополнить карточку')),
               ).pop();
               await tester.pumpAndSettle();
             }
@@ -634,19 +634,6 @@ void main() {
           await tester.pump(const Duration(seconds: 3));
           await tester.pumpAndSettle();
           await tester.scrollUntilVisible(
-            find.text(
-              'Найдены подтверждённые сведения. Остальное пока неизвестно.',
-            ),
-            180,
-            scrollable: find.byType(Scrollable).last,
-          );
-          expect(
-            find.text(
-              'Найдены подтверждённые сведения. Остальное пока неизвестно.',
-            ),
-            findsOneWidget,
-          );
-          await tester.scrollUntilVisible(
             find.text('Подтверждённый архитектор'),
             -180,
             scrollable: find.byType(Scrollable).last,
@@ -775,16 +762,16 @@ void main() {
             );
             await tester.pumpAndSettle();
             await tester.scrollUntilVisible(
-              find.text('Дополнительных сведений пока нет.'),
+              find.text('Дополнить карточку'),
               180,
               scrollable: find.byType(Scrollable).last,
             );
             expect(
-              find.text('Дополнительных сведений пока нет.'),
+              find.text('Дополнить карточку'),
               findsOneWidget,
             );
             Navigator.of(
-              tester.element(find.text('Дополнительных сведений пока нет.')),
+              tester.element(find.text('Дополнить карточку')),
             ).pop();
             await tester.pumpAndSettle();
             requests.clear();
@@ -807,12 +794,12 @@ void main() {
             await tester.pumpAndSettle();
             await tester.pumpAndSettle();
             await tester.scrollUntilVisible(
-              find.text('Дополнительных сведений пока нет.'),
+              find.text('Дополнить карточку'),
               180,
               scrollable: find.byType(Scrollable).last,
             );
             expect(
-              find.text('Дополнительных сведений пока нет.'),
+              find.text('Дополнить карточку'),
               findsOneWidget,
             );
             await _openBuildingSources(tester);

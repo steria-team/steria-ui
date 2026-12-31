@@ -283,7 +283,7 @@ void main() {
           // Force the ordinary long card's supplemental panel into view.
           if (panel.evaluate().isEmpty) {
             await tester.scrollUntilVisible(
-              find.text('Открытые данные'),
+              find.text('Об источниках и данных'),
               180,
               scrollable: find.byType(Scrollable).first,
             );
