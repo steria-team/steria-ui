@@ -161,3 +161,8 @@ These are requirements, not claims that every feature is already implemented. Wh
 - Enable unified paid search only after the owner-only global expense ledger is released and checked. No provider call without durable per-attempt accounting.
 
 - Unified paid SPB text research must use only the exact raw backend legacy ID (raw address + finite coordinates) or a separately audited curated ID. An illustration/purpose link or canonical display address is not proof. The curated Kshesinskaya mansion has an adjacent Brant legacy media ID, so there is no unified/legacy text action when the new capability is advertised; preserve the old media/story untouched.
+
+### Shared building entry and quick architectural summary (31 December 2026)
+- Under the shared card title show the known year/period, style and architect together; allow wrapping at narrow or larger text. Don't fill canonical unknowns or silently select a disputed claim; retain words for AI-found/uncertain and disputes; keep detailed evidence controls.
+- «Поделиться» uses the stable exact city + physical feature or legacy ID, without address guesses, credentials, session or private data in a public URL. Open an exact card on direct load/reload; preserve the normal login return and user city rollback. Unknown/invalid/unavailable IDs must never open another house. A public shared opening is read-only, with no paid or automatic photo start. Where no exact stable identity is established, disable sharing rather than linking a neighboring building.
+- «Маршрут» is an explicit user action using the selected physical building's stored coordinates, not a nearest address or current visitor position. Don't invent coordinates or an entrance. Both designs reuse one summary and action widget.

@@ -1190,6 +1190,12 @@ void main() {
             await tester.pumpAndSettle();
             await tester.tap(find.text('Fixture Research Hotel').first);
             await tester.pumpAndSettle();
+            await tester.scrollUntilVisible(
+              find.text('Объект в здании'),
+              120,
+              scrollable: find.byType(Scrollable).last,
+            );
+            await tester.pumpAndSettle();
             expect(find.text('Объект в здании'), findsOneWidget);
             expect(find.text('Public Cafe Fixture'), findsOneWidget);
             expect(find.text('Категория карты: Кафе'), findsOneWidget);
@@ -1331,6 +1337,12 @@ void main() {
               expect(find.text('Fixture Research Hotel'), findsWidgets);
               expect(find.text('Гостиница'), findsOneWidget);
               expect(find.text('1950'), findsOneWidget);
+              await tester.scrollUntilVisible(
+                find.text('Public Cafe Fixture'),
+                120,
+                scrollable: find.byType(Scrollable).last,
+              );
+              await tester.pumpAndSettle();
               expect(find.text('Public Cafe Fixture'), findsOneWidget);
               expect(
                 find.byKey(const ValueKey('reviewed-site-evidence')),
@@ -1971,6 +1983,14 @@ void main() {
               await tester.pumpAndSettle();
               expect(find.text('1950'), findsOneWidget);
               expect(find.text('Гостиница'), findsOneWidget);
+              await tester.scrollUntilVisible(
+                find.textContaining(
+                  'Название места на карте требует уточнения',
+                ),
+                120,
+                scrollable: find.byType(Scrollable).last,
+              );
+              await tester.pumpAndSettle();
               expect(
                 find.textContaining(
                   'Название места на карте требует уточнения',

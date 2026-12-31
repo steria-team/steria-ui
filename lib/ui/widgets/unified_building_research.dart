@@ -5,6 +5,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/house/building_research.dart';
+import 'package:steriaf/bloc/house/building_share_target.dart';
+import 'package:steriaf/bloc/house/shared_house_repository.dart';
 import 'package:steriaf/bloc/house/house.dart';
 
 import 'card_completion.dart';
@@ -153,9 +155,13 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
   /// from the presence of newly found text.
   Future<void> _refreshLegacyMedia(int generation, String? session) async {
     try {
-      final refreshed = await HouseRepository().search(
-        widget.house.fullAddress,
-      );
+      final target = widget.house.openedFromShare
+          ? BuildingShareTarget.forHouse(widget.house)
+          : null;
+      if (widget.house.openedFromShare && target == null) return;
+      final refreshed = target != null
+          ? await const SharedHouseRepository().load(target)
+          : await HouseRepository().search(widget.house.fullAddress);
       if (!mounted ||
           generation != _generation ||
           context.read<AccountCubit>().state.session != session ||

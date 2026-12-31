@@ -8,6 +8,7 @@ import 'package:steriaf/ui/pages/classic_shell.dart';
 import 'package:steriaf/ui/pages/not_found_page.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/pages/pages.dart';
+import 'package:steriaf/ui/widgets/shared_building_page.dart';
 
 import 'package:steriaf/ui/glass/glass_app.dart';
 import 'package:steriaf/ui/widgets/motion_settings.dart';
@@ -22,26 +23,31 @@ import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/bloc/theme/theme.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/house/building_share_target.dart';
+import 'package:steriaf/bloc/house/shared_house_repository.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/city/city_identity.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Read before the first frame, so that the other design does not flash.
+  final address = Uri.base;
+  final shared = SharedBuildingLaunch.fromUri(address);
   final appearance = await AppearanceCubit.load();
   final account = await AccountCubit.load();
-  final release = await ReleaseCubit.load(Uri.base);
-  final onboarding = await OnboardingCubit.load(Uri.base);
+  final release = await ReleaseCubit.load(address);
+  final onboarding = await OnboardingCubit.load(address);
   // An unfinished first-launch tour takes precedence over release notes.
   if (onboarding.state) await release.dismiss();
   final cities = await CityCubit.load();
   final houses = HouseBloc();
   final navigator = NavigatorBloc(
-    initialDestination:
-        destinationByPageName(
-          WidgetsBinding.instance.platformDispatcher.defaultRouteName,
-        ) ??
-        SteriaDestination.search,
+    initialDestination: shared != null
+        ? SteriaDestination.search
+        : destinationByPageName(
+                WidgetsBinding.instance.platformDispatcher.defaultRouteName,
+              ) ??
+              SteriaDestination.search,
   );
   runApp(
     MultiBlocProvider(
@@ -55,12 +61,12 @@ Future<void> main() async {
         BlocProvider.value(value: cities),
         BlocProvider.value(value: account),
       ],
-      child: SteriaApp(),
+      child: SteriaApp(shared: shared),
     ),
   );
   // Back from the sign-in, the visitor sees the house they left.
   if (cities.enabled) unawaited(cities.refresh());
-  final house = await account.start(Uri.base);
+  final house = await account.start(address);
   if (house != null) {
     // The root listeners must already be mounted before a local feature event.
     await WidgetsBinding.instance.endOfFrame;
@@ -74,7 +80,35 @@ Future<void> main() async {
       await ready;
     }
     final target = Uri.tryParse(house);
-    if (target?.scheme == 'steria-feature') {
+    if (target?.scheme == 'steria-shared') {
+      // A guest who entered through a precise link returns to that
+      // same public building, not an ambiguous address after sign-in.
+      final exact =
+          target!.userInfo.isEmpty &&
+              !target.hasPort &&
+              !target.hasQuery &&
+              !target.hasFragment &&
+              target.pathSegments.length == 1
+          ? BuildingShareTarget.exact(target.host, target.pathSegments.single)
+          : null;
+      if (exact != null) {
+        try {
+          final found = await const SharedHouseRepository().load(exact);
+          await chooseSharedBuildingCity(
+            cities,
+            exact.city,
+            active: () =>
+                navigator.state == SteriaDestination.search &&
+                houses.state is EmptyHouseState,
+          );
+          if (navigator.state == SteriaDestination.search &&
+              houses.state is EmptyHouseState)
+            houses.add(OpenResolvedHouseEvent(found));
+        } catch (_) {
+          /* Never substitute an address or another record. */
+        }
+      }
+    } else if (target?.scheme == 'steria-feature') {
       final event = await restoreFeatureSignInTarget(cities, target!);
       if (event != null) houses.add(event);
     } else {
@@ -113,6 +147,8 @@ Future<OpenFeatureEvent?> restoreFeatureSignInTarget(
 
 /// Shows the design chosen in the settings.
 class SteriaApp extends StatelessWidget {
+  const SteriaApp({super.key, this.shared});
+  final SharedBuildingLaunch? shared;
   @override
   Widget build(BuildContext context) {
     final design = context.select(
@@ -125,7 +161,9 @@ class SteriaApp extends StatelessWidget {
             duration: MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero
                 : const Duration(milliseconds: 300),
-            child: design == AppDesign.glass ? const GlassApp() : ClassicApp(),
+            child: design == AppDesign.glass
+                ? GlassApp(shared: shared)
+                : ClassicApp(shared: shared),
           ),
         ),
       ),
@@ -135,6 +173,8 @@ class SteriaApp extends StatelessWidget {
 
 /// The interface from before version 2.0.
 class ClassicApp extends StatelessWidget {
+  const ClassicApp({super.key, this.shared});
+  final SharedBuildingLaunch? shared;
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -155,6 +195,14 @@ class ClassicApp extends StatelessWidget {
                 destinationByPageName(route) ?? SteriaDestination.search,
           ),
         ),
+        if (shared?.claim() == true)
+          MaterialPageRoute(
+            settings: const RouteSettings(name: '/shared-building'),
+            builder: (_) => SharedBuildingPage(
+              launch: shared!,
+              card: (house) => HousePage(houseData: house),
+            ),
+          ),
       ],
       routes: {
         pages.home: (context) =>

@@ -620,7 +620,11 @@ void main() {
           );
           expect(find.text('Найти сведения'), findsOneWidget);
           expect(requests.where((r) => r.method == 'POST'), isEmpty);
-          await tester.tap(find.text('Найти сведения'));
+          await Scrollable.ensureVisible(
+            tester.element(find.text('Найти сведения')), alignment: .4,
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Найти сведения').hitTestable());
           await tester.pumpAndSettle();
           expect(find.text('Ищу сведения'), findsOneWidget);
           expect(

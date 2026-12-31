@@ -122,6 +122,11 @@ void main() {
       await tester.tap(find.text('Исаакиевский собор'));
       await tester.pumpAndSettle();
       expect(find.byType(HousePage), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.textContaining('CC BY-SA'), 120,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
       expect(find.textContaining('CC BY-SA'), findsOneWidget);
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();

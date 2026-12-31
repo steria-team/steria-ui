@@ -4,6 +4,7 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/pages/architect_page.dart';
 import 'package:steriaf/ui/widgets/architect_works.dart';
 import 'package:steriaf/ui/widgets/building_card_facts.dart';
+import 'package:steriaf/ui/widgets/building_card_header.dart';
 import 'package:steriaf/ui/widgets/building_card_loader.dart';
 import 'package:steriaf/ui/widgets/copy_address.dart';
 import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
@@ -104,8 +105,12 @@ class HousePage extends StatelessWidget {
           else if (nameAccuracy == null &&
               houseData.fact('name')?.needsLabel == true)
             ResearchProvenance(fact: houseData.fact('name')),
-          CardReadStatus(loading: card.loading),
+          if (card.loading)
+            const CardReadStatus(loading: true)
+          else
+            BuildingAtAGlance(facts: card.facts),
           const ReviewedPlaceSummary(),
+          if (!card.loading) BuildingCardActions(house: houseData),
           BuildingCardFacts(
             house: houseData,
             facts: card.facts,

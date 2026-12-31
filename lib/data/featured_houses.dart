@@ -424,6 +424,7 @@ HouseData withPhoto(HouseData house) {
     featureId: house.featureId,
     legacyId: house.legacyId,
     legacyIdentityAmbiguous: house.legacyIdentityAmbiguous,
+    openedFromShare: house.openedFromShare,
     buildingFacts: house.buildingFacts,
     hasCanonicalFacts: house.hasCanonicalFacts,
     researchFacts: house.researchFacts,

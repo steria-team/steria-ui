@@ -267,7 +267,11 @@ class FeatureDetail {
         ],
       };
     }
-    return HouseData.fromJson(houseJson, cityId: seed.cityId);
+    return HouseData.fromJson(
+      houseJson,
+      cityId: seed.cityId,
+      openedFromShare: seed.openedFromShare,
+    );
   }
 
   List<Map<String, dynamic>> get sources => [

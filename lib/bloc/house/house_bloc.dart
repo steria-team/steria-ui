@@ -15,6 +15,11 @@ class HouseBloc extends Bloc<HouseEvent, HouseState> {
       _generation++;
       emit(EmptyHouseState());
     });
+    on<OpenResolvedHouseEvent>((event, emit) {
+      _generation++;
+      emit(EmptyHouseState());
+      emit(SetHouseState(event.house));
+    });
     on<OpenFeatureEvent>((event, emit) {
       _generation++;
       emit(EmptyHouseState());
