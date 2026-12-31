@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/picture_viewer.dart';
+import 'package:steriaf/ui/widgets/glass_picture_viewer.dart';
 
 import 'launch.dart';
 
@@ -107,6 +108,90 @@ void main() {
     expect(viewer, findsNothing);
   });
 
+  testWidgets('Glass photo starts at source, follows drag, catches and cancels a close', (tester) async {
+    await openHouse(tester);
+    final source=tester.getRect(find.byType(HousePicture));
+    await tester.tapAt(source.topLeft+const Offset(195,180));
+    await tester.pump();
+    expect(find.byType(GlassPictureViewer),findsOneWidget);
+    final clip=find.byKey(const ValueKey('glass-picture-clip'));
+    expect(clip,findsOneWidget);
+    final start=tester.getRect(clip);
+    expect(start.top,closeTo(source.top,2));
+    expect(start.width,closeTo(source.width,2));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds:100));
+    expect(tester.getRect(clip).height,greaterThan(start.height));
+    await tester.pumpAndSettle();
+    expect(clip,findsNothing);
+    final center=const Offset(195,422);
+    final gesture=await tester.startGesture(center);
+    await gesture.moveBy(const Offset(0,35)); await tester.pump();
+    await gesture.moveBy(const Offset(0,65)); await tester.pump();
+    expect(clip,findsOneWidget);
+    final moved=tester.getRect(clip);
+    expect(moved.center.dy,greaterThan(center.dy+40));
+    expect(moved.width,lessThan(390));
+    await gesture.cancel(); await tester.pumpAndSettle();
+    expect(viewer,findsOneWidget); expect(clip,findsNothing);
+    final closeDrag=await tester.startGesture(center);
+    await closeDrag.moveBy(const Offset(0,50)); await tester.pump(const Duration(milliseconds:40));
+    await closeDrag.moveBy(const Offset(0,180)); await tester.pump(const Duration(milliseconds:100));
+    await closeDrag.up(); await tester.pump(const Duration(milliseconds:75));
+    expect(viewer,findsOneWidget);
+    final catchGesture=await tester.startGesture(center);
+    await tester.pump(const Duration(milliseconds:80));
+    expect(viewer,findsOneWidget);
+    await catchGesture.cancel(); await tester.pumpAndSettle();
+    expect(viewer,findsOneWidget); expect(clip,findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape); await tester.pumpAndSettle();
+    expect(viewer,findsNothing);
+  });
+
+  for(final osReduce in [false,true]) {
+  testWidgets('Reduced Glass follows finger with app/OS precedence: $osReduce', (tester) async {
+    SharedPreferences.setMockInitialValues({'appearance.design':'glass','appearance.themeMode':osReduce?'dark':'light','appearance.animations':osReduce});
+    if(osReduce) {
+      tester.platformDispatcher.accessibilityFeaturesTestValue=const FakeAccessibilityFeatures(disableAnimations:true);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    }
+    tester.platformDispatcher.textScaleFactorTestValue=1.35;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await openHouse(tester,width:320);
+    await tester.tapAt(tester.getTopLeft(find.byType(HousePicture))+const Offset(160,160));
+    await tester.pump(); await tester.pump(const Duration(milliseconds:140)); await tester.pumpAndSettle();
+    expect(find.byType(GlassPictureViewer),findsOneWidget);
+    final clip=find.byKey(const ValueKey('glass-picture-clip'));
+    final gesture=await tester.startGesture(const Offset(160,422));
+    await gesture.moveBy(const Offset(0,40)); await tester.pump();
+    await gesture.moveBy(const Offset(0,45)); await tester.pump();
+    expect(tester.getRect(clip).center.dy,greaterThan(450));
+    await gesture.cancel(); await tester.pump();
+    if(clip.evaluate().isNotEmpty) expect(tester.getRect(clip).width,closeTo(320,1));
+    await tester.pumpAndSettle();
+    expect(viewer,findsOneWidget);
+    await tester.tap(find.byIcon(CupertinoIcons.xmark)); await tester.pumpAndSettle();
+    expect(viewer,findsNothing);
+  });
+  }
+
+  testWidgets('Glass zoom has a soft limit then settles to the legal maximum', (tester) async {
+    await openPicture(tester);
+    await doubleTap(tester,const Offset(195,422));
+    final a=await tester.startGesture(const Offset(180,422));
+    final b=await tester.startGesture(const Offset(210,422));
+    for(var i=0;i<7;i++){
+      await a.moveBy(const Offset(-13,0)); await b.moveBy(const Offset(13,0));
+      await tester.pump(const Duration(milliseconds:16));
+    }
+    expect(view(tester).scale,greaterThan(6));
+    expect(view(tester).scale,lessThanOrEqualTo(6.5));
+    await a.up(); await b.up(); await tester.pumpAndSettle();
+    expect(view(tester).scale,closeTo(6,.02));
+    expect(viewer,findsOneWidget);
+    await tester.tap(find.byIcon(CupertinoIcons.xmark)); await tester.pumpAndSettle();
+  });
+
   for (final design in ['glass', 'classic']) {
     testWidgets('A tap on the address copies it: $design', (tester) async {
       SharedPreferences.setMockInitialValues({'appearance.design': design});
@@ -125,10 +210,10 @@ void main() {
       await tester.tap(address.first);
       await tester.pumpAndSettle();
       expect(copied, [contains('Исаакиевская площадь')]);
-      expect(find.text('Адрес скопирован'), findsOneWidget);
+      expect(find.byKey(const ValueKey('house-copy-address-confirmed')), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
-      expect(find.text('Адрес скопирован'), findsNothing);
+      expect(find.byKey(const ValueKey('house-copy-address-confirmed')), findsNothing);
     });
   }
 }

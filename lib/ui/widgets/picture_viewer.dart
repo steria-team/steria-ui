@@ -7,6 +7,18 @@ import 'package:flutter/services.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/glass/glass_widgets.dart';
+import 'glass_picture_viewer.dart';
+import 'steria_motion.dart';
+
+/// Exact on-screen bounds of a media preview, not the bounds of a button.
+Rect? pictureOrigin(BuildContext context,{double bottomInset=0}) {
+  final box=context.findRenderObject();
+  if(box is! RenderBox || !box.hasSize) return null;
+  final origin=box.localToGlobal(Offset.zero);
+  final size=Size(box.size.width,math.max(0.0,box.size.height-bottomInset));
+  final rect=origin & size;
+  return rect.isFinite && !rect.isEmpty?rect:null;
+}
 
 /// Shows the whole [image] over the page. Two fingers, a double tap or the
 /// mouse wheel zoom it; a swipe up or down closes it. The [caption] stays in
@@ -16,10 +28,13 @@ Future<void> showPicture(
   required ImageProvider image,
   required String label,
   required WidgetBuilder caption,
+  Rect? originRect,
+  BoxFit originFit = BoxFit.contain,
 }) {
-  final duration = MediaQuery.disableAnimationsOf(context)
-      ? Duration.zero
-      : const Duration(milliseconds: 250);
+  final morph = Theme.of(context).extension<GlassColors>() != null &&
+      originRect != null && originRect.isFinite && !originRect.isEmpty;
+  final duration = morph || SteriaMotion.reduced(context)
+      ? Duration.zero : const Duration(milliseconds: 250);
   return Navigator.of(context, rootNavigator: true).push(
     PageRouteBuilder<void>(
       // The page stays visible while a swipe moves the picture away.
@@ -28,32 +43,46 @@ Future<void> showPicture(
       transitionDuration: duration,
       reverseTransitionDuration: duration,
       pageBuilder: (_, _, _) =>
-          PictureViewer(image: image, label: label, caption: caption),
+          PictureViewer(image: image, label: label, caption: caption,
+            originRect: morph ? originRect : null, originFit: originFit),
       transitionsBuilder: (_, animation, _, child) =>
           FadeTransition(opacity: animation, child: child),
     ),
   );
 }
 
-class PictureViewer extends StatefulWidget {
+class PictureViewer extends StatelessWidget {
   const PictureViewer({
     super.key,
     required this.image,
     required this.label,
     required this.caption,
+    this.originRect,
+    this.originFit = BoxFit.contain,
   });
-
   final ImageProvider image;
-
-  /// What a screen reader says about the picture.
   final String label;
   final WidgetBuilder caption;
+  final Rect? originRect;
+  final BoxFit originFit;
 
   @override
-  State<PictureViewer> createState() => _PictureViewerState();
+  Widget build(BuildContext context) => originRect == null
+      ? _ClassicPictureViewer(image: image, label: label, caption: caption)
+      : GlassPictureViewer(image: image, label: label, caption: caption,
+          originRect: originRect!, originFit: originFit);
 }
 
-class _PictureViewerState extends State<PictureViewer>
+class _ClassicPictureViewer extends StatefulWidget {
+  const _ClassicPictureViewer({required this.image, required this.label, required this.caption});
+  final ImageProvider image;
+  final String label;
+  final WidgetBuilder caption;
+  @override
+  State<_ClassicPictureViewer> createState() => _PictureViewerState();
+}
+
+class _PictureViewerState extends State<_ClassicPictureViewer>
     with SingleTickerProviderStateMixin {
   static const _maxScale = 6.0;
   static const _doubleTapScale = 2.5;

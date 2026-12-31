@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/city/city.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -19,6 +21,7 @@ import 'package:steriaf/ui/glass/glass_tab_bar.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 
 import 'launch.dart';
+import 'city_photo_parity_test.dart' as photo;
 
 http.Response jsonResponse(Object data) => http.Response.bytes(
   utf8.encode(json.encode(data)),
@@ -41,6 +44,96 @@ const emptyMessage = 'Подсказок нет. Попробуйте друго
 const unavailableMessage = 'Не удалось получить подсказки.';
 
 void main() {
+  for (final reduced in [false, true]) {
+    testWidgets('Glass suggestions grow/retract at field, stable query geometry; reduced=$reduced', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.design': 'glass',
+        'appearance.animations': true,
+        'appearance.themeMode': reduced ? 'dark' : 'light',
+      });
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(disableAnimations: reduced);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      if (reduced) {
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      }
+      final responseB = Completer<http.Response>();
+      final calls = <http.Request>[];
+      final field = find.byType(EditableText);
+      final reveal = find.byKey(const ValueKey('search-panel-reveal'));
+      final surface = find.byKey(const ValueKey('search-panel-surface'));
+      await http.runWithClient(() async {
+        await launch(tester, width: 320);
+        expect(reveal, findsNothing);
+        await tester.enterText(field, 'A');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 70));
+        final opening = tester.getSize(reveal).height;
+        final fieldBottom = tester.getBottomLeft(field).dy;
+        await tester.pump(SuggestCubit.pause);
+        await tester.pumpAndSettle();
+        final stable = tester.getRect(reveal);
+        final surfaceRect = tester.getRect(surface);
+        expect(stable.height, greaterThan(0));
+        if (reduced) {
+          expect(opening, closeTo(stable.height, .1));
+        } else {
+          expect(opening, lessThan(stable.height));
+        }
+        expect(tester.getBottomLeft(field).dy, closeTo(fieldBottom, .1));
+        expect(find.text('Old search row'), findsOneWidget);
+        await tester.enterText(field, 'B');
+        await tester.pump();
+        expect(tester.getRect(reveal), stable);
+        expect(tester.getRect(surface), surfaceRect);
+        expect(find.text('Old search row'), findsOneWidget);
+        expect(find.text('Old search row').hitTestable(), findsNothing);
+        await tester.pump(SuggestCubit.pause);
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('Загружаю подсказки…'), findsOneWidget);
+        expect(tester.getRect(reveal), stable);
+        expect(calls.where((r) => r.url.path == '/v1/suggest').length, 2);
+        expect(calls.where((r) => r.url.path == '/v1/house'), isEmpty);
+        responseB.complete(jsonResponse({'suggestions': [
+          for (var i = 0; i < 8; i++)
+            {'type':'house','title':'New row $i',
+             'subtitle':'Fixture address $i','query':'B address $i'},
+        ]}));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 40));
+        expect(tester.getRect(reveal), stable);
+        await tester.pumpAndSettle();
+        expect(find.text('Old search row'), findsNothing);
+        expect(find.text('New row 0').hitTestable(), findsOneWidget);
+        expect(tester.getRect(reveal), stable);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        if (reduced) {
+          expect(tester.getRect(reveal), stable);
+        } else {
+          expect(tester.getSize(reveal).height, lessThan(stable.height));
+        }
+        expect(find.text('New row 0').hitTestable(), findsNothing);
+        await tester.pumpAndSettle();
+        expect(reveal, findsNothing);
+        expect(calls.where((r) => r.method == 'POST'), isEmpty);
+        expect(calls.where((r) => r.url.path == '/v1/house'), isEmpty);
+        expect(tester.binding.transientCallbackCount, 0);
+        expect(tester.takeException(), isNull);
+      }, () => MockClient((r) async {
+        calls.add(r);
+        if (r.url.path == '/v1/suggest') {
+          if (r.url.queryParameters['q'] == 'A') {
+            return suggestions('Old search row', 'A address');
+          }
+          return responseB.future;
+        }
+        return http.Response('', 404);
+      }));
+    });
+  }
   for (final design in ['glass', 'classic']) {
     Finder page() => design == 'glass'
         ? find.byType(GlassHousePage)
@@ -48,6 +141,108 @@ void main() {
     final field = find.byType(EditableText);
     final backdrop = find.byKey(const ValueKey('search-backdrop'));
     final cancel = find.byKey(const ValueKey('search-cancel'));
+
+    testWidgets('$design keyboard focus reaches and activates current suggestion', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.design': design,
+        'appearance.animations': false,
+      });
+      final calls = <http.Request>[];
+      final row = find.byKey(const ValueKey('suggestion-Keyboard selected'));
+      await http.runWithClient(() async {
+        await launch(tester, width: 320);
+        await tester.enterText(field, 'Key');
+        await tester.pump(SuggestCubit.pause);
+        await tester.pumpAndSettle();
+        expect(row, findsOneWidget);
+        bool rowFocused() {
+          final focusContext = FocusManager.instance.primaryFocus?.context;
+          if (focusContext == null || row.evaluate().isEmpty) return false;
+          final rowElement = tester.element(row);
+          var found = identical(focusContext, rowElement);
+          focusContext.visitAncestorElements((ancestor) {
+            if (identical(ancestor, rowElement)) {
+              found = true;
+              return false;
+            }
+            return true;
+          });
+          return found;
+        }
+        for (var i = 0; i < 8 && !rowFocused(); i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pumpAndSettle();
+          expect(row, findsOneWidget);
+        }
+        expect(rowFocused(), isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(tester.widget<EditableText>(field).controller.text, 'Keyboard selected');
+        expect(tester.widget<EditableText>(field).focusNode.hasFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(backdrop, findsNothing);
+        expect(calls.where((r) => r.url.path == '/v1/house'), isEmpty);
+        expect(calls.where((r) => r.method == 'POST'), isEmpty);
+        expect(tester.takeException(), isNull);
+      }, () => MockClient((r) async {
+        calls.add(r);
+        if (r.url.path == '/v1/suggest') {
+          return jsonResponse({'suggestions': [
+            {'type':'street','title':'Keyboard avenue','subtitle':'',
+             'query':'Keyboard selected'},
+          ]});
+        }
+        return http.Response('', 404);
+      }));
+    });
+
+    testWidgets('$design city change removes outgoing results immediately', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.design': design,
+        'appearance.animations': true,
+        'location.cities': json.encode(photo.catalog()),
+        'location.city': 'spb',
+      });
+      final lateResponse = Completer<http.Response>();
+      final calls = <http.Request>[];
+      await http.runWithClient(() async {
+        await launch(tester, width: 320, loadCities: true);
+        await tester.enterText(field, 'A');
+        await tester.pump(SuggestCubit.pause);
+        await tester.pumpAndSettle();
+        expect(find.text('Old city row'), findsOneWidget);
+        await tester.enterText(field, 'B');
+        await tester.pump(SuggestCubit.pause);
+        final cubit = tester.element(field).read<CityCubit>();
+        await cubit.choose(cubit.cities.firstWhere((city) => city.id == 'msk'));
+        await tester.pump();
+        expect(cubit.state.id, 'msk');
+        expect(find.text('Old city row'), findsNothing);
+        lateResponse.complete(suggestions('Late old city row', 'B address'));
+        await tester.pumpAndSettle();
+        expect(find.text('Late old city row'), findsNothing);
+        expect(find.text('Old city row'), findsNothing);
+        expect(tester.widget<EditableText>(field).controller.text, isEmpty);
+        expect(calls.where((r) => r.url.path == '/v1/suggest').length, 2);
+        expect(calls.where((r) => r.url.path == '/v1/house'), isEmpty);
+        expect(calls.where((r) => r.method == 'POST'), isEmpty);
+        expect(tester.takeException(), isNull);
+      }, () => MockClient((r) async {
+        calls.add(r);
+        if (r.url.path == '/v1/cities') return jsonResponse(photo.catalog());
+        if (r.url.path == '/v1/city/houses') {
+          return jsonResponse({'houses': [], 'total': 0});
+        }
+        if (r.url.path == '/v1/suggest') {
+          if (r.url.queryParameters['q'] == 'A') {
+            return suggestions('Old city row', 'A address');
+          }
+          return lateResponse.future;
+        }
+        return http.Response('', 404);
+      }));
+    });
 
     testWidgets(
       '$design focus mode rejects stale A→B and outside tap cannot open a card',
@@ -70,7 +265,13 @@ void main() {
             expect(backdrop, findsOneWidget);
             await tester.enterText(field, 'B');
             await tester.pump(SuggestCubit.pause);
-            expect(find.text('Old fixture'), findsNothing);
+            if (design == 'glass') {
+              // The old frame is retained visually but not actionable.
+              expect(find.text('Old fixture'), findsOneWidget);
+              expect(find.text('Old fixture').hitTestable(), findsNothing);
+            } else {
+              expect(find.text('Old fixture'), findsNothing);
+            }
             expect(page(), findsNothing);
             // A click in the catalogue area dismisses focus without activating a
             // real card underneath the search snapshot.

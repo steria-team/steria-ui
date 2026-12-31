@@ -82,12 +82,14 @@ class GlassHousePhotoHero extends StatelessWidget {
     required this.photo,
     required this.radius,
     this.height,
+    this.onReady,
   });
 
   final String? identity;
   final HousePhoto photo;
   final BorderRadius radius;
   final double? height;
+  final VoidCallback? onReady;
 
   @override
   Widget build(BuildContext context) {
@@ -95,6 +97,7 @@ class GlassHousePhotoHero extends StatelessWidget {
       photo: photo,
       radius: radius,
       height: height,
+      onReady: onReady,
     );
     if (!houseMorphEnabled(context, identity)) return endpoint;
     return Hero(
@@ -129,16 +132,18 @@ class _PhotoEndpoint extends StatelessWidget {
     required this.photo,
     required this.radius,
     this.height,
+    this.onReady,
   });
 
   final HousePhoto photo;
   final BorderRadius radius;
   final double? height;
+  final VoidCallback? onReady;
 
   @override
   Widget build(BuildContext context) => ClipRRect(
     borderRadius: radius,
-    child: HouseImage(photo: photo, height: height),
+    child: HouseImage(photo: photo, height: height,onReady:onReady),
   );
 }
 

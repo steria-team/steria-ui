@@ -6,6 +6,8 @@ import 'package:steriaf/ui/widgets/architect_works.dart';
 import 'package:steriaf/ui/widgets/building_card_facts.dart';
 import 'package:steriaf/ui/widgets/building_card_header.dart';
 import 'package:steriaf/ui/widgets/building_card_loader.dart';
+import 'package:steriaf/ui/widgets/card_media_stretch.dart';
+import 'package:steriaf/ui/widgets/steria_motion.dart';
 import 'package:steriaf/ui/widgets/copy_address.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/osm_evidence_panel.dart';
@@ -25,7 +27,7 @@ import 'glass_theme.dart';
 import 'glass_widgets.dart';
 import 'glass_route.dart';
 
-class GlassHousePage extends StatelessWidget {
+class GlassHousePage extends StatefulWidget {
   const GlassHousePage({
     super.key,
     required this.house,
@@ -87,10 +89,142 @@ class GlassHousePage extends StatelessWidget {
   }
 
   @override
+  State<GlassHousePage> createState() => _GlassHousePageState();
+}
+
+class _GlassHousePageState extends State<GlassHousePage>
+    with SingleTickerProviderStateMixin {
+  final _stretch = ValueNotifier<double>(1);
+  final _compact = ValueNotifier<bool>(false);
+  final _cardContact = ValueNotifier<bool>(false);
+  final _cardPointers = <int>{};
+  final _titleAnchor = GlobalKey();
+  late final AnimationController _return;
+
+  @override
+  void initState() {
+    super.initState();
+    _return = AnimationController(vsync: this)..addListener(() {
+      _stretch.value = 1 + (_returnTweenFrom - 1) * (1 - _return.value);
+    });
+  }
+  double _pull = 0;
+  int? _pointer;
+  bool _dragging = false;
+  double? _titleThreshold;
+  bool _titleCheckScheduled = false;
+
+  // Small, asymptotic resistance rather than an abrupt stop. Only the
+  // media listens; layout, hit targets and the panel stay in place.
+  static const _maxStretch = .12;
+  static const _stretchDistance = 80.0;
+
+  void _setPull(double distance) {
+    _pull = distance.clamp(0.0, 1000.0).toDouble();
+    _stretch.value = 1 + _maxStretch * _pull / (_pull + _stretchDistance);
+  }
+
+  void _interruptReturn() {
+    if (_return.isAnimating) _return.stop();
+    final overflow = (_stretch.value - 1).clamp(0.0, _maxStretch - .0001);
+    _pull = (_stretchDistance * overflow / (_maxStretch - overflow)).toDouble();
+  }
+
+  void _finishPull() {
+    if (_return.isAnimating && !_dragging) return;
+    _dragging = false;
+    _pull = 0;
+    if (_stretch.value <= 1) return;
+    _return.stop();
+    if (SteriaMotion.reduced(context)) {
+      _stretch.value = 1;
+      return;
+    }
+    // The controller is bounded below/above by 0/1; animate a normalized
+    // fraction and map it to the captured scale in the listener below.
+    final from = _stretch.value;
+    _return.stop();
+    _returnTweenFrom = from;
+    _return.value = 0;
+    _return.animateTo(1, duration: SteriaMotion.tapSettle,
+        curve: SteriaMotion.curve);
+  }
+
+  double _returnTweenFrom = 1;
+
+  bool _onScroll(ScrollNotification notification, ScrollController scroll) {
+    if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) return false;
+    final metrics = notification.metrics;
+    if (notification is ScrollStartNotification && notification.dragDetails != null) {
+      _interruptReturn();
+      _dragging = true;
+    }
+    if (notification is OverscrollNotification &&
+        notification.dragDetails != null && _dragging && notification.overscroll < 0 &&
+        metrics.pixels <= metrics.minScrollExtent) {
+      _setPull(_pull - notification.overscroll);
+    } else if (notification is ScrollUpdateNotification &&
+        notification.dragDetails != null && _dragging) {
+      if (metrics.pixels < metrics.minScrollExtent) {
+        _setPull(metrics.minScrollExtent - metrics.pixels);
+      } else if ((notification.scrollDelta ?? 0) > 0 && _pull > 0) {
+        _setPull(_pull - (notification.scrollDelta ?? 0));
+      } else if (metrics.pixels > metrics.minScrollExtent) {
+        _setPull(0);
+      }
+    }
+    if (notification is ScrollEndNotification) _finishPull();
+    // Scroll notifications may be dispatched during viewport layout.
+    // Measure the title only after that layout completes.
+    _scheduleTitleCheck(scroll);
+    return false;
+  }
+
+  void _updateCompact(ScrollController scroll) {
+    if (!mounted || !scroll.hasClients) return;
+    final pixels = scroll.position.pixels;
+    final target = _titleAnchor.currentContext?.findRenderObject();
+    final top = MediaQuery.paddingOf(context).top + 14 + 44;
+    if (target is RenderBox && target.attached && target.hasSize) {
+      final bottom = target.localToGlobal(Offset(0, target.size.height)).dy;
+      if (bottom.isFinite) _titleThreshold = pixels + bottom - top;
+    }
+    final threshold = _titleThreshold;
+    _compact.value = threshold != null && pixels > 0 && pixels >= threshold;
+  }
+
+  void _scheduleTitleCheck(ScrollController scroll) {
+    if (_titleCheckScheduled) return;
+    _titleCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _titleCheckScheduled = false;
+      if (mounted) _updateCompact(scroll);
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_dragging && _return.isAnimating && SteriaMotion.reduced(context)) {
+      _return.stop();
+      _stretch.value = 1;
+    }
+  }
+
+  @override
+  void dispose() {
+    _return.dispose();
+    _stretch.dispose();
+    _compact.dispose();
+    _cardContact.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => BuildingCardLoader(
-    house: house,
-    allowEntry: allowEntry && !drawingFirst && !approximateFirst,
-    deferInitialLoad: houseMorphEnabled(context, heroTag),
+    house: widget.house,
+    allowEntry: widget.allowEntry && !widget.drawingFirst && !widget.approximateFirst,
+    deferInitialLoad: houseMorphEnabled(context, widget.heroTag),
     builder: (context, card) => HouseSectionScroll(
       builder: (context, scroll, nearbyAnchor, jump) =>
           _content(context, card, scroll, nearbyAnchor, jump),
@@ -107,8 +241,8 @@ class GlassHousePage extends StatelessWidget {
     final house = card.house;
     final colors = GlassColors.of(context);
     final insets = MediaQuery.paddingOf(context);
-    final morphIdentity = houseMorphEndpointsMatch(this.house, house)
-        ? heroTag
+    final morphIdentity = houseMorphEndpointsMatch(widget.house, house)
+        ? widget.heroTag
         : null;
     final morph = houseMorphEnabled(context, morphIdentity);
     Widget reveal(int order, Widget child) => morph
@@ -119,28 +253,54 @@ class GlassHousePage extends StatelessWidget {
           )
         : Appear(order: order, child: child);
     Widget revealFact(int order, CardFact fact, Widget child) =>
-        !morph && ['years', 'address'].contains(fact.field)
-            ? child
-            : reveal(order, child);
+        morph ? reveal(order, child) : child;
+    _scheduleTitleCheck(scroll);
     final photoHeight = MediaQuery.sizeOf(context).height * 0.42;
     final valueStyle = TextStyle(color: colors.label, fontSize: 17);
-    final nameAccuracy = house.accuracy('name');
      final hasNearby = house.cityId == 'spb' || house.featureId != null;
     return GlassBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         body: Stack(
           children: [
-            ListView(
+            NotificationListener<ScrollNotification>(
+              onNotification: (notification) => _onScroll(notification, scroll),
+              child: Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerDown: (event) {
+                  _cardPointers.add(event.pointer);
+                  _cardContact.value = true;
+                  if (_pointer != null) return;
+                  _pointer = event.pointer;
+                  _interruptReturn();
+                },
+                onPointerUp: (event) {
+                  _cardPointers.remove(event.pointer);
+                  _cardContact.value = _cardPointers.isNotEmpty;
+                  if (_pointer != event.pointer) return;
+                  _pointer = null;
+                  _finishPull();
+                },
+                onPointerCancel: (event) {
+                  _cardPointers.remove(event.pointer);
+                  _cardContact.value = _cardPointers.isNotEmpty;
+                  if (_pointer != event.pointer) return;
+                  _pointer = null;
+                  _finishPull();
+                },
+                child: ListView(
               controller: scroll,
+              physics: const ClampingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
               padding: EdgeInsets.only(
                 bottom: insets.bottom + (hasNearby ? 90 : 32),
               ),
               children: [
-                HousePicture(
+                CardMediaStretch(
+                  scale: _stretch,
+                  child: HousePicture(
                   house: house,
                   height: photoHeight,
-                  emptyHeight: insets.top + 15 + 160 + _overlap,
+                  emptyHeight: insets.top + 15 + 160 + GlassHousePage._overlap,
                   heroTag: morphIdentity,
                   morph: morph,
                   radius: const BorderRadius.vertical(
@@ -148,10 +308,10 @@ class GlassHousePage extends StatelessWidget {
                   ),
                   // In line with the button on the left.
                   topInset: insets.top + 15,
-                  bottomInset: _overlap + 12,
-                  overlap: _overlap,
-                  drawingFirst: drawingFirst,
-                  approximateFirst: approximateFirst,
+                  bottomInset: GlassHousePage._overlap + 12,
+                  overlap: GlassHousePage._overlap,
+                  drawingFirst: widget.drawingFirst,
+                  approximateFirst: widget.approximateFirst,
                   allowApproximate: cardAllowsApproximate(context, house),
                   allowDrawings: cardAllowsDrawings(context, house),
                   panel: Padding(
@@ -179,6 +339,7 @@ class GlassHousePage extends StatelessWidget {
                                 children: [
                                   Expanded(
                                     child: Semantics(
+                                      key: _titleAnchor,
                                       header: true,
                                       child: GlassHouseMorphText(
                                         identity: morphIdentity,
@@ -194,15 +355,24 @@ class GlassHousePage extends StatelessWidget {
                                   ),
                                  ],
                               ),
-                              if (nameAccuracy != null)
-                                FactStatusText(fact: nameAccuracy)
-                              else if (house.fact('name')?.needsLabel == true)
-                                ResearchProvenance(fact: house.fact('name')),
                               BuildingCardFacts(
                                 house: house,
                                 facts: card.facts,
                                 mode: card.accuracy,
                                 filteredFields: card.filteredFields,
+                                stabilizeLateFacts: true,
+                                loading: card.loading,
+                                scrollController: scroll,
+                                activeContact: _cardContact,
+                                externalAnchor: nearbyAnchor,
+                                beforePrimary: (shown) {
+                                  final accuracy = shown.accuracy('name');
+                                  return accuracy != null
+                                      ? FactStatusText(fact: accuracy)
+                                      : shown.fact('name')?.needsLabel == true
+                                      ? ResearchProvenance(fact: shown.fact('name'))
+                                      : null;
+                                },
                                 afterPrimary: Column(
                                   crossAxisAlignment: CrossAxisAlignment.stretch,
                                   children: [
@@ -215,7 +385,7 @@ class GlassHousePage extends StatelessWidget {
                                   i + 1,
                                   fact,
                                   GlassHouseDetailRow(
-                                    icon: _icon(fact.field),
+                                    icon: GlassHousePage._icon(fact.field),
                                     title: fact.title,
                                     value: fact.value.isEmpty
                                         ? 'Пока неизвестно'
@@ -296,6 +466,7 @@ class GlassHousePage extends StatelessWidget {
                     ),
                   ),
                 ),
+                ),
                 if (hasNearby)
                   Padding(
                     key: nearbyAnchor,
@@ -315,6 +486,42 @@ class GlassHousePage extends StatelessWidget {
                     ),
                   ),
               ],
+            ),
+              ),
+            ),
+            Positioned(
+              top: insets.top + 14,
+              left: insets.left + 68,
+              right: insets.right + 16,
+              child: IgnorePointer(
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: _compact,
+                  builder: (context, visible, _) => AnimatedSwitcher(
+                    duration: SteriaMotion.reducedFade,
+                    reverseDuration: SteriaMotion.reducedFade,
+                    child: !visible ? const SizedBox.shrink() : ExcludeSemantics(
+                      key: const ValueKey('glass-house-sticky-title'),
+                      child: GlassSurface(
+                        radius: 22,
+                        blur: false,
+                        shadow: false,
+                        minTint: .92,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 26),
+                          child: Center(
+                            child: Text(house.name, maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: colors.label,
+                                  fontSize: 17, fontWeight: FontWeight.w600)),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
             Positioned(
               top: insets.top + 14,
