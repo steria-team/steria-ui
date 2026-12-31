@@ -30,7 +30,13 @@ class GlassTabBar extends StatefulWidget {
 class _GlassTabBarState extends State<GlassTabBar> with SingleTickerProviderStateMixin {
   static const _height = GlassTabBar.height;
   static const _inset = 4.0;
-  late final _position = AnimationController.unbounded(vsync: this, value: widget.index.toDouble());
+  late final _nearest = ValueNotifier<int>(widget.index);
+  late final _position = AnimationController.unbounded(vsync: this, value: widget.index.toDouble())
+    ..addListener(_updateNearest);
+  void _updateNearest() {
+    final next = _position.value.round().clamp(0, widget.tabs.length - 1).toInt();
+    if (_nearest.value != next) _nearest.value = next;
+  }
   bool _dragging = false, _resolved = true;
   int? _pointer, _target;
   double _rawPosition = 0;
@@ -56,7 +62,7 @@ class _GlassTabBarState extends State<GlassTabBar> with SingleTickerProviderStat
     }
   }
   @override
-  void dispose() { _position.dispose(); super.dispose(); }
+  void dispose() { _position.dispose(); _nearest.dispose(); super.dispose(); }
 
   void _settle(int index, {double velocity = 0, bool fling = false}) {
     final target = index.toDouble();
@@ -118,8 +124,11 @@ class _GlassTabBarState extends State<GlassTabBar> with SingleTickerProviderStat
     final colors = GlassColors.of(context);
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.2,
-      child: GlassSurface(radius: _height / 2, child: SizedBox(height: _height,
-        child: LayoutBuilder(builder: (context, constraints) {
+      child: SizedBox(height: _height, child: Stack(children: [
+        // Keep the blur/rim outside the animated foreground. Repainting the
+        // pill or touch highlight no longer rebuilds the capsule itself.
+        const Positioned.fill(child: GlassSurface(radius: _height / 2, child: SizedBox.expand())),
+        Positioned.fill(child: RepaintBoundary(child: LayoutBuilder(builder: (context, constraints) {
           final tabWidth = constraints.maxWidth / widget.tabs.length;
           return Listener(
             behavior: HitTestBehavior.translucent,
@@ -149,29 +158,39 @@ class _GlassTabBarState extends State<GlassTabBar> with SingleTickerProviderStat
               onHorizontalDragEnd: (details) => _endDrag((details.primaryVelocity ?? 0) / tabWidth),
               onHorizontalDragCancel: _cancelDrag,
               child: Stack(children: [
-                AnimatedBuilder(animation: _position, builder: (_, _) =>
-                    _selection(colors, tabWidth, constraints.maxWidth)),
+                _selection(colors, tabWidth, constraints.maxWidth),
                 Row(children: [for (var i = 0; i < widget.tabs.length; i++) Expanded(child: _tab(colors, i))]),
               ]),
             ),
           );
-        }),
-      )),
+        }))),
+      ])),
     );
   }
   Widget _selection(GlassColors colors, double tabWidth, double barWidth) {
     final reduced = SteriaMotion.reduced(context);
-    final speed = _dragging || reduced ? 0.0 : _position.velocity.abs();
-    final stretch = math.min(speed * .025, .18);
-    final width = (tabWidth - 2 * _inset) * (1 + stretch);
-    final height = (_height - 2 * _inset) * (1 - stretch * .35);
-    final center = (_position.value + .5) * tabWidth;
-    // Visible edge compresses gently; a raw negative position is not a new tab.
-    final left = math.max(_inset, center - width / 2);
-    final right = math.min(barWidth - _inset, center + width / 2);
-    return Positioned(left: left, top: (_height-height)/2, width: math.max(1.0,right-left), height:height,
-      child: DecoratedBox(key: const ValueKey('glass-tab-selection'), decoration: BoxDecoration(
-        color: colors.fill, borderRadius: BorderRadius.circular(height/2),
+    final baseWidth = tabWidth - 2 * _inset;
+    const baseHeight = _height - 2 * _inset;
+    // The rest geometry never changes. Animation updates only paint-space
+    // transforms, avoiding a Stack/Row layout pass at every drag or spring tick.
+    return Positioned(left: 0, top: 0, width: baseWidth, height: baseHeight,
+      child: IgnorePointer(child: AnimatedBuilder(animation: _position,
+        child: RepaintBoundary(child: DecoratedBox(
+          key: const ValueKey('glass-tab-selection'),
+          decoration: BoxDecoration(color: colors.fill, borderRadius: BorderRadius.circular(baseHeight/2)),
+        )),
+        builder: (_, child) {
+          final speed = _dragging || reduced ? 0.0 : _position.velocity.abs();
+          final stretch = math.min(speed * .025, .18);
+          final width = baseWidth * (1 + stretch);
+          final height = baseHeight * (1 - stretch * .35);
+          final center = (_position.value + .5) * tabWidth;
+          final left = math.max(_inset, center - width / 2);
+          final right = math.min(barWidth - _inset, center + width / 2);
+          return Transform.translate(offset: Offset(left, (_height-height)/2),
+            child: Transform.scale(alignment: Alignment.topLeft,
+              scaleX: math.max(1.0,right-left)/baseWidth, scaleY: height/baseHeight, child: child));
+        },
       )),
     );
   }
@@ -180,13 +199,13 @@ class _GlassTabBarState extends State<GlassTabBar> with SingleTickerProviderStat
     return Semantics(selected: i == widget.index, child: SteriaPressable(
       label: tab.label, highlight: true, scale: .95,
       onTap: () => _choose(i),
-      child: ExcludeSemantics(child: SizedBox(height: _height, child: AnimatedBuilder(
-        animation: _position,
-        builder: (context, _) {
-          final nearness = (1-(_position.value-i).abs()).clamp(0.0,1.0);
-          final color = Color.lerp(colors.label,colors.accent,nearness)!;
+      child: ExcludeSemantics(child: SizedBox(height: _height, child: ValueListenableBuilder<int>(
+        valueListenable: _nearest,
+        builder: (context, nearest, _) {
+          final highlighted = nearest == i;
+          final color = highlighted ? colors.accent : colors.label;
           return Column(mainAxisAlignment: MainAxisAlignment.center,children: [
-            Icon(nearness>.5?tab.selectedIcon:tab.icon,color:color,size:25),
+            Icon(highlighted?tab.selectedIcon:tab.icon,color:color,size:25),
             const SizedBox(height:2),
             Text(tab.label,maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:color,fontSize:11,fontWeight:FontWeight.w600)),
           ]);

@@ -1,3 +1,5 @@
+import 'package:flutter/rendering.dart';
+import 'package:steriaf/ui/glass/glass_widgets.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -85,15 +87,17 @@ void main() {
       create: (_) => AppearanceCubit(),
       child: MaterialApp(
         theme: glassThemeData(Brightness.light),
-        home: Scaffold(body: Center(child: SizedBox(width:300,
+        home: Scaffold(body: GlassBackground(child: Center(child: SizedBox(width:300,
           child: StatefulBuilder(builder:(context,setState)=>GlassTabBar(
             tabs:const [GlassTab(Icons.search,Icons.search,'Поиск'),
               GlassTab(Icons.map,Icons.map,'Карта'),GlassTab(Icons.settings,Icons.settings,'Настройки')],
             index:index,onChanged:(value){calls.add(value);setState(()=>index=value);},
           )),
-        ))),
+        )))),
       ),
     ));
+    final backdrop = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('glass-static-backdrop')));
+    final initialPaints = backdrop.debugAsymmetricPaintCount + backdrop.debugSymmetricPaintCount;
     final bar=find.byType(GlassTabBar); final pill=find.byKey(const ValueKey('glass-tab-selection'));
     // Real tap commits immediately, then the indicator animates. Catch mid-flight.
     await tester.tap(find.text('Настройки')); expect(calls,[2]);
@@ -109,6 +113,7 @@ void main() {
     await tester.tap(find.text('Поиск')); await tester.pumpAndSettle();
     await tester.timedDrag(bar,const Offset(120,0),const Duration(milliseconds:300)); await tester.pumpAndSettle();
     expect(index,greaterThanOrEqualTo(1)); expect(tester.binding.hasScheduledFrame,isFalse);
+    expect(backdrop.debugAsymmetricPaintCount + backdrop.debugSymmetricPaintCount, initialPaints, reason: 'Moving the pill never repaints the full-screen decorative backdrop');
   });
   for(final design in ['glass','classic']) {
     testWidgets('$design reselect Search and Settings scrolls to top; same city map filter survives tab changes', (tester) async {

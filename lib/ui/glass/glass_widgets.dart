@@ -17,64 +17,42 @@ import 'glass_theme.dart';
 /// Widest a column of content gets on tablets and desktops.
 const double glassContentWidth = 640;
 
-/// Soft colour spots that give the glass something to bend.
-/// They drift when [shift] (the tab index) changes and stand still otherwise.
+/// Stationary soft colour spots behind the glass. Only theme/size changes
+/// invalidate the baked backdrop; tab navigation moves the content and pill,
+/// not decorative full-screen gradients.
 class GlassBackground extends StatelessWidget {
-  const GlassBackground({super.key, this.shift = 0, required this.child});
-
-  final double shift;
+  const GlassBackground({super.key, required this.child});
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final colors = GlassColors.of(context);
-    return TweenAnimationBuilder<double>(
-      tween: Tween(end: shift),
-      duration: SteriaMotion.movement(context),
-      curve: GlassMotion.curve,
-      builder: (context, value, child) => CustomPaint(
-        painter: _BlobPainter(
-          colors.background,
-          colors.blobs,
-          value,
-          resting: value == shift,
-        ),
-        child: child,
+    return Stack(fit: StackFit.expand, children: [
+      RepaintBoundary(
+        key: const ValueKey('glass-static-backdrop'),
+        child: CustomPaint(painter: _BlobPainter(colors.background, colors.blobs)),
       ),
-      child: RepaintBoundary(child: child),
-    );
+      RepaintBoundary(child: child),
+    ]);
   }
 }
 
 class _BlobPainter extends CustomPainter {
-  const _BlobPainter(
-    this.background,
-    this.blobs,
-    this.shift, {
-    required this.resting,
-  });
+  const _BlobPainter(this.background, this.blobs);
 
   final Color background;
   final List<Color> blobs;
-  final double shift;
-
-  /// Whether the spots stand still, so that one picture serves many frames.
-  final bool resting;
-
   /// The spots are smooth, so a small picture looks the same when stretched.
   static const _scale = 0.25;
-  static (Color, List<Color>, double, Size)? _bakedKey;
+  static (Color, List<Color>, Size)? _bakedKey;
   static ui.Image? _baked;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (!resting || size.isEmpty) {
-      _paintSpots(canvas, size);
-      return;
-    }
+    if (size.isEmpty) return;
     final width = (size.width * _scale).ceil();
     final height = (size.height * _scale).ceil();
-    final key = (background, blobs, shift, size);
+    final key = (background, blobs, size);
     if (_bakedKey != key) {
       final recorder = ui.PictureRecorder();
       final small = Canvas(recorder)
@@ -97,9 +75,9 @@ class _BlobPainter extends CustomPainter {
   void _paintSpots(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = background);
     final centers = [
-      Offset(0.1 + 0.3 * shift, 0.12 + 0.08 * shift),
-      Offset(1.0 - 0.35 * shift, 0.42 + 0.12 * shift),
-      Offset(0.15 + 0.35 * shift, 0.95 - 0.1 * shift),
+      const Offset(0.1, 0.12),
+      const Offset(1.0, 0.42),
+      const Offset(0.15, 0.95),
     ];
     final radius = size.longestSide * 0.42;
     for (var i = 0; i < centers.length; i++) {
@@ -121,10 +99,7 @@ class _BlobPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BlobPainter old) =>
-      old.shift != shift ||
-      old.background != background ||
-      old.blobs != blobs ||
-      old.resting != resting;
+      old.background != background || old.blobs != blobs;
 }
 
 /// Common Glass response; individual control actions still follow a tap.

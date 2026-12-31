@@ -131,7 +131,6 @@ class _GlassShellState extends State<_GlassShell> {
             SteriaDestination.visible(destination, showMap),
           );
           return GlassBackground(
-            shift: index.toDouble(),
             child: Scaffold(
               backgroundColor: Colors.transparent,
               resizeToAvoidBottomInset: false,
@@ -231,7 +230,9 @@ class _TabPage extends StatelessWidget {
                   : Offset(0.04 * offset.sign, 0),
               duration: SteriaMotion.movement(context),
               curve: GlassMotion.curve,
-              child: child,
+              // Cache the stable page content while only its transform and
+              // opacity layers change during tab navigation.
+              child: RepaintBoundary(child: child),
             ),
           ),
         ),
