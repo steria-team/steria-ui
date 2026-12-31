@@ -214,40 +214,6 @@ class CityCubit extends Cubit<City> {
   List<HouseData>? samuiFeedCache;
   final _cityFeedCache = <String, List<HouseData>>{};
 
-  // One initial authenticated auto-photo hint per feature during this app
-  // session. The server owns durable attempts, deduplication and cooldown;
-  // this only avoids redundant flagged GETs on close/reopen.
-  final _autoPhotoOpened = <String>{};
-  bool _commonsPhotoPaused = false;
-
-  /// Once a server response reports the shared pause, further automatic hints
-  /// are withheld for every city. An ordinary read may affirm availability;
-  /// time alone cannot enable an automatic test or a paid request.
-  void noteCommonsPhotoGate(String reason, {bool autoAvailable = false}) {
-    if (reason == 'commons_backoff' ||
-        reason == 'commons_manual_probe_required') {
-      _commonsPhotoPaused = true;
-    } else if (autoAvailable) {
-      _commonsPhotoPaused = false;
-    }
-  }
-
-  bool claimAutoPhotoOpen(String city, String? featureId) {
-    if (_commonsPhotoPaused ||
-        !enabled ||
-        state.id != city ||
-        state.autoPhotoEnabled != true ||
-        city == 'spb' ||
-        !CityIdentity.acceptsFeature(city, featureId))
-      return false;
-    final key = '$city/$featureId';
-    if (!_autoPhotoOpened.add(key)) return false;
-    if (_autoPhotoOpened.length > 512) {
-      _autoPhotoOpened.remove(_autoPhotoOpened.first);
-    }
-    return true;
-  }
-
   List<HouseData>? feedCache(String city) =>
       city == 'samui' ? samuiFeedCache : _cityFeedCache[city];
   void storeFeed(String city, List<HouseData> houses) {

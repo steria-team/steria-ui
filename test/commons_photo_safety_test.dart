@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 import 'package:steriaf/ui/widgets/feature_house_loader.dart';
 import 'package:steriaf/ui/widgets/metropolis_house_loader.dart';
@@ -50,33 +49,10 @@ void main() {
     expect(failure.retryAt, isNull);
   });
 
-  test(
-    'shared pause prevents further flagged GET across city change, not SPB',
-    () async {
-      SharedPreferences.setMockInitialValues({
-        'location.cities': json.encode(auto.catalog()),
-        'location.city': 'msk',
-      });
-      final cubit = await CityCubit.load();
-      expect(cubit.claimAutoPhotoOpen('msk', 'msk-osm-way-1'), true);
-      cubit.noteCommonsPhotoGate('commons_backoff');
-      expect(cubit.claimAutoPhotoOpen('msk', 'msk-osm-way-2'), false);
-      await cubit.choose(cubit.cities.firstWhere((c) => c.id == 'bangkok'));
-      expect(cubit.claimAutoPhotoOpen('bangkok', 'bangkok-osm-way-2'), false);
-      cubit.noteCommonsPhotoGate('commons_manual_probe_required');
-      expect(cubit.claimAutoPhotoOpen('bangkok', 'bangkok-osm-way-3'), false);
-      cubit.noteCommonsPhotoGate('', autoAvailable: true);
-      expect(cubit.claimAutoPhotoOpen('bangkok', 'bangkok-osm-way-3'), true);
-      await cubit.choose(cubit.cities.firstWhere((c) => c.id == 'spb'));
-      expect(cubit.claimAutoPhotoOpen('spb', 'spb-legacy-1'), false);
-      await cubit.close();
-    },
-  );
-
   for (final city in ['msk', 'bangkok', 'samui']) {
     for (final design in ['glass', 'classic']) {
       testWidgets(
-        '$city $design: Commons pause, safe detail, manual free only, 429',
+        '$city $design: Commons pause or stale manual capability cannot create ordinary mutation',
         (tester) async {
           SharedPreferences.setMockInitialValues({
             'appearance.design': design,
@@ -110,18 +86,6 @@ void main() {
             'photo_failure_retry_at': '2026-12-30T14:00:00Z',
             'raw': 'secret-provider-token',
           };
-          Future<void> reveal(Finder f) async {
-            if (f.evaluate().isEmpty) {
-              await tester.scrollUntilVisible(
-                f,
-                180,
-                scrollable: find.byType(Scrollable).last,
-              );
-            }
-            await tester.ensureVisible(f.first);
-            await tester.pumpAndSettle();
-          }
-
           await http.runWithClient(
             () async {
               await launch(
@@ -131,47 +95,13 @@ void main() {
               );
               await tester.tap(find.text('Parity $city').first);
               await tester.pumpAndSettle();
-              final panel = find.byKey(const ValueKey('feature-photo-panel'));
-              await reveal(panel);
-              expect(
-                find.textContaining(
-                  'Автоматический и платный поиск приостановлены',
-                ),
-                findsOneWidget,
-              );
+              expect(find.byKey(const ValueKey('feature-photo-panel')), findsNothing);
               expect(find.text('Найти фото'), findsNothing);
               expect(find.text('Поиск Яндекса'), findsNothing);
+              expect(find.text('Проверить Commons и найти фото'), findsNothing);
+              expect(find.textContaining('secret-provider-token'), findsNothing);
               expect(posts, 0);
-              final expansion = find.text('Причина предыдущего сбоя');
-              await reveal(expansion);
-              await tester.tap(expansion);
-              await tester.pumpAndSettle();
-              expect(
-                find.textContaining('HTTP 200 · ошибка внутри ответа'),
-                findsOneWidget,
-              );
-              expect(find.textContaining('Код API: maxlag'), findsOneWidget);
-              expect(
-                find.textContaining('secret-provider-token'),
-                findsNothing,
-              );
               state = 'commons_manual_probe_required';
-              final check = find.text('Проверить состояние фото');
-              await reveal(check);
-              await tester.tap(check);
-              await tester.pumpAndSettle();
-              final start = find.text('Проверить Commons и найти фото');
-              await reveal(start);
-              expect(posts, 0);
-              await tester.tap(start);
-              await tester.pumpAndSettle();
-              expect(posts, 1);
-              expect(
-                find.textContaining('Новые запросы приостановлены'),
-                findsOneWidget,
-              );
-              expect(start, findsNothing);
-              expect(find.text('Найти фото'), findsNothing);
               final loader = find.byType(
                 city == 'samui' ? FeatureHouseLoader : MetropolisHouseLoader,
               );
@@ -179,11 +109,9 @@ void main() {
               await tester.pumpAndSettle();
               await tester.tap(find.text('Parity $city').first);
               await tester.pumpAndSettle();
-              expect(posts, 1);
-              expect(
-                calls.where((r) => r.url.queryParameters['auto_photo'] == '1'),
-                hasLength(1),
-              );
+              expect(posts, 0);
+              expect(find.text('Проверить Commons и найти фото'), findsNothing);
+              expect(calls.where((r) => r.url.queryParameters.containsKey('auto_photo')), isEmpty);
               expect(
                 calls
                     .where((r) => r.method == 'POST')

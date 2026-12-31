@@ -10,7 +10,6 @@ import 'card_completion.dart';
 import 'feature_house_loader.dart';
 import 'house_purpose.dart';
 import 'metropolis_house_loader.dart';
-import 'photo_lookup_scope.dart';
 import 'unified_building_research.dart';
 
 /// What a page needs to draw the card of a building in any city.
@@ -201,9 +200,6 @@ bool cardAllowsApproximate(BuildContext context, HouseData house) {
       (house.cityId != 'nyc' || city.illustrationEnabled == true);
 }
 
-/// The cat that looks for a photo takes the place of the missing one.
-bool cardLooksForPhoto(BuildContext context, HouseData house) =>
-    PhotoLookupScope.of(context)?.showHeader == true && house.photo == null;
 
 /// One line under the title in every city, so that nothing jumps while the
 /// details are being read.
