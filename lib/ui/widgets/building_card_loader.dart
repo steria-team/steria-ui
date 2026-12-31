@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/house/building_research.dart';
 
 import 'building_card_facts.dart';
 import 'card_completion.dart';
@@ -10,6 +11,7 @@ import 'feature_house_loader.dart';
 import 'house_purpose.dart';
 import 'metropolis_house_loader.dart';
 import 'photo_lookup_scope.dart';
+import 'unified_building_research.dart';
 
 /// What a page needs to draw the card of a building in any city.
 class BuildingCard {
@@ -51,20 +53,87 @@ class BuildingCardLoader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cities = context.watch<CityCubit>();
+    final capability =
+        cities.enabled &&
+        cities.cities.any(
+          (c) => c.id == house.cityId && c.buildingResearchEnabled == true,
+        );
+    if (!capability) return _content(context, null, null);
+    final identity = BuildingResearchIdentity.of(house);
+    if (identity == null) {
+      // The new capability is authoritative. Do not open a legacy paid
+      // action or even read another building via a guessed media ID.
+      return _content(
+        context,
+        null,
+        const Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            CardCompletionTitle(),
+            Text('Здание пока не определено однозначно. Поиск сведений недоступен.'),
+          ],
+        ),
+        identityUnavailable: true,
+      );
+    }
+    return UnifiedBuildingResearch(
+      key: ValueKey(identity.key),
+      house: house,
+      identity: identity,
+      builder: _content,
+    );
+  }
+
+  Widget _content(
+    BuildContext context,
+    BuildingResearchAnswer? answer,
+    Widget? unifiedControls, {
+    bool identityUnavailable = false,
+  }) {
+    final house =
+        UnifiedResearchScope.of(context)?.refreshedLegacy ?? this.house;
+    Widget finish(
+      BuildContext context,
+      HouseData house,
+      HousePurpose? legacyPurpose,
+      Widget? completion,
+      bool loading,
+    ) {
+      final updated = applyBuildingResearch(
+        house,
+        legacyPurpose,
+        answer?.facts ?? const {},
+      );
+      final purpose = identical(updated, house)
+          ? legacyPurpose
+          : updated.purpose;
+      return builder(
+        context,
+        BuildingCard(
+          house: updated,
+          facts: buildingCardFacts(updated, purpose),
+          loading: loading,
+          completion: unifiedControls == null
+              ? completion
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [unifiedControls, ?completion],
+                ),
+        ),
+      );
+    }
+
+    if (identityUnavailable) {
+      return finish(context, house, house.purpose, null, false);
+    }
+
     Widget city(
       BuildContext context,
       HouseData house,
       Widget completion,
       bool loading,
-    ) => builder(
-      context,
-      BuildingCard(
-        house: house,
-        facts: buildingCardFacts(house, house.purpose),
-        loading: loading,
-        completion: completion,
-      ),
-    );
+    ) => finish(context, house, house.purpose, completion, loading);
     if (house.metropolis && house.featureId != null)
       return MetropolisHouseLoader(
         seed: house,
@@ -79,19 +148,20 @@ class BuildingCardLoader extends StatelessWidget {
       );
     return HousePurposeLoader(
       house: house,
-      builder: (context, purpose, controls) => builder(
+      builder: (context, purpose, controls) => finish(
         context,
-        BuildingCard(
-          house: house,
-          facts: buildingCardFacts(house, purpose),
-          loading: false,
-          completion: controls == null
-              ? null
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [const CardCompletionTitle(), controls],
-                ),
-        ),
+        house,
+        purpose,
+        controls == null
+            ? null
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (unifiedControls == null) const CardCompletionTitle(),
+                  controls,
+                ],
+              ),
+        false,
       ),
     );
   }

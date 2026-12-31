@@ -15,6 +15,7 @@ import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
 
 import 'card_completion.dart';
+import 'unified_building_research.dart';
 import 'feature_house_loader.dart' show CityCardBuilder;
 import 'feature_photo_panel.dart';
 import 'building_data_disclosure.dart';
@@ -216,9 +217,19 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
   }
 
   bool _arrivalBound = false;
+  int _unifiedMediaRevision = 0;
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final revision = UnifiedResearchScope.of(context)?.mediaRevision ?? 0;
+    if (revision > _unifiedMediaRevision) {
+      _unifiedMediaRevision = revision;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        // Refresh exact feature status/capabilities only; never pass a
+        // paid/automatic photo session after text research completes.
+        if (mounted) _load();
+      });
+    }
     if (!widget.deferInitialLoad || _arrivalBound) return;
     _arrivalBound = true;
     final route = ModalRoute.of(context);
@@ -429,9 +440,14 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
         colors?.secondaryLabel ??
         Theme.of(context).colorScheme.onSurfaceVariant;
     final photoSearch = metro?.photoSearchEnabled == true && detail != null;
-    final purposeSearch = metro?.purposeSearchEnabled == true && detail != null;
+    final unified = UnifiedResearchScope.of(context);
+    final purposeSearch =
+        (unified == null || _purposeBusy) &&
+        metro?.purposeSearchEnabled == true &&
+        detail != null;
     // The pilot costs the owner money: nobody else has a use for it.
     final pilot =
+        (unified == null || _researchActive) &&
         _moscowEnabled &&
         detail != null &&
         (_moscowQuota?.unlimited == true ||
@@ -441,16 +457,18 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
     final panel = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (pilot ||
-            photoSearch && FeaturePhotoPanel.offers(_house, detail) ||
-            purposeSearch &&
-                FeaturePhotoPanel.offers(_house, detail, purpose: true))
+        if (unified == null &&
+            (pilot ||
+                photoSearch && FeaturePhotoPanel.offers(_house, detail) ||
+                purposeSearch &&
+                    FeaturePhotoPanel.offers(_house, detail, purpose: true)))
           const CardCompletionTitle(),
         if (photoSearch)
           FeaturePhotoPanel(
             key: const ValueKey('city-photo-lookup'),
             allowYandexDiscovery: _canYandexDiscover,
-            blocked: _purposeBusy || _researchActive,
+            blocked:
+                _purposeBusy || _researchActive || unified?.inProgress == true,
             onBusy: (value) {
               if (_photoBusy != value) setState(() => _photoBusy = value);
             },
@@ -469,7 +487,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
             purpose: true,
             house: _house,
             detail: detail,
-            blocked: _photoBusy || _researchActive,
+            blocked: _photoBusy || _researchActive || unified != null,
             pollPaused: _pollPaused || _failed,
             onBusy: (value) {
               if (_purposeBusy != value) setState(() => _purposeBusy = value);
@@ -491,8 +509,9 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
                 _autoPhotoPending ||
                 _failed,
           ),
-        if (photoSearch && detail.photoSearchAvailable ||
-            purposeSearch && detail.purposeSearchAvailable)
+        if (unified?.signInShown != true &&
+            (photoSearch && detail.photoSearchAvailable ||
+                purposeSearch && detail.purposeSearchAvailable))
           CardSignIn(house: _house),
         if (pilot)
           MoscowResearchPanel(
@@ -504,13 +523,14 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
             unknown: _researchUnknown,
             paused: (_pollPaused || _failed) && _researchActive,
             error: _researchError,
-            eligible: _canResearch,
+            eligible: unified == null && _canResearch,
             deskKey: _researchDesk,
             onStart: () => _startMoscowResearch(),
             onCheck: _checkMoscowResearch,
             onQuota: _refreshMoscowQuota,
           ),
-        if (_moscowEnabled &&
+        if (unified == null &&
+            _moscowEnabled &&
             _nightQuota != null &&
             widget.seed.featureId != null)
           NightPilotPanel(

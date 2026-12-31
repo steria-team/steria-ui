@@ -76,7 +76,12 @@ Map<String, dynamic> detail(String id) => {
   'name': title(id),
   'address': address(id),
   'status': id == unmatched ? 'metadata_only' : 'partial',
-  'house': house(id),
+  'house': {
+    ...house(id),
+    // A server may report identity-related approximate mode details even
+    // while both drawing capabilities are disabled for this city.
+    'illustration_approximate_reason': 'unidentified_building',
+  },
   'info': house(id)['research_info'],
   'building_facts': house(id)['building_facts'],
   'lat': house(id)['lat'],
@@ -485,6 +490,8 @@ void main() {
               }
 
               await openBySearch('350 Fifth Avenue', empire);
+              expect(find.text('Рисование пока недоступно для этого города.'), findsOneWidget);
+              expect(find.text('Для рисунка по описанию нужно однозначно определить здание.'), findsNothing);
               final facts = tester.widget<BuildingCardFacts>(
                 find.byType(BuildingCardFacts),
               );

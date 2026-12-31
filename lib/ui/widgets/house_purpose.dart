@@ -8,6 +8,7 @@ import 'package:steriaf/bloc/house/house.dart';
 
 import 'card_completion.dart';
 import 'research_desk.dart';
+import 'unified_building_research.dart';
 
 /// Current and original use. Initial reads and polls are free/read-only;
 /// only an explicit authenticated action asks the backend to start research.
@@ -176,6 +177,9 @@ class _HousePurposeLoaderState extends State<HousePurposeLoader> {
           ],
         ],
       );
+    // Continue an already running legacy job above, but never offer a second
+    // paid action when the unified route is authoritative.
+    if (UnifiedResearchScope.of(context) != null) return null;
     if (_status == PurposeStatus.ready || _status == null) return null;
     if (_status == PurposeStatus.absent &&
         !attempted &&
