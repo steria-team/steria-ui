@@ -28,6 +28,22 @@ bool newestFirst(List<String> versions) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('Every release after 5.4.0 has a short text for users', () {
+    final recent = releases.takeWhile((r) => r.app != '5.4.0');
+    expect(recent, isNotEmpty);
+    for (final release in recent) {
+      expect(
+        release.highlights.length,
+        inInclusiveRange(1, 4),
+        reason: 'Add 1-4 highlights to ${release.title}, see AGENTS.md',
+      );
+      expect(release.notes, isNotEmpty, reason: release.title);
+      for (final line in release.highlights) {
+        expect(line.length, lessThanOrEqualTo(200), reason: line);
+      }
+    }
+  });
+
   test('5.4.0 tells about one card, folded fields and the paid button', () {
     final release = releases.singleWhere((r) => r.app == '5.4.0');
     expect(release.headline, 'Единая карточка');
@@ -498,6 +514,65 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(page, findsNothing);
+    });
+  }
+  for (final design in ['glass', 'classic']) {
+    testWidgets('$design: the history is short, a button opens everything', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      await tester.pumpWidget(
+        BlocProvider(
+          create: (_) => AppearanceCubit(),
+          child: MaterialApp(
+            theme: design == 'glass'
+                ? glassThemeData(Brightness.dark)
+                : ThemeData.light(),
+            home: design == 'glass'
+                ? const GlassReleasesPage()
+                : const ReleasesPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final list = find.byType(Scrollable).first;
+      final release = releases.first;
+      final toggle = find.byKey(
+        ValueKey('release-history-toggle-${release.title}'),
+      );
+      await tester.scrollUntilVisible(toggle, 150, scrollable: list);
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      expect(find.text(release.highlights.first), findsOneWidget);
+      expect(find.text(release.notes.first), findsNothing);
+      expect(tester.getSize(toggle).height, greaterThanOrEqualTo(48));
+
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(find.text(release.highlights.first), findsNothing);
+      for (final note in release.notes) {
+        expect(find.text(note), findsOneWidget);
+      }
+
+      // Far away and back: the opened list is still open.
+      await tester.drag(list, const Offset(0, -6000));
+      await tester.pumpAndSettle();
+      await tester.drag(list, const Offset(0, 9000));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(toggle, 150, scrollable: list);
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      expect(find.text(release.notes.first), findsOneWidget);
+
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(find.text(release.notes.first), findsNothing);
+      expect(find.text(release.highlights.first).hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   }
   for (final design in ['glass', 'classic']) {

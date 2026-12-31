@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'package:steriaf/data/releases.dart';
 import 'package:steriaf/ui/version/release_history_artwork.dart';
+import 'package:steriaf/ui/version/release_history_notes.dart';
 
 import 'glass_surface.dart';
 import 'glass_theme.dart';
@@ -66,14 +67,11 @@ class _ReleaseCard extends StatelessWidget {
             ),
             if (release.artwork != null && release.app != null)
               ReleaseHistoryArtwork(release: release),
-            for (final note in release.notes)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  note,
-                  style: TextStyle(color: colors.label, fontSize: 16),
-                ),
-              ),
+            ReleaseHistoryNotes(
+              release: release,
+              style: TextStyle(color: colors.label, fontSize: 16),
+              accent: colors.accent,
+            ),
           ],
         ),
       ),

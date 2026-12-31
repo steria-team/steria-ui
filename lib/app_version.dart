@@ -1,7 +1,7 @@
 /// Shown in the settings of both designs. Keep in step with `version` in
 /// pubspec.yaml, and describe each version in data/releases.dart (checked by
 /// tests).
-const String appVersion = '5.4.0';
+const String appVersion = '5.4.1';
 
 /// When this build was made. CI passes it; a local build does not have it.
 final DateTime? appUpdatedAt = DateTime.tryParse(
