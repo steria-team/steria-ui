@@ -295,89 +295,166 @@ async function run({label,root},runIndex,short){
     await sleep(1500);
     await tab(1); await sleep(1000);
     await expectSem('Приблизить карту');
+    const nonmodal=version.startsWith('7.1.');
+    report.nonmodal=nonmodal;
     const getCount=()=>report.viewportGets.length;
-    const waitViewport=async(before,n,action)=>{
+    let cachedCamera=null;
+    const viewportSettled=async(before,expected)=>{
+      // Wait for actual draw-task and request quiescence, not a fixed short
+      // sleep. Include the full request history, with a bounded deadline.
+      const started=Date.now();let prev=(await state()).frames,last=getCount(),quiet=0;
+      while(Date.now()-started<6500){
+        await sleep(250);
+        const frames=(await state()).frames,gets=getCount();
+        quiet=frames===prev&&gets===last?quiet+1:0;prev=frames;last=gets;
+        if(Date.now()-started>=1000&&quiet>=4&&gets-before>=expected)return true;
+      }
+      return false;
+    };
+    const waitViewport=async(before,n,expected,action)=>{
       const started=Date.now();
       await action();
       const released=Date.now();
       const immediate=getCount()-before;
-      await sleep(1300);
+      const settled=await viewportSettled(before,expected);
       await expectSem('Объекты в этой области');
       const reads=report.viewportGets.slice(before);
-      report.behavior.push({kind:n,started,released,immediate,reads,
+      report.behavior.push({kind:n,started,released,immediate,settled,reads,
         afterReleaseMs:reads.map(r=>r.at-released)});
-      return reads.length;
+      if(!settled||reads.length!==expected)
+        report.errors.push(n+': expected '+expected+' settled GETs, observed '+reads.length+' settled='+settled);
+      if(expected===1&&nonmodal&&reads.some(r=>r.at<released))
+        report.errors.push(n+': GET observed before gesture command release');
+      return reads;
     };
-    // Zoom 13→14 is below the contour threshold; 14→15 loads one
-    // exact synthetic response. Do not infer equivalent visual gestures on
-    // future devices; every route is validated from actual semantics.
+    // Below contour threshold, then the one first exact viewport request.
     await tapSem('Приблизить карту');await sleep(1000);
-    const preZoom=getCount();
-    await tapSem('Приблизить карту');await sleep(1300);
-    await expectSem('Объекты в этой области');
-    report.behavior.push({kind:'initial visible zoom',reads:report.viewportGets.slice(preZoom)});
+    if(getCount()!==0)report.errors.push('Unexpected contour GET below zoom15');
+    await waitViewport(getCount(),'initial visible zoom',1,()=>tapSem('Приблизить карту'));
     await shot('map-loaded');
     report.idle_map_stable=await waitQuiet();
     const idleBefore=getCount();
     await measure('idle map',()=>sleep(4000));
     report.behavior.push({kind:'map idle',count:getCount()-idleBefore});
+    if(getCount()!==idleBefore)report.errors.push('Idle map made viewport GET');
 
     const selectedTitle=async()=>{
       await page.waitForFunction(title=>Array.from(document.querySelectorAll('[aria-label],flt-semantics'))
         .some(e=>{
           const label=(e.getAttribute('aria-label')||e.textContent||'');
           const b=e.getBoundingClientRect();
-          return label.includes(title)&&b.width>0&&b.height>0&&b.bottom>0&&b.top<844;
+          return label.includes(title)&&b.width>0&&b.height>0&&b.bottom>0&&b.top<innerHeight;
         }),fixtureFeatureTitle,{timeout:8000});
       report.routeProof.push('exact fixture title: '+fixtureFeatureTitle);
     };
-    const present=async()=>{await page.touchscreen.tap(195,420);await selectedTitle();await expectSem('Подробнее');};
+    const mapPoint=()=>{
+      // Fixture is inside city bounds. Last accepted synthetic query is an
+      // approximation of visible camera bounds, not a guessed new identity.
+      const query=cachedCamera&&cachedCamera.count===getCount()?cachedCamera.query:report.viewportGets.at(-1)?.query;
+      const bbox=new URLSearchParams(query||'').get('bbox')?.split(',').map(Number);
+      const view=page.viewportSize();
+      if(!bbox||bbox.length!==4)return {x:view.width/2,y:view.height/2};
+      const [w,s,e,n]=bbox;
+      const merc=lat=>Math.log(Math.tan(Math.PI/4+lat*Math.PI/360));
+      return {x:(city.lon-w)/(e-w)*view.width,y:(merc(n)-merc(city.lat))/(merc(n)-merc(s))*view.height};
+    };
+    const present=async()=>{
+      const point=mapPoint(),v=page.viewportSize();
+      assert(point.x>12&&point.x<v.width-12&&point.y>32&&point.y<v.height-32,'Exact fixture contour outside visible map');
+      await page.touchscreen.tap(point.x,point.y);
+      await selectedTitle();await expectSem('Подробнее');
+      if(nonmodal)await expectSem('Развернуть шторку');
+    };
     const dismiss=async()=>{
-      await page.touchscreen.tap(195,135);
+      if(nonmodal)await tapSem('Закрыть');
+      else await page.touchscreen.tap(195,135);
       await page.getByRole('button',{name:'Подробнее',exact:true}).waitFor({state:'detached',timeout:8000});
       await expectSem('Приблизить карту');
     };
+    const settleUI=async()=>{await sleep(700);assert(await waitQuiet(),'Map UI did not settle');};
     const sheetBefore=report.detailGets.length;
     await measure('map selection open and dismiss',async()=>{
       for(let i=0;i<2;i++){
-        await present();await sleep(700);
-        await dismiss();await sleep(700);
+        await present();await settleUI();
+        await dismiss();await settleUI();
       }
     });
-    report.behavior.push({kind:'selection GETs',count:report.detailGets.length-sheetBefore});
-    await present();await sleep(600);await shot('map-selection');
+    const selectionReads=report.detailGets.length-sheetBefore;
+    report.behavior.push({kind:'selection GETs',count:selectionReads});
+    if(selectionReads!==(nonmodal?0:2))report.errors.push('Selection preview detail GET count '+selectionReads);
+    await present();await settleUI();await shot('map-selection');
     report.idle_sheet_stable=await waitQuiet();
     const sheetIdleBefore=getCount();
     await measure('idle selected map',()=>sleep(4000));
     report.behavior.push({kind:'selected idle',count:getCount()-sheetIdleBefore});
-    await dismiss();await sleep(700);
+    if(getCount()!==sheetIdleBefore)report.errors.push('Idle selected map made viewport GET');
+    await dismiss();await settleUI();
 
-    // Uncached physical pan at zoom15; no native fling. Exactly one new
-    // viewport request after the movement has settled is evaluated separately
-    // from browser CPU proxy. Then zoom to a new zoom and back (cache).
-    const pan=()=>cdp.send('Input.synthesizeScrollGesture',{
-      x:195,y:440,xDistance:70,yDistance:0,speed:900,
-      preventFling:true,gestureSourceType:'touch',
-    });
+    // A controlled physical touch drag, not a programmatic map controller.
+    // Hold briefly before release so Flutter does not fling the only target
+    // out of the viewport. Use identical gesture coordinates/timing per build.
+    const drag=async(x,y,dx,dy,cancel=false)=>{
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:0,radiusX:2,radiusY:2}]});
+      for(let j=1;j<=7;j++){
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+dx*j/7,y:y+dy*j/7,id:0,radiusX:2,radiusY:2}]});
+        await sleep(35);
+      }
+      await sleep(120);
+      await cdp.send('Input.dispatchTouchEvent',{type:cancel?'touchCancel':'touchEnd',touchPoints:[]});
+    };
     await waitQuiet();
     await measure('map pan settle',async()=>{
-      const count=await waitViewport(getCount(),'uncached pan',pan);
-      if(count!==1)report.errors.push('Uncached pan expected one viewport GET, observed '+count);
+      await waitViewport(getCount(),'uncached pan',1,()=>drag(195,440,70,0));
     });
     await shot('map-panned');
     await measure('map zoom settle',async()=>{
-      const count=await waitViewport(getCount(),'uncached zoom up',()=>tapSem('Приблизить карту'));
-      if(count!==1)report.errors.push('Uncached zoom expected one viewport GET, observed '+count);
-      const back=await waitViewport(getCount(),'zoom back cached',()=>tapSem('Отдалить карту'));
-      if(back!==0)report.errors.push('Cached zoom return expected zero viewport GET, observed '+back);
+      const prior=report.viewportGets.at(-1)?.query;
+      await waitViewport(getCount(),'uncached zoom up',1,()=>tapSem('Приблизить карту'));
+      const back=await waitViewport(getCount(),'zoom back cached',0,()=>tapSem('Отдалить карту'));
+      if(back.length===0)cachedCamera={query:prior,count:getCount()};
     });
     await shot('map-zoom-return');
-    await waitQuiet();
+
+    if(nonmodal){
+      // Candidate-only mechanics: no implicit assertion that an old modal
+      // supports the same interaction or that these ratios have a baseline.
+      const featureReadsBefore=report.detailGets.length;
+      await present();await settleUI();
+      const handle=async(name)=>{
+        const control=await sem(name),b=await control.boundingBox();
+        assert(b&&b.width>0&&b.height>0,'Missing actual handle '+name);
+        return {x:b.x+b.width/2,y:b.y+b.height/2};
+      };
+      await measure('new only drag expand collapse cancel',async()=>{
+        let p=await handle('Развернуть шторку');
+        await drag(p.x,p.y,0,-Math.min(240,p.y-35));await expectSem('Свернуть шторку');await selectedTitle();await settleUI();
+        p=await handle('Свернуть шторку');
+        await drag(p.x,p.y,0,Math.min(240,804-p.y));await expectSem('Развернуть шторку');await selectedTitle();await settleUI();
+        p=await handle('Развернуть шторку');
+        await drag(p.x,p.y,0,-Math.min(70,p.y-35),true);await expectSem('Развернуть шторку');await selectedTitle();await settleUI();
+      });
+      await shot('map-half-after-cancel');
+      await measure('new only half map pan',async()=>{
+        const h=await handle('Развернуть шторку');
+        const y=Math.min(240,h.y-75);assert(y>80,'No exposed map above half sheet');
+        await waitViewport(getCount(),'uncached pan with half sheet',1,()=>drag(160,y,65,0));
+        await selectedTitle();await expectSem('Развернуть шторку');
+      });
+      await shot('map-half-panned');
+      await measure('new only expand collapse close controls',async()=>{
+        await tapSem('Развернуть шторку');await expectSem('Свернуть шторку');await selectedTitle();await settleUI();
+        await tapSem('Свернуть шторку');await expectSem('Развернуть шторку');await selectedTitle();await settleUI();
+        await dismiss();await settleUI();
+      });
+      const reads=report.detailGets.length-featureReadsBefore;
+      report.behavior.push({kind:'new nonmodal interactions detail GETs',count:reads});
+      if(reads!==0)report.errors.push('New-only preview interactions made detail GETs');
+    }
     assert(report.mutations.length===0,'Unexpected write attempted in map benchmark');
   }catch(e){report.errors.push(e.stack||String(e));await shot('failure').catch(()=>{});}
   finally{
     fs.writeFileSync(path.join(out,label+'-'+runIndex+'.json'),JSON.stringify(report,null,2));
-    console.log(JSON.stringify({label,version,runIndex,rows:report.rows,auth:report.auth,idle_map_stable:report.idle_map_stable,idle_sheet_stable:report.idle_sheet_stable,behavior:report.behavior,routeProof:report.routeProof,errors:report.errors,blocked:report.blocked,mutations:report.mutations}));
+    console.log(JSON.stringify({label,version,runIndex,rows:report.rows,auth:report.auth,idle_map_stable:report.idle_map_stable,idle_sheet_stable:report.idle_sheet_stable,behavior:report.behavior,nonmodal:report.nonmodal,routeProof:report.routeProof,errors:report.errors,blocked:report.blocked,mutations:report.mutations}));
     await browser.close();await new Promise(r=>server.close(r));
   }
   return report;
@@ -389,5 +466,6 @@ async function run({label,root},runIndex,short){
  for(let i=0;i<order.length;i++)reports.push(await run(order[i],i,short));
  fs.writeFileSync(path.join(out,'all.json'),JSON.stringify(reports,null,2));
  const required=['idle map','map selection open and dismiss','idle selected map','map pan settle','map zoom settle'];
- if(reports.some(r=>!r.auth||r.mutations.length||r.blocked.length||r.errors.length||required.some(name=>!r.rows.some(x=>x.scenario===name))))process.exitCode=1;
+ const newOnly=['new only drag expand collapse cancel','new only half map pan','new only expand collapse close controls'];
+ if(reports.some(r=>!r.auth||r.mutations.length||r.blocked.length||r.errors.length||[...required,...(r.nonmodal?newOnly:[])].some(name=>!r.rows.some(x=>x.scenario===name))))process.exitCode=1;
 })().catch(e=>{console.error(e);process.exitCode=1});
