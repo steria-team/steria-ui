@@ -584,6 +584,10 @@ void main() {
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       expect(find.text(release.notes.first), findsNothing);
+      // Expanded and collapsed text have different heights. Scroll the
+      // short text into view to prove it remains reachable after collapsing.
+      await tester.ensureVisible(find.text(release.highlights.first));
+      await tester.pumpAndSettle();
       expect(find.text(release.highlights.first).hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

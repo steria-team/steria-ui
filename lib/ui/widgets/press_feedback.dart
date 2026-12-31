@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -204,5 +205,17 @@ ThemeData withClassicResponse(ThemeData theme) {
     filledButtonTheme: FilledButtonThemeData(style: response(theme.filledButtonTheme.style)),
     elevatedButtonTheme: ElevatedButtonThemeData(style: response(theme.elevatedButtonTheme.style)),
     iconButtonTheme: IconButtonThemeData(style: response(theme.iconButtonTheme.style)),
+  );
+}
+
+/// Keep Cupertino's native drag/toggle and semantics; observe only pointer
+/// appearance and reserve a 44pt logical touch area.
+class SteriaSwitchFeedback extends StatelessWidget {
+  const SteriaSwitchFeedback({super.key, required this.child});
+  final CupertinoSwitch child;
+  @override
+  Widget build(BuildContext context) => ImmediatePressFeedback(
+    enabled: child.onChanged != null, scale: 1, highlight: true,
+    child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 44, minWidth: 44), child: child),
   );
 }

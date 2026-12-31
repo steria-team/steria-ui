@@ -1,3 +1,4 @@
+import 'press_feedback.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -71,12 +72,12 @@ class MotionSettings extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 12),
-            CupertinoSwitch(
+            SteriaSwitchFeedback(child: CupertinoSwitch(
               key: const ValueKey('motion-switch'),
               value: appearance.state.animations,
               activeTrackColor: colors.accent,
               onChanged: appearance.setAnimations,
-            ),
+            )),
           ],
         ),
       ),

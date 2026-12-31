@@ -1,3 +1,4 @@
+import '../widgets/press_feedback.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -194,7 +195,7 @@ class AppUpdateBanner extends StatelessWidget {
                         onPressed: state.onInstall,
                         child: const Text('Обновить'),
                       )
-                    : CupertinoButton(
+                    : ImmediatePressFeedback(scale: 1, highlight: true, child: CupertinoButton(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 12,
                           vertical: 8,
@@ -208,7 +209,7 @@ class AppUpdateBanner extends StatelessWidget {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                      ),
+                      )),
               ),
             ],
           ],

@@ -1,3 +1,4 @@
+import '../widgets/press_feedback.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show DragStartBehavior;
@@ -316,7 +317,7 @@ class _ReleaseSheetState extends State<_ReleaseSheet>
               child: const Text('Отлично'),
             )
           else
-            CupertinoButton(
+            ImmediatePressFeedback(scale: 1, highlight: true, child: CupertinoButton(
               key: const ValueKey('release-glass-action'),
               color: glass.accent,
               borderRadius: BorderRadius.circular(26),
@@ -330,7 +331,7 @@ class _ReleaseSheetState extends State<_ReleaseSheet>
                   fontWeight: FontWeight.w600,
                 ),
               ),
-            ),
+            )),
         ],
       ),
     );

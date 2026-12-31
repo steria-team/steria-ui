@@ -125,7 +125,14 @@ class _GlassTabBarState extends State<GlassTabBar> with SingleTickerProviderStat
             behavior: HitTestBehavior.translucent,
             onPointerDown: _pointerDown,
             onPointerUp: _pointerEnded,
-            onPointerCancel: _pointerEnded,
+            onPointerCancel: (event) {
+              if (_pointer == event.pointer) {
+                _cancelDrag();
+                _resolved = true;
+                _settle(widget.index);
+                _pointer = null;
+              }
+            },
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               dragStartBehavior: DragStartBehavior.down,
@@ -173,7 +180,7 @@ class _GlassTabBarState extends State<GlassTabBar> with SingleTickerProviderStat
     return Semantics(selected: i == widget.index, child: SteriaPressable(
       label: tab.label, highlight: true, scale: .95,
       onTap: () => _choose(i),
-      child: SizedBox(height: _height, child: AnimatedBuilder(
+      child: ExcludeSemantics(child: SizedBox(height: _height, child: AnimatedBuilder(
         animation: _position,
         builder: (context, _) {
           final nearness = (1-(_position.value-i).abs()).clamp(0.0,1.0);
@@ -184,7 +191,7 @@ class _GlassTabBarState extends State<GlassTabBar> with SingleTickerProviderStat
             Text(tab.label,maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:color,fontSize:11,fontWeight:FontWeight.w600)),
           ]);
         },
-      )),
+      ))),
     ));
   }
 }

@@ -54,7 +54,7 @@ void main() {
       await tester.pump(); await cancelled.cancel(); await tester.pumpAndSettle();
       expect(actions,20);
       // Semantics exposes a real action, and keyboard activation is independent of touch cancellation.
-      final semantics = tester.ensureSemantics(); addTearDown(semantics.dispose);
+      final semantics = tester.ensureSemantics();
       expect(find.text('Сначала подтвердите доступ'),findsOneWidget);
       await tester.tap(find.text('Недоступно')); await tester.pumpAndSettle(); expect(actions,20);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab); await tester.pump();
@@ -67,6 +67,7 @@ void main() {
       await tester.pump(const Duration(milliseconds:300)); await tester.pumpAndSettle();
       expect(tester.binding.hasScheduledFrame,isFalse);
       expect(tester.takeException(),isNull);
+      semantics.dispose();
     });
   }
   test('shared edge resistance and velocity choose the physical rest target', () {
@@ -118,6 +119,12 @@ void main() {
         final bar=design=='glass'?find.byType(GlassTabBar):find.byType(BottomNavigationBar);
         Finder tab(String text)=>find.descendant(of:bar,matching:find.text(text));
         await tester.pumpAndSettle();
+        final searchScroll = tester.state<ScrollableState>(find.byType(Scrollable).first);
+        searchScroll.position.jumpTo(searchScroll.position.maxScrollExtent.clamp(0, 200).toDouble());
+        await tester.pumpAndSettle();
+        expect(searchScroll.position.pixels, greaterThan(0));
+        await tester.tap(tab('Поиск')); await tester.pumpAndSettle();
+        expect(searchScroll.position.pixels, 0);
         await tester.tap(tab('Карта')); await tester.pumpAndSettle();
         final controller=tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
         controller.move(const LatLng(55.7501,37.6201),18); await tester.pump(const Duration(milliseconds:350)); await tester.pumpAndSettle();
@@ -138,6 +145,12 @@ void main() {
         expect(tester.takeException(),isNull);
       },()=>MockClient((r)async{
         calls.add(r);
+        if (r.url.path == '/v1/city/houses') return fixture.jsonResponse({
+          'houses': [for (var i = 0; i < 20; i++) {
+            ...fixture.house('msk'), 'feature_id': 'msk-osm-way-${100000+i}',
+            'r_name': 'Дом $i', 'r_adress': 'Адрес $i',
+          }], 'total': 20,
+        });
         if(r.url.path=='/v1/map/features') {
           final raw=fixture.polygon('msk'); final feature=(raw['features'] as List).single as Map;
           return fixture.jsonResponse({...raw,'features':[{
