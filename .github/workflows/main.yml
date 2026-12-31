@@ -15,10 +15,12 @@ concurrency:
 env:
   FLUTTER_VERSION: 3.50.4
 
-# The checks and the build run at the same time; the site is published only
-# when both succeed.
 jobs:
-  test:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -27,19 +29,49 @@ jobs:
       - uses: ./.github/actions/flutter
         with:
           version: ${{ env.FLUTTER_VERSION }}
-      # Only errors fail the build; warnings and deprecations are still printed.
-      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
-      - run: mkdir -p "$RUNNER_TEMP/steria-update-banner"
-      - run: flutter test
+      - name: Run test files
+        id: suites
+        shell: python
         env:
           STERIA_UPDATE_PREVIEW_DIR: ${{ runner.temp }}/steria-update-banner
-      - run: node --test test/update_bootstrap_test.js
+        run: |
+          import os
+          from pathlib import Path
+
+          # Start large suites first. Each file belongs to exactly one matrix
+          # job by its position modulo the job count, with path as tie-breaker.
+          files = sorted(
+              (p for p in Path("test").rglob("*_test.dart") if p.is_file()),
+              key=lambda p: (-p.stat().st_size, p),
+          )
+          index = ${{ strategy.job-index }}
+          total = ${{ strategy.job-total }}
+          shard = files[index::total]
+          if not shard:
+              raise SystemExit("Empty test shard")
+          # Only the runner with the banner suite publishes this artifact.
+          if Path("test/version_test.dart") in shard:
+              Path(os.environ["STERIA_UPDATE_PREVIEW_DIR"]).mkdir(exist_ok=True)
+              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                  print("banner=true", file=output)
+          print(f"Running {len(shard)} of {len(files)} files", *shard, sep="\n", flush=True)
+          os.execvp("flutter", ["flutter", "test", "--no-pub", *shard])
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: always() && steps.suites.outputs.banner == 'true'
         with:
           name: update-banner-visual
           path: ${{ runner.temp }}/steria-update-banner/*.png
           if-no-files-found: warn
+
+  # Keep the required check independent of matrix size. A skipped check can
+  # satisfy branch protection, so explicitly reject any non-success result.
+  test:
+    needs: tests
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: test "${{ needs.tests.result }}" = success
 
   build:
     runs-on: ubuntu-latest
@@ -50,6 +82,9 @@ jobs:
       - uses: ./.github/actions/flutter
         with:
           version: ${{ env.FLUTTER_VERSION }}
+      # Analyze once, in parallel with the tests. Only errors fail the build.
+      - run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
+      - run: node --test test/update_bootstrap_test.js
       # The base href must match the path the site is served from on GitHub Pages.
       # The STERIA_API_URL repository variable, if set, replaces the default backend address from the code.
       - name: Build
@@ -58,7 +93,7 @@ jobs:
           STERIA_API_URL: ${{ vars.STERIA_API_URL }}
         run: |
           # The dry run for WebAssembly only prints advice and takes several seconds.
-          args=(--release --no-wasm-dry-run --base-href "$BASE_HREF")
+          args=(--no-pub --release --no-wasm-dry-run --base-href "$BASE_HREF")
           # The settings show how long ago the site was updated, and offer the
           # build in version.json if it is newer than the running one.
           build_time=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -121,12 +156,16 @@ jobs:
 
   deploy:
     needs: [test, build]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    if: >-
+      success() && needs.test.result == 'success' && needs.build.result == 'success' &&
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     concurrency:
       group: gh-pages
+      # A late older run must not replace a newer pending deployment.
+      queue: max
     steps:
       - uses: actions/checkout@v7
         with:
@@ -138,6 +177,7 @@ jobs:
           name: web
           path: .
       - name: Publish to gh-pages
+        shell: bash
         run: |
           # Serve the files as they are, without Jekyll.
           touch .nojekyll
@@ -146,4 +186,10 @@ jobs:
           git add -A
           git diff --cached --quiet && exit 0
           git commit -qm "Deploy ${GITHUB_SHA}"
+          # Runs can finish out of order. Check the live ref under the deploy lock.
+          master=$(git ls-remote --exit-code origin refs/heads/master | cut -f1)
+          if [[ "$master" != "$GITHUB_SHA" ]]; then
+            echo "Skipping stale deployment of $GITHUB_SHA (master is $master)"
+            exit 0
+          fi
           git push origin HEAD:gh-pages
