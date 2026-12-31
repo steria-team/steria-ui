@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
@@ -27,10 +26,24 @@ class SteriaOverlayDrag {
     required Widget child,
     bool Function()? atTop,
     bool Function(Offset globalPosition)? canStart,
+    ScrollController? retainScrollRecognizer,
   }) => SteriaSheetBodyDrag(
     atTop: atTop, canStart: canStart, enabled: _state._canDrag,
+    lockScrollPhysics: retainScrollRecognizer == null,
     onCatch: _state._catch, onResume: _state._resume,
-    onStart: _state._start, onDelta: _state._delta,
+    onStart: _state._start,
+    onDelta: (pixels) {
+      // Onboarding has a horizontal recognizer and live demo in the same
+      // subtree. Keep its outer Scrollable attached throughout the pointer
+      // sequence, but once the sheet owns a top drag do not scroll its list
+      // away from that boundary on a reversal.
+      if (_state._dragging && retainScrollRecognizer != null &&
+          retainScrollRecognizer.hasClients &&
+          retainScrollRecognizer.offset > .5) {
+        retainScrollRecognizer.jumpTo(0);
+      }
+      _state._delta(pixels);
+    },
     onEnd: _state._end, onCancel: _state._cancel,
     child: child,
   );
@@ -106,10 +119,12 @@ class _SteriaOverlaySheetMotionState extends State<SteriaOverlaySheetMotion>
       _motion.value = 1 - currentPixels / _extent;
     }
     _raw = _motion.value;
-    setState(() {
-      _dragging = true;
-      _settlingDismiss = false;
-    });
+    _dragging = true;
+    // The active gesture itself has no visual state beyond the motion
+    // transform. Rebuilding an interactive descendant during pointer-down
+    // can retire its hit-test route; keep it attached until a real change
+    // of the closing/interactivity state.
+    if (_settlingDismiss) setState(() => _settlingDismiss = false);
   }
 
   void _delta(double pixels) {
@@ -120,14 +135,8 @@ class _SteriaOverlaySheetMotionState extends State<SteriaOverlaySheetMotion>
 
   void _end(double velocity) {
     if (!_dragging || !_canDrag()) return;
-    // A tall announcement must not require hauling the entire sheet off
-    // the screen before a deliberate close. Preserve its familiar ~100pt
-    // decision distance while using the same velocity projection.
-    final decisionExtent = math.min(_extent, 200.0);
-    final pixels = (1 - _motion.value) * _extent;
-    final destination = steriaSheetDestination(
-      1 - pixels / decisionExtent, -velocity / decisionExtent,
-      singleHeight: true,
+    final destination = steriaModalDestinationForPixels(
+      (1 - _motion.value) * _extent, velocity, _extent,
     );
     _settle(
       open: destination == SteriaSheetDetent.full,

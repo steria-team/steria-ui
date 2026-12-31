@@ -320,6 +320,7 @@ class _OnboardingTourState extends State<_OnboardingTour> {
           child: drag.body(
             atTop: () => !_bodyScroll.hasClients || _bodyScroll.offset <= .5,
             canStart: _outsidePractice,
+            retainScrollRecognizer: _bodyScroll,
             child: IgnorePointer(
               ignoring: drag.settlingDismiss,
               child: SingleChildScrollView(
