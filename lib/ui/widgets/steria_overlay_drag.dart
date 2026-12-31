@@ -128,7 +128,6 @@ class _SteriaOverlaySheetMotionState extends State<SteriaOverlaySheetMotion>
   }
 
   void _delta(double pixels) {
-    debugPrint('SHEET_PROBE overlay delta=$pixels dragging=$_dragging enabled=${widget.dragEnabled} raw=$_raw extent=$_extent');
     if (!_dragging || !_canDrag()) return;
     _raw -= pixels / _extent;
     _motion.value = SteriaMotion.rubberBand(_raw, 1);
