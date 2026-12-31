@@ -1,0 +1,16 @@
+# Narrow final settings verification — 2026-12-31
+
+Exact 6.2.0 a7f3f19e5f9f1000357cb9df3949364ab11190ea vs 7.0.0 1974c9a5789602646b15d82345c64e4066d3fd1f (normalized sticky-header progress optimization), full exact product CI52960836374 green 735/735, analysis/build/aggregate green. Research-only commit5ca505096cb6e75e8c2d445fecb726b69847ce02 run [52961271910](https://github.com/steria-team/steria-ui/actions/runs/52961271910) GREEN. Result artifact18328795901 sha256 2a28701fdbb70454be7551f7e408cd5fff107f7f4dd18563997d74f2e90b32e1. Exact source ZIP hashes verified; [protocol](PHASE1_SETTINGS_PROTOCOL.md). Same-run ABBA, all four mock owner auth and route checks succeeded. No errors, unlisted blocked requests or attempted mutations. All four idle home windows zero draws. No production or actual provider traffic.
+
+| Scene | Renderer process CPU/draw group | GPU process CPU/draw group | Combined CPU/draw group | Verdict |
+|---|---:|---:|---:|---|
+| Six tab switches | +1.5% | −11.1% | −10.6% | Both adjacent pairs, all component proxies <=+10% |
+| Settings scroll | +12.0% | −0.8% | −0.5% | Renderer noisy/inconclusive (not a strict pass) |
+
+Settings renderer baseline 13.08/11.25ms, candidate15.63/11.63ms, matched pairs +19.5/+3.4%, baseline range spread15.0%, candidate29.3%. GPU and combined stable. Settings wall9.30/8.33→8.54/8.41s, median −3.9%; draw groups52/48→48/49, −3%; CPU/s+0.28%. Previous exact candidate 3763697 settings renderer +16.8% both pairs over +10 on another runner; this rerun no longer establishes stable pair excess, but cannot confirm criterion. Do not compare absolute CPU timings across runners. The settings sequence includes four cycles of ±300px scroll at fixed x195,y420, speed900 and eight pointerdowns/eight observed first draws each. Settings first-draw p95 median −3.4%, noisy.
+
+Six switches renderer31.58/28.50→31.82/29.14ms, matched +0.76/+2.25%, all component spread <15%. Wall7.59/8.60→6.21/6.56s median −21.1%; draw groups38/40→33/35 −12.8%; combined CPU/s −1.2%; six pointers and six samples each. First-draw p95 baseline176.4/471→208.6/232.3ms noisy, not physical touch latency.
+
+Separate untimed settings trace8 gestures each (nontruncated, 42,926→43,230 events). DrawFrame51→50, Paint107→107, Layout130→127, PrePaint81→79, RasterTask169→179. Nested event duration sums Paint8.469→6.311ms, Layout19.954→16.349ms, PrePaint6.703→5.205ms, RasterTask4.704→3.846ms; FireAnimationFrame0.469→0.883s and SwapBuffers8.274→9.374s. These traces do not establish total CPU or physical GPU duration.
+
+Prior broader targeted run is preserved in [PHASE1_FINAL_RESULTS.md](PHASE1_FINAL_RESULTS.md). This narrow rerun deliberately does not repeat home-scroll timed, press-cancel, rapid tabs, or phases2/3. Stop repetitive synthetic runs; exact product test proves normalized sticky-header plateau avoids rebuilding equally clamped decorations and visual transition remains direct. Global ≤10% criterion has not been established, no 60fps goal, actual iPhone input latency or thermals claim. Device acceptance should use physical Safari/PWA, 20 repeated real taps, same test data and equal interactions, remote Web Inspector if available, touch feedback observed within one frame, CPU/GPU frame trace where supported, idle checks and thermal comparison. A software renderer cannot replace those checks.
