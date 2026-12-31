@@ -374,6 +374,8 @@ void main() {
               Navigator.of(tester.element(viewer)).pop();
               await tester.pumpAndSettle();
 
+              final map = find.byType(HouseMap);
+              await reveal(map);
               expect(
                 calls.where(
                   (r) =>
@@ -382,8 +384,6 @@ void main() {
                 ),
                 isNotEmpty,
               );
-              final map = find.byType(HouseMap);
-              await reveal(map);
               expect(map, findsOneWidget);
               expect(
                 tester.widget<HouseMap>(map).nearby.single.house.cityId,
