@@ -59,8 +59,24 @@ class BuildingCardLoader extends StatelessWidget {
         cities.cities.any(
           (c) => c.id == house.cityId && c.buildingResearchEnabled == true,
         );
-    final identity = capability ? BuildingResearchIdentity.of(house) : null;
-    if (identity == null) return _content(context, null, null);
+    if (!capability) return _content(context, null, null);
+    final identity = BuildingResearchIdentity.of(house);
+    if (identity == null) {
+      // The new capability is authoritative. Do not open a legacy paid
+      // action or even read another building via a guessed media ID.
+      return _content(
+        context,
+        null,
+        const Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            CardCompletionTitle(),
+            Text('Здание пока не определено однозначно. Поиск сведений недоступен.'),
+          ],
+        ),
+        identityUnavailable: true,
+      );
+    }
     return UnifiedBuildingResearch(
       key: ValueKey(identity.key),
       house: house,
@@ -72,8 +88,9 @@ class BuildingCardLoader extends StatelessWidget {
   Widget _content(
     BuildContext context,
     BuildingResearchAnswer? answer,
-    Widget? unifiedControls,
-  ) {
+    Widget? unifiedControls, {
+    bool identityUnavailable = false,
+  }) {
     final house =
         UnifiedResearchScope.of(context)?.refreshedLegacy ?? this.house;
     Widget finish(
@@ -105,6 +122,10 @@ class BuildingCardLoader extends StatelessWidget {
                 ),
         ),
       );
+    }
+
+    if (identityUnavailable) {
+      return finish(context, house, house.purpose, null, false);
     }
 
     Widget city(

@@ -159,3 +159,5 @@ These are requirements, not claims that every feature is already implemented. Wh
 - The server checks free Wikidata and other licensed open data first. Accept public official sites, registries, museums, media and architecture catalogues only after same-building identity and source-page validation; label AI-found facts as requiring verification and preserve conflicting sources. No copied restricted material or changes to photo license policy.
 
 - Enable unified paid search only after the owner-only global expense ledger is released and checked. No provider call without durable per-attempt accounting.
+
+- Unified paid SPB text research must use only the exact raw backend legacy ID (raw address + finite coordinates) or a separately audited curated ID. An illustration/purpose link or canonical display address is not proof. The curated Kshesinskaya mansion has an adjacent Brant legacy media ID, so there is no unified/legacy text action when the new capability is advertised; preserve the old media/story untouched.

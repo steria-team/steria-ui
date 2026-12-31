@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/house/building_research.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/data/featured_houses.dart';
 import 'package:steriaf/ui/glass/glass_house_page.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/widgets/research_desk.dart';
@@ -21,6 +22,9 @@ const _spb = HouseData(
   name: 'Дом из каталога',
   address: 'Новая улица, 1',
   purposeUrl: '/v1/purpose/$_spbId',
+  legacyId: _spbId,
+  lat: 59.934087,
+  lon: 30.306124,
 );
 
 Map<String, dynamic> catalog() => {
@@ -90,6 +94,37 @@ Future<void> _open(WidgetTester tester, String city, String design) async {
 void main() {
   test('stable ID and exact response identity; no cross-city facts', () {
     expect(BuildingResearchIdentity.of(_spb)?.id, _spbId);
+    final ambiguous = featuredHouses.singleWhere(
+      (house) => house.name == 'Особняк Кшесинской',
+    );
+    expect(ambiguous.legacyIdentityAmbiguous, isTrue);
+    expect(ambiguous.illustration, '/v1/illustration/7c19c1d24049c0c2?v=2');
+    expect(BuildingResearchIdentity.of(ambiguous), isNull);
+    expect(BuildingResearchIdentity.of(const HouseData(
+      name: 'Unknown seed', address: 'Ambiguous address',
+      purposeUrl: '/v1/purpose/7c19c1d24049c0c2',
+      illustration: '/v1/illustration/7c19c1d24049c0c2?v=2',
+    )), isNull);
+    expect(featuredHouses.where((house) => BuildingResearchIdentity.of(house) != null).length, 19);
+    final exact = HouseData.fromJson({
+      'city_id': 'spb',
+      'r_name': 'Exact raw record',
+      'r_adress': 'Exact raw numbered address',
+      'lat': 59.94,
+      'lon': 30.3,
+      'illustration': '/v1/illustration/7c19c1d24049c0c2?v=2',
+      'building_facts': {'address': _fact('Canonical display address', 'source_reported')},
+    });
+    expect(exact.address, 'Canonical display address');
+    expect(BuildingResearchIdentity.of(exact)?.id,
+        legacyBuildingId('Exact raw numbered address', 59.94, 30.3));
+    expect(BuildingResearchIdentity.of(exact)?.id, isNot('7c19c1d24049c0c2'));
+    final noCoords = HouseData.fromJson({
+      'city_id': 'spb',
+      'r_adress': 'Potentially ambiguous address',
+    });
+    expect(BuildingResearchIdentity.of(noCoords), isNull);
+
     final imported = HouseData.fromJson(nyc.house(nyc.empire), cityId: 'nyc');
     expect(BuildingResearchIdentity.of(imported)?.id, nyc.empire);
     expect(BuildingResearchIdentity.of(const HouseData(
@@ -264,6 +299,37 @@ void main() {
       },
     );
   }
+
+  testWidgets('ambiguous curated SPB media ID never admits unified or legacy text search', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'appearance.design': 'glass',
+      'appearance.animations': false,
+      'location.cities': json.encode(catalog()),
+      'account.session': 'owner',
+    });
+    final calls = <http.Request>[];
+    final ambiguous = featuredHouses.singleWhere(
+      (house) => house.name == 'Особняк Кшесинской',
+    );
+    await http.runWithClient(
+      () async {
+        await launch(tester, loadCities: true);
+        GlassHousePage.open(tester.element(find.byType(Scaffold).first), ambiguous);
+        await tester.pumpAndSettle();
+        expect(find.text('Здание пока не определено однозначно. Поиск сведений недоступен.'), findsOneWidget);
+        expect(find.byKey(const ValueKey('unified-research-start')), findsNothing);
+        expect(find.text('Найти назначение'), findsNothing);
+        expect(calls.where((r) => r.url.path.startsWith('/v1/building-research/')), isEmpty);
+        expect(calls.where((r) => r.method == 'POST'), isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+      () => MockClient((r) async {
+        calls.add(r);
+        if (r.url.path == '/v1/cities') return fixture.jsonResponse(catalog());
+        return http.Response('', 404);
+      }),
+    );
+  });
 
   testWidgets('close running card, reopen cached result with no duplicate POST', (tester) async {
     SharedPreferences.setMockInitialValues({

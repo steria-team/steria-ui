@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
 import '../city/city_identity.dart';
@@ -45,26 +44,12 @@ class BuildingResearchIdentity {
     if (CityIdentity.isExactFeature(house.cityId, feature)) {
       return BuildingResearchIdentity(house.cityId, feature!);
     }
-    if (house.cityId != 'spb') return null;
-    for (final path in [house.purposeUrl, house.illustration]) {
-      final uri = Uri.tryParse(path ?? '');
-      if (uri == null || uri.hasScheme || uri.hasAuthority || uri.hasFragment)
-        continue;
-      final match = RegExp(r'^/v1/(?:purpose|illustration)/([a-f0-9]{16})$')
-          .firstMatch(uri.path);
-      if (match != null)
-        return BuildingResearchIdentity('spb', match.group(1)!);
-    }
-    final address = house.address;
-    if (address.isEmpty) return null;
-    final latitude = house.lat, longitude = house.lon;
-    final input = latitude != null && longitude != null
-        ? '$address|${latitude.toStringAsFixed(6)}|${longitude.toStringAsFixed(6)}'
-        : address;
-    return BuildingResearchIdentity(
-      'spb',
-      sha256.convert(utf8.encode(input)).toString().substring(0, 16),
-    );
+    if (house.cityId != 'spb' || house.legacyIdentityAmbiguous) return null;
+    final id = house.legacyId;
+    // A drawing or purpose route is a media/workflow link, not identity
+    // evidence. The historical adjacent-mansion seed demonstrates why.
+    if (id == null || !RegExp(r'^[a-f0-9]{16}$').hasMatch(id)) return null;
+    return BuildingResearchIdentity('spb', id);
   }
 }
 
@@ -284,6 +269,8 @@ HouseData applyBuildingResearch(
     city: house.city,
     cityId: house.cityId,
     featureId: house.featureId,
+    legacyId: house.legacyId,
+    legacyIdentityAmbiguous: house.legacyIdentityAmbiguous,
     architect: value('architect', house.architect),
     style: value('style', house.style),
     year: value('years', house.year),

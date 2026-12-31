@@ -13,6 +13,8 @@ class HouseData {
     this.city,
     this.cityId = 'spb',
     this.featureId,
+    this.legacyId,
+    this.legacyIdentityAmbiguous = false,
     this.architect,
     this.style,
     this.year,
@@ -169,6 +171,17 @@ class HouseData {
       address: address,
       cityId: cityId,
       featureId: featureId,
+      legacyId: cityId == 'spb' && identityMatches
+          ? legacyBuildingId(json['r_adress'], json['lat'], json['lon'])
+          : null,
+      // Without a complete raw coordinate pair, do not admit new paid
+      // research against an address that may describe multiple buildings.
+      legacyIdentityAmbiguous: cityId == 'spb' &&
+          (!identityMatches ||
+              json['lat'] is! num ||
+              json['lon'] is! num ||
+              !(json['lat'] as num).isFinite ||
+              !(json['lon'] as num).isFinite),
       architect: value('architect', 'r_architect'),
       style: value('style', 'r_style'),
       year: value('years', 'r_years_string'),
@@ -212,6 +225,10 @@ class HouseData {
   final String? city;
   final String cityId;
   final String? featureId;
+  /// Exact legacy key from the raw backend record or an audited curated
+  /// mapping; never computed from a shortened/canonical displayed address.
+  final String? legacyId;
+  final bool legacyIdentityAmbiguous;
   final String? architect;
   final String? style;
   final String? year;
@@ -337,6 +354,16 @@ class HouseData {
         RegExp(r'([а-яё]{3})(\d)'),
         (match) => '${match[1]}, ${match[2]}',
       );
+}
+
+/// Mirrors the immutable legacy server identity (`House.ID`). The raw address
+/// and coordinate pair distinguish records at the same street address.
+String? legacyBuildingId(Object? address, Object? lat, Object? lon) {
+  if (address is! String || address.trim().isEmpty) return null;
+  final identity = lat is num && lon is num
+      ? '$address|${lat.toStringAsFixed(6)}|${lon.toStringAsFixed(6)}'
+      : address;
+  return sha256.convert(utf8.encode(identity)).toString().substring(0, 16);
 }
 
 /// Provenance is independent of the fact's displayed value. The backend can

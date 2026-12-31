@@ -17,6 +17,7 @@ const featuredHouses = [
     year: '1818–1858',
     lat: 59.934087,
     lon: 30.306124,
+    legacyId: '46c21a0ced64be76',
     illustration: '/v1/illustration/46c21a0ced64be76?v=2',
     purpose: HousePurpose(now: 'Музей и действующий храм', was: 'Собор'),
     photo: HousePhoto(
@@ -35,6 +36,7 @@ const featuredHouses = [
     year: '1902–1904',
     lat: 59.935859,
     lon: 30.32587,
+    legacyId: '7fd8c1b7e10cc830',
     illustration: '/v1/illustration/7fd8c1b7e10cc830?v=2',
     purpose: HousePurpose(
       now: 'Книжный магазин и офисы',
@@ -56,6 +58,7 @@ const featuredHouses = [
     year: '1718–1734',
     lat: 59.94153,
     lon: 30.30425,
+    legacyId: '6e75632ccf52d10a',
     illustration: '/v1/illustration/6e75632ccf52d10a?v=2',
     purpose: HousePurpose(
       now: 'Музей',
@@ -77,6 +80,7 @@ const featuredHouses = [
     year: '1883–1907',
     lat: 59.940093,
     lon: 30.328824,
+    legacyId: '3687ee9f01feb47a',
     illustration: '/v1/illustration/3687ee9f01feb47a?v=2',
     purpose: HousePurpose(
       now: 'Музей и действующий храм',
@@ -98,6 +102,7 @@ const featuredHouses = [
     year: '1909–1913',
     lat: 59.955195,
     lon: 30.323899,
+    legacyId: 'ea9997a76d5d3f25',
     illustration: '/v1/illustration/ea9997a76d5d3f25?v=2',
     purpose: HousePurpose(now: 'Мечеть'),
     photo: HousePhoto(
@@ -116,6 +121,7 @@ const featuredHouses = [
     year: '1902–1903',
     lat: 59.934406,
     lon: 30.338045,
+    legacyId: '7c336ebedd2670a4',
     illustration: '/v1/illustration/7c336ebedd2670a4?v=2',
     purpose: HousePurpose(now: 'Магазин и театр'),
     photo: HousePhoto(
@@ -134,6 +140,7 @@ const featuredHouses = [
     year: '1797–1801',
     lat: 59.940414,
     lon: 30.33767,
+    legacyId: 'c8fb799958d5ecab',
     illustration: '/v1/illustration/c8fb799958d5ecab?v=2',
     purpose: HousePurpose(now: 'Музей', was: 'Императорская резиденция'),
     photo: HousePhoto(
@@ -152,6 +159,10 @@ const featuredHouses = [
     year: '1904',
     lat: 59.95455,
     lon: 30.32523,
+    // The known drawing ID belongs to the neighboring Brant mansion in
+    // the legacy dataset; not an exact identity for this mansion. Keep the
+    // old media unchanged, but prevent new unified paid text research.
+    legacyIdentityAmbiguous: true,
     illustration: '/v1/illustration/7c19c1d24049c0c2?v=2',
     purpose: HousePurpose(now: 'Музей', was: 'Особняк'),
     photo: HousePhoto(
@@ -170,6 +181,7 @@ const featuredHouses = [
     year: '1748–1835',
     lat: 59.948857,
     lon: 30.395391,
+    legacyId: '23037cb0a77daf9d',
     illustration: '/v1/illustration/23037cb0a77daf9d?v=2',
     purpose: HousePurpose(now: 'Собор'),
     photo: HousePhoto(
@@ -188,6 +200,7 @@ const featuredHouses = [
     year: '1801–1811',
     lat: 59.934464,
     lon: 30.324787,
+    legacyId: '95c9076b100af8da',
     illustration: '/v1/illustration/95c9076b100af8da?v=2',
     purpose: HousePurpose(now: 'Собор'),
     photo: HousePhoto(
@@ -206,6 +219,7 @@ const featuredHouses = [
     year: '1909–1915',
     lat: 59.983494,
     lon: 30.255978,
+    legacyId: '134154bcea741b4a',
     illustration: '/v1/illustration/134154bcea741b4a?v=2',
     purpose: HousePurpose(now: 'Буддийский храм'),
     photo: HousePhoto(
@@ -224,6 +238,7 @@ const featuredHouses = [
     year: '1906–1907',
     lat: 59.933339,
     lon: 30.314165,
+    legacyId: '25d8dde04eb4158c',
     illustration: '/v1/illustration/25d8dde04eb4158c?v=2',
     purpose: HousePurpose(was: 'Торговый дом'),
     photo: HousePhoto(
@@ -242,6 +257,7 @@ const featuredHouses = [
     year: '1849–1860',
     lat: 59.92543,
     lon: 30.295916,
+    legacyId: '96fa19d479f69961',
     illustration: '/v1/illustration/96fa19d479f69961?v=2',
     purpose: HousePurpose(now: 'Театр'),
     photo: HousePhoto(
@@ -260,6 +276,7 @@ const featuredHouses = [
     year: '1936–1941',
     lat: 59.852206,
     lon: 30.32651,
+    legacyId: 'c63c9245e94ae72c',
     illustration: '/v1/illustration/c63c9245e94ae72c?v=2',
     purpose: HousePurpose(was: 'Административное здание'),
     photo: HousePhoto(
@@ -278,6 +295,7 @@ const featuredHouses = [
     year: '1777–1780',
     lat: 59.856957,
     lon: 30.330851,
+    legacyId: '961c5b3d351bf6e5',
     illustration: '/v1/illustration/961c5b3d351bf6e5?v=2',
     purpose: HousePurpose(now: 'Церковь'),
     photo: HousePhoto(
@@ -296,6 +314,7 @@ const featuredHouses = [
     year: '1911–1912',
     lat: 59.933044,
     lon: 30.309121,
+    legacyId: 'dcdc7248ddcfb31e',
     illustration: '/v1/illustration/dcdc7248ddcfb31e?v=2',
     purpose: HousePurpose(now: 'Гостиница'),
     photo: HousePhoto(
@@ -314,6 +333,7 @@ const featuredHouses = [
     year: '1846–1848',
     lat: 59.932661,
     lon: 30.344578,
+    legacyId: '40b7ffbb6683366f',
     illustration: '/v1/illustration/40b7ffbb6683366f?v=2',
     purpose: HousePurpose(was: 'Дворец'),
     purposeUrl: '/v1/purpose/40b7ffbb6683366f',
@@ -333,6 +353,7 @@ const featuredHouses = [
     year: '1805–1816',
     lat: 59.943484,
     lon: 30.304561,
+    legacyId: 'd925d520598fee21',
     illustration: '/v1/illustration/d925d520598fee21?v=2',
     purpose: HousePurpose(was: 'Биржа'),
     purposeUrl: '/v1/purpose/d925d520598fee21',
@@ -352,6 +373,7 @@ const featuredHouses = [
     year: '1819–1825',
     lat: 59.938707,
     lon: 30.332328,
+    legacyId: '8c1eb716ba0a5688',
     illustration: '/v1/illustration/8c1eb716ba0a5688?v=2',
     purpose: HousePurpose(now: 'Музей', was: 'Дворец'),
     photo: HousePhoto(
@@ -370,6 +392,7 @@ const featuredHouses = [
     year: '2012–2018',
     lat: 59.987536,
     lon: 30.176021,
+    legacyId: 'ed4da3b9acde8aac',
     illustration: '/v1/illustration/ed4da3b9acde8aac?v=2',
     purpose: HousePurpose(now: 'Бизнес-центр'),
     photo: HousePhoto(
@@ -399,6 +422,8 @@ HouseData withPhoto(HouseData house) {
     year: house.hasCanonicalFacts ? house.year : featured.year,
     cityId: house.cityId,
     featureId: house.featureId,
+    legacyId: house.legacyId,
+    legacyIdentityAmbiguous: house.legacyIdentityAmbiguous,
     buildingFacts: house.buildingFacts,
     hasCanonicalFacts: house.hasCanonicalFacts,
     researchFacts: house.researchFacts,
