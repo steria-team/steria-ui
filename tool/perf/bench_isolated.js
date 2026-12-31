@@ -362,33 +362,21 @@ async function run({label,root},runIndex,short){
       return target;
     };
     const tap=({x,y})=>page.touchscreen.tap(x,y);
-    const homeTarget=await photoTarget('home');
-    await measure('open known card',async()=>{await tap(homeTarget);await settleUI();});
-    await shot('card-open');
-    report.idle_house_stable=await waitQuiet();
-    await measure('idle card',()=>sleep(4000));
+    // Narrow correction: common photo/card actions already completed and
+    // visually verified in the exact prior ABBA. Do not repeat them.
     const cardScroll=dy=>cdp.send('Input.synthesizeScrollGesture',{
       x:195,y:600,yDistance:dy,speed:900,gestureSourceType:'touch',preventFling:true,
     });
-    await measure('scroll known card',async()=>{for(let i=0;i<4;i++){await cardScroll(-300);await cardScroll(300);}await settleUI();});
-    await cardScroll(1000);await settleUI();await shot('card-top-after-scroll');
-    const target=await photoTarget('card');
-    await measure('open photo viewer',async()=>{await tap(target);await settleUI();});
-    await shot('photo-fit');
-    report.idle_photo_stable=await waitQuiet();
-    await measure('idle photo viewer',()=>sleep(4000));
-    const doubleTap=async()=>{await page.touchscreen.tap(195,420);await sleep(55);await page.touchscreen.tap(195,420);await settleUI();};
-    await measure('photo double zoom in',doubleTap);await shot('photo-zoomed');
-    await measure('photo double zoom out',doubleTap);await shot('photo-fit-restored');
-    await measure('close photo viewer',async()=>{await page.touchscreen.tap(351,35);await settleUI();});
-    await shot('card-after-viewer-close');
-    await measure('close known card',async()=>{await page.touchscreen.tap(39,37);await settleUI();});
-    await shot('home-after-card-close');
-
+    const newer=version.startsWith('7.2.');
+    const cancelPoint=newer?{x:325,y:478}:{x:325,y:610};
+    const rowPoint=newer?{x:195,y:535}:{x:195,y:660};
     const typeSearch=async(query)=>{
       const count=report.suggestGets.length;
+      // Cancel intentionally retains text in both versions. The actual
+      // visible clear control is at x348,y730; replace rather than append.
+      if(count>0){await page.touchscreen.tap(348,730);await sleep(250);}
       await page.touchscreen.tap(195,730);await sleep(350);
-      await page.keyboard.insertText(query);
+      await page.keyboard.press('Control+A');await page.keyboard.insertText(query);
       const typedAt=Date.now();
       // One deterministic response after the normal application's debounce.
       const start=Date.now();
@@ -403,7 +391,7 @@ async function run({label,root},runIndex,short){
     };
     await measure('search focus and suggestion',()=>typeSearch('Исаакиевская'));
     await shot('search-suggestion-first');
-    await measure('search cancel',async()=>{await page.touchscreen.tap(325,610);await settleUI();});
+    await measure('search cancel',async()=>{await tap(cancelPoint);await settleUI();});
     await shot('search-cancelled');
     report.idle_search_closed_stable=await waitQuiet();
     await measure('idle search unfocused',()=>sleep(4000));
@@ -412,7 +400,7 @@ async function run({label,root},runIndex,short){
     // One-row suggestions panel sits immediately above the search input
     // (y704..756); row y~650..686, away from header and close control.
     await measure('search named suggestion select',async()=>{
-      await page.touchscreen.tap(195,660);
+      await tap(rowPoint);
       const start=Date.now();while(report.houseGets.length===beforeHouse&&Date.now()-start<3000)await sleep(100);
       await settleUI();
     });
@@ -466,7 +454,7 @@ async function run({label,root},runIndex,short){
       // release deterministic read during active physical scroll. No entry.
       readyFixture=false;lateEnabled=true;lateGate=new Promise(resolve=>{lateRelease=resolve});
       await typeSearch('Тестовый дом');await shot('new-late-suggestion');
-      await page.touchscreen.tap(195,660);
+      await tap(rowPoint);
       const lateStart=Date.now();while(!latePending&&Date.now()-lateStart<4000)await sleep(100);
       assert(latePending,'Late exact fixture read did not start');
       await sleep(600);await shot('new-late-seed-before');
@@ -489,7 +477,7 @@ async function run({label,root},runIndex,short){
  const reports=[];
  for(let i=0;i<order.length;i++)reports.push(await run(order[i],i,short));
  fs.writeFileSync(path.join(out,'all.json'),JSON.stringify(reports,null,2));
- const required=['idle home','open known card','idle card','scroll known card','open photo viewer','idle photo viewer','photo double zoom in','photo double zoom out','close photo viewer','close known card','search focus and suggestion','search cancel','idle search unfocused','search named suggestion select'];
+ const required=['idle home','search focus and suggestion','search cancel','idle search unfocused','search named suggestion select'];
  const newOnly=['new only photo swipe close','new only ready picture swipe left','new only ready picture swipe right'];
  if(reports.some(r=>!r.auth||r.mutations.length||r.blocked.length||r.errors.length||[...required,...(r.version.startsWith('7.2.')?newOnly:[])].some(name=>!r.rows.some(x=>x.scenario===name))||(r.version.startsWith('7.2.')&&!r.behavior.some(b=>b.kind==='late purpose visual sequence complete'))))process.exitCode=1;
 })().catch(e=>{console.error(e);process.exitCode=1});
