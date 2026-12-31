@@ -1,5 +1,6 @@
 import 'package:steriaf/ui/widgets/catalogue_loading.dart';
 import 'package:steriaf/ui/widgets/steria_feedback.dart';
+import 'package:steriaf/ui/widgets/steria_motion.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
@@ -70,6 +71,12 @@ class _GlassSearchBarState extends State<GlassSearchBar>
                     ),
                     child: LayoutBuilder(
                       builder: (context, constraints) {
+                        // Reserve one stable, scrollable three-row area for the
+                        // entire focus session; typing never changes its height.
+                        final targetHeight = math.max(
+                          _rowHeight,
+                          MediaQuery.textScalerOf(context).scale(30) + 12,
+                        ) * 3 + 72;
                         final panelHeight = math.max(
                           0.0,
                           math.min(
@@ -77,22 +84,32 @@ class _GlassSearchBarState extends State<GlassSearchBar>
                                 fieldHeight -
                                 GlassSearchBar.gap,
                             math.min(
-                              380.0,
+                              math.min(380.0, targetHeight),
                               MediaQuery.sizeOf(context).height * .56,
                             ),
                           ),
                         );
-                        final compactCancel = active && panelHeight < 54;
+                        final tooShort = panelHeight < math.max(
+                          54.0,
+                          MediaQuery.textScalerOf(context).scale(17) + 28,
+                        );
+                        final compactCancel = active && tooShort;
                         return TextFieldTapRegion(
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (active && !compactCancel)
+                              if (!tooShort)
                                 ConstrainedBox(
                                   constraints: BoxConstraints(
                                     maxHeight: panelHeight + GlassSearchBar.gap,
                                   ),
-                                  child: _panel(panel, items, panelHeight),
+                                  child: _SearchPanelReveal(
+                                    // A city/scope change destroys any retained
+                                    // outgoing content immediately.
+                                    key: ValueKey(searchScope),
+                                    open: active,
+                                    child: _panel(panel, items, panelHeight),
+                                  ),
                                 ),
                               _field(fieldHeight, compactCancel: compactCancel),
                             ],
@@ -107,7 +124,7 @@ class _GlassSearchBarState extends State<GlassSearchBar>
           ],
         ),
       );
-    });
+    }, retainLoadingSuggestions: true);
   }
 
   Widget _field(double height, {required bool compactCancel}) {
@@ -173,6 +190,7 @@ class _GlassSearchBarState extends State<GlassSearchBar>
                 Tooltip(
                   message: 'Отмена',
                   child: Pressable(
+                    key: const ValueKey('search-cancel'),
                     onTap: cancelSearch,
                     label: 'Отмена',
                     child: SizedBox.square(
@@ -194,111 +212,174 @@ class _GlassSearchBarState extends State<GlassSearchBar>
 
   Widget _panel(SearchPanel panel, List<Suggestion> items, double maxHeight) {
     final colors = GlassColors.of(context);
-    final content = switch (panel) {
-      SearchPanel.none => _message(
-        Icon(CupertinoIcons.search, color: colors.secondaryLabel),
-        'Введите название или адрес.',
-      ),
-      SearchPanel.loading => const DelayedStaticLoading(
-        child: StaticLoadingLabel('Загружаю подсказки…'),
-      ),
-      SearchPanel.searching => _message(
-        Icon(CupertinoIcons.search, color: colors.secondaryLabel),
-        searchLoadingText,
-      ),
-      SearchPanel.error => _message(
-        Icon(
-          CupertinoIcons.exclamationmark_circle,
-          color: colors.accent,
-          size: 20,
-        ),
-        currentSearchError,
-      ),
-      SearchPanel.empty => _message(
-        Icon(CupertinoIcons.search, color: colors.secondaryLabel),
-        'Подсказок нет. Попробуйте другое название или адрес.',
-      ),
-      SearchPanel.unavailable => SteriaInlineNotice(
-        message: 'Не удалось получить подсказки.',
-        retry: retrySuggestions,
-      ),
-      SearchPanel.suggestions => SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Column(
-          children: [
-            if (suggestionsIncomplete)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 6, 18, 6),
-                child: Text(
-                  'Не все источники доступны',
-                  style: TextStyle(color: colors.secondaryLabel, fontSize: 13),
-                ),
+    final stale = panel == SearchPanel.loading && items.isNotEmpty;
+    final showingRows = panel == SearchPanel.suggestions || stale;
+    final content = showingRows
+        ? _inactiveWhen(
+            stale,
+            SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                children: [
+                  if (suggestionsIncomplete)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 6, 18, 6),
+                      child: Text(
+                        'Не все источники доступны',
+                        style: TextStyle(
+                          color: colors.secondaryLabel,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  for (final item in items) _row(item),
+                ],
               ),
-            for (final item in items) _row(item),
-          ],
-        ),
-      ),
-    };
-    final pane = Padding(
+            ),
+          )
+        : SingleChildScrollView(
+            child: switch (panel) {
+              SearchPanel.none => _message(
+                Icon(CupertinoIcons.search, color: colors.secondaryLabel),
+                'Введите название или адрес.',
+              ),
+              SearchPanel.loading => const DelayedStaticLoading(
+                child: StaticLoadingLabel('Загружаю подсказки…'),
+              ),
+              SearchPanel.searching => _message(
+                Icon(CupertinoIcons.search, color: colors.secondaryLabel),
+                searchLoadingText,
+              ),
+              SearchPanel.error => _message(
+                Icon(
+                  CupertinoIcons.exclamationmark_circle,
+                  color: colors.accent,
+                  size: 20,
+                ),
+                currentSearchError,
+              ),
+              SearchPanel.empty => _message(
+                Icon(CupertinoIcons.search, color: colors.secondaryLabel),
+                'Подсказок нет. Попробуйте другое название или адрес.',
+              ),
+              SearchPanel.unavailable => SteriaInlineNotice(
+                message: 'Не удалось получить подсказки.',
+                retry: retrySuggestions,
+              ),
+              SearchPanel.suggestions => const SizedBox.shrink(),
+            },
+          );
+    final headerHeight = math.max(
+      48.0,
+      MediaQuery.textScalerOf(context).scale(16) + 24,
+    );
+    return Padding(
       padding: const EdgeInsets.only(bottom: GlassSearchBar.gap),
       child: GlassSurface(
         radius: 26,
         minTint: .72,
         backdrop: ColoredBox(color: colors.background),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: maxHeight),
+        child: SizedBox(
+          key: const ValueKey('search-panel-surface'),
+          height: maxHeight,
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 0, 8, 0),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Semantics(
-                        header: true,
-                        child: Text(
-                          panel == SearchPanel.suggestions
-                              ? 'Подсказки'
-                              : 'Поиск',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: colors.label,
-                            fontWeight: FontWeight.w700,
+                child: SizedBox(
+                  height: headerHeight,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            showingRows ? 'Подсказки' : 'Поиск',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: colors.label,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    TextButton(
-                      key: const ValueKey('search-cancel'),
-                      onPressed: cancelSearch,
-                      child: const Text('Отмена', maxLines: 1),
-                    ),
-                  ],
+                      TextButton(
+                        key: const ValueKey('search-cancel'),
+                        onPressed: cancelSearch,
+                        child: const Text('Отмена', maxLines: 1),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-              if (maxHeight >= 96)
-                Flexible(
-                  child: panel == SearchPanel.suggestions
-                      ? content
-                      : SingleChildScrollView(child: content),
+              if (maxHeight >= headerHeight + 30)
+                Expanded(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      AnimatedSwitcher(
+                        duration: SteriaMotion.fade(context),
+                        reverseDuration: SteriaMotion.fade(context),
+                        layoutBuilder: (current, previous) => Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (previous.isNotEmpty) previous.last,
+                            if (current != null) current,
+                          ],
+                        ),
+                        transitionBuilder: (child, animation) => AnimatedBuilder(
+                          animation: animation,
+                          child: child,
+                          builder: (context, child) => _inactiveWhen(
+                            animation.status == AnimationStatus.reverse,
+                            FadeTransition(opacity: animation, child: child),
+                            dim: false,
+                          ),
+                        ),
+                        child: KeyedSubtree(
+                          // Updating the query while loading keeps the same
+                          // disabled content. Only a completed response swaps.
+                          key: ValueKey(showingRows
+                              ? ('suggestions', suggest.state.text)
+                              : ('message', panel.name)),
+                          child: content,
+                        ),
+                      ),
+                      if (stale)
+                        Align(
+                          alignment: Alignment.bottomCenter,
+                          child: DelayedStaticLoading(
+                            child: ColoredBox(
+                              color: colors.background,
+                              child: const StaticLoadingLabel('Загружаю подсказки…'),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
             ],
           ),
         ),
       ),
     );
-    return MediaQuery.disableAnimationsOf(context)
-        ? pane
-        : AnimatedSize(
-            duration: GlassMotion.of(context, 260),
-            curve: GlassMotion.curve,
-            alignment: Alignment.bottomCenter,
-            child: pane,
-          );
   }
+
+  // Retained or outgoing rows are presentation only. They cannot receive a
+  // pointer, keyboard focus or a screen-reader activation.
+  static Widget _inactiveWhen(bool inactive, Widget child, {bool dim = true}) =>
+      ExcludeFocus(
+        excluding: inactive,
+        child: ExcludeSemantics(
+          excluding: inactive,
+          child: IgnorePointer(
+            ignoring: inactive,
+            child: inactive && dim ? Opacity(opacity: .55, child: child) : child,
+          ),
+        ),
+      );
 
   Widget _message(Widget icon, String message) => Semantics(
     liveRegion: true,
@@ -377,4 +458,103 @@ class _GlassSearchBarState extends State<GlassSearchBar>
       ),
     );
   }
+}
+
+/// A single finite, reversible opening animation anchored to the field.
+/// The outgoing pane is retained only until the close ends, already inert.
+/// Reduced motion changes opacity only and never animates geometry.
+class _SearchPanelReveal extends StatefulWidget {
+  const _SearchPanelReveal({super.key, required this.open, required this.child});
+  final bool open;
+  final Widget child;
+
+  @override
+  State<_SearchPanelReveal> createState() => _SearchPanelRevealState();
+}
+
+class _SearchPanelRevealState extends State<_SearchPanelReveal>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _motion;
+  Widget? _lastPane;
+  bool _reduced = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _motion = AnimationController(vsync: this);
+    if (widget.open) _lastPane = widget.child;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduced = SteriaMotion.reduced(context);
+    _motion.duration = reduced ? SteriaMotion.reducedFade : SteriaMotion.transition;
+    if (_reduced != reduced && _motion.isAnimating) {
+      // Do not continue a geometry animation after Reduce Motion is enabled.
+      _motion.value = widget.open ? 1 : 0;
+    }
+    _reduced = reduced;
+    _settle();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SearchPanelReveal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.open) _lastPane = widget.child;
+    if (widget.open != oldWidget.open) _settle();
+  }
+
+  void _settle() {
+    if (widget.open) {
+      if (!_motion.isCompleted && _motion.status != AnimationStatus.forward) {
+        _motion.forward();
+      }
+    } else if (!_motion.isDismissed && _motion.status != AnimationStatus.reverse) {
+      _motion.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _motion.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _motion,
+    builder: (context, _) {
+      if (_motion.isDismissed && !widget.open) {
+        _lastPane = null;
+        return const SizedBox.shrink();
+      }
+      final progress = SteriaMotion.curve.transform(_motion.value);
+      final pane = ExcludeFocus(
+        excluding: !widget.open,
+        child: ExcludeSemantics(
+          excluding: !widget.open,
+          child: IgnorePointer(
+            ignoring: !widget.open,
+            child: Opacity(
+              opacity: _reduced ? _motion.value : progress,
+              child: _lastPane ?? const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
+      return KeyedSubtree(
+        key: const ValueKey('search-panel-reveal'),
+        child: _reduced
+            ? pane
+            : ClipRect(
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  heightFactor: progress,
+                  child: pane,
+                ),
+              ),
+      );
+    },
+  );
 }
