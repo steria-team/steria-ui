@@ -6,6 +6,7 @@ import 'package:steriaf/ui/pages/home_page.dart';
 import 'package:steriaf/ui/pages/settings_page.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
+import 'package:steriaf/ui/widgets/initial_city_catalogue_loading.dart';
 import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
 
 /// A single root route for the classic design. Detail routes are pushed onto
@@ -28,7 +29,7 @@ class _ClassicShellState extends State<ClassicShell> {
       widget.initialDestination,
       city.showControls,
     );
-    if (nav.state != destination)
+    if (!city.awaitingInitialCatalogue && nav.state != destination)
       nav.add(NavigatorChangePageByIndex(destination));
   }
 
@@ -42,7 +43,8 @@ class _ClassicShellState extends State<ClassicShell> {
     );
     return BlocListener<CityCubit, City>(
       listener: (context, _) {
-        if (!context.read<CityCubit>().showControls &&
+        if (!context.read<CityCubit>().awaitingInitialCatalogue &&
+            !context.read<CityCubit>().showControls &&
             context.read<NavigatorBloc>().state == SteriaDestination.map) {
           context.read<NavigatorBloc>().add(
             const NavigatorChangePageByIndex(SteriaDestination.search),
@@ -55,7 +57,9 @@ class _ClassicShellState extends State<ClassicShell> {
           children: [
             ExcludeFocus(
               excluding: destination != SteriaDestination.search,
-              child: HomePage(showBottomBar: false),
+              child: context.read<CityCubit>().awaitingInitialCatalogue
+                  ? const InitialCityCatalogueLoading()
+                  : HomePage(showBottomBar: false),
             ),
             ExcludeFocus(
               excluding: destination != SteriaDestination.settings,

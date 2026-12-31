@@ -7,6 +7,7 @@ import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
+import 'package:steriaf/ui/widgets/initial_city_catalogue_loading.dart';
 import 'package:steriaf/ui/widgets/shared_building_page.dart';
 
 import 'glass_house_page.dart';
@@ -83,7 +84,8 @@ class _GlassShellState extends State<_GlassShell> {
   void initState() {
     super.initState();
     final nav = context.read<NavigatorBloc>();
-    if (!context.read<CityCubit>().showControls &&
+    if (!context.read<CityCubit>().awaitingInitialCatalogue &&
+        !context.read<CityCubit>().showControls &&
         nav.state == SteriaDestination.map) {
       nav.add(const NavigatorChangePageByIndex(SteriaDestination.search));
     }
@@ -114,7 +116,8 @@ class _GlassShellState extends State<_GlassShell> {
     final tabs = SteriaDestination.tabs(showMap);
     return BlocListener<CityCubit, City>(
       listener: (context, _) {
-        if (!context.read<CityCubit>().showControls &&
+        if (!context.read<CityCubit>().awaitingInitialCatalogue &&
+            !context.read<CityCubit>().showControls &&
             context.read<NavigatorBloc>().state == SteriaDestination.map) {
           context.read<NavigatorBloc>().add(
             const NavigatorChangePageByIndex(SteriaDestination.search),
@@ -138,7 +141,9 @@ class _GlassShellState extends State<_GlassShell> {
                       offstage: destination == SteriaDestination.map && showMap,
                       child: _TabPage(
                         offset: tabs.indexOf(SteriaDestination.search) - index,
-                        child: const GlassHomePage(),
+                        child: context.read<CityCubit>().awaitingInitialCatalogue
+                            ? const InitialCityCatalogueLoading()
+                            : const GlassHomePage(),
                       ),
                     ),
                   ),
