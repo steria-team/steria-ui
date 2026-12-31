@@ -1,5 +1,8 @@
 import 'press_feedback.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show listEquals, setEquals;
+import 'package:steriaf/bloc/house/building_research.dart';
+import 'steria_motion.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
@@ -197,7 +200,7 @@ List<ReliabilityField> buildingReliabilityFields(
 ];
 
 /// The known fields first. The rest are named in one line that opens.
-class BuildingCardFacts extends StatelessWidget {
+class BuildingCardFacts extends StatefulWidget {
   const BuildingCardFacts({
     super.key,
     required this.house,
@@ -206,6 +209,10 @@ class BuildingCardFacts extends StatelessWidget {
     this.mode,
     this.filteredFields = const {},
     this.afterPrimary,
+    this.stabilizeLateFacts = false,
+    this.loading = false,
+    this.scrollController,
+    this.externalAnchor,
   });
 
   final HouseData house;
@@ -216,8 +223,275 @@ class BuildingCardFacts extends StatelessWidget {
   // after the primary year/address keeps the facts above the fold.
   final Widget? afterPrimary;
 
+  /// Glass details preserve the reading anchor while genuinely late values
+  /// arrive. Classic retains its existing layout and immediate projection.
+  final bool stabilizeLateFacts, loading;
+  final ScrollController? scrollController;
+  final GlobalKey? externalAnchor;
+
+
   /// Draws a field in the current design.
   final Widget Function(int index, CardFact fact) row;
+
+  @override
+  State<BuildingCardFacts> createState() => _BuildingCardFactsState();
+}
+
+class _BuildingCardFactsState extends State<BuildingCardFacts> {
+  late HouseData _shownHouse;
+  late List<CardFact> _shownFacts;
+  late ResearchAccuracy? _shownMode;
+  late Set<String> _shownFiltered;
+  late bool _shownLoading;
+  final _anchors = <String, GlobalKey>{};
+  final _late = <String, int>{};
+  int _revision = 0, _anchorRevision = 0;
+  ScrollPosition? _position;
+  bool _pending = false, _settleScheduled = false;
+  double? _reservedAfterPrimary;
+
+  String? _identity(HouseData house) => BuildingResearchIdentity.of(house)?.key;
+
+  @override
+  void initState() {
+    super.initState();
+    _readLatest();
+    if (widget.stabilizeLateFacts) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _bindPosition();
+      });
+    }
+  }
+
+  void _readLatest() {
+    _shownHouse = widget.house;
+    _shownFacts = widget.facts;
+    _shownMode = widget.mode;
+    _shownFiltered = widget.filteredFields;
+    _shownLoading = widget.loading;
+  }
+
+  void _bindPosition() {
+    final controller = widget.scrollController;
+    final next = widget.stabilizeLateFacts &&
+        controller != null && controller.hasClients &&
+        controller.positions.length == 1 ? controller.position : null;
+    if (identical(next, _position)) return;
+    _position?.isScrollingNotifier.removeListener(_activityChanged);
+    _position = next;
+    _position?.isScrollingNotifier.addListener(_activityChanged);
+  }
+
+  static Map<String, CardFact> _byField(List<CardFact> facts) =>
+      {for (final fact in facts) fact.field: fact};
+
+  // Compare actual displayed values and evidence, not object identity or
+  // guessed fields. A correction/conflict/inaccuracy must never be held.
+  static List<Object?> _signature(CardFact f) {
+    final a = f.accuracy;
+    final p = f.provenance;
+    final purpose = f.purpose;
+    return [
+      f.field, f.title, f.value, f.note, f.known,
+      a?.value, a?.confidence, a?.conflict, a?.checkedAt,
+      for (final source in a?.sources ?? const <BuildingFactSource>[])
+        (source.value, source.url, source.title, source.license,
+         source.licenseUrl, source.match, source.snapshot, source.checkedAt,
+         source.confidence, source.evidence, source.precision),
+      p?.value, p?.aiFound, p?.sourceReported, p?.verifiedPurpose,
+      p?.source, p?.sourceTitle, p?.sourceLicense, p?.sourceLicenseUrl,
+      p?.sourceMatch, p?.sourceSnapshot, p?.precision,
+      purpose?.now, purpose?.was, purpose?.ai,
+      ...?purpose?.sources,
+    ];
+  }
+
+  bool _sameFact(CardFact a, CardFact b) =>
+      listEquals(_signature(a), _signature(b));
+
+  bool _sameFacts(List<CardFact> a, List<CardFact> b) =>
+      a.length == b.length &&
+      List.generate(a.length, (i) => _sameFact(a[i], b[i])).every((v) => v);
+
+  bool get _sameIdentity {
+    final old = _identity(_shownHouse);
+    return old != null && old == _identity(widget.house);
+  }
+
+  static Object? _photoSignature(HousePhoto? photo) => photo == null ? null :
+      (photo.url, photo.asset, photo.page, photo.author, photo.license,
+       photo.licenseUrl, photo.captureDate, photo.currentAppearanceVerified);
+
+  CardFact _nameFact(HouseData h) => CardFact(
+    field: 'name', title: 'Название', value: h.name,
+    accuracy: h.accuracy('name'), provenance: h.fact('name'),
+  );
+
+  bool _additionOnly() {
+    if (!_sameIdentity || _shownMode != widget.mode ||
+        !_sameFact(_nameFact(_shownHouse), _nameFact(widget.house)) ||
+        _photoSignature(_shownHouse.photo) != _photoSignature(widget.house.photo)) return false;
+    final old = _byField(_shownFacts);
+    final next = _byField(widget.facts);
+    if (old.values.where((f) => f.known).any((f) =>
+        next[f.field] == null || !next[f.field]!.known ||
+        !_sameFact(f, next[f.field]!))) return false;
+    return next.values.any((f) => f.known && old[f.field]?.known != true);
+  }
+
+  Rect? _rect(GlobalKey? key) {
+    final box = key?.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    final origin = box.localToGlobal(Offset.zero);
+    if (!origin.dx.isFinite || !origin.dy.isFinite) return null;
+    return origin & box.size;
+  }
+
+  /// New rows keep their canonical slots. Before the next layout, remember
+  /// the exact unchanged visible row (or nearby section) and its screen Y.
+  /// Compensate only an idle position; never pull against real user input.
+  ({GlobalKey key, double top, double pixels, ScrollPosition position})? _captureAnchor() {
+    final pos = _position;
+    if (pos == null || !pos.hasPixels || pos.isScrollingNotifier.value ||
+        pos.pixels <= pos.minScrollExtent || !_sameIdentity) return null;
+    final next = _byField(widget.facts);
+    final old = _byField(_shownFacts);
+    final top = MediaQuery.paddingOf(context).top + 58;
+    final bottom = MediaQuery.sizeOf(context).height -
+        MediaQuery.paddingOf(context).bottom;
+    GlobalKey? chosen;
+    double? chosenTop;
+    void consider(GlobalKey? key) {
+      if (key == null) return;
+      final rect = _rect(key);
+      if (rect == null || rect.bottom <= top || rect.top >= bottom) return;
+      if (chosenTop == null || rect.top < chosenTop!) {
+        chosen = key;
+        chosenTop = rect.top;
+      }
+    }
+    for (final entry in old.entries) {
+      final updated = next[entry.key];
+      if (entry.value.known && updated?.known == true &&
+          _sameFact(entry.value, updated!)) consider(_anchors[entry.key]);
+    }
+    if (chosen == null) consider(widget.externalAnchor);
+    if (chosen == null && _shownLoading == widget.loading)
+      consider(_anchors['after-primary']);
+    if (chosen == null) consider(_anchors['reliability']);
+    if (chosen == null) return null;
+    return (key: chosen!, top: chosenTop!, pixels: pos.pixels, position: pos);
+  }
+
+  void _restoreAnchor(
+      ({GlobalKey key, double top, double pixels, ScrollPosition position})? anchor) {
+    if (anchor == null) return;
+    final revision = ++_anchorRevision;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || revision != _anchorRevision ||
+          !identical(_position, anchor.position)) return;
+      final pos = anchor.position;
+      if (!pos.hasPixels || !pos.hasContentDimensions ||
+          pos.isScrollingNotifier.value || (pos.pixels - anchor.pixels).abs() > .75) return;
+      final rect = _rect(anchor.key);
+      if (rect == null) return;
+      final target = (pos.pixels + rect.top - anchor.top)
+          .clamp(pos.minScrollExtent, pos.maxScrollExtent).toDouble();
+      if ((pos.pixels - target).abs() > .75) pos.jumpTo(target);
+    });
+  }
+
+  void _projectLatest({bool anchor = true}) {
+    ++_anchorRevision; // invalidate any earlier layout callback
+    final old = _byField(_shownFacts);
+    final same = _sameIdentity;
+    final sameMode = _shownMode == widget.mode;
+    final changed = !_sameFacts(_shownFacts, widget.facts) ||
+        !_sameFact(_nameFact(_shownHouse), _nameFact(widget.house)) ||
+        _photoSignature(_shownHouse.photo) != _photoSignature(widget.house.photo) ||
+        _shownLoading != widget.loading ||
+        !setEquals(_shownFiltered, widget.filteredFields);
+    final captured = anchor && changed ? _captureAnchor() : null;
+    if (!same || !sameMode) _late.clear();
+    if (!same) {
+      _anchors.clear();
+      ++_anchorRevision;
+    }
+    if (same && sameMode && widget.stabilizeLateFacts) {
+      for (final fact in widget.facts) {
+        if (fact.known && old[fact.field]?.known != true) {
+          _late[fact.field] = ++_revision;
+        } else if (!fact.known) {
+          _late.remove(fact.field);
+        }
+      }
+    }
+    _readLatest();
+    _pending = false;
+    _reservedAfterPrimary = null;
+    _restoreAnchor(captured);
+  }
+
+  @override
+  void didUpdateWidget(covariant BuildingCardFacts oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _bindPosition();
+    if (!widget.stabilizeLateFacts) {
+      _late.clear();
+      _pending = false;
+      _readLatest();
+      return;
+    }
+    if (_additionOnly() && _position?.isScrollingNotifier.value == true) {
+      // Only additive exact facts may wait until the gesture settles. A
+      // mode change, correction, identity change or hidden/conflicting old
+      // field immediately wins. Keep space for a shrinking load/status row
+      // without pretending an unknown fact has a value.
+      _reservedAfterPrimary ??= _rect(_anchors['after-primary'])?.height;
+      _pending = true;
+    } else {
+      _projectLatest();
+    }
+  }
+
+  void _activityChanged() {
+    if (!_pending || _position?.isScrollingNotifier.value != false ||
+        _settleScheduled) return;
+    _settleScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _settleScheduled = false;
+      if (!mounted || !_pending || _position?.isScrollingNotifier.value != false) return;
+      setState(() => _projectLatest());
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  @override
+  void dispose() {
+    _position?.isScrollingNotifier.removeListener(_activityChanged);
+    super.dispose();
+  }
+
+  Widget _anchored(String id, Widget child) => !widget.stabilizeLateFacts
+      ? child
+      : KeyedSubtree(key: _anchors.putIfAbsent(id, () => GlobalKey()), child: child);
+
+  Widget _factRow(int index, CardFact fact) {
+    Widget child = widget.row(index, fact);
+    final arrived = _late[fact.field];
+    // The old value is never cross-faded; only the newly approved literal
+    // fades in. Initial facts and accuracy-mode filtering are immediate.
+    if (arrived != null && fact.known && widget.stabilizeLateFacts) {
+      child = TweenAnimationBuilder<double>(
+        key: ValueKey(('late-fact', fact.field, arrived)),
+        tween: Tween(begin: 0, end: 1),
+        duration: SteriaMotion.reducedFade,
+        builder: (context, value, child) => Opacity(opacity: value, child: child),
+        child: child,
+      );
+    }
+    return _anchored(fact.field, child);
+  }
 
   static String _short(String field) => switch (field) {
     'purpose' => 'назначение',
@@ -231,6 +505,12 @@ class BuildingCardFacts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final house = _shownHouse;
+    final facts = _shownFacts;
+    final mode = _shownMode;
+    final filteredFields = _shownFiltered;
+    final afterPrimary = widget.afterPrimary;
+    final row = widget.row;
     final year = facts.where((fact) => fact.field == 'years').firstOrNull;
     final address = facts.where((fact) => fact.field == 'address' && fact.known).firstOrNull;
     // Primary facts are rendered once, not a second copy of a text summary.
@@ -247,7 +527,9 @@ class BuildingCardFacts extends StatelessWidget {
     final missing = unknown.where((f) => !filteredFields.contains(f.field)).toList();
     final folded = [
       if (missing.isNotEmpty)
-        !facts.any((fact) => fact.known) && hidden.isEmpty
+        widget.stabilizeLateFacts && _shownLoading
+            ? 'Уточняются сведения о здании'
+            : !facts.any((fact) => fact.known) && hidden.isEmpty
             ? 'О здании · пока нет сведений'
             : 'Пока не знаем: ${missing.map((f) => _short(f.field)).join(', ')}',
       if (hidden.isNotEmpty)
@@ -271,19 +553,29 @@ class BuildingCardFacts extends StatelessWidget {
                     padding: const EdgeInsets.only(bottom: 12),
                     child: Text('Год постройки: скрыто настройкой точности', style: TextStyle(color: muted)),
                   )
-                : row(0, year),
+                : _factRow(0, year),
           ),
         if (address != null)
-          KeyedSubtree(key: const ValueKey('building-primary-address'), child: row(1, address)),
-        if (afterPrimary != null)
-          KeyedSubtree(key: const ValueKey('building-card-after-primary'), child: afterPrimary!),
-        BuildingReliabilitySummary(
+          KeyedSubtree(key: const ValueKey('building-primary-address'), child: _factRow(1, address)),
+        if (afterPrimary != null || _reservedAfterPrimary != null)
+          KeyedSubtree(
+            key: const ValueKey('building-card-after-primary'),
+            child: _anchored('after-primary',
+              _reservedAfterPrimary == null
+                  ? afterPrimary!
+                  : ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: _reservedAfterPrimary!),
+                      child: afterPrimary ?? const SizedBox.shrink(),
+                    ),
+            ),
+          ),
+        _anchored('reliability', BuildingReliabilitySummary(
           fields: buildingReliabilityFields(house, facts,
               filteredFields: filteredFields),
           mode: mode,
           photo: house.photo,
-        ),
-        for (final (i, fact) in known.indexed) row(i + primary.length, fact),
+        )),
+        for (final (i, fact) in known.indexed) _factRow(i + primary.length, fact),
         if (unchecked)
           Padding(
             key: const ValueKey('unchecked-sources-note'),

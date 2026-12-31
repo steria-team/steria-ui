@@ -125,10 +125,10 @@ void main() {
       await tester.tap(address.first);
       await tester.pumpAndSettle();
       expect(copied, [contains('Исаакиевская площадь')]);
-      expect(find.text('Адрес скопирован'), findsOneWidget);
+      expect(find.byKey(const ValueKey('house-copy-address-confirmed')), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
-      expect(find.text('Адрес скопирован'), findsNothing);
+      expect(find.byKey(const ValueKey('house-copy-address-confirmed')), findsNothing);
     });
   }
 }
