@@ -261,8 +261,9 @@ async function run({label,root},runIndex,short){
     await page.waitForFunction(()=>window.perf&&window.perf.frames>0,null,{timeout:60000});
     // Enable actual Flutter accessibility semantics in both builds. This is
     // an explicit measured configuration, not ordinary-phone CPU.
-    const a11y=page.getByRole('button',{name:/Enable accessibility/i});
-    if(await a11y.count())await a11y.first().click({force:true,timeout:5000});
+    // Flutter's screen-reader activation placeholder is intentionally outside
+    // the viewport; dispatch its semantic activation in this local fixture.
+    await page.evaluate(()=>document.querySelector('flt-semantics-placeholder')?.click());
     await expectSem('Настройки');await expectSem('Карта');assert(report.auth,'No mocked verified owner');
     await sleep(1500);await shot('home');
     await measure('idle home',()=>sleep(short?1000:4000));
