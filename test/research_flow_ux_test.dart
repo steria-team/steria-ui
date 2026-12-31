@@ -12,9 +12,10 @@ import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/widgets/feature_house_loader.dart';
 import 'package:steriaf/ui/widgets/research_desk.dart';
-import 'package:steriaf/ui/widgets/house_purpose.dart';
 
 import 'launch.dart';
+
+import 'purpose_view.dart';
 
 const _id = 'samui-osm-way-1';
 const _feature = '/v1/feature/$_id';
@@ -331,17 +332,15 @@ void main() {
           BlocProvider.value(
             value: account,
             child: MaterialApp(
-              home: HousePurposeView(
-                house: const HouseData(
-                  name: 'Дом',
-                  address: '',
-                  purposeUrl: path,
-                  purpose: HousePurpose(was: 'Школа'),
+              home: Scaffold(
+                body: purposeView(
+                  const HouseData(
+                    name: 'Дом',
+                    address: '',
+                    purposeUrl: path,
+                    purpose: HousePurpose(was: 'Школа'),
+                  ),
                 ),
-                style: const TextStyle(),
-                noteStyle: const TextStyle(),
-                accent: Colors.black,
-                row: (content) => content,
               ),
             ),
           ),

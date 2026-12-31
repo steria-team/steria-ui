@@ -13,6 +13,7 @@ class HousePictureSwitch extends StatelessWidget {
     required this.selected,
     required this.onChanged,
     this.disabledChoices = const {},
+    this.onMore,
   });
 
   final List<PictureChoice> choices;
@@ -20,7 +21,10 @@ class HousePictureSwitch extends StatelessWidget {
   final ValueChanged<PictureChoice> onChanged;
   final Set<PictureChoice> disabledChoices;
 
-  String _title(PictureChoice value) => switch (value) {
+  /// Offers the other ways to draw, after what is already there.
+  final VoidCallback? onMore;
+
+  static String title(PictureChoice value) => switch (value) {
     PictureChoice.photo => 'Фото',
     PictureChoice.classic => 'ИИ',
     PictureChoice.beta => 'ИИ Бета',
@@ -50,19 +54,24 @@ class HousePictureSwitch extends StatelessWidget {
             : 38,
       ),
       padding: EdgeInsets.symmetric(horizontal: glass ? 12 : 14),
-      alignment: Alignment.center,
       decoration: BoxDecoration(
         color: active ? colors?.fill ?? Colors.white : Colors.transparent,
         borderRadius: BorderRadius.circular(glass ? 22 : 19),
       ),
-      child: Text(
-        _title(value),
-        style: TextStyle(
-          color: active
-              ? colors?.accent ?? Colors.black
-              : colors?.label ?? Colors.white,
-          fontSize: 15,
-          fontWeight: FontWeight.w600,
+      // As wide as the text: with an alignment of its own the container would
+      // take a whole line of the Wrap.
+      child: Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: Text(
+          title(value),
+          style: TextStyle(
+            color: active
+                ? colors?.accent ?? Colors.black
+                : colors?.label ?? Colors.white,
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
     );
@@ -91,6 +100,23 @@ class HousePictureSwitch extends StatelessWidget {
     final colors = Theme.of(context).extension<GlassColors>();
     final segments = [
       for (final value in choices) _segment(context, value, colors),
+      if (onMore case final more?)
+        Semantics(
+          button: true,
+          child: TextButton(
+            key: const ValueKey('picture-choice-more'),
+            onPressed: more,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(52, 44),
+              foregroundColor: colors?.label ?? Colors.white,
+              textStyle: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            child: const Text('Ещё'),
+          ),
+        ),
     ];
     final Widget row =
         choices.length > 2 && choices.contains(PictureChoice.approximate)

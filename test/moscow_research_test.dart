@@ -505,7 +505,11 @@ void main() {
               isEmpty,
             );
           } else {
-            expect(find.byType(MoscowResearchPanel), findsOneWidget);
+            // The paid pilot is nobody's business but the owner's.
+            expect(
+              find.byType(MoscowResearchPanel),
+              mode == 'visitor' ? findsNothing : findsOneWidget,
+            );
           }
           expect(calls.where((r) => r.method == 'POST'), isEmpty);
         },

@@ -13,7 +13,6 @@ import 'package:steriaf/bloc/map/city_features.dart';
 import 'package:steriaf/ui/glass/glass_house_page.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/widgets/fact_accuracy_badge.dart';
-import 'package:steriaf/ui/widgets/house_purpose.dart';
 import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
 import 'package:steriaf/ui/glass/glass_house_detail_row.dart';
 import 'package:steriaf/ui/widgets/copy_address.dart';
@@ -26,6 +25,8 @@ import 'package:steriaf/data/featured_houses.dart';
 import 'launch.dart';
 import 'metropolises_test.dart' as fixture;
 import 'city_photo_parity_test.dart' as photo;
+
+import 'purpose_view.dart';
 
 Map<String, dynamic> claim(
   String value,
@@ -464,6 +465,12 @@ void main() {
             find.bySemanticsLabel(RegExp('Адрес: Источник · не проверено')),
             findsOneWidget,
           );
+          // The text of the row with its copy control, then the evidence.
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(copied, [address]);
+          copied.clear();
           await tester.sendKeyEvent(LogicalKeyboardKey.tab);
           await tester.sendKeyEvent(LogicalKeyboardKey.enter);
           await tester.pumpAndSettle();
@@ -474,11 +481,6 @@ void main() {
           expect(copied, isEmpty);
           Navigator.of(tester.element(sheet)).pop();
           await tester.pumpAndSettle();
-          // Re-established route history restores the evidence control's focus.
-          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-          await tester.pumpAndSettle();
-          expect(copied, [address]);
           expect(sheet, findsNothing);
           expect(tester.takeException(), isNull);
           semantics.dispose();
@@ -594,8 +596,8 @@ void main() {
                 home: Scaffold(
                   body: ListView(
                     children: [
-                      HousePurposeView(
-                        house: HouseData.fromJson({
+                      purposeView(
+                        HouseData.fromJson({
                           ...raw('spb'),
                           'purpose_url': '/v1/purpose/fact-fixture',
                           'building_facts': {
@@ -603,19 +605,6 @@ void main() {
                             'original_purpose': {'confidence': 'unknown'},
                           },
                         }),
-                        style: const TextStyle(),
-                        noteStyle: const TextStyle(),
-                        accent: Colors.black,
-                        row: (content) => content,
-                        canonicalRow: (field, content, accuracy) =>
-                            ClassicHouseDetailRow(
-                              title: field == 'purpose'
-                                  ? 'Назначение'
-                                  : 'Первоначальное назначение',
-                              value: accuracy.value ?? 'Пока неизвестно',
-                              content: content,
-                              accuracy: accuracy,
-                            ),
                       ),
                     ],
                   ),

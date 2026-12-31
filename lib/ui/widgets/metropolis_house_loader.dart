@@ -14,6 +14,8 @@ import 'night_pilot_panel.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
 
+import 'card_completion.dart';
+import 'feature_house_loader.dart' show CityCardBuilder;
 import 'feature_photo_panel.dart';
 import 'building_data_disclosure.dart';
 import 'geometry_canary_panel.dart';
@@ -38,7 +40,7 @@ class MetropolisHouseLoader extends StatefulWidget {
   });
   final HouseData seed;
   final bool deferInitialLoad;
-  final Widget Function(BuildContext, HouseData, Widget) builder;
+  final CityCardBuilder builder;
 
   @override
   State<MetropolisHouseLoader> createState() => _MetropolisHouseLoaderState();
@@ -425,28 +427,25 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
     final muted =
         colors?.secondaryLabel ??
         Theme.of(context).colorScheme.onSurfaceVariant;
+    final photoSearch = metro?.photoSearchEnabled == true && detail != null;
+    final purposeSearch = metro?.purposeSearchEnabled == true && detail != null;
+    // The pilot costs the owner money: nobody else has a use for it.
+    final pilot =
+        _moscowEnabled &&
+        detail != null &&
+        (_moscowQuota?.unlimited == true ||
+            _moscowQuota?.moscowManagedRetrievalAvailable == true ||
+            _researchActive ||
+            _researchError != null);
     final panel = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 12),
-        const Text(
-          'Открытые данные',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-        ),
-        if (metro != null)
-          Text(
-            '${metro.coverageLabel}. Полнота базы не подтверждена.',
-            key: const ValueKey('metropolis-card-coverage'),
-            style: TextStyle(color: muted),
-          ),
-        const Text('Сведения из источников не заменяют независимую проверку.'),
-        if (!_moscowEnabled && metro?.purposeSearchEnabled != true)
-          Text(
-            metro?.photoSearchEnabled == true
-                ? 'Поиск исторических сведений ИИ пока недоступен.'
-                : 'Поиск ИИ и создание рисунков пока недоступны.',
-          ),
-        if (metro?.photoSearchEnabled == true && detail != null)
+        if (pilot ||
+            photoSearch && FeaturePhotoPanel.offers(_house, detail) ||
+            purposeSearch &&
+                FeaturePhotoPanel.offers(_house, detail, purpose: true))
+          const CardCompletionTitle(),
+        if (photoSearch)
           FeaturePhotoPanel(
             key: const ValueKey('city-photo-lookup'),
             allowYandexDiscovery: _canYandexDiscover,
@@ -463,7 +462,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
               if (_moscowQuotaNeeded) _refreshMoscowQuota();
             },
           ),
-        if (metro?.purposeSearchEnabled == true && detail != null)
+        if (purposeSearch)
           FeaturePhotoPanel(
             key: const ValueKey('city-purpose-lookup'),
             purpose: true,
@@ -491,7 +490,10 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
                 _autoPhotoPending ||
                 _failed,
           ),
-        if (_moscowEnabled && detail != null)
+        if (photoSearch && detail.photoSearchAvailable ||
+            purposeSearch && detail.purposeSearchAvailable)
+          CardSignIn(house: _house),
+        if (pilot)
           MoscowResearchPanel(
             house: _house,
             detail: detail,
@@ -532,14 +534,11 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
             widget.seed.featureId != null &&
             (!widget.deferInitialLoad || _initialReadStarted))
           OwnerResearchTraceButton(
+            // Keeps its answer when what is above it changes.
+            key: const ValueKey('owner-trace-check'),
             city: widget.seed.cityId,
             feature: widget.seed.featureId!,
             title: _house.name,
-          ),
-        if (_loading)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 10),
-            child: LinearProgressIndicator(minHeight: 3),
           ),
         if (_failed) ...[
           const Text(
@@ -547,30 +546,32 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
           ),
           TextButton(onPressed: _load, child: const Text('Повторить проверку')),
         ],
-        if (!_loading &&
-            !_failed &&
-            detail != null &&
-            detail.status == 'metadata_only')
-          const Text('Дополнительных исторических сведений пока нет.'),
-        if (detail != null) ...[
-          _ImportedSourceIdentity(info: detail.json['info']),
+        if (detail != null)
           _MetropolisSiteInfo(
             info: detail.siteInfo,
             scope: detail.json['site_scope'] == 'organization'
                 ? 'organization'
                 : 'site',
           ),
-        ],
         BuildingDataDisclosure(
           children: [
+            if (metro != null)
+              Text(
+                '${metro.coverageLabel}. Полнота базы не подтверждена.',
+                key: const ValueKey('metropolis-card-coverage'),
+                style: TextStyle(color: muted),
+              ),
+            if (!_moscowEnabled && metro?.purposeSearchEnabled != true)
+              Text(
+                metro?.photoSearchEnabled == true
+                    ? 'Поиск исторических сведений ИИ пока недоступен.'
+                    : 'Поиск ИИ и создание рисунков пока недоступны.',
+                style: TextStyle(color: muted),
+              ),
+            if (detail != null)
+              _ImportedSourceIdentity(info: detail.json['info']),
             if (metro?.coverageNote?.isNotEmpty == true)
               Text(metro!.coverageNote!, style: TextStyle(color: muted)),
-            if (_moscowEnabled || metro?.purposeSearchEnabled == true)
-              Text(
-                _moscowEnabled
-                    ? 'Для подходящих зданий доступен отдельный управляемый поиск.'
-                    : 'Недостающее назначение можно поискать отдельно.',
-              ),
             if (detail != null)
               for (final source in detail.sources)
                 if (_safeSource(source['url']) case final Uri uri)
@@ -636,7 +637,12 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
           paused: _pollPaused || _failed,
           stage: detail?.photoStage ?? '',
           child: Builder(
-            builder: (context) => widget.builder(context, _house, panel),
+            builder: (context) => widget.builder(
+              context,
+              _house,
+              panel,
+              _loading && detail == null,
+            ),
           ),
         ),
       ),

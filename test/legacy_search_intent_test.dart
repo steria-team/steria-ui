@@ -7,8 +7,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/widgets/architect_biography.dart';
-import 'package:steriaf/ui/widgets/house_purpose.dart';
 import 'package:steriaf/ui/widgets/research_desk.dart';
+
+import 'purpose_view.dart';
 
 const path = '/v1/purpose/ed4da3b9acde8aac';
 Widget content(bool biography) => biography
@@ -20,16 +21,8 @@ Widget content(bool biography) => biography
         secondary: Colors.black54,
         accent: Colors.blue,
       )
-    : HousePurposeView(
-        house: const HouseData(
-          name: 'Дом',
-          address: 'Улица, 1',
-          purposeUrl: path,
-        ),
-        style: const TextStyle(),
-        noteStyle: const TextStyle(),
-        accent: Colors.blue,
-        row: (c) => c,
+    : purposeView(
+        const HouseData(name: 'Дом', address: 'Улица, 1', purposeUrl: path),
       );
 
 Future<void> mount(

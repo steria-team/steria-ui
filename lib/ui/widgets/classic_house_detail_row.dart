@@ -31,38 +31,49 @@ class ClassicHouseDetailRow extends StatelessWidget {
     final label = dark ? Colors.white70 : Colors.black54;
     final foreground = dark ? Colors.white : Colors.black;
     if (accuracy != null || stacked) {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 6,
-              children: [
-                Text(title, style: TextStyle(color: label, fontSize: 14)),
-                if (accuracy case final evidence?)
-                  FactAccuracyBadge(
-                    field: title.replaceFirst(RegExp(r':$'), ''),
-                    fact: evidence,
-                  ),
-              ],
-            ),
-            if (accuracy == null)
-              ResearchProvenance.wrap(
-                provenance,
-                content ??
-                    Text(
-                      text,
-                      style: TextStyle(color: foreground, fontSize: 16),
-                    ),
-              )
-            else
+      final compact = accuracy != null && FactAccuracyBadge.compact(accuracy!);
+      final body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 6,
+            children: [
+              Text(title, style: TextStyle(color: label, fontSize: 14)),
+              if (accuracy case final evidence? when !compact)
+                FactAccuracyBadge(
+                  field: title.replaceFirst(RegExp(r':$'), ''),
+                  fact: evidence,
+                ),
+            ],
+          ),
+          if (accuracy == null)
+            ResearchProvenance.wrap(
+              provenance,
               content ??
                   Text(text, style: TextStyle(color: foreground, fontSize: 16)),
-          ],
-        ),
+            )
+          else
+            content ??
+                Text(text, style: TextStyle(color: foreground, fontSize: 16)),
+        ],
+      );
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: compact
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: body),
+                  const SizedBox(width: 4),
+                  FactAccuracyBadge(
+                    field: title.replaceFirst(RegExp(r':$'), ''),
+                    fact: accuracy!,
+                  ),
+                ],
+              )
+            : body,
       );
     }
     return Padding(

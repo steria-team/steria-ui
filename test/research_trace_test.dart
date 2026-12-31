@@ -1135,7 +1135,7 @@ void main() {
           await launch(tester, width: 390, loadCities: true);
           await tester.tap(find.text('Parity bangkok').first);
           await tester.pumpAndSettle();
-          final details = find.text('Открытые данные');
+          final details = find.text('Об источниках и данных');
           if (details.evaluate().isEmpty) {
             await tester.scrollUntilVisible(
               details,

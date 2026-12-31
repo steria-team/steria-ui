@@ -351,10 +351,14 @@ void main() {
             expect(find.text('Сопоставление: адрес и контур'), findsWidgets);
             expect(find.text(sourceReportedLabel), findsWidgets);
             expect(find.text(aiFoundLabel), findsNothing);
-            await reveal('Historic alternative name');
-            expect(find.text('Historic alternative name'), findsOneWidget);
             await reveal('Fixture public cafe');
             expect(find.text('Fixture public cafe'), findsOneWidget);
+            expect(find.text('Historic alternative name'), findsNothing);
+            await reveal('Об источниках и данных');
+            await tester.tap(find.text('Об источниках и данных'));
+            await tester.pumpAndSettle();
+            await reveal('Historic alternative name');
+            expect(find.text('Historic alternative name'), findsOneWidget);
             expect(find.text('1777'), findsNothing);
             expect(find.text('Найти сведения'), findsNothing);
             expect(find.byType(ResearchDesk), findsNothing);
@@ -392,13 +396,6 @@ void main() {
             await tester.pumpAndSettle();
             expect(find.byType(MetropolisHouseLoader), findsOneWidget);
             expect(find.text(title('bangkok')), findsWidgets);
-            await reveal(
-              'Пять исторических районов у реки, не весь Бангкок. Полнота базы не подтверждена.',
-            );
-            expect(
-              find.textContaining('Пять исторических районов'),
-              findsWidgets,
-            );
             const coverage =
                 'Не весь Бангкок; полнота внутри районов не подтверждена.';
             expect(find.text(coverage), findsNothing);
@@ -406,6 +403,12 @@ void main() {
             await tester.tap(find.text('Об источниках и данных'));
             await tester.pumpAndSettle();
             expect(find.text(coverage), findsOneWidget);
+            expect(
+              find.text(
+                'Пять исторических районов у реки, не весь Бангкок. Полнота базы не подтверждена.',
+              ),
+              findsOneWidget,
+            );
             Navigator.of(tester.element(find.byType(MetropolisHouseLoader)))
                 .pop();
             await tester.pumpAndSettle();

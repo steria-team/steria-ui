@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/ui/pages/architect_page.dart';
 import 'package:steriaf/ui/widgets/architect_works.dart';
+import 'package:steriaf/ui/widgets/building_card_facts.dart';
+import 'package:steriaf/ui/widgets/building_card_loader.dart';
 import 'package:steriaf/ui/widgets/copy_address.dart';
 import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
 import 'package:steriaf/ui/widgets/classic_nearby_list.dart';
@@ -12,13 +12,9 @@ import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/osm_evidence_panel.dart';
 import 'package:steriaf/ui/widgets/house_section_scroll.dart';
 import 'package:steriaf/ui/widgets/photo_attribution.dart';
-import 'package:steriaf/ui/widgets/photo_lookup_scope.dart';
 import 'package:steriaf/ui/widgets/house_map.dart';
-import 'package:steriaf/ui/widgets/house_purpose.dart';
-import 'package:steriaf/ui/widgets/feature_house_loader.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
 import 'package:steriaf/ui/widgets/fact_accuracy_badge.dart';
-import 'package:steriaf/ui/widgets/metropolis_house_loader.dart';
 import 'package:steriaf/ui/widgets/house_surroundings.dart';
 import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
 
@@ -36,55 +32,28 @@ class HousePage extends StatelessWidget {
   final bool drawingFirst, approximateFirst;
 
   @override
-  Widget build(BuildContext context) {
-    if (houseData.metropolis && houseData.featureId != null) {
-      return MetropolisHouseLoader(
-        seed: houseData,
-        builder: (context, data, panel) => _content(context, data, panel),
-      );
-    }
-    if (houseData.cityId == 'samui' && houseData.featureId != null) {
-      return FeatureHouseLoader(seed: houseData, builder: _content);
-    }
-    return _content(context, houseData, null);
-  }
-
-  Widget _content(
-    BuildContext context,
-    HouseData houseData,
-    Widget? research, [
-    Widget? readStatus,
-  ]) => HouseSectionScroll(
-    builder: (context, scroll, nearbyAnchor, jump) => _scrollContent(
-      context,
-      houseData,
-      research,
-      readStatus,
-      scroll,
-      nearbyAnchor,
-      jump,
+  Widget build(BuildContext context) => BuildingCardLoader(
+    house: houseData,
+    builder: (context, card) => HouseSectionScroll(
+      builder: (context, scroll, nearbyAnchor, jump) =>
+          _content(context, card, scroll, nearbyAnchor, jump),
     ),
   );
 
-  Widget _scrollContent(
+  Widget _content(
     BuildContext context,
-    HouseData houseData,
-    Widget? research,
-    Widget? readStatus,
+    BuildingCard card,
     ScrollController scroll,
     GlobalKey nearbyAnchor,
     VoidCallback jump,
   ) {
-    final samui = houseData.cityId != 'spb';
-    final metroColor = Theme.of(context).colorScheme.onSurface;
-    final photoLookup =
-        PhotoLookupScope.of(context)?.showHeader == true &&
-        houseData.photo == null;
-    String? show(String? value) => value?.isNotEmpty == true
-        ? value
-        : samui || houseData.hasCanonicalFacts
-        ? 'Пока неизвестно'
-        : value;
+    final houseData = card.house;
+    final onPage = Theme.of(context).colorScheme.onSurface;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final valueStyle = TextStyle(color: onPage, fontSize: 16);
+    final nameAccuracy = houseData.accuracy('name');
+    final compactName =
+        nameAccuracy != null && FactAccuracyBadge.compact(nameAccuracy);
     final hasNearby = houseData.cityId == 'spb' || houseData.featureId != null;
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -104,172 +73,89 @@ class HousePage extends StatelessWidget {
         controller: scroll,
         padding: EdgeInsets.all(20),
         children: [
-          if (houseData.metropolis &&
-              !HousePicture.offered(houseData) &&
-              !photoLookup)
-            const Padding(
-              padding: EdgeInsets.all(12),
-              child: Text('Фото с подтверждённой лицензией пока нет.'),
-            )
-          else
-            HousePicture(
-              house: houseData,
-              height: HousePicture.offered(houseData) || photoLookup
-                  ? 260
-                  : 160,
-              drawingFirst: drawingFirst,
-              approximateFirst: approximateFirst,
-              allowApproximate:
-                  houseData.cityId == 'spb' ||
-                  context.watch<CityCubit>().state.id == houseData.cityId,
-              allowDrawings:
-                  houseData.cityId == 'spb' ||
-                  (context.watch<CityCubit>().state.id == houseData.cityId &&
-                      (houseData.metropolis
-                          ? context
-                                    .watch<CityCubit>()
-                                    .state
-                                    .illustrationEnabled ==
-                                true
-                          : context
-                                    .watch<CityCubit>()
-                                    .state
-                                    .illustrationEnabled !=
-                                false)),
-            ),
-          if (houseData.approximateAvailabilityNotice case final String notice)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Text(notice),
-            ),
-          SizedBox(height: 10),
-          Text(
-            houseData.name,
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          HousePicture(
+            house: houseData,
+            height: 260,
+            emptyHeight: 180,
+            drawingFirst: drawingFirst,
+            approximateFirst: approximateFirst,
+            allowApproximate: cardAllowsApproximate(context, houseData),
+            allowDrawings: cardAllowsDrawings(context, houseData),
           ),
-          if (houseData.accuracy('name') case final accuracy?)
+          SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  houseData.name,
+                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                ),
+              ),
+              if (compactName)
+                FactAccuracyBadge(field: 'Название', fact: nameAccuracy),
+            ],
+          ),
+          if (nameAccuracy != null && !compactName)
             Align(
               alignment: Alignment.centerLeft,
-              child: FactAccuracyBadge(field: 'Название', fact: accuracy),
+              child: FactAccuracyBadge(field: 'Название', fact: nameAccuracy),
             )
-          else if (houseData.fact('name')?.needsLabel == true)
+          else if (nameAccuracy == null &&
+              houseData.fact('name')?.needsLabel == true)
             ResearchProvenance(fact: houseData.fact('name')),
-          readStatus ?? const SizedBox(height: 20),
+          CardReadStatus(loading: card.loading),
           const ReviewedPlaceSummary(),
-          ...placeAwareBuildingRows(context, houseData, [
-            if (samui)
-              ClassicHouseDetailRow(
-                title: 'Назначение:',
-                value: show(houseData.purpose?.now),
-                provenance: houseData.fact('purpose'),
-                accuracy: houseData.accuracy('purpose'),
-              )
-            else
-              HousePurposeView(
-                house: houseData,
-                style: TextStyle(
-                  color: houseData.metropolis ? metroColor : Colors.black,
-                  fontSize: 16,
-                ),
-                noteStyle: TextStyle(color: Colors.black54, fontSize: 14),
-                accent: houseData.metropolis ? metroColor : Colors.black,
-                canonicalRow: (field, content, accuracy) =>
-                    ClassicHouseDetailRow(
-                      title: field == 'purpose'
-                          ? 'Назначение:'
-                          : 'Первоначальное назначение:',
-                      value: accuracy.value ?? 'Пока неизвестно',
-                      content: content,
-                      accuracy: accuracy,
-                    ),
-                row: (content) => ClassicHouseDetailRow(
-                  title: 'Назначение:',
-                  value: '-',
-                  provenance: houseData.fact('purpose'),
-                  accuracy: houseData.accuracy('purpose'),
-                  content: content,
-                ),
-              ),
-            if (samui &&
-                (houseData.hasCanonicalFacts ||
-                    houseData.purpose?.was.isNotEmpty == true ||
-                    context.watch<CityCubit>().state.purposeSearchEnabled ==
-                        true))
-              ClassicHouseDetailRow(
-                title: 'Первоначальное назначение:',
-                value: show(houseData.purpose?.was),
-                provenance: houseData.fact('original_purpose'),
-                accuracy: houseData.accuracy('original_purpose'),
-              ),
-            if (houseData.fullAddress case final address
-                when address.isNotEmpty)
-              ClassicHouseDetailRow(
-                title: 'Адрес:',
-                value: address,
-                stacked: true,
-                provenance: houseData.fact('address'),
-                accuracy: houseData.accuracy('address'),
-                content: CopyAddressValue(
-                  address: address,
-                  style: TextStyle(color: metroColor, fontSize: 16),
-                  icon: Icons.copy,
-                  iconColor: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-            if ((samui || houseData.hasCanonicalFacts) &&
-                houseData.fullAddress.isEmpty)
-              ClassicHouseDetailRow(
-                title: 'Адрес:',
-                value: 'Пока неизвестно',
-                accuracy: houseData.accuracy('address'),
-              ),
-            ClassicHouseDetailRow(
-              title: 'Архитекторы:',
-              value: show(houseData.architect),
-              provenance: houseData.fact('architect'),
-              accuracy: houseData.accuracy('architect'),
-              content: houseData.architect?.isNotEmpty != true
+          BuildingCardFacts(
+            house: houseData,
+            facts: card.facts,
+            row: (_, fact) => ClassicHouseDetailRow(
+              title: '${fact.title}:',
+              value: fact.value.isEmpty ? 'Пока неизвестно' : fact.value,
+              stacked: fact.field == 'address',
+              provenance: fact.provenance,
+              accuracy: fact.accuracy,
+              content: fact.value.isEmpty
                   ? null
-                  : ArchitectNames(
-                      interactive:
-                          houseData.cityId == 'spb' ||
-                          houseData.sourcedArchitectCredit,
-                      exactCredit: houseData.cityId != 'spb',
-                      architects: houseData.architect ?? '',
-                      style: TextStyle(
-                        color: houseData.metropolis ? metroColor : Colors.black,
-                        fontSize: 16,
+                  : switch (fact.field) {
+                      'address' => CopyAddressValue(
+                        address: fact.value,
+                        style: valueStyle,
+                        icon: Icons.copy,
+                        iconColor: muted,
                       ),
-                      // The colours of the themes are hard to read on the grey page.
-                      accent: houseData.metropolis ? metroColor : Colors.black,
-                      onOpen: (name) => ArchitectPage.open(
-                        context,
-                        name,
-                        house: houseData.fullAddress,
-                        city: houseData.cityId,
+                      'architect' => ArchitectNames(
+                        interactive: houseData.architectHasWorks,
+                        exactCredit: houseData.cityId != 'spb',
+                        architects: fact.value,
+                        style: valueStyle,
+                        // The colours of the themes are hard to read on the
+                        // grey page.
+                        accent: onPage,
+                        onOpen: (name) => ArchitectPage.open(
+                          context,
+                          name,
+                          house: houseData.fullAddress,
+                          city: houseData.cityId,
+                        ),
                       ),
-                    ),
+                      'purpose' => CardFactText(
+                        fact: fact,
+                        style: valueStyle,
+                        noteStyle: TextStyle(color: muted, fontSize: 14),
+                        accent: onPage,
+                      ),
+                      _ => null,
+                    },
             ),
-            ClassicHouseDetailRow(
-              title: 'Год постройки:',
-              value: show(houseData.year),
-              provenance: houseData.fact('years'),
-              accuracy: houseData.accuracy('years'),
-            ),
-            ClassicHouseDetailRow(
-              title: 'Стиль:',
-              value: show(houseData.style),
-              provenance: houseData.fact('style'),
-              accuracy: houseData.accuracy('style'),
-            ),
-          ]),
+          ),
           if (houseData.photo case final photo?)
             ClassicHouseDetailRow(
               title: 'Фото:',
               value: photo.credit,
               content: PhotoAttribution(photo: photo),
             ),
-          if (research != null) research,
+          ?card.completion,
           if (hasNearby)
             KeyedSubtree(
               key: nearbyAnchor,

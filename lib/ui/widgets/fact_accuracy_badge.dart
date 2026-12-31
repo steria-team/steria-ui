@@ -14,6 +14,11 @@ extension BuildingFactPresentation on BuildingFactConfidence {
     BuildingFactConfidence.conflict => 'Разночтения',
     BuildingFactConfidence.unknown => 'Неизвестно',
   };
+
+  /// Usual for open data: said once for the whole card, not at every field.
+  bool get unchecked =>
+      this == BuildingFactConfidence.sourceReported ||
+      this == BuildingFactConfidence.mapDerived;
   String get explanation => switch (this) {
     BuildingFactConfidence.verified =>
       'Сведения подтверждены независимой проверкой.',
@@ -60,6 +65,12 @@ class FactAccuracyBadge extends StatelessWidget {
   final String field;
   final BuildingFact fact;
 
+  /// Only the cat, when there is nothing special to warn about. What an AI
+  /// has found, a conflict and a verified fact keep their words.
+  static bool compact(BuildingFact fact) =>
+      fact.displayConfidence.unchecked ||
+      fact.displayConfidence == BuildingFactConfidence.unknown;
+
   @override
   Widget build(BuildContext context) {
     final status = fact.displayConfidence;
@@ -70,10 +81,35 @@ class FactAccuracyBadge extends StatelessWidget {
     final color = status.color(theme.brightness);
     final surface =
         theme.extension<GlassColors>()?.glass ?? theme.colorScheme.surface;
+    final semantics = '$field: $label. Подробнее об источниках';
+    if (compact(fact))
+      return Semantics(
+        button: true,
+        onTap: () => _open(context),
+        label: semantics,
+        excludeSemantics: true,
+        child: Tooltip(
+          message: label,
+          child: TextButton(
+            onPressed: () => _open(context),
+            style: TextButton.styleFrom(
+              fixedSize: const Size.square(44),
+              minimumSize: const Size.square(44),
+              padding: EdgeInsets.zero,
+              shape: const CircleBorder(),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: SizedBox.square(
+              dimension: 28,
+              child: CustomPaint(painter: _EvidenceCat(status)),
+            ),
+          ),
+        ),
+      );
     return Semantics(
       button: true,
       onTap: () => _open(context),
-      label: '$field: $label. Подробнее об источниках',
+      label: semantics,
       excludeSemantics: true,
       child: TextButton(
         onPressed: () => _open(context),

@@ -19,6 +19,7 @@ import 'package:steriaf/ui/widgets/house_image.dart';
 import 'package:steriaf/ui/widgets/reset_illustrations.dart';
 
 import 'launch.dart';
+import 'draw_building.dart';
 
 /// A PNG of one pixel.
 final _png = base64Decode(
@@ -116,6 +117,11 @@ const _post = 'POST /v1/illustration/0a1b';
 
 Future<void> _create(WidgetTester tester) async {
   await tester.pumpAndSettle();
+  if (drawBuilding.evaluate().isNotEmpty) {
+    await pickDrawing(tester, 'classic');
+    await tester.pump(const Duration(milliseconds: 1));
+    return;
+  }
   final button = find.byKey(const ValueKey('explicit-drawing-start'));
   expect(button, findsOneWidget);
   if (button.hitTestable().evaluate().isEmpty) {
@@ -406,15 +412,25 @@ void main() {
           () async {
             await mount();
             expect(writes(), 0);
-            expect(calls.map((r) => r.url.path), ['/v1/illustration/0a1b']);
-            await tester.tap(find.text('ИИ Бета'));
+            // Both are read to show what has been drawn, nothing is started.
+            expect(calls.map((r) => r.url.path), [
+              '/v1/illustration/0a1b',
+              '/v1/illustration/0a1b/beta',
+            ]);
+            await tester.tap(drawBuilding);
+            await tester.pumpAndSettle();
+            expect(find.byKey(const ValueKey('draw-classic')), findsOneWidget);
+            Navigator.of(
+              tester.element(find.byKey(const ValueKey('draw-classic'))),
+            ).pop();
             await tester.pumpAndSettle();
             expect(writes(), 0);
-            expect(calls.last.url.path, '/v1/illustration/0a1b/beta');
-            await _create(tester);
+            await pickDrawing(tester, 'beta');
+            await tester.pump();
             expect(writes(), 1);
             expect(calls.last.url.path, '/v1/illustration/0a1b/beta');
-            await tester.tap(find.text('ИИ'));
+            // The pair has been asked for: the other one is only read.
+            await pickDrawing(tester, 'classic');
             await tester.pumpAndSettle();
             expect(writes(), 1);
             expect(
@@ -487,7 +503,7 @@ void main() {
           await tester.pumpAndSettle();
           await _create(tester);
           expect(calls.where((r) => r.method == 'POST'), hasLength(1));
-          await tester.tap(find.text('ИИ Бета'));
+          await pickDrawing(tester, 'beta');
           await tester.pumpAndSettle();
           expect(find.byType(ConstructionSite).hitTestable(), findsOneWidget);
           pending.complete(
@@ -517,7 +533,8 @@ void main() {
         () => MockClient((r) async {
           calls.add(r);
           if (r.method == 'POST') return pending.future;
-          if (r.url.path.endsWith('/beta')) {
+          if (r.url.path.endsWith('/beta') &&
+              calls.any((call) => call.method == 'POST')) {
             return http.Response(
               '{"status":"drawing","stage":"painting"}',
               202,
@@ -559,12 +576,10 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(classicReads, 1);
-          await tester.tap(find.text('ИИ Бета'));
-          await tester.pumpAndSettle();
-          await _create(tester);
+          await pickDrawing(tester, 'beta');
           await tester.pumpAndSettle();
           expect(writes(), 1);
-          await tester.tap(find.text('ИИ'));
+          await pickDrawing(tester, 'classic');
           await tester.pumpAndSettle();
           expect(classicReads, 2);
           expect(writes(), 1);
@@ -874,10 +889,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Фото'), findsNothing);
       expect(find.text(_label), findsOneWidget);
-      await tester.tap(find.text('ИИ Бета'));
-      await tester.pumpAndSettle();
       expect(requests, [_get, 'GET /v1/illustration/0a1b/beta']);
-      await _create(tester);
+      await pickDrawing(tester, 'beta');
       await tester.pumpAndSettle();
       expect(
         find.text('Не удалось подтвердить запуск. Проверьте состояние.'),

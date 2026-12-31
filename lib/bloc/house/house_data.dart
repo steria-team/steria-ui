@@ -256,6 +256,10 @@ class HouseData {
         fact('architect')?.value?.trim() == architect?.trim();
   }
 
+  /// Whether the list of the architect's works can be opened. Outside St
+  /// Petersburg only for a credit exactly as its source gives it.
+  bool get architectHasWorks => cityId == 'spb' || sourcedArchitectCredit;
+
   bool get metropolis => cityId == 'msk' || cityId == 'bangkok';
   ResearchFact? fact(String field) =>
       researchFacts[ResearchFact.canonicalField(field)];

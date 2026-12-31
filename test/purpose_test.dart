@@ -8,11 +8,12 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/house/house.dart';
-import 'package:steriaf/ui/widgets/house_purpose.dart';
 import 'package:steriaf/ui/widgets/research_desk.dart';
 import 'package:steriaf/main.dart' show SteriaApp;
 
 import 'launch.dart';
+
+import 'purpose_view.dart';
 
 const _path = '/v1/purpose/0a1b';
 
@@ -63,17 +64,8 @@ Future<void> _show(
         value: account,
         child: MaterialApp(
           home: Scaffold(
-            body: HousePurposeView(
-              house: HouseData.fromJson({'r_adress': 'Улица, 1', ...house}),
-              style: const TextStyle(),
-              noteStyle: const TextStyle(),
-              accent: Colors.black,
-              row: (content) => Row(
-                children: [
-                  const Text('Назначение'),
-                  Expanded(child: content),
-                ],
-              ),
+            body: purposeView(
+              HouseData.fromJson({'r_adress': 'Улица, 1', ...house}),
             ),
           ),
         ),

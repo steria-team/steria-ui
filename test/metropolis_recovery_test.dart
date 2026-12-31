@@ -16,9 +16,10 @@ import 'package:url_launcher_platform_interface/url_launcher_platform_interface.
 
 import 'metropolises_test.dart' as fixture;
 
+import 'package:steriaf/ui/widgets/building_card_loader.dart';
+
 const _error =
     'Не удалось загрузить сведения. Показаны только ранее доступные данные.';
-const _empty = 'Дополнительных исторических сведений пока нет.';
 const _retry = 'Повторить проверку';
 
 class _RecordingLauncher extends UrlLauncherPlatform {
@@ -91,9 +92,16 @@ Future<void> _withCard(
                   cityId: city,
                   featureId: fixture.id(city),
                 ),
-                builder: (context, house, panel) => Scaffold(
+                builder: (context, house, panel, loading) => Scaffold(
                   appBar: AppBar(title: Text(house.name)),
-                  body: SingleChildScrollView(child: panel),
+                  body: SingleChildScrollView(
+                    child: Column(
+                      children: [
+                        CardReadStatus(loading: loading),
+                        panel,
+                      ],
+                    ),
+                  ),
                 ),
               );
             },
@@ -109,9 +117,9 @@ Future<void> _withCard(
 Future<void> _open(WidgetTester tester) async {
   await tester.tap(find.text('Открыть карточку'));
   await tester.pump();
-  // Finish navigation without waiting on the indeterminate progress bar.
+  // Finish navigation without waiting on the pending request.
   await tester.pump(const Duration(milliseconds: 400));
-  expect(find.byType(LinearProgressIndicator), findsOneWidget);
+  expect(find.text('Загружаю сведения…'), findsOneWidget);
 }
 
 void main() {
@@ -123,14 +131,13 @@ void main() {
         reads.replies.single.complete(http.Response('', 503));
         await tester.pumpAndSettle();
         expect(find.text(_error), findsOneWidget);
-        expect(find.text(_empty), findsNothing);
         expect(find.text('Контур msk'), findsOneWidget);
         await tester.pump(const Duration(seconds: 30));
         reads.expectCities(['msk']);
 
         await tester.tap(find.text(_retry));
         await tester.pump();
-        expect(find.byType(LinearProgressIndicator), findsOneWidget);
+        expect(find.text('Загружаю сведения…'), findsOneWidget);
         expect(find.text(_retry), findsNothing);
         expect(find.text(_error), findsNothing);
         reads.replies.last.complete(
@@ -141,10 +148,9 @@ void main() {
           }),
         );
         await tester.pumpAndSettle();
-        expect(find.text(_empty), findsOneWidget);
         expect(find.text('Контур msk'), findsOneWidget);
         expect(find.text(_retry), findsNothing);
-        expect(find.byType(LinearProgressIndicator), findsNothing);
+        expect(find.text('Загружаю сведения…'), findsNothing);
         reads.expectCities(['msk', 'msk']);
       });
     },
@@ -257,7 +263,7 @@ void main() {
         await tester.pump();
         expect(find.text('Контур bangkok'), findsOneWidget);
         expect(find.text(fixture.title('msk')), findsNothing);
-        expect(find.byType(LinearProgressIndicator), findsOneWidget);
+        expect(find.text('Загружаю сведения…'), findsOneWidget);
 
         reads.replies.last.complete(
           fixture.jsonResponse(fixture.detail('bangkok')),
@@ -276,7 +282,7 @@ void main() {
         await cities.setHiddenTreasures(true);
         await tester.pump();
         expect(find.text('Контур msk'), findsOneWidget);
-        expect(find.byType(LinearProgressIndicator), findsOneWidget);
+        expect(find.text('Загружаю сведения…'), findsOneWidget);
         await cities.setMetropolises(false);
         await tester.pump();
         // The card is still mounted during the reverse route animation.
