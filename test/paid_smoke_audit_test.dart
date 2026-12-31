@@ -87,7 +87,10 @@ void main() {
         final fullscreen=find.byKey(const ValueKey('open-drawing-viewer'));
         expect(fullscreen,findsOneWidget);
         await tester.tap(fullscreen);
-        await tester.pumpAndSettle();
+        // Fullscreen image decoding can keep the progress ticker active in
+        // widget tests. Advance the route animation, not an unbounded settle.
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
         expect(find.byType(PictureViewer),findsOneWidget);
         expect(requests.where((r)=>r.method!='GET'),isEmpty);
         expect(requests.where((r)=>r.url.queryParameters.containsKey('auto_photo')),isEmpty);
