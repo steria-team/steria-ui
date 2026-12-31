@@ -96,6 +96,8 @@ class _GlassHousePageState extends State<GlassHousePage>
     with SingleTickerProviderStateMixin {
   final _stretch = ValueNotifier<double>(1);
   final _compact = ValueNotifier<bool>(false);
+  final _cardContact = ValueNotifier<bool>(false);
+  final _cardPointers = <int>{};
   final _titleAnchor = GlobalKey();
   late final AnimationController _return;
 
@@ -214,6 +216,7 @@ class _GlassHousePageState extends State<GlassHousePage>
     _return.dispose();
     _stretch.dispose();
     _compact.dispose();
+    _cardContact.dispose();
     super.dispose();
   }
 
@@ -254,7 +257,6 @@ class _GlassHousePageState extends State<GlassHousePage>
     _scheduleTitleCheck(scroll);
     final photoHeight = MediaQuery.sizeOf(context).height * 0.42;
     final valueStyle = TextStyle(color: colors.label, fontSize: 17);
-    final nameAccuracy = house.accuracy('name');
      final hasNearby = house.cityId == 'spb' || house.featureId != null;
     return GlassBackground(
       child: Scaffold(
@@ -266,16 +268,22 @@ class _GlassHousePageState extends State<GlassHousePage>
               child: Listener(
                 behavior: HitTestBehavior.translucent,
                 onPointerDown: (event) {
+                  _cardPointers.add(event.pointer);
+                  _cardContact.value = true;
                   if (_pointer != null) return;
                   _pointer = event.pointer;
                   _interruptReturn();
                 },
                 onPointerUp: (event) {
+                  _cardPointers.remove(event.pointer);
+                  _cardContact.value = _cardPointers.isNotEmpty;
                   if (_pointer != event.pointer) return;
                   _pointer = null;
                   _finishPull();
                 },
                 onPointerCancel: (event) {
+                  _cardPointers.remove(event.pointer);
+                  _cardContact.value = _cardPointers.isNotEmpty;
                   if (_pointer != event.pointer) return;
                   _pointer = null;
                   _finishPull();
@@ -347,10 +355,6 @@ class _GlassHousePageState extends State<GlassHousePage>
                                   ),
                                  ],
                               ),
-                              if (nameAccuracy != null)
-                                FactStatusText(fact: nameAccuracy)
-                              else if (house.fact('name')?.needsLabel == true)
-                                ResearchProvenance(fact: house.fact('name')),
                               BuildingCardFacts(
                                 house: house,
                                 facts: card.facts,
@@ -359,7 +363,16 @@ class _GlassHousePageState extends State<GlassHousePage>
                                 stabilizeLateFacts: true,
                                 loading: card.loading,
                                 scrollController: scroll,
+                                activeContact: _cardContact,
                                 externalAnchor: nearbyAnchor,
+                                beforePrimary: (shown) {
+                                  final accuracy = shown.accuracy('name');
+                                  return accuracy != null
+                                      ? FactStatusText(fact: accuracy)
+                                      : shown.fact('name')?.needsLabel == true
+                                      ? ResearchProvenance(fact: shown.fact('name'))
+                                      : null;
+                                },
                                 afterPrimary: Column(
                                   crossAxisAlignment: CrossAxisAlignment.stretch,
                                   children: [
