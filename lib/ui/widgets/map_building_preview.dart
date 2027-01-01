@@ -50,7 +50,7 @@ class MapBuildingPreviewData {
       yearText,[
         for (final field in ['address','style','architect','purpose','original_purpose'])
           for (final fact in facts)
-            if (fact.field==field &&
+            if (fact.field==field && fact.known &&
                 (fact.value.trim().isNotEmpty || fact.accuracy?.conflict==true))
               fact,
       ],snapshot.status);
@@ -121,7 +121,7 @@ class MapBuildingPreview extends StatelessWidget {
                   icon:Icons.copy,iconColor:theme.colorScheme.onSurfaceVariant)
               else if(fact.value.isNotEmpty)
                 CardFactText(fact:fact,style:textStyle,
-                  noteStyle:theme.textTheme.bodySmall,
+                  noteStyle:theme.textTheme.bodySmall ?? textStyle.copyWith(fontSize:12),
                   accent:theme.colorScheme.primary),
               if(fact.accuracy case final evidence?)
                 FactStatusText(fact:evidence)
