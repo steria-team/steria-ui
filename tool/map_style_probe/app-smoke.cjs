@@ -12,11 +12,13 @@ const cities=[
   ['bangkok','Бангкок',13.744,100.504,[100.3,13.5,100.8,14]],
   ['samui','Самуи',9.46582,100.04538,[99.89,9.4,100.13,9.62]],
   ['nyc','Нью-Йорк',40.75,-73.98,[-74.1,40.6,-73.8,40.9]]
-].map(([id,name,lat,lon,bounds])=>({id,name,lat,lon,bounds,zoom:16,footprints:true}));
+].map(([id,name,lat,lon,bounds])=>({id,name,lat,lon,bounds,zoom:16,footprints:true,snapshot:'2026-12-29T00:00:00Z',building_count:100}));
 const catalog={cities};
+const appVersion=JSON.parse(fs.readFileSync(path.join(root,'version.json'),'utf8')).version;
 const cases=[];
 let k=0;for(const style of ['paper','calm','plan','osm'])for(const design of ['glass','classic'])for(const theme of ['light','dark'])cases.push({style,design,theme,city:cities[k++%cities.length].id});
 cases.push({style:'paper',design:'glass',theme:'dark',city:'spb',offline:true});
+for(const style of ['osm','paper','paper','osm']) cases.push({style,design:'glass',theme:'light',city:'spb',perf:true});
 const cors={'access-control-allow-origin':'*','access-control-allow-headers':'Authorization,Content-Type,X-Steria-Intent','access-control-allow-methods':'GET,HEAD,OPTIONS','content-type':'application/json; charset=utf-8'};
 const feature=(city,i)=>{const x=city.lon+(i-1)*.0002,y=city.lat;return {type:'Feature',id:city.id==='nyc'?'nyc-oti-'+(123+i):city.id+'-osm-way-'+(123+i),properties:{name:'Mock building '+i,address:'Mock address '+i,source:'OpenStreetMap',has_info:true,has_meaningful_info:i===0?true:i===1?false:null},geometry:{type:'Polygon',coordinates:[[[x-.000075,y-.000055],[x+.000075,y-.000055],[x+.000075,y+.000055],[x-.000075,y+.000055],[x-.000075,y-.000055]]]}}};
 (async()=>{
@@ -28,23 +30,23 @@ const feature=(city,i)=>{const x=city.lon+(i-1)*.0002,y=city.lat;return {type:'F
   for(const [index,c] of cases.entries()){
    const city=cities.find(x=>x.id===c.city);
    const context=await browser.newContext({viewport:{width:index===0?320:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,locale:'ru-RU'});
-   await context.addInitScript(({c,catalog})=>{
+   await context.addInitScript(({c,catalog,appVersion})=>{
       if(sessionStorage.getItem('style-fixture-seeded'))return;
       sessionStorage.setItem('style-fixture-seeded','1');
       const set=(key,value)=>localStorage.setItem('flutter.'+key,JSON.stringify(value));
       set('account.session','MOCK-OWNER-NOT-A-REAL-SESSION');
       set('account.provider','yandex');
       set('onboarding.seen',true);
-      set('release.seenVersion','7.10.0');
+      set('release.seenVersion',appVersion);
       set('appearance.design',c.design);set('appearance.animations',false);
       set('appearance.themeMode',c.theme);set('appearance.mapStyle',c.style);
       set('location.cities',JSON.stringify(catalog));set('location.city',c.city);
-   },{c,catalog});
+   },{c,catalog,appVersion});
    const errors=[], requests=[], bad=[], tile=[];
    await context.route('**/*',async route=>{
      const request=route.request(),u=new URL(request.url()),method=request.method();
      if(u.hostname==='map-style-fixture.invalid'){
-       requests.push({path:u.pathname,method});
+       requests.push({path:u.pathname,method,city:u.searchParams.get('city')});
        if(method==='OPTIONS')return route.fulfill({status:204,headers:cors});
        if(method!=='GET'&&method!=='HEAD'){bad.push({path:u.pathname,method});return route.abort();}
        let body,status=200;
@@ -85,11 +87,23 @@ const feature=(city,i)=>{const x=city.lon+(i-1)*.0002,y=city.lat;return {type:'F
    await page.screenshot({path:path.join(evidence,name+'.png')});
    const actual=c.offline||c.style==='osm'?'raster':'vector';
    const fetched=tile.some(x=>x.status===200&&(actual==='vector'?x.host.includes('openfreemap')&&/planet.*pbf$/.test(x.path):x.host.includes('openstreetmap')));
-   const item={...c,ownerConfirmed,mapReads:requests.filter(r=>r.path==='/v1/map/features').length-beforeMap,actual,fetched,bad,errors,tile};
+   let performance=null;
+   if(c.perf && fetched) {
+     await page.evaluate(()=>{window.frames=[];let prev=performance.now();function sample(t){window.frames.push(t-prev);prev=t;if(window.frames.length<500)requestAnimationFrame(sample)}requestAnimationFrame(sample)});
+     for(let j=0;j<4;j++){
+       await page.mouse.move(175,430);await page.mouse.down();await page.mouse.move(220,465,{steps:12});await page.mouse.up();
+       await page.mouse.move(220,465);await page.mouse.down();await page.mouse.move(175,430,{steps:12});await page.mouse.up();
+     }
+     await page.waitForTimeout(800);
+     const frames=await page.evaluate(()=>window.frames||[]);const sorted=frames.slice().sort((a,b)=>a-b);
+     performance={n:frames.length,p50:sorted[Math.floor(sorted.length/2)],p95:sorted[Math.floor(sorted.length*.95)],over33:frames.filter(n=>n>33.4).length};
+   }
+   const mapRequests=requests.filter(r=>r.path==='/v1/map/features').slice(beforeMap);
+   const item={...c,ownerConfirmed,mapReads:mapRequests.length,mapCities:mapRequests.map(x=>x.city),actual,fetched,bad,errors,tile,performance};
    results.push(item);fs.writeFileSync(path.join(evidence,'actual-app.json'),JSON.stringify(results,null,2));
    console.log(JSON.stringify({...item,tile:tile.length}));
    await context.close();
   }
-  for(const r of results){assert(r.ownerConfirmed,'owner mock not called');assert(r.mapReads>0,'actual map tab did not open '+JSON.stringify(r));assert(r.fetched,'no real expected basemap tiles '+JSON.stringify(r));assert.equal(r.bad.length,0,'unexpected backend/write/host');}
+  for(const r of results){assert(r.ownerConfirmed,'owner mock not called');assert(r.mapReads>0,'actual map tab did not open '+JSON.stringify(r));assert(r.mapCities.every(x=>x===r.city),'wrong city selected/queried '+JSON.stringify(r));assert(r.fetched,'no real expected basemap tiles '+JSON.stringify(r));assert.equal(r.bad.length,0,'unexpected backend/write/host');}
  }finally{if(browser)await browser.close();server.kill();}
 })().catch(e=>{console.error(e);process.exitCode=1});

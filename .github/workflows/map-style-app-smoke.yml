@@ -17,7 +17,7 @@ jobs:
           path: probe
       - uses: actions/checkout@v7
         with:
-          ref: '594d25d92e045c33b91b616975ae50a2f06f1525'
+          ref: '1d619038156c064d7468ad0219e5f15205c25c8b'
           path: app
       - uses: subosito/flutter-action@v2
         with:
