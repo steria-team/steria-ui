@@ -104,6 +104,10 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
             await wait(400);
           }
           await page.locator('flt-semantics').first().waitFor({state:'attached',timeout:15000});
+          // Activating the web accessibility placeholder can leave the classic
+          // search control focused. Dismiss that actual transient UI first.
+          const searchClose=(await findAX(/^Закрыть поиск$/)).find(n=>n.role?.value==='button');
+          if(searchClose){await clickAX(searchClose);await wait(450);}
           const opener=await waitAX(/Санкт-Петербург/);
           const point=await clickAX(opener);
           for(let i=0;i<9;i++) await page.mouse.click(point.x,point.y);
@@ -140,7 +144,7 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           assert.equal((await findAX(positions)).length,0);
           // Shared map entry: real drag outside the partial sheet must leave
           // the one sheet open. A deliberate map tap dismisses it.
-          await clickAX(await waitAX(/^Карта$/)); await wait(900);
+          await clickAX(await waitAX(/^Карта(?: Tab.*)?$/)); await wait(900);
           await clickAX(await waitAX(/Санкт-Петербург/)); await wait(500);
           await uniqueHandle(/Среднее положение/);
           await page.mouse.move(165,230); await page.mouse.down();
@@ -150,7 +154,7 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           await page.mouse.click(190,230); await wait(500);
           assert.equal((await findAX(positions)).length,0,'map tap closes city sheet');
           // Short viewport: medium is omitted, full opens and toggles to compact.
-          await clickAX(await waitAX(/^Поиск$/)); await wait(500);
+          await clickAX(await waitAX(/^Поиск(?: Tab.*)?$/)); await wait(500);
           await page.setViewportSize({width:390,height:460}); await wait(500);
           await clickAX(await waitAX(/Санкт-Петербург/)); await wait(500);
           handle=await uniqueHandle(/Полное положение/);
