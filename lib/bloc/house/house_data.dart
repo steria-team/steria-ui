@@ -194,7 +194,8 @@ class HouseData {
     // Site addresses are a display observation, never a canonical building
     // field or identity. Only the separately typed, attributed Samui source
     // is eligible; an ordinary research_info key cannot create this row.
-    final placeAddress = cityId == 'samui' && identityMatches
+    final placeAddress = cityId == 'samui' && identityMatches &&
+            CityIdentity.isExactFeature(cityId, featureId)
         ? ResearchFact.samuiPlaceAddress(json['site_info'])
         : null;
     return HouseData(
