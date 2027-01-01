@@ -55,6 +55,8 @@ void main(){
     reads[a.featureId]!.single.complete(result(a,year:'1701')); await tester.pump();
     expect(controller.snapshot.house?.name,b.name);
     expect(controller.snapshot.house?.year,'1920');
+    controller.select(a);expect(controller.snapshot.house?.year,'1701');
+    expect(reads[a.featureId],hasLength(1));
 
     controller.clear(); expect(controller.snapshot.house,isNull);
     controller.select(b); expect(controller.snapshot.house?.year,'1920');
@@ -110,25 +112,24 @@ void main(){
     expect(reads.length,1);
   });
 
-  testWidgets('finite cache and disposal cancel pending work; SPb precise legacy detail', (tester) async {
+  testWidgets('unchanged session cache survives over 32 distinct buildings; disposal and SPb exact legacy', (tester) async {
     final reads=<String>[];
     final pending=Completer<FeatureDetail>();
-    final controller=MapBuildingReadController(cacheCapacity:1,read:(city,id)async {
+    final controller=MapBuildingReadController(read:(city,id)async {
       reads.add(id);
-      if(id.endsWith('-9'))return pending.future;
+      if(id.endsWith('-999'))return pending.future;
       final selected=HouseData(cityId:city,featureId:id,name:id,address:'Улица');
       return result(selected);
     });
+    for(var i=1;i<=40;i++){controller.select(seed(i));await tester.pump(const Duration(milliseconds:150));}
     controller.select(seed(1)); await tester.pump(const Duration(milliseconds:150));
-    controller.select(seed(2)); await tester.pump(const Duration(milliseconds:150));
-    controller.select(seed(1)); await tester.pump(const Duration(milliseconds:150));
-    expect(reads,['msk-osm-way-1','msk-osm-way-2','msk-osm-way-1']);
-    controller.select(seed(9)); await tester.pump(const Duration(milliseconds:150));
+    expect(reads,hasLength(40));
+    controller.select(seed(999)); await tester.pump(const Duration(milliseconds:150));
     controller.dispose();
-    pending.complete(result(seed(9))); await tester.pump();
+    pending.complete(result(seed(999))); await tester.pump();
     controller.clear(); controller.select(seed(8)); controller.invalidate('msk','msk-osm-way-8','r');
     await tester.pump(const Duration(milliseconds:150));
-    expect(reads,hasLength(4));
+    expect(reads,hasLength(41));
 
     final spb=seed(1,city:'spb');
     final legacy=MapBuildingReadSnapshot(seed:spb,detail:FeatureDetail({
@@ -139,4 +140,22 @@ void main(){
     expect(legacy.house?.year,'1890');
     expect(legacy.house?.name,'Исторический дом');
   });
+  testWidgets('owner scope reset rejects a previous late result and clears completed cache', (tester)async{
+    final reads=<Completer<FeatureDetail>>[];
+    final a=seed(1);
+    final controller=MapBuildingReadController(read:(city,id){final c=Completer<FeatureDetail>();reads.add(c);return c.future;});
+    addTearDown(controller.dispose);
+    controller.select(a);await tester.pump(const Duration(milliseconds:150));
+    controller.resetScope();controller.select(a);await tester.pump(const Duration(milliseconds:150));
+    expect(reads,hasLength(2));
+    reads.first.complete(result(a,year:'1701'));await tester.pump();
+    expect(controller.snapshot.waiting,isTrue);
+    reads.last.complete(result(a,year:'2001'));await tester.pump();
+    expect(controller.snapshot.house?.year,'2001');
+    controller.resetScope();controller.select(a);await tester.pump(const Duration(milliseconds:150));
+    expect(reads,hasLength(3));
+    reads.last.complete(result(a,year:'1903'));await tester.pump();
+    expect(controller.snapshot.house?.year,'1903');
+  });
+
 }

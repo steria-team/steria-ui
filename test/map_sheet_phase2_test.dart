@@ -68,14 +68,14 @@ List<Rect> _mapControlRects(WidgetTester tester,Rect map) => [
   final occupied=[..._mapControlRects(tester,map),
     for(final key in _floatingKeys)
       if(!(horizontalZoom&&key.startsWith('map-zoom')))
-        if(rect(key) case final r?)r.translate(0,-shift),
+        if(rect(key) case final r?)r.translate(0,-shift-(horizontalZoom&&key=='map-city-coverage'?40:0)),
     if(horizontalZoom&&zoomIn!=null&&zoomOut!=null)
       Rect.fromLTWH(zoomOut.right-zoomIn.width-zoomOut.width-4,
-        zoomOut.top-shift,zoomIn.width+zoomOut.width+4,math.max(zoomOut.height,zoomIn.height)),
+        zoomOut.top-shift-24,zoomIn.width+zoomOut.width+4,math.max(zoomOut.height,zoomIn.height)),
     // The narrower coverage label may wrap by another line when the two
     // 44px horizontal zoom targets claim a larger right inset.
     if(horizontalZoom)if(rect('map-city-coverage') case final r?)
-      Rect.fromLTRB(r.left,r.top-shift-28,math.min(r.right,map.width-116),r.bottom-shift),
+      Rect.fromLTRB(r.left,r.top-shift-68,math.min(r.right,map.width-116),r.bottom-shift-40),
   ];
   bool free(Offset p,double radius)=>p.dx>=radius+8&&p.dx<=map.width-radius-8&&
     p.dy>=radius+8&&p.dy<=sheetTop-radius-8&&
@@ -375,7 +375,7 @@ void main() {
         expect(detailReads(_d),0);
         expect(detailReads(_e),0);
         // Explicitly choose the exact named row rather than guessing a tie.
-        await tester.tap(find.widgetWithText(ListTile,'Точка Г, 9')); await settle();
+        await tester.tap(find.byKey(const ValueKey('map-choose-$_d'))); await settle();
         expectPartialTitle('Точка Г, 9');
         expect(detailReads(_d),1);
         expect(detailReads(_e),0);

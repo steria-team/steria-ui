@@ -18,7 +18,7 @@ const wpx=256*2**16, rad=Math.PI/180;
 const world=(lat,lon)=>({x:(lon+180)/360*wpx,y:(1-Math.log(Math.tan(lat*rad)+1/Math.cos(lat*rad))/Math.PI)/2*wpx});
 const unworld=(x,y)=>({lon:x/wpx*360-180,lat:Math.atan(Math.sinh(Math.PI*(1-2*y/wpx)))/rad});
 function point(c,dx,dy){const xy=world(c.lat,c.lon);return unworld(xy.x+dx,xy.y+dy);}
-const definitions=[{key:'a',dx:-95,dy:-130,name:'Дом Зингера',address:'Невский проспект, 28',year:'1902–1904',style:'Модерн',architect:'Сюзор П. Ю.',photo:true},{key:'b',dx:95,dy:-130,name:'Запоздавший дом',address:'Тестовая улица, 13',year:'1847',style:'Классицизм',architect:'Тестовый архитектор',photo:false},{key:'c',dx:0,dy:-67,name:'Пример здания',address:'Тестовая улица, 23',year:'1912',style:'Модерн',architect:'Тестовый архитектор',photo:false}];
+const definitions=[{key:'a',dx:-95,dy:-130,name:'Дом Зингера',address:'Невский проспект, 28',year:'1902–1904',style:'Модерн',architect:'Сюзор П. Ю.',photo:true},{key:'b',dx:48,dy:-166,name:'Запоздавший дом',address:'Тестовая улица, 13',year:'1847',style:'Классицизм',architect:'Тестовый архитектор',photo:false},{key:'c',dx:-12,dy:-90,name:'Пример здания',address:'Тестовая улица, 23',year:'1912',style:'Модерн',architect:'Тестовый архитектор',photo:false}];
 const fixture=new Map();
 for(const c of cities.cities){for(const [i,d] of definitions.entries()){
  const loc=point(c,d.dx,d.dy), id=`${c.id}-osm-way-${900001+i}`;
@@ -105,7 +105,7 @@ const illustrationWrite=r=>r.method==='POST'&&/^\/v1\/illustration\//.test(r.pat
  const sameNoEffects=(from=0)=>{const a=ledger().slice(from);assert(!a.some(writeRequest),'unexpected mutation during partial: '+JSON.stringify(a.filter(writeRequest)));assert(!a.some(mediaRequest),'unexpected media during partial: '+JSON.stringify(a.filter(mediaRequest)));};
  const coords=(f)=>{const vp=page.viewportSize();return {x:vp.width/2+f.dx,y:(vp.height-(design==='classic'?100:0))/2+f.dy};};
  const physical=async(f)=>{const p=coords(f);await page.mouse.click(p.x,p.y);};
- const labelYear=async(f)=>until(async()=>{const a=await ax();const names=a.filter(n=>['heading','StaticText'].includes(n.role?.value)).map(n=>n.name.value);return names.includes(f.name+' '+f.year)||(names.includes(f.name)&&names.includes(f.year));},'exact title and year not found '+f.name+' '+f.year);
+ const labelYear=async(f)=>until(async()=>{const a=await ax();const names=a.filter(n=>['heading','StaticText','banner'].includes(n.role?.value)).map(n=>n.name.value);const exact=f.name+' '+f.year;assert(!names.some(n=>n.includes('Со сведениями Без сведений '+exact)),'unrelated map legend merged into building title AX');return names.includes(exact)||(names.includes(f.name)&&names.includes(f.year));},'exact title and year not found '+f.name+' '+f.year);
  const hideLabel=async(re)=>assert.equal((await nodes(re)).length,0,'unexpected AX label '+re);
  const openMap=async(city)=>{currentStep=`map-${city}`;await tap(/^Карта(?: Tab.*)?$/);await until(()=>network.some(r=>r.path==='/v1/map/features'&&new URLSearchParams(r.query).get('city')===city),'missing map geometry GET '+city);await sleep(600);};
  try {
@@ -145,7 +145,7 @@ const illustrationWrite=r=>r.method==='POST'&&/^\/v1\/illustration\//.test(r.pat
   await page.setViewportSize({width:900,height:844});await sleep(600);await handle(/Среднее/);await labelYear(m);await shot('wide-medium');sameNoEffects(mStart);mark('900px responsive active sheet');
   await page.setViewportSize({width:393,height:852});await sleep(550);
   // Blank map coordinate safely left of the central pins and away from zoom/status.
-  await page.mouse.click(30,280);await closed();sameNoEffects(mStart);mark('Moscow exact selection, actual map pan, blank map dismiss, no writes/media');
+  await page.mouse.click(30,235);await closed();sameNoEffects(mStart);mark('Moscow exact selection, actual map pan, blank map dismiss, no writes/media');
   assert.equal(unauthorized.length,0,JSON.stringify(unauthorized));assert.equal(errors.length,0,JSON.stringify(errors));assert.equal(ledger().filter(entryRequest).length,2,'one per exact full fixture');assert.equal(ledger().filter(illustrationWrite).length,1);report.push({design,theme,pass:true,checks,network:ledger(),targets,errors,unauthorized});
  }catch(err){if(releaseSlow)releaseSlow();await shot('failure').catch(()=>{});report.push({design,theme,pass:false,step:currentStep,error:String(err),checks,network:ledger(),targets,errors,unauthorized,ax:(await ax().catch(()=>[])).map(n=>({name:n.name?.value,role:n.role?.value}))});}
  }finally{await context.close();}

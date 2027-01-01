@@ -158,7 +158,7 @@ class _AmbiguousBuildingContent extends StatelessWidget{
     const heading=Text('Несколько зданий',textAlign:TextAlign.center,style:TextStyle(fontSize:18,fontWeight:FontWeight.bold));
     if(compact)return const Center(child:heading);
     return ListView(controller:scroll,padding:const EdgeInsets.all(16),children:[heading,
-      for(final house in session.choices)Material(type:MaterialType.transparency,child:ListTile(title:Text(mapBuildingTitle(house.name,house.fullAddress)),
+      for(final house in session.choices)Material(type:MaterialType.transparency,child:ListTile(key:ValueKey('map-choose-${house.featureId??house.legacyId}'),title:Text(mapBuildingTitle(house.name,house.fullAddress)),
         subtitle:house.fullAddress==house.name?null:Text(house.fullAddress),
         onTap:()=>session.onChoose(house,internal:false),minTileHeight:48))]);
   }

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/bloc/account/account.dart';
@@ -16,10 +17,11 @@ class HousePurposeLoader extends StatefulWidget {
   const HousePurposeLoader({
     super.key,
     required this.house,
-    required this.builder,
+    required this.builder,this.settledEntry,
   });
 
   final HouseData house;
+  final ValueListenable<bool>? settledEntry;
 
   /// The controls are null when there is nothing to do or to report.
   final Widget Function(
@@ -42,11 +44,21 @@ class _HousePurposeLoaderState extends State<HousePurposeLoader> {
   int _asked = 0, _generation = 0, _readRevision = -1;
   bool _requesting = false, _submitting = false, _pollPaused = false;
   PurposeStatus? _status;
+  bool _sheetPending=false;
+  bool get _sheetCanRead=>widget.settledEntry?.value!=false;
+  void _gateChanged(){
+    _timer?.cancel();
+    if(!_sheetCanRead){_sheetPending=_sheetPending||_requesting||_status==PurposeStatus.searching;return;}
+    if(mounted&&_sheetPending&&!_requesting&&widget.house.cityId=='spb'&&widget.house.purposeUrl!=null){
+      _sheetPending=false;unawaited(_ask(widget.house.purposeUrl!));
+    }
+  }
   String _attemptKey(String path) => 'purpose:$path';
 
   @override
   void initState() {
     super.initState();
+    widget.settledEntry?.addListener(_gateChanged);
     if (widget.house.cityId == 'spb')
       if (widget.house.purposeUrl case final path?) _ask(path);
   }
@@ -54,6 +66,10 @@ class _HousePurposeLoaderState extends State<HousePurposeLoader> {
   @override
   void didUpdateWidget(HousePurposeLoader old) {
     super.didUpdateWidget(old);
+    if(old.settledEntry!=widget.settledEntry){
+      old.settledEntry?.removeListener(_gateChanged);widget.settledEntry?.addListener(_gateChanged);
+      WidgetsBinding.instance.addPostFrameCallback((_) {if(mounted)_gateChanged();});
+    }
     if (old.house.purposeUrl == widget.house.purposeUrl &&
         old.house.cityId == widget.house.cityId)
       return;
@@ -70,6 +86,7 @@ class _HousePurposeLoaderState extends State<HousePurposeLoader> {
 
   @override
   void dispose() {
+    widget.settledEntry?.removeListener(_gateChanged);
     _generation++;
     _timer?.cancel();
     super.dispose();
@@ -77,6 +94,7 @@ class _HousePurposeLoaderState extends State<HousePurposeLoader> {
 
   Future<void> _ask(String path, {String? explicitSession}) async {
     if (_requesting || !mounted) return;
+    if(!_sheetCanRead){_sheetPending=true;return;}
     final generation = _generation;
     final account = context.read<AccountCubit>();
     final repository = HouseRepository();
@@ -111,6 +129,8 @@ class _HousePurposeLoaderState extends State<HousePurposeLoader> {
     if (!mounted || generation != _generation) return;
     if (status == PurposeStatus.searching)
       account.rememberLegacySearch(_attemptKey(path));
+    if(!_sheetCanRead){_sheetPending=true;_requesting=_submitting=false;return;}
+    _sheetPending=false;
     setState(() {
       _fetchedPurpose = found ?? _fetchedPurpose;
       _requesting = _submitting = false;
@@ -127,7 +147,7 @@ class _HousePurposeLoaderState extends State<HousePurposeLoader> {
   void _start(String path) {
     final account = context.read<AccountCubit>();
     final session = account.state.session;
-    if (_requesting || _status != PurposeStatus.absent || session == null)
+    if (!_sheetCanRead || _requesting || _status != PurposeStatus.absent || session == null)
       return;
     if (_readRevision != account.legacySearchRevision(_attemptKey(path))) {
       _check(path); // stale absent view can only read, not start
@@ -144,7 +164,7 @@ class _HousePurposeLoaderState extends State<HousePurposeLoader> {
   }
 
   void _check(String path) {
-    if (_requesting) return;
+    if (_requesting || !_sheetCanRead) return;
     _timer?.cancel();
     setState(() {
       _asked = 0;

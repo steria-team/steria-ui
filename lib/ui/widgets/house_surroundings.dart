@@ -48,7 +48,12 @@ class _HouseSurroundingsLoaderState extends State<HouseSurroundingsLoader> {
     _readIfAllowed();
   }
   void _readIfAllowed(){
-    if(widget.readGate?.value != false) _future ??= widget.memo?.read(_load) ?? _load();
+    if(widget.readGate?.value != false && _future==null){
+      final future=widget.memo?.read(_load)??_load();
+      // A gate listener may start before FutureBuilder attaches next frame.
+      // Handle early failure while retaining the original error for the UI.
+      future.ignore();_future=future;
+    }
   }
   void _gateChanged(){
     if(widget.readGate?.value != false && _future==null && mounted) setState(_readIfAllowed);
@@ -78,7 +83,7 @@ class _HouseSurroundingsLoaderState extends State<HouseSurroundingsLoader> {
 
   void _retry(){
     if(widget.readGate?.value==false)return;
-    setState((){_future = widget.memo?.retry(_load) ?? _load();});
+    setState((){final future=widget.memo?.retry(_load)??_load();future.ignore();_future=future;});
   }
 
   @override

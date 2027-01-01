@@ -1072,22 +1072,27 @@ void main() {
     });
   }
   testWidgets('retained drawing polls only while the map full detent is settled', (tester) async {
-    final gate=ValueNotifier<bool>(true);
+    final gate=ValueNotifier<bool>(true),replacement=ValueNotifier<bool>(false);
+    final gates=ValueNotifier<ValueNotifier<bool>>(gate);
     final request=ValueNotifier<int>(1);
-    addTearDown(gate.dispose);addTearDown(request.dispose);
+    final drawing=<bool>[];
+    addTearDown(gate.dispose);addTearDown(replacement.dispose);addTearDown(gates.dispose);addTearDown(request.dispose);
     var gets=0,posts=0;
     await http.runWithClient(()async{
       await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
-        home:Scaffold(body:BuildingSheetNavigator(rootTitle:'Дом',fullSettled:gate,
+        home:Scaffold(body:ValueListenableBuilder<ValueNotifier<bool>>(valueListenable:gates,
+          builder:(_,active,child)=>BuildingSheetNavigator(rootTitle:'Дом',fullSettled:active,
           root:(_)=>HousePicture(house:_house(photo:true),height:260,sheetMode:true,
-              sheetDrawRequest:request,sheetFullSettled:gate))))));
+              sheetDrawRequest:request,sheetFullSettled:active,sheetDrawingChanged:drawing.add)))))));
       await tester.pump();await tester.pump(const Duration(milliseconds:350));
-      expect(gets,greaterThan(0));expect(posts,0);
+      expect(gets,greaterThan(0));expect(posts,0);expect(drawing,contains(true));
       gate.value=false;await tester.pump();final paused=gets;
       await tester.pump(const Duration(seconds:12));expect(gets,paused);
-      gate.value=true;await tester.pump();
+      gates.value=replacement;await tester.pump();gate.value=true;await tester.pump();
+      expect(gets,paused); // detached gate cannot restart hidden media
+      replacement.value=true;await tester.pump();
       expect(gets,greaterThan(paused));expect(posts,0);
-      gate.value=false;await tester.pump();final pausedAgain=gets;
+      replacement.value=false;await tester.pump();final pausedAgain=gets;
       await tester.pump(const Duration(seconds:12));expect(gets,pausedAgain);
       await tester.pumpWidget(const SizedBox.shrink());
     },()=>MockClient((r)async{
@@ -1095,6 +1100,31 @@ void main() {
       if(r.url.path=='/v1/illustration/0a1b'){
         gets++;return http.Response('{"status":"drawing","stage":"painting"}',202);
       }
+      return http.Response('',404);
+    }));
+  });
+
+  testWidgets('late ready drawing bytes remain undecoded until full resumes', (tester) async {
+    final full=ValueNotifier<bool>(true),request=ValueNotifier<int>(1);
+    final pending=Completer<http.Response>();
+    addTearDown(full.dispose);addTearDown(request.dispose);
+    var reads=0;final posts=<http.Request>[];
+    await http.runWithClient(()async{
+      await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
+        home:Scaffold(body:BuildingSheetNavigator(rootTitle:'Дом',fullSettled:full,
+          root:(_)=>HousePicture(house:_house(photo:true),height:260,sheetMode:true,
+            sheetDrawRequest:request,sheetFullSettled:full))))));
+      await tester.pump();expect(reads,1);
+      full.value=false;pending.complete(http.Response.bytes(_png,200));await tester.pump();
+      expect(find.textContaining('Создано ИИ'),findsNothing);
+      await tester.pump(const Duration(seconds:12));expect(reads,1);expect(posts,isEmpty);
+      full.value=true;await tester.pumpAndSettle();
+      expect(find.textContaining('Создано ИИ'),findsOneWidget);expect(reads,1);
+      expect(posts,isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },()=>MockClient((r)async{
+      if(r.method=='POST')posts.add(r);
+      if(r.url.path=='/v1/illustration/0a1b'){reads++;return pending.future;}
       return http.Response('',404);
     }));
   });

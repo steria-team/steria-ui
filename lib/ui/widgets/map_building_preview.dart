@@ -77,7 +77,7 @@ class MapBuildingPreview extends StatelessWidget {
     final house=value.house;
     final color=theme.colorScheme.onSurface;
     final title=Column(mainAxisSize:MainAxisSize.min,children:[
-      Semantics(header:true,child:Text(value.title,key:const ValueKey('map-building-title'),
+      Semantics(container:true,header:true,child:Text(value.title,key:const ValueKey('map-building-title'),
         textAlign:TextAlign.center,maxLines:compact?1:2,overflow:TextOverflow.ellipsis,
         style:TextStyle(fontSize:compact?17:24,height:1.16,fontWeight:FontWeight.w700))),
       const SizedBox(height:2),
@@ -92,15 +92,15 @@ class MapBuildingPreview extends StatelessWidget {
               decoration:BoxDecoration(color:color.withValues(alpha:.14),
                 borderRadius:BorderRadius.circular(6))))),
     ]);
-    if(compact) return Padding(
+    if(compact) return Semantics(container:true,explicitChildNodes:true,child:Padding(
       padding:const EdgeInsets.symmetric(horizontal:16),
-      child:Align(alignment:Alignment.topCenter,child:title));
+      child:Align(alignment:Alignment.topCenter,child:title)));
     final drawAllowed=requestDrawing!=null &&
         ((cardAllowsDrawings(context, house) &&
             (house.illustration!=null || house.illustrationBeta!=null)) ||
          (cardAllowsApproximate(context, house) && house.illustrationApproximate!=null));
     final textStyle=theme.textTheme.bodyLarge ?? TextStyle(color:color,fontSize:16);
-    return ListView(controller:scroll,
+    return Semantics(container:true,explicitChildNodes:true,child:ListView(controller:scroll,
       key:const ValueKey('map-building-medium'),
       padding:const EdgeInsets.fromLTRB(16,0,16,12),children:[
         title,
@@ -122,6 +122,6 @@ class MapBuildingPreview extends StatelessWidget {
             foregroundColor:theme.brightness==Brightness.dark?Colors.black:Colors.white,
             shape:const StadiumBorder()),child:const Text('Подробнее')),
       ],
-    );
+    ));
   }
 }

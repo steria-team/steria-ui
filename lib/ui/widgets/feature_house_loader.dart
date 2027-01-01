@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:steriaf/bloc/account/account.dart';
@@ -42,7 +43,7 @@ class FeatureHouseLoader extends StatefulWidget {
     required this.seed,
     required this.builder,
     this.deferInitialLoad = false,
-    this.initialDetail,
+    this.initialDetail,this.settledEntry,
   });
   final HouseData seed;
   final CityCardBuilder builder;
@@ -53,6 +54,7 @@ class FeatureHouseLoader extends StatefulWidget {
   /// The exact result already read by the short/medium map sheet. Reuse it
   /// on first full mount; this never grants a new research/media request.
   final FeatureDetail? initialDetail;
+  final ValueListenable<bool>? settledEntry;
   @override
   State<FeatureHouseLoader> createState() => _FeatureHouseLoaderState();
 }
@@ -77,6 +79,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
 
   Future<void> _refreshQuota({ResearchQuota? supplied}) async {
     if (!mounted || widget.seed.cityId != 'samui') return;
+    if(!_sheetCanRead){_sheetQuotaPending=true;return;}
     final request = ++_quotaGeneration;
     final session = context.read<AccountCubit>().state.session;
     if (session == null) {
@@ -92,7 +95,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     NightPilotQuota? night;
     try {
       quota ??= await CityFeatureRepository().researchQuota(session);
-      if (quota?.unlimited == true) night = await readNightPilot(session);
+      if (quota?.unlimited == true && _sheetCanRead) night = await readNightPilot(session);
     } catch (_) {
       // Optional older-server endpoint; never authorizes a new paid attempt.
     }
@@ -101,6 +104,8 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         request != _quotaGeneration ||
         context.read<AccountCubit>().state.session != session)
       return;
+    if(!_sheetCanRead){_sheetQuotaPending=true;_quotaChecking=false;return;}
+    _sheetQuotaPending=false;
     setState(() {
       _quota = quota;
       _nightQuota = night;
@@ -124,9 +129,43 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
       _detail?.buildingReason == 'unidentified_building' ||
       _detail?.buildingReason == 'ambiguous_building' ||
       (_detail?.buildingStatus == null && _detail?.researchScope == 'site');
+  bool _sheetInFlight=false,_sheetRefreshPending=false,_sheetQuotaPending=false;
+  bool get _sheetCanRead=>widget.settledEntry?.value!=false;
+  void _gateChanged(){
+    if(!mounted)return;
+    final scheduled=_timer?.isActive==true;
+    _timer?.cancel();
+    if(!_sheetCanRead){
+      _sheetRefreshPending=_sheetRefreshPending||scheduled||_sheetInFlight||_researching || _purposeBusy || _submitting || _awaitingStatus;
+      if(_submitting)_awaitingStatus=true;
+      return;
+    }
+    if(!_initialLoadStarted){_startInitialLoad();return;}
+    _sheetRefreshPending=_sheetRefreshPending||scheduled;
+    if(_sheetRefreshPending&&!_sheetInFlight){_sheetRefreshPending=false;unawaited(_load());}
+    if(_sheetQuotaPending&&!_quotaChecking){_sheetQuotaPending=false;unawaited(_refreshQuota());}
+  }
+  bool _acceptSheetRead(){
+    if(!_sheetCanRead){_sheetRefreshPending=true;return false;}
+    _sheetRefreshPending=false;return true;
+  }
+  void _finishSheetRead(){
+    if(widget.settledEntry==null)return;
+    _sheetInFlight=false;
+    if(mounted&&_sheetCanRead&&_sheetRefreshPending){_sheetRefreshPending=false;unawaited(_load());}
+  }
+  @override void didUpdateWidget(covariant FeatureHouseLoader oldWidget){
+    super.didUpdateWidget(oldWidget);
+    if(oldWidget.settledEntry!=widget.settledEntry){
+      oldWidget.settledEntry?.removeListener(_gateChanged);
+      widget.settledEntry?.addListener(_gateChanged);
+      WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)_gateChanged();});
+    }
+  }
   @override
   void initState() {
     super.initState();
+    widget.settledEntry?.addListener(_gateChanged);
     if (!widget.deferInitialLoad) _startInitialLoad();
   }
 
@@ -176,7 +215,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   }
 
   void _startInitialLoad() {
-    if (_initialLoadStarted || !mounted) return;
+    if (_initialLoadStarted || !mounted || !_sheetCanRead) return;
     if (widget.deferInitialLoad) {
       // The owner button must not resize the glass panel mid-flight.
       setState(() => _initialLoadStarted = true);
@@ -208,6 +247,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
 
   @override
   void dispose() {
+    widget.settledEntry?.removeListener(_gateChanged);
     _opening?.removeStatusListener(_routeStatus);
     _settled?.complete(false);
     _settled = null;
@@ -264,7 +304,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
       context.read<CityCubit>().notifyFeedChanged();
     }
     if (purposeCompleted) context.read<CityCubit>().notifyFeedChanged();
-    if (_researching || detail.purposeLookupRunning) {
+    if ((_researching || detail.purposeLookupRunning) && _sheetCanRead) {
       if (++_polls <= 100)
         _timer = Timer(const Duration(seconds: 3), _load);
       else
@@ -285,6 +325,8 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         city.state.id != widget.seed.cityId ||
         widget.seed.featureId == null)
       return;
+    if(!_sheetCanRead){_sheetRefreshPending=true;return;}
+    if(widget.settledEntry!=null){if(_sheetInFlight)return;_sheetInFlight=true;}
     final generation = ++_generation;
     _timer?.cancel();
     if (session != null) {
@@ -306,11 +348,11 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         night: night,
         enrichment: city.enabled && city.hiddenTreasures,
       );
-      if (!await _stableForUpdate() || !mounted || generation != _generation)
+      if (!await _stableForUpdate() || !mounted || generation != _generation || !_acceptSheetRead())
         return;
       _acceptDetail(detail, session:session);
     } on FeatureRequestFailure catch (failure) {
-      if (!await _stableForUpdate() || !mounted || generation != _generation)
+      if (!await _stableForUpdate() || !mounted || generation != _generation || !_acceptSheetRead())
         return;
       if (failure.code == 401 && session != null)
         await context.read<AccountCubit>().expired();
@@ -371,7 +413,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         );
       }
     } catch (_) {
-      if (!await _stableForUpdate() || !mounted || generation != _generation)
+      if (!await _stableForUpdate() || !mounted || generation != _generation || !_acceptSheetRead())
         return;
       setState(() {
         _busy = false;
@@ -382,11 +424,11 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
             ? 'Не удалось подтвердить запуск поиска. Проверьте состояние перед повторным запросом.'
             : 'Не удалось получить сведения. Повторите проверку.';
       });
-    }
+    } finally {_finishSheetRead();}
   }
 
   void _retry() {
-    if (_busy) return;
+    if (_busy || !_sheetCanRead) return;
     _polls = 0;
     setState(() {
       _busy = true;
@@ -397,7 +439,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   }
 
   void _research({bool managed = false, bool night = false}) {
-    if (_busy ||
+    if (!_sheetCanRead || _busy ||
         _purposeBusy ||
         _researching ||
         _awaitingStatus ||

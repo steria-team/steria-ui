@@ -935,6 +935,7 @@ class _IllustrationState extends State<_Illustration> {
   static const _attempts = 400;
 
   Timer? _timer;
+  ({IllustrationAnswer answer,bool submitted,int? revision})? _deferredAnswer;
   int _asked = 0;
 
   /// Null until the backend says that it is drawing.
@@ -1013,7 +1014,13 @@ class _IllustrationState extends State<_Illustration> {
   // Hidden map detents retain the view state but never read media.
   void _gateChanged(){
     _timer?.cancel();
-    if(widget.readGate?.value != false && _picture==null) _ask();
+    if(widget.readGate?.value==false)return;
+    if(_deferredAnswer case final pending?){
+      _deferredAnswer=null;
+      _apply(pending.answer,submitted:pending.submitted,readRevision:pending.revision);
+      return;
+    }
+    if(_picture==null)_ask();
   }
 
   /// Only a GET, and only if the last answer may have become outdated.
@@ -1063,6 +1070,10 @@ class _IllustrationState extends State<_Illustration> {
   }) {
     if (!mounted) return;
     _timer?.cancel();
+    if(widget.readGate?.value==false){
+      // Keep returned bytes/status without decoding or mounting a hidden image.
+      _deferredAnswer=(answer:answer,submitted:submitted,revision:readRevision);return;
+    }
     final previousPicture=_picture;
     setState(() {
       _submitting = false;

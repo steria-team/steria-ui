@@ -177,18 +177,18 @@ class BuildingCardLoader extends StatelessWidget {
       return MetropolisHouseLoader(
         seed: house,
         deferInitialLoad: deferInitialLoad,
-        initialDetail: initialFeatureDetail,
+        initialDetail: initialFeatureDetail,settledEntry:settledEntry,
         builder: city,
       );
     if (house.cityId == 'samui' && house.featureId != null)
       return FeatureHouseLoader(
         seed: house,
         deferInitialLoad: deferInitialLoad,
-        initialDetail: initialFeatureDetail,
+        initialDetail: initialFeatureDetail,settledEntry:settledEntry,
         builder: city,
       );
     return HousePurposeLoader(
-      house: house,
+      house: house,settledEntry:settledEntry,
       builder: (context, purpose, controls) => finish(
         context,
         house,

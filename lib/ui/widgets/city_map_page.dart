@@ -86,6 +86,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   Timer? _debounce;
   Timer? _factDebounce;
   StreamSubscription<({String city, String id, String revision})>? _factChanges;
+  StreamSubscription<AccountState>? _accountChanges;
+  String? _readSession;
   final _pendingFactIds = <String>{};
   int? _activeGeneration;
   bool _mapReady = false;
@@ -160,6 +162,11 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _cities = context.read<CityCubit>();
     _filter = _MapInfoFilter.values.asNameMap()[_cities.mapFilter(widget.city.id)] ?? _MapInfoFilter.all;
     _factChanges = _cities.committedBuildingFacts.listen(_onCommittedFacts);
+    final account=context.read<AccountCubit>();_readSession=account.state.session;
+    _accountChanges=account.stream.listen((next){
+      if(!mounted||next.session==_readSession)return;
+      _readSession=next.session;_dismissSelection();_building.read.resetScope();
+    });
   }
 
   // Only a real committed revision on an exact building invalidates a cached
@@ -208,7 +215,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     super.didUpdateWidget(oldWidget);
     if (oldWidget.city.id != widget.city.id) {
       _filter = _MapInfoFilter.all;
-      _dismissSelection();
+      _dismissSelection();_building.read.resetScope();
       _stopCamera();
       _debounce?.cancel();
       _loadedListScroll = null;
@@ -227,7 +234,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _citySheet?.unregisterBuilding(_building);
     _debounce?.cancel();
     _factDebounce?.cancel();
-    _factChanges?.cancel();
+    _factChanges?.cancel();_accountChanges?.cancel();
     _cameraMotion.dispose();
     _legacySheet.dispose();
     _building.dispose();
@@ -838,8 +845,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
           // A vector credit Wrap can occupy several rows in NYC, on a
           // narrow screen or at larger text sizes. Reserve its measured
           // height, preserving legacy OSM offsets and sheet movement.
-          if (vectorReady) WidgetsBinding.instance.addPostFrameCallback((_) => _measureCredits());
-          final creditClearance = vectorReady ? _creditsHeight + 14 : 0.0;
+          WidgetsBinding.instance.addPostFrameCallback((_) => _measureCredits());
+          final creditClearance = vectorReady || compactControls && _selected!=null ? _creditsHeight + 14 : 0.0;
           // A tall full-width status panel at 320pt/large text can cover
           // the upper raised vertical zoom target. Keep the controls on one
           // row for narrow partial building sheets, independently of style.
@@ -1128,7 +1135,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                           onChanged: _changeFilter,
                           dark: dark,
                           style: effectiveMapStyle,
-                          hasUnknown: hasUnknownInfo,
+                          hasUnknown: hasUnknownInfo,compact:compactControls,
                           listAction: status == _MapLoadStatus.ready && visibleFeatures.isNotEmpty
                             ? SteriaPressable(
                               key: const ValueKey('map-loaded-objects'),
@@ -1303,12 +1310,12 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
 class _MapInformationControls extends StatelessWidget {
   const _MapInformationControls({
     required this.city, required this.selection, required this.onChanged,
-    required this.dark, required this.style, required this.hasUnknown, this.listAction,
+    required this.dark, required this.style, required this.hasUnknown, this.listAction,this.compact=false,
   });
   final String city;
   final _MapInfoFilter selection;
   final ValueChanged<_MapInfoFilter> onChanged;
-  final bool dark, hasUnknown;
+  final bool dark, hasUnknown,compact;
   final SteriaMapStyle style;
   final Widget? listAction;
 
@@ -1328,14 +1335,12 @@ class _MapInformationControls extends StatelessWidget {
             ),
           )),
           const SizedBox(width: 4),
-          Flexible(child: Text(label, style: Theme.of(context).textTheme.labelSmall)),
+          if(compact)Text(label,style:Theme.of(context).textTheme.labelSmall,softWrap:false)
+          else Flexible(child: Text(label, style: Theme.of(context).textTheme.labelSmall)),
         ],
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+    final controls=<Widget>[
         PopupMenuButton<_MapInfoFilter>(
           key: const ValueKey('map-information-filter'),
           tooltip: 'Фильтр зданий: ${selection.label(city)}',
@@ -1357,24 +1362,29 @@ class _MapInformationControls extends StatelessWidget {
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               const Icon(Icons.filter_alt_outlined, size: 20),
               const SizedBox(width: 8),
-              Flexible(child: Text(selection.label(city),
+              if(compact)Text(selection.label(city),style:Theme.of(context).textTheme.labelLarge,softWrap:false)
+              else Flexible(child: Text(selection.label(city),
                 style: Theme.of(context).textTheme.labelLarge)),
               const Icon(Icons.arrow_drop_down),
             ]),
           ),
         ),
         if (listAction != null) listAction!,
-        ]),
-        Wrap(
-          spacing: 12, runSpacing: 4,
-          children: [
-            symbol(true, 'Со сведениями'),
-            symbol(false, 'Без сведений'),
-            if (hasUnknown) symbol(null, 'Неизвестно'),
-          ],
-        ),
-      ],
-    );
+    ];
+    final legend=<Widget>[
+      symbol(true,'Со сведениями'),symbol(false,'Без сведений'),
+      if(hasUnknown)symbol(null,'Неизвестно'),
+    ];
+    Widget scrollRow(List<Widget> children,double spacing)=>SingleChildScrollView(
+      scrollDirection:Axis.horizontal,child:Row(mainAxisSize:MainAxisSize.min,children:[
+        for(final(i,child)in children.indexed)...[if(i>0)SizedBox(width:spacing),child],
+      ]));
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      if(compact)scrollRow(controls,8)
+      else Wrap(spacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:controls),
+      if(compact)scrollRow(legend,12)
+      else Wrap(spacing:12,runSpacing:4,children:legend),
+    ]);
   }
 }
 

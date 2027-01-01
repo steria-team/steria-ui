@@ -1201,4 +1201,42 @@ void main() {
       }));
     });
   }
+  testWidgets('retained active research status and deferred legacy media read pause while collapsed', (tester) async {
+    SharedPreferences.setMockInitialValues({'appearance.design':'classic','appearance.animations':false,
+      'location.cities':jsonEncode(catalog()),'location.city':'spb','account.session':'owner-fixture'});
+    final full=ValueNotifier<bool>(true),first=Completer<http.Response>();
+    addTearDown(full.dispose);
+    final path='/v1/building-research/$_spbId';
+    final requests=<http.Request>[];
+    int statusReads()=>requests.where((r)=>r.url.path==path).length;
+    int mediaReads()=>requests.where((r)=>r.url.path=='/v1/house/id/$_spbId').length;
+    final active={...answer('spb',_spbId,'running',stage:'reading_sources'),
+      'entry_available':false,'free_status':'not_found','auto_status':'running','auto_image_status':'reserved'};
+    await http.runWithClient(()async{
+      await launch(tester,loadCities:true);
+      final ctx=tester.element(find.byType(Scaffold).first);
+      Navigator.of(ctx).push(MaterialPageRoute(builder:(_)=>Scaffold(
+        body:UnifiedBuildingResearch(house:_spb,identity:const BuildingResearchIdentity('spb',_spbId),
+          settledEntry:full,builder:(_,answer,controls)=>Text(answer==null?'Жду':'Прочитано')))));
+      await tester.pump();await tester.pump(const Duration(milliseconds:350));
+      expect(statusReads(),1);expect(mediaReads(),0);
+      full.value=false;first.complete(fixture.jsonResponse(active,202));await tester.pump();
+      expect(find.text('Прочитано'),findsOneWidget);
+      await tester.pump(const Duration(seconds:12));
+      expect(statusReads(),1);expect(mediaReads(),0);
+      full.value=true;await tester.pump();
+      expect(statusReads(),2);expect(mediaReads(),1);
+      full.value=false;await tester.pump(const Duration(seconds:12));
+      expect(statusReads(),2);expect(requests.every((r)=>r.method=='GET'),isTrue);
+      Navigator.of(tester.element(find.byType(UnifiedBuildingResearch))).pop();
+      await tester.pumpAndSettle();expect(tester.takeException(),isNull);
+    },()=>MockClient((r)async{
+      requests.add(r);
+      if(r.url.path=='/v1/cities')return fixture.jsonResponse(catalog());
+      if(r.url.path=='/v1/city/houses')return fixture.jsonResponse({'houses':[],'total':0});
+      if(r.url.path==path)return statusReads()==1?first.future:fixture.jsonResponse(active,202);
+      return http.Response('',404);
+    }));
+  });
+
 }
