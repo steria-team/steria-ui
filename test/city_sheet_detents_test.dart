@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/ui/widgets/city_controls.dart';
+import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:steriaf/ui/widgets/steria_sheet.dart';
@@ -174,6 +175,43 @@ void main() {
         if(r.url.path=='/v1/city/houses')return data.jsonResponse({'houses':[],'total':0});
         return http.Response('',404);
       }));
+    });
+  }
+
+  // Test font metrics use Ahem, which is wider than the release renderer's
+  // real Russian font. Exercise wide segmented rendering independently of
+  // the shell's 640pt visual maximum; stock Chromium verifies actual 640pt.
+  for (final glass in [true,false]) {
+    testWidgets('wide accuracy control complete segment labels glass=$glass', (tester) async {
+      final listed = {'cities': [
+        for (final raw in data.catalog(metro:false)['cities'] as List)
+          {...Map<String,dynamic>.from(raw as Map), 'building_research_enabled':true},
+      ]};
+      SharedPreferences.setMockInitialValues({
+        'location.cities':jsonEncode(listed), 'location.city':'spb',
+      });
+      final cubit=await CityCubit.load();
+      final controller=SteriaSheetController()..showMedium();
+      final scroll=ScrollController();
+      addTearDown(cubit.close);
+      addTearDown(controller.dispose);
+      addTearDown(scroll.dispose);
+      tester.view.physicalSize=const Size(1200,844);
+      tester.view.devicePixelRatio=1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        theme: glass ? glassThemeData(Brightness.light) : ThemeData.light(),
+        home: Scaffold(body: CitySheetContent(controller:controller,layout:geometry,
+          cities:cubit.cities,cubit:cubit,scroll:scroll,onChoose:(_){})),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('city-accuracy-strict')),findsNothing);
+      expect(find.text('Сбалансированная'),findsOneWidget);
+      await tester.tap(find.text('Строгая'));
+      await tester.pumpAndSettle();
+      expect(cubit.accuracy,ResearchAccuracy.strict);
+      expect(tester.takeException(),isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
     });
   }
 }
