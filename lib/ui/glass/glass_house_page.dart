@@ -362,6 +362,7 @@ class _GlassHousePageState extends State<GlassHousePage>
                                 facts: card.facts,
                                 mode: card.accuracy,
                                 filteredFields: card.filteredFields,
+                                searchResult: card.searchResult,
                                 stabilizeLateFacts: true,
                                 loading: card.loading,
                                 scrollController: scroll,

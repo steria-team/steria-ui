@@ -92,7 +92,7 @@ Future<void> _withCard(
                   cityId: city,
                   featureId: fixture.id(city),
                 ),
-                builder: (context, house, panel, loading) => Scaffold(
+                builder: (context, house, panel, loading, history) => Scaffold(
                   appBar: AppBar(title: Text(house.name)),
                   body: SingleChildScrollView(
                     child: Column(

@@ -11,6 +11,8 @@ import 'package:steriaf/bloc/house/shared_house_repository.dart';
 import 'package:steriaf/bloc/house/house.dart';
 
 import 'card_completion.dart';
+import 'building_search_result.dart';
+import 'building_card_facts.dart';
 import 'package:steriaf/ui/glass/glass_house_morph_route.dart';
 import 'research_desk.dart';
 
@@ -42,10 +44,14 @@ class UnifiedResearchScope extends InheritedWidget {
       oldWidget.refreshedLegacy != refreshedLegacy;
 }
 
+typedef UnifiedResultBuilder = Widget Function(
+  HouseData house, List<CardFact> facts, Set<String> filtered, Widget? history,
+);
+
 typedef UnifiedResearchBuilder = Widget Function(
   BuildContext context,
   BuildingResearchAnswer? answer,
-  Widget controls,
+  UnifiedResultBuilder controls,
 );
 
 class UnifiedBuildingResearch extends StatefulWidget {
@@ -375,32 +381,6 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
     _read();
   }
 
-  String? _reason(BuildingResearchAnswer answer) => switch (answer.reason) {
-    'all_known' => null,
-    'unidentified_building' ||
-    'ambiguous_building' ||
-    'identity_changed' => 'Здание пока не определено однозначно.',
-    'auth_required' => null,
-    'quota_exhausted' => 'Лимит поиска на сегодня исчерпан.',
-    'budget_exhausted' => 'Общий денежный лимит поиска исчерпан.',
-    'busy' => 'Сейчас выполняется другой поиск.',
-    'unknown_outcome' => 'Запуск не подтверждён. Можно проверить состояние.',
-    'disabled' || 'unsupported_locality'
-        when (_refreshedLegacy ?? widget.house).isMytishchi =>
-      'Поиск сведений для Мытищ пока недоступен. Сохранённые сведения видны.',
-    'disabled' => 'Новый поиск пока недоступен. Сохранённые сведения видны.',
-    'storage_unavailable' => 'Сервис поиска временно недоступен.',
-    'research_failed' => null,
-    null => null,
-    _ => 'Новый поиск пока недоступен.',
-  };
-
-  String _formatReset(DateTime value) {
-    final local = value.toLocal();
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${two(local.day)}.${two(local.month)} в ${two(local.hour)}:${two(local.minute)}';
-  }
-
   @override
   Widget build(BuildContext context) {
     final account = context.watch<AccountCubit>();
@@ -457,166 +437,42 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
         : answer?.stage == 'free_sources'
         ? 'Сверяю открытые базы'
         : null;
-    final statusText = answer?.filtered.isNotEmpty == true &&
-            answer?.found.isEmpty == true &&
-            (answer?.status == BuildingResearchStatus.known ||
-                answer?.status == BuildingResearchStatus.partial ||
-                answer?.status == BuildingResearchStatus.notFound)
-        ? 'Поиск завершён. Новые сведения скрыты выбранным режимом.'
-        : switch (answer?.status) {
-      BuildingResearchStatus.partial =>
-        'Поиск завершён. Доступная часть сведений уже в карточке.',
-      BuildingResearchStatus.notFound => 'Новых сведений пока не найдено.',
-      BuildingResearchStatus.failed =>
-        'Поиск не завершился. Сохранённые сведения видны.',
-      BuildingResearchStatus.unknown => 'Результат пока не подтверждён.',
-      _ => null,
-    };
-    final reason = answer == null ? null : _reason(answer);
-    const fieldNames = {
-      'years': 'год постройки',
-      'address': 'адрес',
-      'architect': 'архитектор',
-      'style': 'стиль',
-      'purpose': 'текущее назначение',
-      'original_purpose': 'первоначальное назначение',
-    };
-    final missing = [
-      for (final field in answer?.missing ?? const <String>[])
-        if (fieldNames.containsKey(field)) fieldNames[field]!,
-    ].toSet().join(', ');
-    final freeText = switch (answer?.freeStatus) {
-      'not_found' => 'Открытые источники не дали новых сведений.',
-      'failed' => 'Не удалось завершить бесплатную проверку.',
-      // Both server fields describe the same locality block, not a second
-      // failed free check. Preserve genuine storage/transport failures.
-      'unavailable' when answer?.reason == 'unsupported_locality' &&
-          answer?.entryReason == 'unsupported_locality' &&
-          (_refreshedLegacy ?? widget.house).isMytishchi => null,
-      'unavailable' => 'Бесплатная проверка сейчас недоступна.',
-      'unsupported' => 'Для этого здания пока нет поддерживаемого открытого источника.',
-      _ => null,
-    };
-    final autoText = answer?.owner == true ? switch (answer?.autoStatus) {
-      'failed' => 'Автоматическая задача владельца не завершилась.',
-      'unknown' => 'Результат автоматической задачи не подтверждён.',
-      _ => null,
-    } : null;
-    final autoReason = answer?.owner == true ? switch (answer?.entryReason) {
-      'budget_exhausted' || 'auto_budget_exhausted' => 'Дневной лимит автоматических задач исчерпан.',
-      'budget_halted' || 'auto_budget_halted' => 'Автоматические платные задачи приостановлены.',
-      _ => null,
-    } : null;
-    final imageText = answer?.owner == true ? switch (answer?.autoImageStatus) {
-      'failed' => 'Автоматическая иллюстрация не готова.',
-      'unknown' => 'Результат автоматической иллюстрации не подтверждён.',
-      'photo_lookup_pending' => 'Проверка фото ещё не завершена.',
-      'photo_lookup_failed' => 'Проверка фото временно недоступна.',
-      'photo_not_found' => 'Подходящее фото пока не найдено.',
-      'photo_lookup_not_supported' => 'Проверенный поиск фотографии пока недоступен.',
-      _ => null,
-    } : null;
-    final showControls =
-        active || entryWait || freeText != null || autoText != null || autoReason != null || imageText != null ||
-        _reading ||
-        _error ||
-        statusText != null ||
-        reason != null ||
-        signIn ||
-        signInAgain ||
-        canStart ||
-        answer?.filtered.isNotEmpty == true ||
-        attempted && answer?.status == BuildingResearchStatus.notTried;
-    final controls = showControls
-        ? Column(
-            key: const ValueKey('unified-research-controls'),
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const CardCompletionTitle(),
-              if (active)
-                ResearchDesk(
-                  key: _deskKey,
-                  algorithm: 'managed',
-                  stage: stage,
-                  label: label,
-                  awaitingStart: _submitting,
-                  active: !_paused && !_error,
-                  checkingStatus: _paused && _reading,
-                )
-              else if (_reading)
-                const LinearProgressIndicator(
-                  semanticsLabel: 'Читаю сведения…',
-                ),
-              if (statusText != null && !active) Text(statusText),
-              if (freeText != null && !active) Text(freeText),
-              if (autoText != null && !active) Text(autoText),
-              if (imageText != null && !active) Text(imageText),
-              if (autoReason != null && !active) Text(autoReason),
-              if (entryWait && !active)
-                const Text('Запуск проверки не подтверждён. Можно только проверить состояние.'),
-              if (!active &&
-                  (answer?.status == BuildingResearchStatus.partial ||
-                      answer?.status == BuildingResearchStatus.notFound) &&
-                  missing.isNotEmpty)
-                Text('Не нашлись: $missing.'),
-              if (!active && answer?.filtered.isNotEmpty == true)
-                const Text('Часть новых сведений скрыта выбранным режимом. '
-                    'Можно посмотреть их в другом режиме без повторного поиска.'),
-              if (reason != null && !active) Text(reason),
-              if (_error)
-                const Text(
-                  'Не удалось проверить поиск. Сохранённые сведения видны.',
-                ),
-              if (attempted &&
-                  answer?.status == BuildingResearchStatus.notTried &&
-                  !active)
-                const Text('Запуск уже запрошен или не подтверждён.'),
-              if (signIn) CardSignIn(house: widget.house),
-              if (signInAgain) ...[
-                const Text('Сеанс не подтверждён.'),
-                CardAction('Войти снова', account.expired),
-              ],
-              if (answer?.reason == 'quota_exhausted' &&
-                  answer?.resetAt != null)
-                Text('Лимит обновится ${_formatReset(answer!.resetAt!)}.'),
-
-              if (canStart) ...[
-                const Text(
-                  'Если открытых данных недостаточно, этот отдельный поиск может быть платным.',
-                ),
-                if (answer?.remaining case final remaining?
-                    when answer?.owner != true)
-                  Text('Осталось сегодня: $remaining'),
-                if (answer?.globalRemaining case final remaining?
-                    when answer?.owner != true)
-                  Text('Общий лимит: $remaining'),
-                CardAction(
-                  'Найти сведения',
-                  _start,
-                  key: const ValueKey('unified-research-start'),
-                ),
-              ],
-              if (!_reading &&
-                  !_submitting &&
-                  (_paused || entryWait ||
-                      answer?.autoImageStatus == 'photo_lookup_pending' ||
-                      _error ||
-                      answer?.status == BuildingResearchStatus.unknown ||
-                      attempted &&
-                          answer?.status == BuildingResearchStatus.notTried ||
-                      const {
-                        'quota_exhausted',
-                        'busy',
-                        'budget_exhausted',
-                      }.contains(answer?.reason)))
-                CardAction(
-                  'Проверить состояние',
-                  _check,
-                  key: const ValueKey('unified-research-check'),
-                ),
-            ],
-          )
-        : const SizedBox.shrink();
+    // Same admission and recovery predicates; presentation is read-only.
+    final canCheck = !_reading && !_submitting &&
+        (_paused || entryWait ||
+            answer?.autoImageStatus == 'photo_lookup_pending' ||
+            _error || answer?.status == BuildingResearchStatus.unknown ||
+            attempted && answer?.status == BuildingResearchStatus.notTried ||
+            const {'quota_exhausted', 'busy', 'budget_exhausted'}.contains(answer?.reason));
+    Widget controls(HouseData displayedHouse, List<CardFact> facts,
+        Set<String> filtered, Widget? history) {
+      final missing = SearchMissingFacts(facts, filtered);
+      final outcome = searchOutcome(
+        answer: answer, missing: missing, mode: _accuracy, now: DateTime.now(),
+        active: active, error: _error, entryWait: entryWait, reading: _reading,
+        signIn: signIn, signInAgain: signInAgain, canStart: canStart,
+        canCheck: canCheck, attempted: attempted, hasPhoto: displayedHouse.photo != null,
+        mytishchi: displayedHouse.isMytishchi,
+      );
+      final action = switch (outcome.action) {
+        SearchResultAction.start => CardAction('Найти сведения', _start,
+            key: const ValueKey('unified-research-start')),
+        SearchResultAction.check => CardAction('Проверить состояние', _check,
+            key: const ValueKey('unified-research-check')),
+        SearchResultAction.signIn => CardSignIn(house: widget.house, showMessage: false),
+        SearchResultAction.signInAgain => CardAction('Войти снова', account.expired),
+        SearchResultAction.none => null,
+      };
+      return BuildingSearchResult(
+        key: const ValueKey('unified-research-controls'),
+        missing: missing, outcome: outcome, history: history, reading: _reading,
+        action: action, scene: active ? ResearchDesk(
+          key: _deskKey, algorithm: 'managed', stage: stage, label: label,
+          awaitingStart: _submitting, active: !_paused && !_error,
+          checkingStatus: _paused && _reading,
+        ) : null,
+      );
+    }
     return BlocListener<CityCubit, City>(
       listener: (_, _) => _modeChanged(),
       child: BlocListener<AccountCubit, AccountState>(

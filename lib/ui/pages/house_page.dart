@@ -122,6 +122,7 @@ class _HousePageState extends State<HousePage> {
                 facts: card.facts,
                 mode: card.accuracy,
                 filteredFields: card.filteredFields,
+                                searchResult: card.searchResult,
                 afterPrimary: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

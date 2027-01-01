@@ -62,6 +62,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
   bool _quotaChecking = false;
   int _quotaGeneration = 0;
   final _researchDesk = GlobalKey();
+  final _historyKey = GlobalKey();
 
   bool get _moscowEnabled {
     final cities = context.read<CityCubit>();
@@ -401,6 +402,12 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
             _moscowQuota?.moscowManagedRetrievalAvailable == true ||
             _researchActive ||
             _researchError != null);
+    final history = detail != null && widget.seed.featureId != null &&
+            (!widget.deferInitialLoad || _initialReadStarted)
+        ? OwnerResearchTraceButton(
+            key: _historyKey, city: widget.seed.cityId,
+            feature: widget.seed.featureId!, title: _house.name)
+        : null;
     final panel = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -471,18 +478,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
             onStart: () => _startMoscowResearch(night: true),
             onRefresh: _refreshMoscowQuota,
           ),
-        // Owner-authenticated history remains readable when new paid work is
-        // disabled, including Bangkok and after an interrupted pilot.
-        if (detail != null &&
-            widget.seed.featureId != null &&
-            (!widget.deferInitialLoad || _initialReadStarted))
-          OwnerResearchTraceButton(
-            // Keeps its answer when what is above it changes.
-            key: const ValueKey('owner-trace-check'),
-            city: widget.seed.cityId,
-            feature: widget.seed.featureId!,
-            title: _house.name,
-          ),
+        if (unified == null && history != null) history,
         if (_failed) ...[
           const Text(
             'Не удалось загрузить сведения. Показаны только ранее доступные данные.',
@@ -586,6 +582,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
               _house,
               panel,
               _loading && detail == null,
+              unified == null ? null : history,
             ),
         ),
       ),
