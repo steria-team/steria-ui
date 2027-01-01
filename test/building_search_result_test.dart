@@ -165,6 +165,40 @@ void main() {
     expect(find.text('Искали, карточку дополнили'),findsNothing);
   });
 
+  testWidgets('shared-card screen-reader result has natural sentence boundaries', (tester) async {
+    final handle = tester.ensureSemantics();
+    addTearDown(handle.dispose);
+    Future<void> show(SearchOutcome outcome) async {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: BuildingSearchResult(
+        missing: missing, outcome: outcome,
+      ))));
+      await tester.pumpAndSettle();
+    }
+    // Exact terminal state of «2-я Квесисская улица, 24 к3» in production.
+    await show(result(a(BuildingResearchStatus.notFound,
+      owner: true, searchedAt: DateTime(2027, 1, 1),
+      autoImageStatus: 'photo_lookup_failed')));
+    const expected = 'Искали, но ничего не нашли. Поиск в интернете был 1 января. '
+        'Каждый дом ищем один раз, чтобы не платить дважды. '
+        'Когда поиск года улучшится, здесь вернётся «Найти сведения». '
+        'Фото проверить не получилось.';
+    final live = find.bySemanticsLabel(expected);
+    expect(live, findsOneWidget);
+    expect(tester.getSemantics(live).getSemanticsData().flagsCollection.isLiveRegion, isTrue);
+    expect(find.bySemanticsLabel(RegExp(r'\.\.')), findsNothing);
+
+    // Optional quota lines have no visual punctuation; they still need pauses.
+    await show(result(a(BuildingResearchStatus.notTried,
+      remaining: 7, globalRemaining: 12), canStart: true));
+    expect(find.bySemanticsLabel('Можно поискать в интернете. Этот поиск может быть платным. '
+        'Осталось сегодня: 7. Общий лимит: 12.'), findsOneWidget);
+
+    // An outcome without a title must not acquire a leading period.
+    await show(const SearchOutcome(SearchResultState.idle, '',
+      ['Фото ещё проверяется.'], SearchResultAction.none));
+    expect(find.bySemanticsLabel('Фото ещё проверяется.'), findsOneWidget);
+  });
+
   testWidgets('cat-to-result transition has one live result, reduced motion immediate', (tester) async {
     Widget show({required bool active, required bool reduced}) => MaterialApp(home:
       MediaQuery(data:MediaQueryData(disableAnimations:reduced),child:Scaffold(

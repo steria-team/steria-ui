@@ -14,3 +14,5 @@ mocked, not actual provider outcomes.
 - [ ] Both Chrome designs, light/dark, 320 and 390 with large text; wrap, contrast, 44-point actions, header and live region, no duplicate/inactive text, fade cat-to-summary (zero motion when disabled).
 - [ ] History only existing owner-authenticated supported cities, no increased trace checks; no new source links or paid requests.
 - [ ] New logic LCOV line+branch actual counts, full tests, analyze, build; report excluded/unmeasured branches. Fix observed bugs and re-run exact tests/browser scenario.
+
+- [ ] 7.11.1 follow-up: the exact production example's live-region label uses natural sentence boundaries (no repeated punctuation), remains one live region and preserves all terminal, quota and titleless photo text. Confirm again in live Chrome; no physical VoiceOver claim.
