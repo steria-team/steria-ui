@@ -15,10 +15,10 @@ enum SearchResultState {
 enum SearchResultAction { none, check, signIn, signInAgain, start }
 
 class SearchOutcome {
-  const SearchOutcome(this.state, this.title, this.lines, this.action);
+  const SearchOutcome(this.state, this.title, this.lines, this.action, {this.extras = const []});
   final SearchResultState state;
   final String title;
-  final List<String> lines;
+  final List<String> lines, extras;
   final SearchResultAction action;
 }
 
@@ -54,7 +54,10 @@ class SearchMissingFacts {
   bool get yearUnknown => unknown.contains('years');
   String get title => nothingKnown && hidden.isEmpty
       ? 'О здании · пока нет сведений' : 'Пока не знаем';
-  String get names => _names(unknown);
+  String get names {
+    final text = _names(unknown);
+    return text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
+  }
 }
 
 String _day(DateTime time, DateTime now) {
@@ -115,8 +118,7 @@ SearchOutcome searchOutcome({
     title = state == SearchResultState.partial ? 'Искали, карточку дополнили' : 'Искали, но ничего не нашли';
     if (state == SearchResultState.partial && found.isNotEmpty) lines.add('Нашли: ${_names(found)}.');
     final at = answer?.searchedAt;
-    lines.add(at == null ? 'Поиск в интернете уже был.' : 'Поиск в интернете был ${_day(at, now)}.');
-    lines.add('Каждый дом ищем один раз, чтобы не платить дважды.');
+    lines.add('${at == null ? 'Поиск в интернете уже был.' : 'Поиск в интернете был ${_day(at, now)}.'} Каждый дом ищем один раз, чтобы не платить дважды.');
     if (owner && missing.yearUnknown) lines.add('Когда поиск года улучшится, здесь вернётся «Найти сведения».');
     if (hidden.isNotEmpty) lines.add('Ещё нашли, но скрыли точностью: ${_names(hidden)}.');
   } else if (const {'unidentified_building', 'ambiguous_building', 'identity_changed'}.contains(reason)) {
@@ -160,19 +162,20 @@ SearchOutcome searchOutcome({
       lines.add('Бесплатная проверка сейчас недоступна.');
     }
   }
+  final extras = <String>[];
   if (!active && owner) {
     final automatic = switch (answer?.autoStatus) {
       'failed' => 'Автоматическая задача владельца не завершилась.',
       'unknown' => 'Результат автоматической задачи не подтверждён.',
       _ => null,
     };
-    if (automatic != null) lines.add(automatic);
+    if (automatic != null) extras.add(automatic);
     final automaticReason = switch (answer?.entryReason) {
       'budget_exhausted' || 'auto_budget_exhausted' => 'Дневной лимит автоматических задач исчерпан.',
       'budget_halted' || 'auto_budget_halted' => 'Автоматические платные задачи приостановлены.',
       _ => null,
     };
-    if (automaticReason != null) lines.add(automaticReason);
+    if (automaticReason != null) extras.add(automaticReason);
     final photo = hasPhoto ? null : switch (answer?.autoImageStatus) {
       'failed' => 'Автоматическая иллюстрация не готова.',
       'unknown' => 'Результат автоматической иллюстрации не подтверждён.',
@@ -182,9 +185,9 @@ SearchOutcome searchOutcome({
       'photo_lookup_not_supported' => 'Проверенный поиск фотографии пока недоступен.',
       _ => null,
     };
-    if (photo != null) lines.add(photo);
+    if (photo != null) extras.add(photo);
   }
-  return SearchOutcome(state, title, List.unmodifiable(lines), action);
+  return SearchOutcome(state, title, List.unmodifiable([...lines, ...extras]), action, extras: List.unmodifiable(extras));
 }
 
 /// The same no-blur result surface in both Glass and Classic.
@@ -235,7 +238,9 @@ class BuildingSearchResult extends StatelessWidget {
     if (!missing.hasBlock) return Column(crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [if (scene != null) scene!, if (reading && scene == null)
         const LinearProgressIndicator(semanticsLabel: 'Читаю сведения…'),
-        if (scene == null && (action != null || outcome.title.isEmpty)) ?text,
+        if (scene == null && (action != null || outcome.title.isEmpty)) ?text
+        else if (scene == null)
+          for (final line in outcome.extras) Text(line, style: TextStyle(fontSize: 14, color: color)),
         if (action != null) action!, ?history]);
     final body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (hasBody) Padding(padding: const EdgeInsets.all(14),

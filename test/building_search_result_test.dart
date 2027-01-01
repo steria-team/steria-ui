@@ -1,0 +1,180 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:steriaf/bloc/appearance/appearance.dart';
+import 'package:steriaf/bloc/city/city.dart';
+import 'package:steriaf/bloc/house/building_research.dart';
+import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/ui/glass/glass_theme.dart';
+import 'package:steriaf/ui/widgets/building_card_facts.dart';
+import 'package:steriaf/ui/widgets/building_search_result.dart';
+import 'package:steriaf/ui/widgets/card_completion.dart';
+
+CardFact f(String field, [String value = '']) => CardFact(field: field, title: field, value: value);
+final now = DateTime(2027, 1, 2);
+final missing = SearchMissingFacts([f('architect'), f('address','Дом 1'), f('purpose'),
+  f('style'), f('original_purpose'), f('years')], {});
+final hidden = SearchMissingFacts([f('years'), f('address','Дом 1'), f('architect'),f('style')], {'architect'});
+BuildingResearchAnswer a(BuildingResearchStatus status, {String? reason, bool owner = false,
+  DateTime? searchedAt, DateTime? resetAt, List<String> found = const [],
+  String? freeStatus, String? autoStatus, String? autoImageStatus, String? entryReason,
+  int? remaining, int? globalRemaining}) => BuildingResearchAnswer(
+  status: status, stage: '', available: reason == null, reason: reason,
+  owner: owner, searchedAt: searchedAt, resetAt: resetAt, found: found,
+  freeStatus: freeStatus, autoStatus: autoStatus, autoImageStatus: autoImageStatus,
+  entryReason: entryReason, remaining: remaining, globalRemaining: globalRemaining,
+);
+
+SearchOutcome result(BuildingResearchAnswer? answer, {SearchMissingFacts? facts,
+  bool active=false, error=false, entryWait=false, reading=false, signIn=false,
+  signInAgain=false, canStart=false, canCheck=false, attempted=false, hasPhoto=false,
+  mytishchi=false}) => searchOutcome(answer: answer, missing: facts ?? missing,
+    mode: ResearchAccuracy.strict, now: now, active: active, error: error,
+    entryWait: entryWait, reading: reading, signIn: signIn, signInAgain: signInAgain,
+    canStart: canStart, canCheck: canCheck, attempted: attempted, hasPhoto: hasPhoto,
+    mytishchi: mytishchi);
+
+void main() {
+  test('only visible missing fields: year first, no hidden or known fields', () {
+    expect(missing.names,'Год постройки, стиль, назначение, первоначальное назначение, архитектор');
+    expect(hidden.names,'Год постройки, стиль');
+    expect(hidden.hidden,['architect']);
+    expect(missing.title,'Пока не знаем');
+    expect(SearchMissingFacts([f('years'), f('style')],{}).title,'О здании · пока нет сведений');
+    expect(SearchMissingFacts([f('years','—'), f('address')],{}).yearUnknown,isTrue);
+    final conflict = CardFact(field:'years',title:'Год',value:'',accuracy:
+      const BuildingFact(confidence:BuildingFactConfidence.conflict, conflict:true));
+    expect(SearchMissingFacts([conflict,f('style','modern')],{}).hasBlock,isFalse);
+    expect(SearchMissingFacts([f('years','2001'),f('style','modern')],{}).hasBlock,isFalse);
+    expect(SearchMissingFacts([f('name'),f('series'),f('floors'),f('other')],{}).names,'Этажи, серия дома, название, other');
+  });
+
+  test('precedence and each primary state, with only permitted actions', () {
+    const p=BuildingResearchStatus.partial, n=BuildingResearchStatus.notTried;
+    final tests = [
+      (result(a(p),active:true,error:true,entryWait:true), SearchResultState.active, SearchResultAction.none),
+      (result(a(BuildingResearchStatus.unknown),error:true,entryWait:true,canCheck:true), SearchResultState.disconnected, SearchResultAction.check),
+      (result(a(BuildingResearchStatus.failed),entryWait:true,canCheck:true), SearchResultState.uncertain, SearchResultAction.check),
+      (result(a(BuildingResearchStatus.unknown),canCheck:true), SearchResultState.uncertain, SearchResultAction.check),
+      (result(a(n),attempted:true,canCheck:true), SearchResultState.uncertain, SearchResultAction.check),
+      (result(a(BuildingResearchStatus.failed),facts:hidden), SearchResultState.failed, SearchResultAction.none),
+      (result(a(p),facts:hidden), SearchResultState.filtered, SearchResultAction.none),
+      (result(a(p,found:['style']),facts:hidden), SearchResultState.partial, SearchResultAction.none),
+      (result(a(p)), SearchResultState.partial, SearchResultAction.none),
+      (result(a(BuildingResearchStatus.notFound)), SearchResultState.notFound, SearchResultAction.none),
+      (result(a(n,reason:'unidentified_building')), SearchResultState.unidentified, SearchResultAction.none),
+      (result(a(n,reason:'ambiguous_building')), SearchResultState.unidentified, SearchResultAction.none),
+      (result(a(n,reason:'identity_changed')), SearchResultState.unidentified, SearchResultAction.none),
+      (result(a(n,reason:'quota_exhausted'),canCheck:true), SearchResultState.quota, SearchResultAction.check),
+      (result(a(n,reason:'budget_exhausted'),canCheck:true), SearchResultState.quota, SearchResultAction.check),
+      (result(a(n,reason:'busy'),canCheck:true), SearchResultState.busy, SearchResultAction.check),
+      (result(a(n,reason:'disabled'),canStart:true), SearchResultState.unavailable, SearchResultAction.none),
+      (result(a(n,reason:'storage_unavailable')), SearchResultState.unavailable, SearchResultAction.none),
+      (result(a(n,reason:'unknown_future')), SearchResultState.unavailable, SearchResultAction.none),
+      (result(a(n,reason:'auth_required'),signIn:true), SearchResultState.signIn, SearchResultAction.signIn),
+      (result(a(n,reason:'auth_required'),signInAgain:true), SearchResultState.signIn, SearchResultAction.signInAgain),
+      (result(a(n),canStart:true), SearchResultState.available, SearchResultAction.start),
+      (result(null,reading:true), SearchResultState.reading, SearchResultAction.none),
+      (result(null), SearchResultState.idle, SearchResultAction.none),
+      (result(a(BuildingResearchStatus.known,reason:'all_known')), SearchResultState.idle, SearchResultAction.none),
+    ];
+    for (final (outcome,state,action) in tests) {
+      expect(outcome.state,state);expect(outcome.action,action);
+    }
+  });
+
+  test('completed dates, hidden fields and conditional future eligibility', () {
+    const status=BuildingResearchStatus.notFound;
+    final o=result(a(status,owner:true,searchedAt:DateTime(2027,1,1),freeStatus:'unsupported',autoImageStatus:'photo_lookup_failed'));
+    expect(o.lines,containsAll(['Поиск в интернете был 1 января. Каждый дом ищем один раз, чтобы не платить дважды.',
+      'Когда поиск года улучшится, здесь вернётся «Найти сведения».','Фото проверить не получилось.']));
+    expect(o.lines.last,'Фото проверить не получилось.');
+    expect(o.lines.join(' '),isNot(contains('открытых базах')));
+    expect(result(a(status,searchedAt:DateTime(2026,12,31))).lines.first,'Поиск в интернете был 31 декабря 2026. Каждый дом ищем один раз, чтобы не платить дважды.');
+    expect(result(a(status)).lines.first,'Поиск в интернете уже был. Каждый дом ищем один раз, чтобы не платить дважды.');
+    expect(result(a(status)).lines.join(' '),isNot(contains('вернётся')));
+    expect(result(a(status,owner:true),facts:SearchMissingFacts([f('years','2020'),f('style')],{})).lines.join(' '),isNot(contains('вернётся')));
+    expect(result(a(BuildingResearchStatus.partial,found:['style']),facts:hidden).lines,
+      containsAll(['Нашли: стиль.','Ещё нашли, но скрыли точностью: архитектор.']));
+    expect(result(a(BuildingResearchStatus.partial)).lines.join(' '),isNot(contains('Нашли:')));
+    expect(result(a(BuildingResearchStatus.known),facts:hidden).title,'Нашли, но скрыли: архитектор');
+    expect(result(a(BuildingResearchStatus.known),facts:SearchMissingFacts([f('years'),f('style'),f('architect')],{'style','architect'})).lines.first,
+      startsWith('Сведения не проходят'));
+  });
+
+  test('free, quota, Mytishchi, owner and photo details are bounded and honest', () {
+    const n=BuildingResearchStatus.notTried;
+    for(final free in ['not_found','unsupported']) {
+      final lines=result(a(n,freeStatus:free,remaining:3,globalRemaining:9),canStart:true).lines;
+      expect(lines,containsAll(['В открытых базах ответа нет.','Этот поиск может быть платным.','Осталось сегодня: 3','Общий лимит: 9']));
+    }
+    expect(result(a(n,owner:true,remaining:3,globalRemaining:9),canStart:true).lines, ['Этот поиск может быть платным.']);
+    expect(result(a(n,reason:'quota_exhausted',resetAt:DateTime(2027,1,2,7)),canCheck:true).lines.single,
+      'Этот дом ещё не искали. Лимит обновится 2 января в 07:00.');
+    expect(result(a(n,reason:'budget_exhausted')).lines.single,'Этот дом ещё не искали.');
+    final locality=result(a(n,reason:'unsupported_locality',freeStatus:'unavailable',entryReason:'unsupported_locality'),mytishchi:true);
+    expect(locality.lines.single,'Поиск сведений для Мытищ пока недоступен. Сохранённые сведения видны.');
+    expect(result(a(n,reason:'unsupported_locality',freeStatus:'unavailable',entryReason:'storage_unavailable'),mytishchi:true).lines,
+      contains('Бесплатная проверка сейчас недоступна.'));
+    expect(result(a(n,freeStatus:'failed')).lines,contains('Не удалось завершить бесплатную проверку.'));
+    for(final (image,text) in [
+      ('failed','Автоматическая иллюстрация не готова.'),
+      ('unknown','Результат автоматической иллюстрации не подтверждён.'),
+      ('photo_lookup_pending','Фото ещё проверяется.'),
+      ('photo_lookup_failed','Фото проверить не получилось.'),
+      ('photo_not_found','Подходящее фото не нашли.'),
+      ('photo_lookup_not_supported','Проверенный поиск фотографии пока недоступен.'),
+    ]) {
+      final answer=a(n,owner:true,autoImageStatus:image);
+      expect(result(answer,canCheck:image=='photo_lookup_pending').lines.last,text);
+      expect(result(answer,hasPhoto:true).lines,isNot(contains(text)));
+      expect(result(answer,active:true).lines,isEmpty);
+    }
+    expect(result(a(n,owner:true,autoStatus:'failed',entryReason:'auto_budget_exhausted')).lines,
+      containsAll(['Автоматическая задача владельца не завершилась.','Дневной лимит автоматических задач исчерпан.']));
+    expect(result(a(n,owner:true,autoStatus:'unknown',entryReason:'budget_halted')).lines,
+      containsAll(['Результат автоматической задачи не подтверждён.','Автоматические платные задачи приостановлены.']));
+    expect(result(a(n,owner:false,autoStatus:'unknown',entryReason:'budget_halted')).lines,isEmpty);
+  });
+
+  test('old server and exact optional searched_at parsing', () {
+    const identity=BuildingResearchIdentity('msk','msk-osm-way-1');
+    final raw={'city':'msk','requested_id':identity.id,'status':'partial','search_available':false};
+    expect(BuildingResearchAnswer.parse(raw,identity)?.searchedAt,isNull);
+    expect(BuildingResearchAnswer.parse({...raw,'searched_at':'invalid'},identity)?.searchedAt,isNull);
+    expect(BuildingResearchAnswer.parse({...raw,'searched_at':'2027-01-01T06:00:00Z'},identity)?.searchedAt,DateTime.utc(2027,1,1,6));
+  });
+
+  for(final glass in [false,true]) {
+    for(final brightness in Brightness.values) {
+      for(final width in [320.0,390.0]) {
+        testWidgets('result layout glass=$glass $brightness $width with enlarged text', (tester) async {
+          tester.view.physicalSize=Size(width,850); tester.view.devicePixelRatio=1;
+          addTearDown(tester.view.reset);
+          final outcome=result(a(BuildingResearchStatus.notFound,owner:true,searchedAt:DateTime(2027,1,1),
+            autoImageStatus:'photo_lookup_pending'),canCheck:true);
+          var checks=0, histories=0;
+          await tester.pumpWidget(BlocProvider(create:(_)=>AppearanceCubit(),child:MaterialApp(
+            theme:glass?glassThemeData(brightness):ThemeData(brightness:brightness),
+            home:MediaQuery(data:const MediaQueryData(textScaler:TextScaler.linear(1.6)),child:Scaffold(
+              body:SingleChildScrollView(child:Padding(padding:const EdgeInsets.all(16),child:BuildingSearchResult(
+                missing:missing,outcome:outcome,action:CardAction('Проверить состояние',()=>checks++),
+                history:TextButton(onPressed:()=>histories++,child:const Text('Ход поиска')),
+              ))),
+            )),
+          )));
+          expect(find.text('Пока не знаем'),findsOneWidget);
+          expect(find.text(missing.names),findsOneWidget);
+          expect(find.text('Искали, но ничего не нашли'),findsOneWidget);
+          expect(find.text('Фото ещё проверяется.'),findsOneWidget);
+          for(final label in ['Проверить состояние','Ход поиска']) {
+            final target=find.text(label);
+            await tester.ensureVisible(target); await tester.pumpAndSettle();
+            await tester.tap(target); await tester.pumpAndSettle();
+          }
+          expect(checks,1); expect(histories,1); expect(tester.takeException(),isNull);
+        });
+      }
+    }
+  }
+}

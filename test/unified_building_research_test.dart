@@ -391,7 +391,7 @@ void main() {
             expect(calls.where((r) => r.method == 'POST'), hasLength(1));
             expect(action, findsNothing);
             if (city != 'nyc') {
-              final missing = find.text('Не нашлись: год постройки.');
+              final missing = find.byKey(const ValueKey('building-search-result'));
               if (missing.evaluate().isEmpty)
                 await tester.scrollUntilVisible(
                   missing,
@@ -467,7 +467,7 @@ void main() {
         await launch(tester, loadCities: true);
         GlassHousePage.open(tester.element(find.byType(Scaffold).first), ambiguous);
         await tester.pumpAndSettle();
-        expect(find.text('Здание пока не определено однозначно. Поиск сведений недоступен.'), findsOneWidget);
+        expect(find.text('Не можем точно определить здание'), findsOneWidget);
         expect(find.byKey(const ValueKey('unified-research-start')), findsNothing);
         expect(find.text('Найти назначение'), findsNothing);
         expect(calls.where((r) => r.url.path.startsWith('/v1/building-research/')), isEmpty);
@@ -592,10 +592,10 @@ void main() {
   );
 
   for (final (status, reason, expected) in [
-    ('not_found', null, 'Новых сведений пока не найдено.'),
-    ('failed', 'research_failed', 'Поиск не завершился. Сохранённые сведения видны.'),
-    ('unknown', 'unknown_outcome', 'Результат пока не подтверждён.'),
-    ('not_tried', 'quota_exhausted', 'Лимит поиска на сегодня исчерпан.'),
+    ('not_found', null, 'Искали, но ничего не нашли'),
+    ('failed', 'research_failed', 'Поиск прервался из-за сбоя'),
+    ('unknown', 'unknown_outcome', 'Не знаем, чем закончился поиск'),
+    ('not_tried', 'quota_exhausted', 'Лимит на сегодня исчерпан'),
   ]) {
     testWidgets('terminal/admission state $status/$reason is read-only', (tester) async {
       SharedPreferences.setMockInitialValues({
