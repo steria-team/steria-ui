@@ -1,0 +1,148 @@
+// Real Chromium acceptance for the existing, isolated Mytishchi Web fixture.
+// Its application requests terminate in MockClient; deny any non-loopback HTTP.
+const fs = require('node:fs');
+const path = require('node:path');
+const http = require('node:http');
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const root = path.resolve(process.argv[2] || 'build/mytishchi-drawings-qa');
+const out = path.resolve(process.argv[3] || 'mytishchi-browser-evidence');
+fs.mkdirSync(out, { recursive: true });
+const types = { '.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript',
+  '.json':'application/json', '.wasm':'application/wasm', '.png':'image/png',
+  '.webp':'image/webp', '.svg':'image/svg+xml', '.ttf':'font/ttf', '.woff2':'font/woff2' };
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const labels = {
+  classic: /^ИИ(?:$|[\s,]+Находит)/,
+  beta: /^ИИ Бета(?:$|[\s,]+Новый)/,
+  approximate: /^ИИ по описанию(?:$|[\s,]+Примерный)/,
+};
+const captions = {
+  classic: /Создано ИИ · примерный вид/,
+  beta: /Создано ИИ Бета · примерный вид/,
+  approximate: /ИИ по описанию · примерный вид, не фото/,
+};
+(async () => {
+  const server = http.createServer((req,res) => {
+    const p = decodeURIComponent(new URL(req.url,'http://localhost').pathname);
+    const file = path.resolve(root,'.'+(p==='/'?'/index.html':p));
+    if (!file.startsWith(root+path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+      res.writeHead(404).end(); return;
+    }
+    res.writeHead(200, {'content-type':types[path.extname(file)] || 'application/octet-stream'});
+    fs.createReadStream(file).pipe(res);
+  });
+  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+  const origin = 'http://127.0.0.1:'+server.address().port;
+  const browser = await chromium.launch({executablePath:process.env.CHROME,headless:true,
+    args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
+  const report = [];
+  async function run(design, mode) {
+    const width = design==='glass'?320:390, height=844;
+    const theme=design==='glass'?'dark':'light';
+    const name=design+'-'+mode, checks=[],errors=[],upstream=[];
+    const ctx=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,locale:'ru-RU',
+      reducedMotion:'reduce',serviceWorkers:'block'});
+    await ctx.route('**/*',async route=>{
+      const url=new URL(route.request().url());
+      if(url.origin===origin || ['data:','blob:'].includes(url.protocol)) return route.continue();
+      upstream.push(route.request().method()+' '+url.origin+url.pathname);
+      return route.abort();
+    });
+    const page=await ctx.newPage();
+    page.on('pageerror', e=>errors.push(e.message));
+    const cdp=await ctx.newCDPSession(page);
+    await cdp.send('Accessibility.enable');
+    const ax=async()=>(await cdp.send('Accessibility.getFullAXTree')).nodes.filter(n=>!n.ignored&&n.name?.value);
+    const names=async()=>(await ax()).map(n=>n.name.value);
+    const matches=async re=>(await ax()).filter(n=>re.test(n.name.value));
+    const eventually=async(fn,label,tries=60)=>{
+      for(let i=0;i<tries;i++){const result=await fn();if(result)return result;await wait(200);}
+      throw Error('Missing '+label+' '+JSON.stringify(await names()));
+    };
+    const get=async(re)=>eventually(async()=>{
+      const hits=await matches(re);
+      return hits.find(n=>['button','tab','switch','checkbox'].includes(n.role?.value))||hits[0];
+    },String(re));
+    const top=async()=>{await page.mouse.move(width*.5,height*.55);await page.mouse.wheel(0,-2400);await wait(350);};
+    const click=async(re)=>{
+      for(let i=0;i<8;i++){
+        const hits=await matches(re);
+        const nodes=[...hits.filter(n=>['button','tab','switch','checkbox'].includes(n.role?.value)),...hits];
+        for(const n of nodes){
+          let q;try{q=(await cdp.send('DOM.getBoxModel',{backendNodeId:n.backendDOMNodeId})).model.border;}catch{}
+          if(!q)continue;
+          const x=(q[0]+q[4])/2,y=(q[1]+q[5])/2;
+          if(x>=0&&x<=width&&y>=0&&y<height-12){
+            await page.mouse.click(x,y);await wait(250);return;
+          }
+        }
+        await page.mouse.move(width*.6,height*.65);await page.mouse.wheel(0,350);await wait(250);
+      }
+      throw Error('Unreachable '+re+' '+JSON.stringify(await names()));
+    };
+    const shot=async label=>{await page.mouse.move(1,1);await wait(250);await page.screenshot({path:path.join(out,name+'-'+label+'.png')});};
+    const counters=async()=>{const n=await get(/GET: \d+ · POST: \d+ · blocked: \d+/);
+      const m=n.name.value.match(/GET: (\d+) · POST: (\d+) · blocked: (\d+)/);
+      return {get:+m[1],post:+m[2],blocked:+m[3],ready:n.name.value.includes('сервер: ready')};};
+    const settled=async post=>eventually(async()=>{const c=await counters();return c.post===post&&c.blocked===0&&c;},'POST tally '+post);
+    const noOwnerActions=async()=>assert(!(await names()).some(n=>/Нарисовать|Проверить состояние|Промпт/.test(n)),
+      'guest or blocked card exposes owner actions: '+JSON.stringify(await names()));
+    const showKinds=async()=>{await top();await click(/^(Нарисовать|Ещё)$/);await get(/Как нарисовать\?/);};
+    const saved=async kind=>{await get(captions[kind]);await shot('saved-'+kind);};
+    const reopen=async()=>{await top();await click(/^Переоткрыть карточку$/);await wait(350);};
+    try {
+      await page.goto(origin+'/?'+new URLSearchParams({mode,design,theme,motion:'off'}));
+      const placeholder=page.locator('flt-semantics-placeholder');await placeholder.waitFor({state:'attached',timeout:15000}).catch(()=>{});
+      if(await placeholder.count())await placeholder.evaluate(e=>{const r=e.getBoundingClientRect();e.dispatchEvent(new MouseEvent('click',{bubbles:true,composed:true,cancelable:true,clientX:r.left+r.width/2,clientY:r.top+r.height/2}));});
+      await get(/Локальная QA-проверка · Мытищи/);await get(/Мытищи, улица Борисовка, 28/);
+      await settled(0);
+      if(mode==='owner-unknown'){
+        await get(/^Нарисовать$/);await showKinds();
+        for(const re of Object.values(labels)) await get(re);
+        await shot('chooser');await page.keyboard.press('Escape');await wait(350);
+        assert.equal((await counters()).post,0);
+        await showKinds();await click(design==='glass'?labels.beta:labels.classic);
+        await get(/Проверить состояние/);await settled(1);await shot('unknown');
+        await click(/^Проверить состояние$/);await settled(1);
+        await reopen();await showKinds();await get(labels.approximate);
+        assert(!(await matches(labels.classic)).length,'classic retry offered after lost result');
+        assert(!(await matches(labels.beta)).length,'beta retry offered after lost result');
+        await page.keyboard.press('Escape');await wait(350);await settled(1);
+        await top();await click(/^QA: сохранить рисунки$/);await reopen();
+        for(const kind of ['classic','beta','approximate']){
+          await get(labels[kind]);await click(labels[kind]);await saved(kind);
+          await settled(1);
+        }
+        checks.push('three options; cancellation GET-only; one explicit mocked POST; unknown recovery GET-only; paired retry excluded; ready variants');
+      } else if(mode==='guest-cached'){
+        for(const kind of ['classic','beta','approximate']){
+          await get(labels[kind]);await click(labels[kind]);await saved(kind);await noOwnerActions();await settled(0);
+        }
+        await top();const before=await counters();await click(theme==='dark'?/^Светлая$/:/^Тёмная$/);
+        assert.deepEqual(await counters(),before,'theme toggle sent request');
+        await reopen();await get(captions.classic);await noOwnerActions();await settled(0);
+        checks.push('guest cached all three; no owner actions; theme switch no HTTP; reopen GET-only');
+      } else if(mode==='guest-running'){
+        await get(/Рисунка пока нет/);await noOwnerActions();const before=await settled(0);
+        await wait(8500);assert.deepEqual(await counters(),before,'guest polled unfinished drawing');
+        await shot('running');checks.push('guest pending shows no owner/poll actions; no HTTP polling');
+      } else {
+        await get(/Рисунки по описанию пока недоступны/);await noOwnerActions();await settled(0);
+        await shot('blocked');checks.push('server refusal respected without request');
+      }
+      assert.deepEqual(upstream,[],'external browser network');assert.deepEqual(errors,[],'page errors');
+      const record={name,checks,counters:await counters(),upstream,errors};
+      report.push(record);console.log('PASS',JSON.stringify(record));
+    } catch(e) {
+      await shot('failure').catch(()=>{});
+      console.error(name,e.message,JSON.stringify(await names()));
+      report.push({name,checks,error:e.message,counters:await counters().catch(()=>null),upstream,errors});
+      throw e;
+    } finally { await ctx.close();fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2)); }
+  }
+  try{
+    for(const design of ['glass','classic'])
+      for(const mode of ['owner-unknown','guest-cached','guest-running','owner-blocked'])await run(design,mode);
+  } finally { await browser.close();await new Promise(resolve=>server.close(resolve)); }
+})().catch(e=>{console.error(e);process.exitCode=1;});
