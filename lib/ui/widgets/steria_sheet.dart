@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/appearance/appearance.dart';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -12,12 +15,13 @@ import 'package:steriaf/ui/glass/glass_widgets.dart';
 
 import 'press_feedback.dart';
 import 'steria_motion.dart';
-
-enum SteriaSheetDetent { closed, half, full }
+import 'steria_sheet_layout.dart';
+export 'steria_sheet_layout.dart';
 
 double _fraction(SteriaSheetDetent detent) => switch (detent) {
   SteriaSheetDetent.closed => 0,
-  SteriaSheetDetent.half => .5,
+  SteriaSheetDetent.compact => .12,
+  SteriaSheetDetent.medium => .5,
   SteriaSheetDetent.full => 1,
 };
 
@@ -35,7 +39,9 @@ class SteriaSheetController extends ChangeNotifier {
   ValueListenable<double> get height => _height;
   bool get isOpen => _detent != SteriaSheetDetent.closed || heightFraction > 0;
 
-  void showHalf() => _request(SteriaSheetDetent.half);
+  void showCompact() => _request(SteriaSheetDetent.compact);
+  void showMedium() => _request(SteriaSheetDetent.medium);
+  void showHalf() => showMedium();
   void showFull() => _request(SteriaSheetDetent.full);
   void dismiss() => _request(SteriaSheetDetent.closed);
   void toggle() => _request(
@@ -80,7 +86,7 @@ SteriaSheetDetent steriaSheetDestination(
   if (singleHeight) {
     return projected < .5 ? SteriaSheetDetent.closed : SteriaSheetDetent.full;
   }
-  return SteriaSheetDetent.values[
+  return const [SteriaSheetDetent.closed, SteriaSheetDetent.medium, SteriaSheetDetent.full][
     (projected * 2).round().clamp(0, 2).toInt()
   ];
 }
@@ -116,6 +122,9 @@ class SteriaSheetHost extends StatefulWidget {
     this.header,
     this.onDismissed,
     this.contentIdentity,
+    this.layout,
+    this.onSettled,
+    this.footer,
     this.closeLabel = 'Закрыть',
     this.expandLabel = 'Развернуть шторку',
     this.collapseLabel = 'Свернуть шторку',
@@ -127,6 +136,9 @@ class SteriaSheetHost extends StatefulWidget {
   final Widget? header;
   final Widget Function(BuildContext, ScrollController) builder;
   final VoidCallback? onDismissed;
+  final ValueChanged<SteriaSheetDetent>? onSettled;
+  final SteriaSheetLayout? layout;
+  final Widget? footer;
   final Object? contentIdentity;
   final String closeLabel, expandLabel, collapseLabel;
 
@@ -142,6 +154,10 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
   double _raw = 0;
   bool _dragging = false, _wasOpen = false;
   SteriaSheetDetent _beforeDrag = SteriaSheetDetent.closed;
+  int _settleGeneration = 0;
+  SteriaSheetDetent? _lastSettled;
+  SteriaSheetDetent get _target => widget.layout?.resolve(widget.controller.detent) ?? widget.controller.detent;
+  double _position(SteriaSheetDetent detent) => widget.layout?.fraction(detent) ?? _fraction(detent);
 
   @override
   void initState() {
@@ -162,6 +178,11 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
       oldWidget.controller.removeListener(_requested);
       widget.controller.addListener(_requested);
       _requested();
+    }
+    if (oldWidget.layout?.available != widget.layout?.available ||
+        oldWidget.layout?.compactEdge != widget.layout?.compactEdge ||
+        oldWidget.layout?.mediumEdge != widget.layout?.mediumEdge) {
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && !_dragging) _requested(); });
     }
     if (oldWidget.contentIdentity != widget.contentIdentity) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -188,14 +209,25 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
   }
 
   void _stop() {
+    _settleGeneration++;
     _settleLimit?.cancel();
     _motion.stop();
   }
 
   void _finish(SteriaSheetDetent target) {
-    if (!mounted || _dragging || widget.controller.detent != target) return;
+    if (!mounted || _dragging || _target != target) return;
     _stop();
-    _motion.value = _fraction(target);
+    _motion.value = _position(target);
+    if (_lastSettled != target) {
+      final generation = _settleGeneration;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && generation == _settleGeneration && !_dragging && _target == target &&
+            (_motion.value - _position(target)).abs() < .001) {
+          _lastSettled = target;
+          widget.onSettled?.call(target);
+        }
+      });
+    }
     if (target == SteriaSheetDetent.closed && _wasOpen) {
       _wasOpen = false;
       // Deliver once, only after the panel has actually gone away. A new
@@ -211,8 +243,8 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
     if (!mounted) return;
     _stop();
     _dragging = false;
-    final target = widget.controller.detent;
-    final end = _fraction(target);
+    final target = _target;
+    final end = _position(target);
     if (target != SteriaSheetDetent.closed) _wasOpen = true;
     if (SteriaMotion.reduced(context) || (_motion.value - end).abs() < .001) {
       _finish(target);
@@ -243,7 +275,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
   }
 
   void _startDrag() {
-    _beforeDrag = widget.controller.detent;
+    _beforeDrag = _lastSettled ?? _target;
     _stop();
     _raw = _motion.value;
     _dragging = true;
@@ -262,7 +294,8 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
     _dragging = false;
     final velocity = widget.maxHeight <= 0 ? 0.0 : -pixelsPerSecond / widget.maxHeight;
     widget.controller._request(
-      steriaSheetDestination(_motion.value, velocity),
+      widget.layout?.destination(_motion.value, velocity, _beforeDrag) ??
+          steriaSheetDestination(_motion.value, velocity),
       velocity: velocity, fling: velocity.abs() > .1,
     );
   }
@@ -278,14 +311,21 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
     builder: (context, _) => _SheetFocus(
       onClose: widget.controller.dismiss,
       child: _SheetSurface(
+        transparent: widget.layout != null,
         child: Column(
           children: [
             _SheetHeader(
               onClose: widget.controller.dismiss,
+              handleHeight: widget.layout == null ? 46 : 28,
               closeLabel: widget.closeLabel,
-              onToggle: widget.controller.toggle,
-              toggleLabel: widget.controller.detent == SteriaSheetDetent.full
-                  ? widget.collapseLabel : widget.expandLabel,
+              onToggle: widget.layout == null ? widget.controller.toggle : () => widget.controller._request(widget.layout!.cycle(_target)),
+              toggleLabel: widget.layout == null ? (widget.controller.detent == SteriaSheetDetent.full
+                  ? widget.collapseLabel : widget.expandLabel) : switch (_target) {
+                    SteriaSheetDetent.compact => 'Короткое положение. ${widget.expandLabel}',
+                    SteriaSheetDetent.medium => 'Среднее положение. ${widget.expandLabel}',
+                    SteriaSheetDetent.full => 'Полное положение. ${widget.collapseLabel}',
+                    SteriaSheetDetent.closed => widget.expandLabel,
+                  },
               onCatch: _catch, onResume: _resume,
               onStart: _startDrag, onDelta: _moveDrag,
               onEnd: _endDrag, onCancel: _cancelDrag,
@@ -300,6 +340,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
             ),
             Expanded(
               child: SteriaSheetBodyDrag(
+                expandOnUp: () => widget.layout != null && _target != SteriaSheetDetent.full,
                 atTop: () => !_scroll.hasClients || _scroll.offset <= .5,
                 onCatch: _catch, onResume: _resume,
                 onStart: _startDrag, onDelta: _moveDrag,
@@ -307,6 +348,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
                 child: widget.builder(context, _scroll),
               ),
             ),
+            if (widget.footer != null) widget.footer!,
           ],
         ),
       ),
@@ -324,6 +366,29 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
       if (widget.maxHeight <= 0 ||
           extent <= .001 && widget.controller.detent == SteriaSheetDetent.closed) {
         return const SizedBox.shrink();
+      }
+      if (widget.layout case final layout?) {
+        final height = layout.visibleHeight(extent);
+        if (height <= 0) return const SizedBox.shrink();
+        final bottom = layout.bottom(extent);
+        final inset = layout.horizontalInset(extent);
+        final full = layout.fullProgress(extent);
+        final radius = BorderRadius.vertical(
+          top: Radius.circular(math.min(38.0, height / 2)),
+          bottom: Radius.circular(38 * (1 - full)),
+        );
+        return Align(alignment: Alignment.bottomCenter, child: Padding(
+          padding: EdgeInsets.fromLTRB(inset, 0, inset, bottom),
+          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640),
+            child: SizedBox(height: height, width: double.infinity,
+              child: ClipRect(child: OverflowBox(alignment: Alignment.topCenter,
+                minHeight: math.max(height, layout.compactHeight),
+                maxHeight: math.max(height, layout.compactHeight),
+                child: _AdaptiveSheetMaterial(radius: radius, progress: full, child: panel!),
+              )),
+            ),
+          ),
+        ));
       }
       final height = extent * widget.maxHeight;
       final layoutHeight = math.max(widget.maxHeight * .5, height);
@@ -381,11 +446,13 @@ class _SheetFocus extends StatelessWidget {
 }
 
 class _SheetSurface extends StatelessWidget {
-  const _SheetSurface({required this.child});
+  const _SheetSurface({required this.child, this.transparent = false});
   final Widget child;
+  final bool transparent;
 
   @override
   Widget build(BuildContext context) {
+    if (transparent) return Material(type: MaterialType.transparency, child: child);
     final glass = Theme.of(context).extension<GlassColors>();
     return glass != null
         ? GlassSurface(radius: 28, blur: false, shadow: false, minTint: .96, child: child)
@@ -395,6 +462,31 @@ class _SheetSurface extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: child,
           );
+  }
+}
+
+class _AdaptiveSheetMaterial extends StatelessWidget {
+  const _AdaptiveSheetMaterial({required this.radius, required this.progress, required this.child});
+  final BorderRadius radius;
+  final double progress;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final glass = theme.extension<GlassColors>();
+    final solid = theme.colorScheme.surface;
+    if (glass == null) return ClipRRect(borderRadius: radius,
+      child: ColoredBox(color: solid, child: child));
+    final preference = context.select((AppearanceCubit c)=>c.state.glassTint);
+    final highContrast = MediaQuery.highContrastOf(context);
+    final tint = highContrast ? 1.0 : math.max(.78, preference);
+    final base = glass.glass.withValues(alpha: tint);
+    final color = Color.lerp(base, solid, progress)!;
+    Widget surface = ColoredBox(color: color, child: child);
+    if (!highContrast && progress < 1 && tint < 1) {
+      surface = BackdropFilter(filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8), child: surface);
+    }
+    return ClipRRect(borderRadius: radius, child: surface);
   }
 }
 
@@ -473,12 +565,13 @@ class _SheetHeader extends StatelessWidget {
     required this.onClose, required this.closeLabel,
     required this.onCatch, required this.onResume,
     required this.onStart, required this.onDelta, required this.onEnd,
-    required this.onCancel, this.onToggle, this.toggleLabel, this.child,
+    required this.onCancel, this.onToggle, this.toggleLabel, this.child, this.handleHeight = 46,
   });
   final VoidCallback onClose, onResume, onStart, onCancel;
   final bool Function() onCatch;
   final ValueChanged<double> onDelta, onEnd;
   final String closeLabel;
+  final double handleHeight;
   final VoidCallback? onToggle;
   final String? toggleLabel;
   final Widget? child;
@@ -509,17 +602,17 @@ class _SheetHeader extends StatelessWidget {
                       label: closeLabel,
                       onTap: onClose,
                       scale: 1,
-                      child: SizedBox(height: 46, width: double.infinity, child: handle),
+                      child: SizedBox(height: handleHeight, width: double.infinity, child: handle),
                     )
                   : Row(
                       children: [
-                        const SizedBox(width: 46),
+                        SizedBox(width: handleHeight),
                         Expanded(
                           child: SteriaPressable(
                             key: const ValueKey('steria-sheet-detent'),
                             label: toggleLabel,
                             onTap: onToggle,
-                            child: SizedBox(height: 46, child: handle),
+                            child: SizedBox(height: handleHeight, child: handle),
                           ),
                         ),
                         // Draws nothing: a tap on this handle changes the
@@ -530,7 +623,7 @@ class _SheetHeader extends StatelessWidget {
                           button: true,
                           label: closeLabel,
                           onTap: onClose,
-                          child: const SizedBox.square(dimension: 46),
+                          child: SizedBox.square(dimension: handleHeight),
                         ),
                       ],
                     ),
@@ -551,13 +644,14 @@ class SteriaSheetBodyDrag extends StatefulWidget {
     required this.child, required this.onCatch, required this.onResume,
     required this.onStart, required this.onDelta, required this.onEnd,
     required this.onCancel, this.atTop, this.canStart, this.enabled,
-    this.lockScrollPhysics = true,
+    this.lockScrollPhysics = true, this.expandOnUp,
   });
   final Widget child;
   final bool Function()? atTop;
   /// Optional protected region (for example a live onboarding demonstration).
   final bool Function(Offset globalPosition)? canStart;
   final bool Function()? enabled;
+  final bool Function()? expandOnUp;
   /// Interactive root overlays may keep the native scroll recognizer
   /// attached and hold its controller at zero rather than replace physics
   /// mid-pointer. Other sheets lock the nested physics during the drag.
@@ -602,8 +696,10 @@ class SteriaSheetBodyDragState extends State<SteriaSheetBodyDrag> {
       if (delta.dx.abs() > kTouchSlop && delta.dx.abs() > delta.dy.abs()) {
         _horizontal = true;
       }
-      if (_horizontal || widget.enabled?.call() == false || !_isTop || delta.dy <= kTouchSlop ||
-          delta.dy.abs() <= delta.dx.abs() || event.delta.dy <= 0) return;
+      final upward = delta.dy < -kTouchSlop && event.delta.dy < 0 && widget.expandOnUp?.call() == true;
+      final downward = _isTop && delta.dy > kTouchSlop && event.delta.dy > 0;
+      if (_horizontal || widget.enabled?.call() == false || (!upward && !downward) ||
+          delta.dy.abs() <= delta.dx.abs()) return;
       if (widget.lockScrollPhysics) {
         setState(() => _dragging = true);
       } else {
