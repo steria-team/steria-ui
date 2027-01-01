@@ -5,8 +5,10 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/house/building_share_target.dart';
+import 'package:steriaf/bloc/house/building_fact.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/widgets/building_card_facts.dart';
+import 'package:steriaf/ui/widgets/fact_accuracy_badge.dart';
 import 'package:steriaf/ui/glass/glass_house_detail_row.dart';
 import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
 
@@ -24,6 +26,47 @@ void main() {
     expect(find.text('Год постройки: скрыто настройкой точности'), findsOneWidget);
     expect(find.byKey(const ValueKey('building-reliability-summary')), findsOneWidget);
     expect(find.textContaining('Скрыто режимом: год'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('facts of the Moscow register are verified; the note stays only for other sources', (tester) async {
+    BuildingFact fact(String value, {bool register = true}) => BuildingFact.fromJson({
+      'value': value,
+      'confidence': register ? 'verified' : 'source_reported',
+      'sources': [{
+        'value': value,
+        'confidence': register ? 'verified' : 'source_reported',
+        'evidence': register ? 'trusted_house_register' : 'open_dataset_exact_building',
+        'source': {'url': 'https://www.reformagkh.ru/opendata', 'title': 'Источник', 'match': 'exact_address'},
+      }],
+    });
+    Future<void> show(Map<String, BuildingFact> facts) async {
+      final house = HouseData(name: '', address: 'Профсоюзная улица, 37', hasCanonicalFacts: true, buildingFacts: facts);
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: BuildingCardFacts(
+        house: house, facts: buildingCardFacts(house, null),
+        row: (_, fact) => Row(children: [
+          Expanded(child: Text('${fact.title}: ${fact.value}')),
+          if (fact.accuracy case final accuracy?) FactAccuracyBadge(field: fact.title, fact: accuracy),
+        ]),
+      )))));
+      await tester.pump();
+    }
+    final note = find.byKey(const ValueKey('unchecked-sources-note'));
+    final register = {
+      'address': fact('Профсоюзная улица, 37'), 'years': fact('1961'),
+      'floors': fact('5'), 'series': fact('I-515'),
+    };
+    await show(register);
+    expect(note, findsNothing);
+    expect(find.textContaining('не проверено'), findsNothing);
+    expect(find.text('Есть проверенные сведения'), findsOneWidget);
+    await tester.tap(find.byType(FactAccuracyBadge).first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('в реестре многоквартирных домов Москвы'), findsOneWidget);
+    expect(find.text('Сопоставление: Полный адрес'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    await show({...register, 'style': fact('Модерн', register: false)});
+    expect(note, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
   // Same exact mocked, text-only shared card on all four narrow layouts.
