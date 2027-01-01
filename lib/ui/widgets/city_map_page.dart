@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
@@ -22,6 +23,7 @@ import 'package:steriaf/bloc/city/city_identity.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/house/building_share_target.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
+import 'package:steriaf/bloc/map/map_tiles.dart';
 import 'package:steriaf/bloc/map/map_filter_model.dart';
 
 import 'map_basemap.dart';
@@ -97,19 +99,24 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     if (mounted && _basemapSnapshot != value) setState(() => _basemapSnapshot = value);
   }
   final _repository = CityFeatureRepository();
-  final _cache = <String, FeaturePage>{};
   late final CityCubit _cities;
   Timer? _debounce;
   Timer? _factDebounce;
   StreamSubscription<({String city, String id, String revision})>? _factChanges;
   StreamSubscription<AccountState>? _accountChanges;
   String? _readSession;
-  final _pendingFactIds = <String>{};
-  int? _activeGeneration;
   bool _mapReady = false;
-  int _generation = 0;
+  /// Squares of the city, loaded ahead of the screen and kept.
+  late MapTileStore _tiles = _newTiles();
+  Timer? _arrivals;
+  /// The settled viewport: what the counters, the list and the notes are about.
   String? _wanted;
+  MapArea? _view;
   FeaturePage? _page;
+  /// Everything loaded around the screen: what is drawn and can be tapped.
+  FeaturePage? _drawn;
+  /// Loaded beyond every edge of the screen, in points.
+  static const _ahead = 200.0;
   final _status = ValueNotifier(_MapLoadStatus.ready);
   bool _showing = false;
   final _legacySheet = SteriaSheetController();
@@ -179,8 +186,11 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     if(!identical(_countedPage,_page)){_countedPage=_page;_cachedCounts=MapFilterCounts.of(_allFeatures);}
     return _cachedCounts;
   }
-  List<CityFeature> get _features => _filter.isEmpty
-      ? _allFeatures : _allFeatures.where(_filter.includes).toList(growable: false);
+  List<CityFeature> get _features => _filtered(_page);
+  List<CityFeature> get _drawnFeatures => _filtered(_drawn);
+  List<CityFeature> _filtered(FeaturePage? page) => _filter.isEmpty
+      ? page?.features ?? const []
+      : [...?page?.features.where(_filter.includes)];
 
   void _changeFilter(MapFilterSelection value) {
     if (_filter == value) return;
@@ -271,26 +281,16 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   void _onCommittedFacts(({String city, String id, String revision}) event) {
     if (!mounted || event.city != widget.city.id) return;
     _building.read.invalidate(event.city,event.id,event.revision);
-    _cache.removeWhere((key, page) => key.startsWith('${event.city}|') &&
-        page.features.any((it) => it.id == event.id));
-    if (_activeGeneration != null || _allFeatures.any((it) => it.id == event.id)) {
-      _pendingFactIds.add(event.id);
-      _scheduleFactRefresh();
-    }
+    if (_tiles.invalidate(event.id)) _scheduleFactRefresh();
   }
 
   void _scheduleFactRefresh() {
     _factDebounce?.cancel();
-    if (!_mapReady || _pendingFactIds.isEmpty || _cameraMoving || _mapPointers.isNotEmpty) return;
+    if (!_mapReady || !_tiles.hasStale || _cameraMoving || _mapPointers.isNotEmpty) return;
     _factDebounce = Timer(const Duration(milliseconds: 300), () {
-      if (!mounted || _activeGeneration != null || _debounce?.isActive == true || _cameraMoving || _mapPointers.isNotEmpty) return;
-      // The user may have moved away while waiting; never refresh a viewport
-      // that no longer includes an affected building.
-      _pendingFactIds.removeWhere((id) => !_allFeatures.any((it) => it.id == id));
-      if (_pendingFactIds.isNotEmpty) {
-        _cache.remove(_wanted);
-        _load(retry: true);
-      }
+      if (!mounted || _tiles.running || _debounce?.isActive == true || _cameraMoving || _mapPointers.isNotEmpty) return;
+      _tiles.refresh();
+      _showTiles();
     });
   }
 
@@ -324,12 +324,13 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
       WidgetsBinding.instance.addPostFrameCallback((_)=>retired.dispose());
       _debounce?.cancel();
       _loadedListScroll = null;
-      _generation++;
-      _activeGeneration = null;
       _factDebounce?.cancel();
-      _pendingFactIds.clear();
+      _arrivals?.cancel();
+      _tiles.dispose();
+      _tiles = _newTiles();
       _wanted = null;
-      _page = null;
+      _view = null;
+      _page = _drawn = null;
     }
   }
 
@@ -341,6 +342,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _citySheet?.unregisterBuilding(_building);
     _debounce?.cancel();
     _factDebounce?.cancel();
+    _arrivals?.cancel();
+    _tiles.dispose();
     _factChanges?.cancel();_accountChanges?.cancel();
     _cameraMotion.dispose();
     _legacySheet.dispose();
@@ -348,6 +351,61 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _status.dispose();
     _controller.dispose();
     super.dispose();
+  }
+
+  MapTileStore _newTiles() {
+    final city = widget.city.id;
+    return MapTileStore(
+      load: (tile) {
+        final area = tile.area;
+        return _repository.features(
+          city, [area.west, area.south, area.east, area.north], tile.z);
+      },
+      onChanged: _onTiles,
+    );
+  }
+
+  /// While the map moves, several arrivals are shown together: every new list
+  /// of outlines is drawn anew.
+  void _onTiles() {
+    if (!mounted) return;
+    if (!_cameraMoving && _mapPointers.isEmpty && _debounce?.isActive != true) {
+      _arrivals?.cancel();
+      _arrivals = null;
+      _showTiles();
+      _scheduleFactRefresh();
+    } else if (_arrivals?.isActive != true) {
+      _arrivals = Timer(const Duration(milliseconds: 150), () {
+        if (mounted) _showDrawn();
+      });
+    }
+  }
+
+  void _showDrawn() {
+    final drawn = _tiles.page;
+    // Until the first answer about another place the old outlines stay.
+    if (drawn != null && !identical(drawn, _drawn)) setState(() => _drawn = drawn);
+  }
+
+  /// Brings the outlines, the list and the notes in step with the squares.
+  void _showTiles() {
+    final view = _view;
+    if (view == null) return;
+    _showDrawn();
+    final loading = _tiles.visibleLoading;
+    final drawn = _tiles.page;
+    // The list is about one settled screen: it changes when all of it is here.
+    if (!loading && !_tiles.visibleFailed && drawn != null) {
+      final features = [for (final feature in drawn.features) if (feature.touches(view)) feature];
+      final truncated = _tiles.visibleTruncated;
+      final old = _page;
+      if (old == null || old.truncated != truncated || !listEquals(old.features, features)) {
+        _showPage(FeaturePage(features, truncated), _MapLoadStatus.ready);
+        return;
+      }
+    }
+    _showPage(_page, loading ? _MapLoadStatus.loading
+        : _tiles.visibleFailed ? _MapLoadStatus.failed : _MapLoadStatus.ready);
   }
 
   void _showPage(FeaturePage? page, _MapLoadStatus status) {
@@ -361,6 +419,33 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     if(status==_MapLoadStatus.ready&&page!=null&&!page.features.any((feature)=>feature.hasMeaningfulInfo==null)){
       _changeFilter(_filter.withoutUnknown());
     }
+  }
+
+  MapArea? _inCity(LatLngBounds bounds) {
+    final city = widget.city.bounds;
+    final area = (
+      west: math.max(bounds.west, city[0]),
+      south: math.max(bounds.south, city[1]),
+      east: math.min(bounds.east, city[2]),
+      north: math.min(bounds.north, city[3]),
+    );
+    return area.west < area.east && area.south < area.north ? area : null;
+  }
+
+  /// Asks for the squares around the screen, also in the middle of a movement.
+  /// Cheap while the same squares are wanted.
+  MapArea? _wantTiles() {
+    final camera = _controller.camera;
+    if (camera.zoom.floor() < 15) return null;
+    final visible = _inCity(camera.visibleBounds);
+    if (visible == null) return null;
+    final size = camera.size;
+    final around = _inCity(LatLngBounds(
+      camera.screenOffsetToLatLng(const Offset(-_ahead, -_ahead)),
+      camera.screenOffsetToLatLng(Offset(size.width + _ahead, size.height + _ahead)),
+    ));
+    if (_tiles.want(visible, around ?? visible)) _onTiles();
+    return visible;
   }
 
   void _schedule() {
@@ -397,19 +482,12 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _zoomTarget = null;
     _rememberCamera();
   }
-  void _invalidateMovingRead() {
-    if (_activeGeneration == null) return;
-    _generation++;
-    _activeGeneration = null;
-    _wanted = null;
-  }
   void _animateCamera(LatLng center, double zoom, {bool zoomStep = false, bool selectionPan = false}) {
     if (!_mapReady || !mounted) return;
     final camera = _controller.camera;
     final targetZoom = zoom.clamp(10.0, 19.0).toDouble();
     if (camera.center == center && camera.zoom == targetZoom && !_cameraMoving) return;
     _stopCamera();
-    _invalidateMovingRead();
     _debounce?.cancel();
     _factDebounce?.cancel();
     _selectionCamera = selectionPan;
@@ -455,71 +533,34 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     if (!_mapTapEligible || _mapPointers.length > 1) return;
     _mapTapEligible = false;
     final camera = _controller.camera;
-    final nearest = nearestMapTargets(tap, _features.where((feature) => feature.point != null),
+    final nearest = nearestMapTargets(tap, _drawnFeatures.where((feature) => feature.point != null),
         (feature) => camera.latLngToScreenOffset(feature.point!));
     if (nearest.length > 1) { _chooseAmbiguous(nearest); return; }
     _select(nearest.isEmpty ? marker.id : nearest.single.id);
   }
 
-  Future<void> _load({bool retry = false}) async {
+  /// The map has settled: what it shows now belongs to this viewport.
+  void _load({bool retry = false}) {
     if (!mounted || !_mapReady || _cameraMoving || _mapPointers.isNotEmpty) return;
     final camera = _controller.camera;
-    final visible = camera.visibleBounds;
     final city = widget.city;
     _cities.rememberMapPosition(city.id, camera.center.latitude, camera.center.longitude, camera.zoom);
-    final bounds = [
-      math.max(visible.west, city.bounds[0]),
-      math.max(visible.south, city.bounds[1]),
-      math.min(visible.east, city.bounds[2]),
-      math.min(visible.north, city.bounds[3]),
-    ];
-    final zoom = camera.zoom.floor();
-    if (bounds[0] >= bounds[2] || bounds[1] >= bounds[3] || zoom < 15) {
-      if (_wanted == null && _page == null) return;
-      _generation++;
-      _activeGeneration = null;
-      _pendingFactIds.clear();
+    _arrivals?.cancel();
+    if (retry) _tiles.retry();
+    final view = _view = _wantTiles();
+    if (view == null) {
       _factDebounce?.cancel();
+      _tiles.forget();
+      if (_wanted == null && _drawn == null) return;
       _wanted = null;
+      if (_drawn != null) setState(() => _drawn = null);
       _showPage(null, _MapLoadStatus.ready);
       return;
     }
-    final key =
-        '${city.id}|$zoom|${bounds.map((it) => it.toStringAsFixed(4)).join(',')}';
-    if (key == _wanted && !retry) {
-      _scheduleFactRefresh();
-      return;
-    }
-    _wanted = key;
-    final generation = ++_generation;
-    final cached = _cache[key];
-    _showPage(
-      cached ?? _page,
-      cached == null ? _MapLoadStatus.loading : _MapLoadStatus.ready,
-    );
-    if (cached != null && !retry) {
-      _scheduleFactRefresh();
-      return;
-    }
-    // Every bulk request started after these notifications already sees the
-    // committed data. A newer notification during flight waits for settlement.
-    _pendingFactIds.clear();
-    _activeGeneration = generation;
-    try {
-      final page = await _repository.features(city.id, bounds, zoom);
-      if (!mounted || generation != _generation) return;
-      _cache[key] = page;
-      if (_cache.length > 20) _cache.remove(_cache.keys.first);
-      _showPage(page, _MapLoadStatus.ready);
-    } catch (_) {
-      if (!mounted || generation != _generation) return;
-      _status.value = _MapLoadStatus.failed;
-    } finally {
-      if (mounted && _activeGeneration == generation) {
-        _activeGeneration = null;
-        _scheduleFactRefresh();
-      }
-    }
+    _wanted = '${city.id}|${camera.zoom.floor()}|${[view.west, view.south, view.east, view.north]
+        .map((it) => it.toStringAsFixed(4)).join(',')}';
+    _showTiles();
+    _scheduleFactRefresh();
   }
 
   bool _validSelection(CityFeature feature) => mounted && _cities.enabled &&
@@ -528,7 +569,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   void _select(String id, {CityFeature? snapshot, String? snapshotCity, LatLng? anchor,bool internal=false}) {
     if (_showing || !mounted || ModalRoute.of(context)?.isCurrent == false) return;
     if (snapshot != null && (snapshotCity != widget.city.id || snapshot.id != id)) return;
-    final feature = snapshot ?? _features.where((it) => it.id == id).firstOrNull;
+    final feature = snapshot ?? _drawnFeatures.where((it) => it.id == id).firstOrNull;
     if (feature == null || !_validSelection(feature)) return;
     if (_selectionCamera) { _stopCamera(); _schedule(); }
     _selectionGeneration++;
@@ -583,7 +624,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     if(exact==null && (house.cityId!='spb'||BuildingShareTarget.forHouse(house)==null))return null;
     if(exact!=null&&!CityIdentity.acceptsFeature(widget.city.id,exact))return null;
     final key=exact??'sheet-legacy-${house.legacyId}';
-    final known=_selectionFeatures[key]??_allFeatures.where((item)=>item.id==exact).firstOrNull??
+    final known=_selectionFeatures[key]??_drawn?.features.where((item)=>item.id==exact).firstOrNull??
       _ambiguous.where((item)=>item.id==exact).firstOrNull;
     if(known!=null)return known;
     // For a legacy architectural list record with no contour ID, keep an
@@ -810,7 +851,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
       return result;
     }
 
-    for (final feature in _features) {
+    for (final feature in _drawnFeatures) {
       for (final part in feature.rings) {
         if (!inside(part.first) || part.skip(1).any(inside)) continue;
         var area = 0.0;
@@ -837,7 +878,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     else _dismissSelection();
   }
 
-  Object? _drawingKey;
+  Object? _drawingKey, _outlinesLook;
+  var _outlines = Expando<List<Polygon<String>>>();
   ({List<Polygon<String>> polygons, List<Marker> markers}) _drawing = (polygons: const [], markers: const []);
 
   /// Outlines and markers, rebuilt only when what they show has changed. The
@@ -845,19 +887,22 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   ({List<Polygon<String>> polygons, List<Marker> markers}) _drawingFor(
     CityFeature? selected, SteriaMapStyle style, bool dark, bool rounded,
   ) {
-    final key = (_page, _filter, selected, style, dark, rounded);
+    final key = (_drawn, _filter, selected, style, dark, rounded);
     if (key == _drawingKey) return _drawing;
     _drawingKey = key;
     MapCategoryPaint look(CityFeature feature) =>
         mapCategoryStyle(style, feature.hasMeaningfulInfo, dark);
     // The selected exact object draws last, over its neighbours.
     final features = [
-      for (final feature in _features) if (feature.id != selected?.id) feature,
+      for (final feature in _drawnFeatures) if (feature.id != selected?.id) feature,
       if (selected != null && _filter.includes(selected)) selected,
     ];
-    return _drawing = (
-      polygons: [
-      for (final feature in features)
+    final appearance = (style, dark, rounded);
+    if (_outlinesLook != appearance) {
+      _outlinesLook = appearance;
+      _outlines = Expando();
+    }
+    List<Polygon<String>> outlines(CityFeature feature) => [
         for (final part in rounded ? _roundedGeometry.forDisplay(feature.rings) : feature.rings)
           Polygon<String>(
             points: part.first,
@@ -870,6 +915,14 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
             borderStrokeWidth: look(feature).stroke + (feature.id == selected?.id ? 2.8 : 0),
             hitValue: feature.id,
           ),
+    ];
+    return _drawing = (
+      polygons: [
+      for (final feature in features)
+        // An unchanged building keeps its outline object: the layer then
+        // knows what it has already drawn.
+        ...feature.id == selected?.id ? outlines(feature)
+            : _outlines[feature] ??= outlines(feature),
     ],
       markers: [
       for (final feature in features)
@@ -1073,8 +1126,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                   _schedule();
                 },
                 onPositionChanged: (camera, _) {
+                  if (_mapReady) _wantTiles();
                   if (!_cameraMoving) {
-                    _invalidateMovingRead();
                     _cities.rememberMapPosition(city.id, camera.center.latitude, camera.center.longitude, camera.zoom);
                     _schedule();
                   }

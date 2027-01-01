@@ -267,7 +267,8 @@ void main() {
             await tester.pumpAndSettle();
             final oldRow = find.byKey(const ValueKey('map-list-$oldId'));
             expect(oldRow, findsOneWidget);
-            expect(mapCalls, before + 1);
+            expect(mapCalls, greaterThan(before));
+            final asked = mapCalls;
             delayed.complete(
               fixture.jsonResponse(
                 mapPage(
@@ -291,7 +292,7 @@ void main() {
               find.byKey(const ValueKey('map-loaded-objects-list')),
               findsNothing,
             );
-            expect(mapCalls, before + 1);
+            expect(mapCalls, asked);
             expect(requests.where((r) => r.method == 'POST'), isEmpty);
             expect(tester.takeException(), isNull);
           },
@@ -423,7 +424,7 @@ void main() {
             controller().move(shifted, 18);
             await tester.pump(const Duration(milliseconds: 350));
             await tester.pumpAndSettle();
-            expect(mapCalls(), before + 1);
+            expect(mapCalls(), greaterThan(before));
             await showList();
             expect(scroll().offset, 0);
             expect(find.text('Replacement 00'), findsOneWidget);
