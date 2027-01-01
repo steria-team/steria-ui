@@ -7,7 +7,8 @@ void main(){
   testWidgets('typed internal steps, Back goes previous step, partial cannot open, root never remounts', (tester) async {
     final full=ValueNotifier<bool>(false);
     final rootCounter=ValueNotifier<int>(0);
-    addTearDown(full.dispose);addTearDown(rootCounter.dispose);
+    final rootTitle=ValueNotifier<String>('Дом');
+    addTearDown(full.dispose);addTearDown(rootCounter.dispose);addTearDown(rootTitle.dispose);
     final navigator=GlobalKey<BuildingSheetNavigatorState>();
     final outer=GlobalKey<NavigatorState>();
     int? result;int calls=0;bool? sourceResult;
@@ -26,7 +27,9 @@ void main(){
       }),
     ]);
     await tester.pumpWidget(MaterialApp(navigatorKey:outer,home:Scaffold(
-      body:BuildingSheetNavigator(key:navigator,root:root,rootTitle:'Дом',fullSettled:full),
+      body:ValueListenableBuilder<String>(valueListenable:rootTitle,
+        builder:(_,name,child)=>BuildingSheetNavigator(key:navigator,rootTitle:name,fullSettled:full,
+          root:(context)=>Column(children:[Text('Имя: $name'),Expanded(child:root(context))]))),
     )));
     await tester.tap(find.text('Изменить состояние'));await tester.pump();
     await tester.tap(find.text('Нарисовать'));await tester.pumpAndSettle();
@@ -40,6 +43,10 @@ void main(){
     expect(find.byType(BottomSheet),findsNothing);
     await tester.tap(find.text('Источники'));await tester.pumpAndSettle();
     expect(find.text('Назад · Как нарисовать?'),findsOneWidget);
+    // A late exact-name update must refresh the existing root, without
+    // destroying the user's internal step or its typed result.
+    rootTitle.value='Уточнённый дом';await tester.pumpAndSettle();
+    expect(find.text('Назад · Как нарисовать?'),findsOneWidget);
     // Closing this step does not close the selected building's previous step.
     expect(navigator.currentState!.back(),isTrue);
     await tester.pumpAndSettle();
@@ -49,9 +56,11 @@ void main(){
     expect(sourceResult,isTrue);
     await tester.tap(find.text('Выбрать ИИ'));await tester.pumpAndSettle();
     expect(result,7);expect(calls,2);expect(find.text('Дом: 1'),findsOneWidget);
+    expect(find.text('Имя: Уточнённый дом'),findsOneWidget);
     expect(outer.currentState!.canPop(),isFalse);
     expect(navigator.currentState!.back(),isFalse);
     await tester.tap(find.text('Нарисовать'));await tester.pumpAndSettle();
+    expect(find.text('Назад · Уточнённый дом'),findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('building-sheet-step-back')));await tester.pumpAndSettle();
     expect(result,isNull);expect(calls,3);
     expect(tester.takeException(),isNull);
