@@ -146,6 +146,7 @@ class BuildingFact {
     'years',
     'architect',
     'style',
+    'opened',
     'floors',
     'series',
   };

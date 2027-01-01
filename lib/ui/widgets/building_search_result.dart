@@ -24,11 +24,11 @@ class SearchOutcome {
 }
 
 const _fieldOrder = ['years', 'style', 'purpose', 'original_purpose', 'architect',
-  'address', 'floors', 'series', 'name'];
+  'address', 'opened', 'floors', 'series', 'name'];
 const _fieldNames = {
   'years': 'год постройки', 'style': 'стиль', 'purpose': 'назначение',
   'original_purpose': 'первоначальное назначение', 'architect': 'архитектор',
-  'address': 'адрес', 'floors': 'этажи', 'series': 'серия дома', 'name': 'название',
+  'address': 'адрес', 'opened': 'год открытия', 'floors': 'этажи', 'series': 'серия дома', 'name': 'название',
 };
 List<String> _ordered(Iterable<String> fields) {
   final selected = fields.toSet();

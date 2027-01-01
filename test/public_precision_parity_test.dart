@@ -42,6 +42,7 @@ final facts=<String,dynamic>{
     source('Unverified architect','ai_found','Hidden architect source'),
   ]},
   'floors':fact('5','source_reported','Registry floors source'),
+  'opened':fact('2006','source_reported','Mall catalogue source'),
   'series':{'value':'Verified series','confidence':'verified','conflict':true,'sources':[
     source('Verified series','verified','Verified series source'),
     source('Other series','source_reported','Unverified series source'),
@@ -140,6 +141,7 @@ void main(){
             expect(card().house.style,'Reported style');
             expect(card().house.purpose?.now,'AI purpose');
             expect(card().house.accuracy('floors')?.value,'5');
+            expect(card().house.accuracy('opened')?.value,'2006');
             expect(card().house.accuracy('series')?.value,'Verified series');
             expect(field('style').fact.sources.single.title,'Reported style source');
             expect(field('purpose').fact.sources.single.title,'AI purpose source');
@@ -154,6 +156,8 @@ void main(){
             expect(card().house.style,isNull);
             expect(card().house.purpose?.now,isEmpty);
             expect(card().house.accuracy('floors')?.value,isNull);
+            expect(card().house.accuracy('opened')?.value,isNull);
+            expect(find.text('Торговый центр открыт'),findsNothing);
             expect(card().house.accuracy('series')?.value,'Verified series');
             expect(field('style').fact.sources,isEmpty);
             expect(field('purpose').fact.sources,isEmpty);
