@@ -59,6 +59,7 @@ class GlassHousePage extends StatefulWidget {
     'architect' => CupertinoIcons.person_2,
     'years' => CupertinoIcons.calendar,
     'style' => CupertinoIcons.building_2_fill,
+    'opened' => CupertinoIcons.bag,
     'floors' => CupertinoIcons.square_stack_3d_up,
     'series' => CupertinoIcons.square_grid_2x2,
     _ => CupertinoIcons.info,

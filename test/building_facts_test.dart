@@ -138,6 +138,27 @@ void main() {
     expect(floors.accuracy!.sources, isNotEmpty);
   });
 
+  test('the opening of a shopping centre is a line of its own, not the year', () {
+    HouseData house(Map<String, dynamic> opened) => HouseData.fromJson({
+      ...raw('msk'),
+      'building_facts': {...facts('msk')..remove('years'), 'opened': opened},
+    }, cityId: 'msk');
+    final one = buildingCardFacts(house(fact('2006', 'source_reported')), null);
+    final line = one.singleWhere((f) => f.field == 'opened');
+    expect((line.title, line.value, line.known), ('Торговый центр открыт', '2006', true));
+    expect(primaryYearText(one.singleWhere((f) => f.field == 'years')), isEmpty);
+    final two = buildingCardFacts(house({
+      'confidence': 'conflict', 'conflict': true,
+      'sources': [
+        claim('2006', 'source_reported'),
+        claim('2007', 'source_reported', url: 'https://example.org/second'),
+      ],
+    }), null).singleWhere((f) => f.field == 'opened');
+    expect((two.value, two.known), ('2006 или 2007', true));
+    expect(buildingCardFacts(HouseData.fromJson(raw('msk'), cityId: 'msk'), null)
+        .map((f) => f.field), isNot(contains('opened')));
+  });
+
   test('address-only preview retains exact identity and updated address in legacy detail', () {
     final id = fixture.id('msk');
     final seed = HouseData(name: 'Старый адрес, 1', address: 'Старый адрес, 1',

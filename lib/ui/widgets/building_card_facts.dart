@@ -127,9 +127,13 @@ List<CardFact> buildingCardFacts(HouseData house, HousePurpose? purpose) {
     for (final (field, title) in const [('floors', 'Этажей'), ('series', 'Серия дома')])
       if (house.accuracy(field) case final fact? when fact.displayConfidence != BuildingFactConfidence.unknown)
         plain(field, title, fact.value),
+    // The opening is never the year of construction. Two sources may differ.
+    if (house.accuracy('opened') case final fact? when fact.displayConfidence != BuildingFactConfidence.unknown)
+      plain('opened', 'Торговый центр открыт',
+          fact.value ?? {for (final source in fact.sources) ?source.value}.join(' или ')),
   ];
   // Construction year is the foremost architectural fact in every city.
-  const order = ['years', 'floors', 'series', 'style', 'purpose', 'original_purpose', 'address', 'architect'];
+  const order = ['years', 'opened', 'floors', 'series', 'style', 'purpose', 'original_purpose', 'address', 'architect'];
   result.sort((a, b) => order.indexOf(a.field).compareTo(order.indexOf(b.field)));
   return result;
 }
@@ -586,6 +590,7 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
     'architect' => 'архитектор',
     'years' => 'год',
     'style' => 'стиль',
+    'opened' => 'год открытия',
     'floors' => 'этажи',
     'series' => 'серия',
     _ => field,
