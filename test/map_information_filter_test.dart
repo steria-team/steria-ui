@@ -89,9 +89,13 @@ void main() {
         for (final c in controls) {
           final target = find.byKey(ValueKey(c));
           expect(target.hitTestable(), findsOneWidget);
+          expect(tester.getSize(target).height, greaterThanOrEqualTo(44), reason: c);
+          expect(tester.getSize(target).width, greaterThanOrEqualTo(44), reason: c);
           for (final a in credits) {
             final credit = find.byKey(ValueKey(a));
             expect(credit.hitTestable(), findsOneWidget);
+            expect(tester.getSize(credit).height, greaterThanOrEqualTo(44), reason: a);
+            expect(tester.getSize(credit).width, greaterThanOrEqualTo(44), reason: a);
             expect(tester.getRect(target).overlaps(tester.getRect(credit)), isFalse,
               reason: '$c must stay above $a');
           }

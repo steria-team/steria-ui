@@ -918,6 +918,11 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                   child: _MapPane(
                     child: TextButton(
                       key: const ValueKey('map-city-coverage'),
+                      style: vectorReady ? TextButton.styleFrom(
+                        minimumSize: const Size(44, 44),
+                        visualDensity: VisualDensity.standard,
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                      ) : null,
                       onPressed: () => showSteriaSheet<void>(
                         context: context,
                         builder: (_) => SingleChildScrollView(
@@ -1111,7 +1116,11 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                         onPressed: () => launchUrl(
                           Uri.parse('https://how-old-is-this.house/'),
                         ),
-                        style: TextButton.styleFrom(minimumSize: const Size(44,44)),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(44,44),
+                          visualDensity: vectorReady ? VisualDensity.standard : null,
+                          tapTargetSize: vectorReady ? MaterialTapTargetSize.padded : null,
+                        ),
                         child: const Text('© how-old-is-this.house · ODbL'),
                       ),
                     if (city.id == 'nyc')
@@ -1120,6 +1129,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                         onPressed: () => launchUrl(NycSources.footprints),
                         style: TextButton.styleFrom(
                           minimumSize: const Size(44, 44),
+                          visualDensity: vectorReady ? VisualDensity.standard : null,
+                          tapTargetSize: vectorReady ? MaterialTapTargetSize.padded : null,
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                           textStyle: const TextStyle(fontSize: 11),
                         ),
@@ -1129,13 +1140,25 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                       TextButton(
                         key: const ValueKey('map-credit-openfreemap'),
                         onPressed: () => launchUrl(Uri.parse('https://openfreemap.org/')),
-                        style: TextButton.styleFrom(minimumSize: const Size(44,44), padding: const EdgeInsets.symmetric(horizontal: 4), textStyle: const TextStyle(fontSize: 11)),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(44, 44),
+                          visualDensity: VisualDensity.standard,
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          textStyle: const TextStyle(fontSize: 11),
+                        ),
                         child: const Text('OpenFreeMap'),
                       ),
                       TextButton(
                         key: const ValueKey('map-credit-openmaptiles'),
                         onPressed: () => launchUrl(Uri.parse('https://www.openmaptiles.org/')),
-                        style: TextButton.styleFrom(minimumSize: const Size(44,44), padding: const EdgeInsets.symmetric(horizontal: 4), textStyle: const TextStyle(fontSize: 11)),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(44, 44),
+                          visualDensity: VisualDensity.standard,
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          textStyle: const TextStyle(fontSize: 11),
+                        ),
                         child: const Text('© OpenMapTiles'),
                       ),
                     ],
@@ -1149,6 +1172,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                       style: city.id == 'nyc' || vectorReady
                           ? TextButton.styleFrom(
                               minimumSize: const Size(44, 44),
+                              visualDensity: vectorReady ? VisualDensity.standard : null,
+                              tapTargetSize: vectorReady ? MaterialTapTargetSize.padded : null,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
                               ),

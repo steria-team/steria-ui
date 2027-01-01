@@ -9,7 +9,7 @@ After deployment check the actual web app, not a mockup:
 - [ ] Preserve camera, zoom, current filter and selected exact building across style changes; same hit identity at rounded corners and courtyards, including narrow sides and ambiguous overlaps.
 - [ ] Every advertised city renders vector styles, labels Russian, Thai (Bangkok and Samui) and NYC legible, nearby card map same appearance and numbered markers legible.
 - [ ] Appearance controls usable with 320 width, large text, VoiceOver/keyboard; selected state announced. Existing filter and legend behavior stays unchanged in this PR.
-- [ ] On OpenFreeMap unavailability old OSM appears with Russian notice and choice remains saved; narrow NYC attribution never overlaps coverage or zoom controls; coverage sheet scrolls to the last source and each source link is visible/clickable (OpenFreeMap, OpenMapTiles, OSM and city-specific source).
+- [ ] On OpenFreeMap unavailability old OSM appears with Russian notice and choice remains saved; narrow NYC attribution and coverage controls have real hit targets ≥44 points and never overlap coverage or zoom controls; coverage sheet scrolls to the last source and each source link is visible/clickable (OpenFreeMap, OpenMapTiles, OSM and city-specific source).
 - [ ] Existing OSM appearance unchanged; no auth or paid requests to tile hosts. No provider or backend mutation caused by style change.
 - [ ] Actual same-version browser pan/zoom comparison using tool/perf/bench.js and real iPhone smoothness/heat separately, not inferred from the standalone probe.
 - [ ] Main app smoke both designs plus post-release regressions, fix bugs then rerun. Report unverified items as not passed.
