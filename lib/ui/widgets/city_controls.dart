@@ -711,7 +711,7 @@ class CitySheetContent extends StatelessWidget {
           Text(cityAccuracyExplanation(cubit.accuracy), style: theme.textTheme.bodySmall),
         ],
         const SizedBox(height: 12),
-        DecoratedBox(decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(20)),
+        Material(color: background, borderRadius: BorderRadius.circular(20), clipBehavior: Clip.antiAlias,
           child: Column(children: [
             for (final city in cities)
               ListTile(
@@ -724,7 +724,7 @@ class CitySheetContent extends StatelessWidget {
         ),
         if (full) ...[
           const SizedBox(height: 12),
-          DecoratedBox(decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(20)),
+          Material(color: background, borderRadius: BorderRadius.circular(20), clipBehavior: Clip.antiAlias,
             child: Padding(padding: const EdgeInsets.all(12), child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
