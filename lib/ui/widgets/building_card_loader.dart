@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/house/building_research.dart';
+import 'package:steriaf/bloc/map/city_features.dart' show FeatureDetail;
 
 import 'building_card_facts.dart';
 import 'building_search_result.dart';
@@ -53,11 +55,15 @@ class BuildingCardLoader extends StatelessWidget {
     required this.builder,
     this.deferInitialLoad = false,
     this.allowEntry = true,
+    this.settledEntry,
+    this.initialFeatureDetail,
   });
 
   final HouseData house;
   final BuildingCardBuilder builder;
   final bool deferInitialLoad, allowEntry;
+  final ValueListenable<bool>? settledEntry;
+  final FeatureDetail? initialFeatureDetail;
 
   @override
   Widget build(BuildContext context) {
@@ -92,6 +98,7 @@ class BuildingCardLoader extends StatelessWidget {
       identity: identity,
       allowEntry: allowEntry && !house.openedFromShare,
       deferEntry: deferInitialLoad,
+      settledEntry: settledEntry,
       builder: _content,
     );
   }
@@ -170,16 +177,18 @@ class BuildingCardLoader extends StatelessWidget {
       return MetropolisHouseLoader(
         seed: house,
         deferInitialLoad: deferInitialLoad,
+        initialDetail: initialFeatureDetail,settledEntry:settledEntry,
         builder: city,
       );
     if (house.cityId == 'samui' && house.featureId != null)
       return FeatureHouseLoader(
         seed: house,
         deferInitialLoad: deferInitialLoad,
+        initialDetail: initialFeatureDetail,settledEntry:settledEntry,
         builder: city,
       );
     return HousePurposeLoader(
-      house: house,
+      house: house,settledEntry:settledEntry,
       builder: (context, purpose, controls) => finish(
         context,
         house,

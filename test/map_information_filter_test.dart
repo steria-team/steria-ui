@@ -277,6 +277,14 @@ void main() {
           expect(launcher.urls,['https://openfreemap.org/','https://www.openmaptiles.org/']);
           final originalCorner = originalRing.first;
           final point = LatLng(originalCorner.latitude + .0000001, originalCorner.longitude + .0000001);
+          // The new medium sheet is taller; prior selection may have
+          // moved the camera. Put the original unrounded corner in an
+          // exposed map strip rather than accidentally tapping the status UI.
+          final rect=tester.getRect(map);
+          final current=controller.camera.latLngToScreenOffset(point);
+          final desired=Offset(rect.width*.72,rect.height*.37);
+          controller.move(controller.camera.screenOffsetToLatLng(rect.size.center(Offset.zero)+current-desired),controller.camera.zoom);
+          await tester.pump(const Duration(milliseconds:350));await tester.pumpAndSettle();
           final global = tester.getTopLeft(map) + controller.camera.latLngToScreenOffset(point);
           await tester.tapAt(global);
           await tester.pumpAndSettle();

@@ -16,6 +16,7 @@ import 'package:steriaf/data/featured_houses.dart';
 import 'package:steriaf/ui/glass/glass_house_page.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/widgets/research_desk.dart';
+import 'package:steriaf/ui/widgets/unified_building_research.dart';
 
 import 'city_photo_parity_test.dart' as photo;
 import 'launch.dart';
@@ -1132,6 +1133,108 @@ void main() {
         'quota':{'owner':true},'entry_available':true,
         'free_status':'not_found','auto_status':'not_tried',
       });
+      return http.Response('',404);
+    }));
+  });
+
+
+  for (final collapseBeforeReply in [false,true]) {
+    testWidgets('map admission only at settled full, collapse before reply=$collapseBeforeReply', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.design':'classic','appearance.animations':false,
+        'location.cities':jsonEncode(catalog()),'location.city':'spb',
+        'account.session':'owner-fixture',
+      });
+      final gate=ValueNotifier<bool>(collapseBeforeReply);
+      final replacement=ValueNotifier<bool>(false);
+      final gates=ValueNotifier<ValueNotifier<bool>>(gate);
+      addTearDown(gates.dispose);
+      addTearDown(replacement.dispose);
+      addTearDown(gate.dispose);
+      final read=Completer<http.Response>();
+      final calls=<http.Request>[];
+      final path='/v1/building-research/$_spbId';
+      final eligible={
+        ...answer('spb',_spbId,'not_tried'),
+        'entry_available':true, 'free_status':'not_tried','auto_status':'disabled',
+      };
+      await http.runWithClient(()async{
+        await launch(tester,loadCities:true);
+        final ctx=tester.element(find.byType(Scaffold).first);
+        Navigator.of(ctx).push(MaterialPageRoute(builder:(_)=>Scaffold(
+          body:ValueListenableBuilder<ValueNotifier<bool>>(valueListenable:gates,
+            builder:(_,active,child)=>UnifiedBuildingResearch(house:_spb,
+              identity:const BuildingResearchIdentity('spb',_spbId),
+              settledEntry:active,
+              builder:(_,answer,controls)=>Text(answer==null?'Жду':'Прочитано'))),
+        )));
+        await tester.pump(); await tester.pump(const Duration(milliseconds:350));
+        if(collapseBeforeReply) {
+          gate.value=false;
+          gates.value=replacement; await tester.pump();
+          gate.value=true; // detached previous signal must not authorize entry
+        }
+        expect(calls.where((r)=>r.method!='GET'),isEmpty);
+        read.complete(fixture.jsonResponse(eligible)); await tester.pump();
+        expect(find.text('Прочитано'),findsOneWidget);
+        expect(calls.where((r)=>r.method!='GET'),isEmpty);
+        gates.value.value=true; await tester.pumpAndSettle();
+        expect(calls.where((r)=>r.method=='POST').map((r)=>r.url.path),['$path/entry']);
+        gates.value.value=false; await tester.pump();
+        gates.value.value=true; await tester.pumpAndSettle();
+        expect(calls.where((r)=>r.method=='POST'),hasLength(1));
+        Navigator.of(tester.element(find.byType(UnifiedBuildingResearch))).pop();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(),isNull);
+      },()=>MockClient((r)async{
+        calls.add(r);
+        if(r.url.path=='/v1/cities')return fixture.jsonResponse(catalog());
+        if(r.url.path=='/v1/city/houses')return fixture.jsonResponse({'houses':[],'total':0});
+        if(r.url.path=='$path/entry'){
+          expect(r.method,'POST');
+          return fixture.jsonResponse({...answer('spb',_spbId,'partial'),
+            'entry_available':false,'free_status':'known','auto_status':'disabled'});
+        }
+        expect(r.method,'GET');
+        if(r.url.path==path)return read.future;
+        return http.Response('',404);
+      }));
+    });
+  }
+  testWidgets('retained active research status and deferred legacy media read pause while collapsed', (tester) async {
+    SharedPreferences.setMockInitialValues({'appearance.design':'classic','appearance.animations':false,
+      'location.cities':jsonEncode(catalog()),'location.city':'spb','account.session':'owner-fixture'});
+    final full=ValueNotifier<bool>(true),first=Completer<http.Response>();
+    addTearDown(full.dispose);
+    final path='/v1/building-research/$_spbId';
+    final requests=<http.Request>[];
+    int statusReads()=>requests.where((r)=>r.url.path==path).length;
+    int mediaReads()=>requests.where((r)=>r.url.path=='/v1/house/id/$_spbId').length;
+    final active={...answer('spb',_spbId,'running',stage:'reading_sources'),
+      'entry_available':false,'free_status':'not_found','auto_status':'running','auto_image_status':'reserved'};
+    await http.runWithClient(()async{
+      await launch(tester,loadCities:true);
+      final ctx=tester.element(find.byType(Scaffold).first);
+      Navigator.of(ctx).push(MaterialPageRoute(builder:(_)=>Scaffold(
+        body:UnifiedBuildingResearch(house:_spb,identity:const BuildingResearchIdentity('spb',_spbId),
+          settledEntry:full,builder:(_,answer,controls)=>Text(answer==null?'Жду':'Прочитано')))));
+      await tester.pump();await tester.pump(const Duration(milliseconds:350));
+      expect(statusReads(),1);expect(mediaReads(),0);
+      full.value=false;first.complete(fixture.jsonResponse(active,202));await tester.pump();
+      expect(find.text('Прочитано'),findsOneWidget);
+      await tester.pump(const Duration(seconds:12));
+      expect(statusReads(),1);expect(mediaReads(),0);
+      full.value=true;await tester.pump();
+      expect(statusReads(),2);expect(mediaReads(),1);
+      full.value=false;await tester.pump(const Duration(seconds:12));
+      expect(statusReads(),2);expect(requests.every((r)=>r.method=='GET'),isTrue);
+      Navigator.of(tester.element(find.byType(UnifiedBuildingResearch))).pop();
+      await tester.pumpAndSettle();expect(tester.takeException(),isNull);
+    },()=>MockClient((r)async{
+      requests.add(r);
+      if(r.url.path=='/v1/cities')return fixture.jsonResponse(catalog());
+      if(r.url.path=='/v1/city/houses')return fixture.jsonResponse({'houses':[],'total':0});
+      if(r.url.path==path)return statusReads()==1?first.future:fixture.jsonResponse(active,202);
       return http.Response('',404);
     }));
   });

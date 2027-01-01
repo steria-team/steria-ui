@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +17,9 @@ import 'package:steriaf/ui/glass/glass_house_page.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/widgets/feature_house_loader.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
+import 'package:steriaf/ui/widgets/city_sheet_shell.dart';
+import 'package:steriaf/ui/widgets/map_building_sheet.dart';
+import 'package:steriaf/ui/widgets/house_illustration.dart';
 
 import 'launch.dart';
 
@@ -95,7 +99,7 @@ void main() {
               'samui',
             );
             MapController controller() => tester
-                .widget<FlutterMap>(find.byType(FlutterMap))
+                .widget<FlutterMap>(find.descendant(of:find.byType(CityMapPage), matching:find.byType(FlutterMap)))
                 .mapController!;
             final point = const LatLng(9.46582285, 100.0453893);
             TileProvider provider() =>
@@ -116,24 +120,43 @@ void main() {
             expect(controller().camera.zoom, 18);
             final zoom = controller().camera.zoom;
             final initialCenter = controller().camera.center;
-            // Map itself remains a root tab; a building detail is a separate route.
+            // Map stays mounted: partial is GET-only and full card reuses the same exact read.
+            final originalController=controller();
+            final session=CitySheetScope.maybeOf(tester.element(find.byType(CityMapPage)))!.coordinator.building!;
+            Iterable<http.Request> reads()=>requests.where((r)=>r.url.path=='/v1/feature/$featureId');
             await tester.tap(find.byKey(const ValueKey('feature-$featureId')));
+            await tester.pump(const Duration(milliseconds:150));
             await tester.pumpAndSettle();
+            expect(reads(),hasLength(1));
+            expect(reads().single.method,'GET');
+            expect(reads().single.url.queryParameters['city'],'samui');
+            expect(find.byType(FeatureHouseLoader),findsNothing);
+            expect(find.byType(HousePicture),findsNothing);
+            expect(session.current!.settled.value,isFalse);
+            expect(requests.where((r)=>r.method=='POST'||r.url.path.startsWith('/v1/photo/')||r.url.path.startsWith('/v1/illustration/')),isEmpty);
             expect(find.text('Bonny hotel'), findsWidgets);
             final center = controller().camera.center;
             // The selected building was at the map centre; this may be
             // occluded by the half preview and its corrected camera persists.
             expect(controller().camera.zoom, zoom);
             expect(center.longitude, closeTo(initialCenter.longitude, .00001));
-            await tester.tap(find.text('Подробнее'));
+            await tester.tap(find.byKey(const ValueKey('map-preview-details')));
             await tester.pumpAndSettle();
             final details = design == 'glass'
                 ? find.byType(GlassHousePage)
                 : find.byType(HousePage);
             expect(details, findsOneWidget);
             expect(find.byType(FeatureHouseLoader), findsOneWidget);
-            Navigator.of(tester.element(details)).pop();
+            expect(find.byType(CityMapPage),findsOneWidget);
+            expect(controller(),same(originalController));
+            expect(session.current!.settled.value,isTrue);
+            expect(reads(),hasLength(1));
+            expect(tab('Поиск').hitTestable(),findsNothing);
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
             await tester.pumpAndSettle();
+            expect(session.active,isFalse);
+            expect(find.byType(MapBuildingSheetHost),findsNothing);
+            expect(tab('Поиск').hitTestable(),findsOneWidget);
             expect(controller().camera.zoom, zoom);
             expect(controller().camera.center, center);
             await tester.tap(tab('Поиск'));

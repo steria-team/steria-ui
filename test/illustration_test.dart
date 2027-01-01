@@ -1,8 +1,10 @@
 import 'package:steriaf/ui/widgets/press_feedback.dart';
+import 'package:steriaf/ui/widgets/steria_motion.dart';
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -17,6 +19,7 @@ import 'package:steriaf/ui/widgets/construction_site.dart';
 import 'package:steriaf/ui/account/sign_in_prompt.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/house_picture_switch.dart';
+import 'package:steriaf/ui/widgets/building_sheet_navigation.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 import 'package:steriaf/ui/widgets/reset_illustrations.dart';
 
@@ -1028,4 +1031,215 @@ void main() {
       expect(codes, ['не тот', 'верный']);
     }, () => client);
   });
+
+  for(final existing in [false,true]){
+    testWidgets('full map picture draw intent reads only until kind selected; existing=$existing', (tester) async {
+      final full=ValueNotifier<bool>(false);
+      final request=ValueNotifier<int>(0);
+      addTearDown(full.dispose);addTearDown(request.dispose);
+      var posts=0,gets=0;
+      await http.runWithClient(()async{
+        await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
+          home:Scaffold(body:ValueListenableBuilder<bool>(valueListenable:full,builder:(_,expanded,child)=>
+            expanded?BuildingSheetNavigator(rootTitle:'Дом',fullSettled:full,
+              root:(_)=>HousePicture(house:_house(photo:true),height:260,sheetMode:true,
+                sheetDrawRequest:request,sheetFullSettled:full)):const Text('Среднее'))),
+        )));
+        request.value=1;await tester.pumpAndSettle();
+        expect(gets,0);expect(posts,0);expect(find.byType(HousePicture),findsNothing);
+        full.value=true;await tester.pumpAndSettle();
+        expect(gets,greaterThanOrEqualTo(1));expect(posts,0);
+        if(existing){
+          expect(find.byKey(const ValueKey('draw-classic')),findsNothing);
+          expect(find.text(_label),findsOneWidget);
+        }else{
+          expect(find.byKey(const ValueKey('draw-classic')),findsOneWidget);
+          expect(find.byType(BottomSheet),findsNothing);
+          await tester.tap(find.byKey(const ValueKey('draw-classic')));
+          await tester.pumpAndSettle();
+          expect(posts,1);
+          expect(find.text(_label),findsOneWidget);
+        }
+        expect(tester.takeException(),isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },()=>MockClient((r)async{
+        if(r.url.path=='/v1/illustration/0a1b'){
+          if(r.method=='POST'){posts++;return http.Response.bytes(_png,200);}
+          expect(r.method,'GET');gets++;
+          return existing||posts>0?http.Response.bytes(_png,200):http.Response('',204);
+        }
+        expect(r.method,'GET');
+        return http.Response('',404);
+      }));
+    });
+  }
+  testWidgets('retained drawing polls only while the map full detent is settled', (tester) async {
+    final gate=ValueNotifier<bool>(true),replacement=ValueNotifier<bool>(false);
+    final gates=ValueNotifier<ValueNotifier<bool>>(gate);
+    final request=ValueNotifier<int>(1);
+    final drawing=<bool>[];
+    addTearDown(gate.dispose);addTearDown(replacement.dispose);addTearDown(gates.dispose);addTearDown(request.dispose);
+    var gets=0,posts=0;
+    await http.runWithClient(()async{
+      await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
+        home:Scaffold(body:ValueListenableBuilder<ValueNotifier<bool>>(valueListenable:gates,
+          builder:(_,active,child)=>BuildingSheetNavigator(rootTitle:'Дом',fullSettled:active,
+          root:(_)=>HousePicture(house:_house(photo:true),height:260,sheetMode:true,
+              sheetDrawRequest:request,sheetFullSettled:active,sheetDrawingChanged:drawing.add)))))));
+      await tester.pump();await tester.pump(const Duration(milliseconds:350));
+      expect(gets,greaterThan(0));expect(posts,0);expect(drawing,contains(true));
+      expect(find.byType(HousePictureSwitch),findsNothing,reason:'Running cat stage is never obscured by the sheet media selector');
+      gate.value=false;await tester.pump();final paused=gets;
+      await tester.pump(const Duration(seconds:12));expect(gets,paused);
+      gates.value=replacement;await tester.pump();gate.value=true;await tester.pump();
+      expect(gets,paused); // detached gate cannot restart hidden media
+      replacement.value=true;await tester.pump();
+      expect(gets,greaterThan(paused));expect(posts,0);
+      replacement.value=false;await tester.pump();final pausedAgain=gets;
+      await tester.pump(const Duration(seconds:12));expect(gets,pausedAgain);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },()=>MockClient((r)async{
+      if(r.method=='POST')posts++;
+      if(r.url.path=='/v1/illustration/0a1b'){
+        gets++;return http.Response('{"status":"drawing","stage":"painting"}',202);
+      }
+      return http.Response('',404);
+    }));
+  });
+
+  testWidgets('late ready drawing bytes remain undecoded until full resumes', (tester) async {
+    final full=ValueNotifier<bool>(true),request=ValueNotifier<int>(1);
+    final pending=Completer<http.Response>();
+    addTearDown(full.dispose);addTearDown(request.dispose);
+    var reads=0;final posts=<http.Request>[];
+    await http.runWithClient(()async{
+      await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
+        home:Scaffold(body:BuildingSheetNavigator(rootTitle:'Дом',fullSettled:full,
+          root:(_)=>HousePicture(house:_house(photo:true),height:260,sheetMode:true,
+            sheetDrawRequest:request,sheetFullSettled:full))))));
+      await tester.pump();expect(reads,1);
+      full.value=false;pending.complete(http.Response.bytes(_png,200));await tester.pump();
+      expect(find.textContaining('Создано ИИ'),findsNothing);
+      await tester.pump(const Duration(seconds:12));expect(reads,1);expect(posts,isEmpty);
+      full.value=true;await tester.pumpAndSettle();
+      expect(find.textContaining('Создано ИИ'),findsOneWidget);expect(reads,1);
+      expect(posts,isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },()=>MockClient((r)async{
+      if(r.method=='POST')posts.add(r);
+      if(r.url.path=='/v1/illustration/0a1b'){reads++;return pending.future;}
+      return http.Response('',404);
+    }));
+  });
+
+  testWidgets('sheet no-photo placeholder has accessible draw chooser and no charge on Back', (tester) async {
+    final gate=ValueNotifier<bool>(true);addTearDown(gate.dispose);
+    final reads=<http.Request>[];
+    final first=Completer<http.Response>();
+    await http.runWithClient(()async{
+      await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
+        home:Scaffold(body:BuildingSheetNavigator(rootTitle:'Дом',fullSettled:gate,
+           root:(_)=>HousePicture(house:_house(),height:260,emptyHeight:194,sheetMode:true,sheetFullSettled:gate))))));
+      await tester.pump();expect(find.text('Фото пока нет'),findsOneWidget);
+      expect(find.byType(CupertinoActivityIndicator),findsWidgets);
+      first.complete(http.Response('',204));await tester.pumpAndSettle();
+      final draw=find.byKey(const ValueKey('draw-building'));
+      expect(draw.hitTestable(),findsOneWidget);
+      expect(tester.getSize(draw).height,greaterThanOrEqualTo(44));
+      await tester.tap(draw);await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('draw-classic')),findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('building-sheet-step-back')));await tester.pumpAndSettle();
+      expect(draw.hitTestable(),findsOneWidget);expect(reads.every((r)=>r.method=='GET'),isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },()=>MockClient((r)async{reads.add(r);return r.url.path=='/v1/illustration/0a1b'?first.future:http.Response('',404);}));
+  });
+
+  testWidgets('detached draw-intent notifier cannot open selector; new explicit intent remains read-only until kind chosen', (tester) async {
+    final gate=ValueNotifier<bool>(true),first=ValueNotifier<int>(0),second=ValueNotifier<int>(0);
+    final intents=ValueNotifier<ValueNotifier<int>>(first);
+    addTearDown(gate.dispose);addTearDown(first.dispose);addTearDown(second.dispose);addTearDown(intents.dispose);
+    final calls=<http.Request>[];
+    await http.runWithClient(()async{
+      await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
+        home:Scaffold(body:ValueListenableBuilder<ValueNotifier<int>>(valueListenable:intents,
+          builder:(_,signal,child)=>BuildingSheetNavigator(rootTitle:'Дом',fullSettled:gate,
+            root:(_)=>HousePicture(house:_house(photo:true),height:260,sheetMode:true,
+              sheetDrawRequest:signal,sheetFullSettled:gate)))))));
+      await tester.pumpAndSettle();
+      intents.value=second;await tester.pumpAndSettle();
+      expect(tester.widget<HousePicture>(find.byType(HousePicture)).sheetDrawRequest,same(second));
+      expect(find.byKey(const ValueKey('picture-choice-more')),findsOneWidget);
+      first.value=1;await tester.pumpAndSettle();expect(find.byKey(const ValueKey('draw-classic')),findsNothing);
+      second.value=1;expect(tester.binding.hasScheduledFrame,isTrue,reason:'New draw intent schedules its own real frame');
+      await tester.pump();await tester.pumpAndSettle();expect(find.byKey(const ValueKey('draw-classic')),findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('building-sheet-step-back')));await tester.pumpAndSettle();
+      expect(calls.every((r)=>r.method=='GET'),isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());expect(tester.takeException(),isNull);
+    },()=>MockClient((r)async{calls.add(r);return r.url.path=='/v1/illustration/0a1b'?http.Response('',204):http.Response('',404);}));
+  });
+
+  testWidgets('no-photo running sheet uses unobstructed compact cat media, ready restores full selector', (tester) async {
+    final gate=ValueNotifier<bool>(true),request=ValueNotifier<int>(1);
+    addTearDown(gate.dispose);addTearDown(request.dispose);
+    var ready=false;
+    await http.runWithClient(()async{
+      await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
+        home:Scaffold(body:BuildingSheetNavigator(rootTitle:'Дом',fullSettled:gate,
+          root:(_)=>SingleChildScrollView(child:HousePicture(house:_house(),height:303,emptyHeight:194,sheetMode:true,
+            sheetDrawRequest:request,sheetFullSettled:gate)))))));
+      await tester.pump();await tester.pump();await tester.pump(SteriaMotion.transition);await tester.pump(SteriaMotion.transition);
+      expect(find.byType(HousePictureSwitch),findsNothing);
+      expect(tester.getSize(find.byType(HousePicture)).height,closeTo(224,1));
+      ready=true;await tester.pump(const Duration(seconds:3));await tester.pumpAndSettle();
+      expect(find.textContaining('Создано ИИ'),findsOneWidget);
+      expect(tester.getSize(find.byType(HousePicture)).height,greaterThanOrEqualTo(303));
+      expect(tester.takeException(),isNull);await tester.pumpWidget(const SizedBox.shrink());
+    },()=>MockClient((r)async{
+      expect(r.method,'GET');
+      if(r.url.path=='/v1/illustration/0a1b')return ready?http.Response.bytes(_png,200):http.Response('{"status":"drawing","stage":"painting"}',202);
+      return http.Response('',404);
+    }));
+  });
+
+  testWidgets('retained exact known-absent drawing status is not requested again on full reentry', (tester)async{
+    final full=ValueNotifier<bool>(true);addTearDown(full.dispose);
+    var reads=0;
+    await http.runWithClient(()async{
+      await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
+        home:Scaffold(body:BuildingSheetNavigator(rootTitle:'Дом',fullSettled:full,
+          root:(_)=>SingleChildScrollView(child:HousePicture(house:_house(photo:true),height:260,sheetMode:true,sheetFullSettled:full)))))));
+      await tester.pumpAndSettle();
+      expect(reads,1);expect(find.byKey(const ValueKey('picture-choice-more')),findsOneWidget);
+      for(var i=0;i<3;i++){full.value=false;await tester.pump();full.value=true;await tester.pumpAndSettle();}
+      expect(reads,1,reason:'Unchanged available/absent status stays cached until an actual revision');
+      expect(find.byKey(const ValueKey('picture-choice-more')),findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());expect(tester.takeException(),isNull);
+    },()=>MockClient((r)async{
+      expect(r.method,'GET');
+      if(r.url.path=='/v1/illustration/0a1b'){reads++;return http.Response('',204);}
+      return http.Response('',404);
+    }));
+  });
+
+  testWidgets('sheet media cache survives lazy full-card scroll away and back', (tester)async{
+    final full=ValueNotifier<bool>(true),scroll=ScrollController();
+    addTearDown(full.dispose);addTearDown(scroll.dispose);var reads=0;
+    await http.runWithClient(()async{
+      await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
+        home:Scaffold(body:BuildingSheetNavigator(rootTitle:'Дом',fullSettled:full,
+          root:(_)=>ListView(controller:scroll,cacheExtent:0,children:[
+            HousePicture(house:_house(photo:true),height:260,sheetMode:true,sheetFullSettled:full),
+            const SizedBox(height:1200,child:Text('Сведения')),
+          ]))))));
+      await tester.pumpAndSettle();expect(reads,1);
+      scroll.jumpTo(800);await tester.pumpAndSettle();
+      scroll.jumpTo(0);await tester.pumpAndSettle();expect(reads,1);
+      expect(find.byKey(const ValueKey('picture-choice-more')).hitTestable(),findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());expect(tester.takeException(),isNull);
+    },()=>MockClient((r)async{
+      expect(r.method,'GET');if(r.url.path=='/v1/illustration/0a1b'){reads++;return http.Response('',204);}
+      return http.Response('',404);
+    }));
+  });
+
 }

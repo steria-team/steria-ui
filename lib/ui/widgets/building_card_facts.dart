@@ -11,6 +11,8 @@ import 'package:steriaf/ui/glass/glass_theme.dart';
 
 import 'fact_accuracy_badge.dart';
 import 'building_reliability.dart';
+import 'sheet_fact_group.dart';
+import 'research_provenance.dart';
 
 /// One field of the building card. Every city and both designs show the same
 /// list, made by [buildingCardFacts].
@@ -142,6 +144,15 @@ String primaryYearText(CardFact fact) {
   return value;
 }
 
+/// One year label shared by the map sheet's compact, medium and full card.
+String buildingSheetYearText(CardFact fact,Set<String> filtered) {
+  if(fact.accuracy?.conflict==true)return 'Год: разночтения';
+  final value=primaryYearText(fact);
+  if(value.isNotEmpty)return value;
+  if(filtered.contains('years'))return 'Год скрыт точностью';
+  return 'Год неизвестен';
+}
+
 /// Preserve old catalogue values without inventing independent verification.
 BuildingFact reliabilityFact(
   String? value,
@@ -231,6 +242,7 @@ class BuildingCardFacts extends StatefulWidget {
     this.beforePrimary,
     this.externalAnchor,
     this.searchResult,
+    this.centeredSheetYear=false,this.sheetSupplement,
   });
 
   final HouseData house;
@@ -251,6 +263,8 @@ class BuildingCardFacts extends StatefulWidget {
   final Widget? Function(HouseData shown)? beforePrimary;
   final GlobalKey? externalAnchor;
   final CardSearchResultBuilder? searchResult;
+  final bool centeredSheetYear;
+  final VoidCallback? sheetSupplement;
 
 
   /// Draws a field in the current design.
@@ -617,6 +631,39 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
       house.accuracy('name'),
       for (final fact in facts.where((fact) => fact.known)) fact.accuracy,
     ].any((fact) => fact != null && fact.displayConfidence.unchecked);
+    if(widget.centeredSheetYear){
+      // Shared canonical facts, but the owner's sheet mock has actions
+      // before the grouped rows, followed by reliability and completion.
+      final sheetFacts=[if(address!=null)address,...known];
+      return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        if(beforePrimary!=null)beforePrimary,
+        if(year!=null)KeyedSubtree(key:const ValueKey('building-primary-year'),child:_anchored('years',Column(children:[
+          Semantics(container:true,child:Text(buildingSheetYearText(year,filteredFields),textAlign:TextAlign.center,
+            style:const TextStyle(fontSize:19,height:1.16,fontWeight:FontWeight.w600))),
+          if(year.accuracy case final evidence?)...[
+            if(evidence.displayConfidence!=BuildingFactConfidence.verified)FactStatusText(fact:evidence),
+          ]else if(year.provenance?.needsLabel==true)ResearchProvenance(fact:year.provenance),
+        ]))),
+        if(afterPrimary!=null)...[const SizedBox(height:6),afterPrimary],
+        if(sheetFacts.isNotEmpty)SheetFactGroup(children:[
+          for(final (index,fact) in sheetFacts.indexed)_factRow(index,fact),
+        ]),
+        const SizedBox(height:10),
+        SheetFactGroup(children:[
+          _anchored('reliability',BuildingReliabilitySummary(fields:buildingReliabilityFields(house,facts,filteredFields:filteredFields),
+            mode:mode,photo:house.photo,sheetMode:true)),
+          if(widget.sheetSupplement!=null)ListTile(key:const ValueKey('building-sheet-completion'),
+            title:const Text('Дополнить карточку'),trailing:const Icon(Icons.chevron_right,size:18),
+            contentPadding:const EdgeInsets.symmetric(horizontal:15),minTileHeight:48,onTap:widget.sheetSupplement),
+        ]),
+        if(unchecked)Padding(padding:const EdgeInsets.only(top:8),child:Text(
+          'Непроверенные сведения отмечены отдельно. Источники и проверка — в надёжности сведений.',
+          style:TextStyle(color:muted,fontSize:13))),
+        if(widget.sheetSupplement==null && widget.searchResult!=null)widget.searchResult!(house,facts,filteredFields),
+        if(widget.sheetSupplement==null && widget.searchResult==null && unknown.isNotEmpty)
+          Padding(padding:const EdgeInsets.only(top:8),child:Text(folded,style:TextStyle(color:muted,fontSize:13))),
+      ]);
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

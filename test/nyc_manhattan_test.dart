@@ -567,9 +567,24 @@ void main() {
               expect(current.architect, isEmpty);
               expect(current.style, isEmpty);
               expect(
-                find.byKey(const ValueKey('unknown-building-disclosure')),
+                find.byKey(const ValueKey('building-sheet-completion')),
                 findsOneWidget,
               );
+              final completion=find.byKey(const ValueKey('building-sheet-completion'));
+              await tester.ensureVisible(completion);
+              await tester.pumpAndSettle();
+              expect(completion.hitTestable(),findsOneWidget);
+              await tester.tap(completion);
+              await tester.pumpAndSettle();
+              expect(find.byKey(const ValueKey('building-sheet-step-back')),findsOneWidget);
+              expect(find.text('Дополнить карточку'),findsWidgets);
+              expect(find.textContaining('Архитектор'),findsWidgets);
+              expect(find.text('Стиль'),findsWidgets);
+              expect(find.text('Нарисовать'), findsNothing);
+              await tester.tap(find.byKey(const ValueKey('building-sheet-step-back')));
+              await tester.pumpAndSettle();
+              expect(find.byType(BuildingCardFacts),findsOneWidget);
+              expect(tester.widget<BuildingCardFacts>(find.byType(BuildingCardFacts)).house.featureId,unmatched);
               expect(find.text('Нарисовать'), findsNothing);
               expect(requests.where((r) => r.method != 'GET'), isEmpty);
               expect(

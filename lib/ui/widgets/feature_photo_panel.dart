@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/city/city.dart';
@@ -19,13 +20,14 @@ class FeaturePurposePanel extends StatefulWidget {
     required this.onChanged,
     this.onBusy,
     this.blocked = false,
-    this.pollPaused = false,
+    this.pollPaused = false,this.settledEntry,
   });
   final HouseData house;
   final FeatureDetail detail;
   final ValueChanged<FeatureDetail> onChanged;
   final ValueChanged<bool>? onBusy;
   final bool blocked, pollPaused;
+  final ValueListenable<bool>? settledEntry;
 
   /// Whether there is anything to say or to do here.
   static bool offers(FeatureDetail detail) =>
@@ -54,7 +56,7 @@ class _FeaturePurposePanelState extends State<FeaturePurposePanel>
   String get _status => widget.detail.purposeStatus;
 
   Future<void> _read({String? session}) async {
-    if (_request || !mounted) return;
+    if (_request || !mounted || widget.settledEntry?.value==false) return;
     setState(() {
       _request = true;
       _paused = false;
@@ -80,7 +82,7 @@ class _FeaturePurposePanelState extends State<FeaturePurposePanel>
       });
       widget.onChanged(detail);
       widget.onBusy?.call(running);
-      if (!running &&
+      if (widget.settledEntry?.value!=false && !running &&
           detail.purposeStatus == 'ready')
         city.notifyFeedChanged();
     } on FeatureRequestFailure catch (error) {
@@ -125,7 +127,7 @@ class _FeaturePurposePanelState extends State<FeaturePurposePanel>
   }
 
   void _start() {
-    if (_request ||
+    if (widget.settledEntry?.value==false || _request ||
         _running ||
         _unknown ||
         widget.blocked ||

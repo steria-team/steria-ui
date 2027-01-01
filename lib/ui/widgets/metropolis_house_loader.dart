@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/account/account.dart';
@@ -37,9 +38,12 @@ class MetropolisHouseLoader extends StatefulWidget {
     required this.seed,
     required this.builder,
     this.deferInitialLoad = false,
+    this.initialDetail,this.settledEntry,
   });
   final HouseData seed;
   final bool deferInitialLoad;
+  final FeatureDetail? initialDetail;
+  final ValueListenable<bool>? settledEntry;
   final CityCardBuilder builder;
 
   @override
@@ -106,6 +110,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
 
   Future<void> _refreshMoscowQuota() async {
     if (!mounted || !_moscowQuotaNeeded) return;
+    if(!_sheetCanRead){_sheetQuotaPending=true;return;}
     final session = context.read<AccountCubit>().state.session;
     final generation = ++_quotaGeneration;
     if (session == null) {
@@ -121,13 +126,15 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
     NightPilotQuota? night;
     try {
       quota = await CityFeatureRepository().researchQuota(session);
-      if (quota?.unlimited == true) night = await readNightPilot(session);
+      if (quota?.unlimited == true && _sheetCanRead) night = await readNightPilot(session);
     } catch (_) {}
     if (!mounted ||
         !_moscowQuotaNeeded ||
         generation != _quotaGeneration ||
         context.read<AccountCubit>().state.session != session)
       return;
+    if(!_sheetCanRead){_sheetQuotaPending=true;_quotaChecking=false;return;}
+    _sheetQuotaPending=false;
     setState(() {
       _moscowQuota = quota;
       _nightQuota = night;
@@ -154,7 +161,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
           true;
 
   void _startMoscowResearch({bool night = false}) {
-    if (night ? !_canNightResearch : !_canResearch) return;
+    if (!_sheetCanRead || (night ? !_canNightResearch : !_canResearch)) return;
     final session = context.read<AccountCubit>().state.session;
     if (session == null) return;
     _timer?.cancel();
@@ -181,6 +188,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
   }
 
   void _checkMoscowResearch() {
+    if(!_sheetCanRead)return;
     _polls = 0;
     setState(() {
       _researchError = null;
@@ -190,9 +198,43 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
     _refreshMoscowQuota();
   }
 
+  bool _sheetInFlight=false,_sheetRefreshPending=false,_sheetQuotaPending=false;
+  bool get _sheetCanRead=>widget.settledEntry?.value!=false;
+  void _gateChanged(){
+    if(!mounted)return;
+    final scheduled=_timer?.isActive==true;
+    _timer?.cancel();
+    if(!_sheetCanRead){
+      _sheetRefreshPending=_sheetRefreshPending||scheduled||_sheetInFlight||_researchActive || _purposeBusy;
+      if(_researchSubmitting)_researchUnknown=true;
+      return;
+    }
+    if(!_initialReadStarted){_initialRead();return;}
+    _sheetRefreshPending=_sheetRefreshPending||scheduled;
+    if(_sheetRefreshPending&&!_sheetInFlight){_sheetRefreshPending=false;unawaited(_load());}
+    if(_sheetQuotaPending&&!_quotaChecking){_sheetQuotaPending=false;unawaited(_refreshMoscowQuota());}
+  }
+  bool _acceptSheetRead(){
+    if(!_sheetCanRead){_sheetRefreshPending=true;return false;}
+    _sheetRefreshPending=false;return true;
+  }
+  void _finishSheetRead(){
+    if(widget.settledEntry==null)return;
+    _sheetInFlight=false;
+    if(mounted&&_sheetCanRead&&_sheetRefreshPending){_sheetRefreshPending=false;unawaited(_load());}
+  }
+  @override void didUpdateWidget(covariant MetropolisHouseLoader oldWidget){
+    super.didUpdateWidget(oldWidget);
+    if(oldWidget.settledEntry!=widget.settledEntry){
+      oldWidget.settledEntry?.removeListener(_gateChanged);
+      widget.settledEntry?.addListener(_gateChanged);
+      WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)_gateChanged();});
+    }
+  }
   @override
   void initState() {
     super.initState();
+    widget.settledEntry?.addListener(_gateChanged);
     if (!widget.deferInitialLoad) _initialRead();
   }
 
@@ -224,15 +266,26 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
   }
 
   void _initialRead() {
-    if (_initialReadStarted || !mounted) return;
+    if (_initialReadStarted || !mounted || !_sheetCanRead) return;
     _initialReadStarted = true;
-    // Ordinary cards never authorize photo lookup, even on stale servers.
-    _load();
-    _refreshMoscowQuota();
+    // Only the map host may supply the exact already-read feature. Ordinary
+    // page/share routes keep their former first read and authorization path.
+    final cached = widget.initialDetail;
+    final city = context.read<CityCubit>();
+    if (cached != null && city.enabled && city.metropolises &&
+        city.state.id == widget.seed.cityId && cached.json['city'] == widget.seed.cityId &&
+        cached.json['id'] == widget.seed.featureId) {
+      _applyDetail(cached);
+    } else {
+      // Ordinary cards never authorize photo lookup, even on stale servers.
+      _load();
+    }
+    if (!_quotaChecking) _refreshMoscowQuota();
   }
 
   @override
   void dispose() {
+    widget.settledEntry?.removeListener(_gateChanged);
     _generation++;
     _quotaGeneration++;
     _timer?.cancel();
@@ -264,8 +317,8 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
       _loading = false;
       _failed = false;
       _pollPaused = false;
-      if (detail.purposeLookupRunning ||
-          detail.moscowResearchRunning) {
+      if ((detail.purposeLookupRunning ||
+          detail.moscowResearchRunning) && _sheetCanRead) {
         if (++_polls <= 100)
           _timer = Timer(const Duration(seconds: 3), () => _load(poll: true));
         else
@@ -290,6 +343,8 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
         cities.state.id != widget.seed.cityId ||
         widget.seed.featureId == null)
       return;
+    if(!_sheetCanRead){_sheetRefreshPending=true;return;}
+    if(widget.settledEntry!=null){if(_sheetInFlight)return;_sheetInFlight=true;}
     final generation = ++_generation;
     setState(() {
       if (!poll && researchSession == null) _loading = true;
@@ -307,7 +362,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
       if (!mounted ||
           generation != _generation ||
           cities.state.id != widget.seed.cityId ||
-          !cities.metropolises)
+          !cities.metropolises || !_acceptSheetRead())
         return;
       _applyDetail(detail);
       if (researchSession != null && detail.moscowResearchRunning)
@@ -315,7 +370,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
     } on FeatureRequestFailure catch (failure) {
       if (!mounted ||
           generation != _generation ||
-          cities.state.id != widget.seed.cityId)
+          cities.state.id != widget.seed.cityId || !_acceptSheetRead())
         return;
       if (researchSession != null) {
         if (failure.code == 401 &&
@@ -360,7 +415,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
     } catch (_) {
       if (!mounted ||
           generation != _generation ||
-          cities.state.id != widget.seed.cityId)
+          cities.state.id != widget.seed.cityId || !_acceptSheetRead())
         return;
       setState(() {
         _loading = false;
@@ -374,7 +429,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
         }
       });
       if (researchSession != null) _refreshMoscowQuota();
-    }
+    } finally {_finishSheetRead();}
   }
 
   @override
@@ -418,6 +473,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
           const CardCompletionTitle(),
         if (purposeSearch)
           FeaturePurposePanel(
+            settledEntry:widget.settledEntry,
             key: const ValueKey('city-purpose-lookup'),
             house: _house,
             detail: detail,
@@ -427,6 +483,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
               if (_purposeBusy != value) setState(() => _purposeBusy = value);
             },
             onChanged: (value) {
+              if(!_sheetCanRead){_sheetRefreshPending=true;return;}
               _polls = 0;
               _applyDetail(value);
             },
@@ -435,7 +492,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
             !_loading &&
             GeometryCanaryRepository.isTarget(_house))
           GeometryCanaryPanel(
-            house: _house,
+            house: _house,settledEntry:widget.settledEntry,
             blocked:
                 _purposeBusy ||
                 _researchActive ||

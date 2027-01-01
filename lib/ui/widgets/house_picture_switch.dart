@@ -14,6 +14,9 @@ class HousePictureSwitch extends StatelessWidget {
     required this.selected,
     required this.onChanged,
     this.onMore,
+    this.horizontalScroll = false,
+    this.moreLabel = 'Ещё',
+    this.moreIcon,
   });
 
   final List<PictureChoice> choices;
@@ -22,6 +25,9 @@ class HousePictureSwitch extends StatelessWidget {
 
   /// Offers the other ways to draw, after what is already there.
   final VoidCallback? onMore;
+  final bool horizontalScroll;
+  final String moreLabel;
+  final IconData? moreIcon;
 
   static String title(PictureChoice value) => switch (value) {
     PictureChoice.photo => 'Фото',
@@ -71,6 +77,8 @@ class HousePictureSwitch extends StatelessWidget {
         ),
       ),
     );
+    if(horizontalScroll)return SteriaPressable(key:key,label:title(value),semanticSelected:active,
+      onTap:()=>onChanged(value),scale:1,highlight:true,child:ExcludeSemantics(child:content));
     return Semantics(
       selected: active,
       button: true,
@@ -89,27 +97,26 @@ class HousePictureSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<GlassColors>();
-    final segments = [
-      for (final value in choices) _segment(context, value, colors),
-      if (onMore case final more?)
-        Semantics(
-          button: true,
-          child: TextButton(
-            key: const ValueKey('picture-choice-more'),
-            onPressed: more,
-            style: TextButton.styleFrom(
-              minimumSize: const Size(52, 44),
-              foregroundColor: colors?.label ?? Colors.white,
-              textStyle: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            child: const Text('Ещё'),
-          ),
-        ),
+    Widget moreButton(VoidCallback action)=>TextButton(
+      key:const ValueKey('picture-choice-more'),onPressed:action,
+      style:TextButton.styleFrom(minimumSize:const Size(52,44),
+        visualDensity:horizontalScroll?VisualDensity.standard:null,
+        tapTargetSize:horizontalScroll?MaterialTapTargetSize.padded:null,
+        foregroundColor:colors?.label??Colors.white,
+        textStyle:const TextStyle(fontSize:15,fontWeight:FontWeight.w600)),
+      child:Row(mainAxisSize:MainAxisSize.min,children:[
+        if(moreIcon case final icon?)...[Icon(icon,size:18),const SizedBox(width:4)],
+        Text(moreLabel),
+      ]));
+    final segments=[
+      for(final value in choices)_segment(context,value,colors),
+      if(onMore case final more?)
+        horizontalScroll?moreButton(more):Semantics(button:true,child:moreButton(more)),
     ];
-    final Widget row = Wrap(alignment: WrapAlignment.end, children: segments);
+    final Widget row = horizontalScroll
+        ? SingleChildScrollView(scrollDirection:Axis.horizontal,
+            child:Row(mainAxisSize:MainAxisSize.min,children:segments))
+        : Wrap(alignment: WrapAlignment.end, children: segments);
     if (colors != null)
       return GlassSurface(
         radius: 25,
