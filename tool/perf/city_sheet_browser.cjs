@@ -156,11 +156,16 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           // must leave the one sheet open. Deliberate map tap dismisses it.
           await clickAX(await waitAX(/^Москва$/)); await wait(500);
           await uniqueHandle(/Среднее положение/);
-          await page.mouse.move(165,230); await page.mouse.down();
-          await page.mouse.move(250,275,{steps:12}); await page.mouse.up(); await wait(400);
+          const mapReads=()=>network.filter(x=>x.startsWith('GET /v1/map/features?'));
+          const beforePan=mapReads().length;
+          // Use the visible bare map between the status/controls (top) and
+          // medium sheet (bottom), not the Classic status card at y=230.
+          await page.mouse.move(195,265); await page.mouse.down();
+          await page.mouse.move(260,310,{steps:12}); await page.mouse.up(); await wait(850);
+          assert(mapReads().length>beforePan,'actual map camera pan requested a new viewport');
           await uniqueHandle(/Среднее положение/);
           await shot('map-medium');
-          await page.mouse.click(190,230); await wait(500);
+          await page.mouse.click(195,275); await wait(500);
           assert.equal((await findAX(positions)).length,0,'map tap closes city sheet');
           // Short viewport: medium is omitted, full opens and toggles to compact.
           await clickAX(await waitAX(/^Поиск(?: Tab.*)?$/)); await wait(500);
@@ -171,6 +176,15 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           await clickAX(handle); await wait(500);
           await uniqueHandle(/Короткое положение/);
           await shot('short-compact');
+          await page.keyboard.press('Escape'); await wait(500);
+          assert.equal((await findAX(positions)).length,0);
+          // Wide real renderer: centered sheet retains unwrapped labels at
+          // its 640pt cap rather than forcing rows when complete labels fit.
+          await page.setViewportSize({width:900,height:844}); await wait(500);
+          await clickAX(await waitAX(/^Москва$/)); await wait(500);
+          await uniqueHandle(/Среднее положение/);
+          assert((await findAX(/^Сбалансированная$/)).length>0);
+          await shot('wide-medium');
           await page.keyboard.press('Escape'); await wait(500);
           assert.equal((await findAX(positions)).length,0);
           assert.equal(network.filter(x=>/^POST |^PUT |^PATCH |^DELETE /.test(x)).length,0,'zero paid or mutation requests');
