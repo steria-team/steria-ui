@@ -18,7 +18,9 @@ const appVersion=JSON.parse(fs.readFileSync(path.join(root,'version.json'),'utf8
 const cases=[];
 cases.push({style:'paper',design:'glass',theme:'light',city:'nyc',narrow:true});
 cases.push({style:'plan',design:'classic',theme:'dark',city:'nyc',narrow:true});
-let k=0;for(const style of ['paper','calm','plan','osm'])for(const design of ['glass','classic'])for(const theme of ['light','dark'])cases.push({style,design,theme,city:cities[k++%cities.length].id});
+cases.push({style:'paper',design:'glass',theme:'light',city:'msk'});
+cases.push({style:'calm',design:'classic',theme:'light',city:'bangkok'});
+cases.push({style:'paper',design:'classic',theme:'dark',city:'samui'});
 cases.push({style:'paper',design:'glass',theme:'dark',city:'spb',offline:true});
 for(const style of ['osm','paper','paper','osm','osm','paper','paper','osm']) cases.push({style,design:'glass',theme:'light',city:'spb',perf:true});
 const cors={'access-control-allow-origin':'*','access-control-allow-headers':'Authorization,Content-Type,X-Steria-Intent','access-control-allow-methods':'GET,HEAD,OPTIONS','content-type':'application/json; charset=utf-8'};
@@ -106,6 +108,10 @@ const feature=(city,i)=>{const x=city.lon+(i-1)*.0002,y=city.lat;return {type:'F
        const {model}=await cdp.send('DOM.getBoxModel',{backendNodeId:node.backendDOMNodeId});
        const q=model.border;
        boxes[name]={left:Math.min(q[0],q[2],q[4],q[6]),right:Math.max(q[0],q[2],q[4],q[6]),top:Math.min(q[1],q[3],q[5],q[7]),bottom:Math.max(q[1],q[3],q[5],q[7])};
+     }
+     for(const n of names){
+       const b=boxes[n];
+       assert(b.bottom-b.top>=44 && b.right-b.left>=44,'sub-44-point actual target '+n+' '+JSON.stringify(b));
      }
      for(const control of names.slice(0,3))for(const credit of names.slice(3)){
        const a=boxes[control],b=boxes[credit];

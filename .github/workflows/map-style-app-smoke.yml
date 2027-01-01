@@ -17,7 +17,7 @@ jobs:
           path: probe
       - uses: actions/checkout@v7
         with:
-          ref: 'fefd58f474717e15a4e9d003966ec72a68e33e09'
+          ref: '2ae018e44e0cd86b2d946d7b61b2b96183eaec12'
           path: app
       - uses: subosito/flutter-action@v2
         with:
@@ -39,6 +39,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: final-map-style-acceptance
+          name: final-map-style-44pt-acceptance
           path: probe/tool/map_style_probe/app-evidence/
           if-no-files-found: warn
