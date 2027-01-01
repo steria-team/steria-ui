@@ -1,6 +1,6 @@
 # ТЗ 2. Шторки города и здания — поэтапная приёмка
 
-Source: ТЗ «Шторки города и здания», 12 pages, owner 01.01.2027, base UI 7.9.1 (10da5fc). All pages read; mockups 2–4 inspected. Latest initial development base 7.10.0 (9b60525). No server changes or live paid requests. Draft checkpoint after cloud reset: the pure resolver and tests are not yet integrated or verified. **Do not merge/release this incomplete draft.** Search summary and map styles are prerequisites.
+Source: ТЗ «Шторки города и здания», 12 pages, owner 01.01.2027, base UI 7.9.1 (10da5fc). All pages read; mockups 2–4 inspected. Latest initial development base 7.10.0 (9b60525). No server changes or live paid requests. Draft checkpoint after cloud reset: integration source and tests are restored to this draft; verification remains pending. **Do not merge/release this incomplete draft.** Search summary and map styles are prerequisites.
 
 ## Release A — detent infrastructure and city sheet
 1. Three content-sized positions: compact 64–84 pt by content (grow at large type), medium ≤56% of available height, full under safe-area top; ≥480 pt threshold, wide max640.
@@ -28,4 +28,4 @@ Source: ТЗ «Шторки города и здания», 12 pages, owner 01.0
 19. Fix found defects and re-run affected browser and automated suites. Keep release blocked until verification and prerequisites. Document actual status for each criterion; unverified must never be called pass.
 
 ## Current verification status
-Draft checkpoint only; no integration changes, no test run or coverage measured yet owing to cloud reset. Production unchanged.
+Draft Release A integration restored; CI and focused LCOV runs requested. Browser verification and measured coverage remain pending. Production unchanged.
