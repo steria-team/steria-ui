@@ -312,7 +312,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
       onClose: widget.controller.dismiss,
       child: _SheetSurface(
         transparent: widget.layout != null,
-        child: Column(
+        child: LayoutBuilder(builder: (context, bounds) => Column(
           children: [
             _SheetHeader(
               onClose: widget.controller.dismiss,
@@ -333,7 +333,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
                 // Keep the fixed header usable at both detents, even with
                 // large text, while retaining space for its scrollable body.
                 constraints: BoxConstraints(
-                  maxHeight: math.max(0, widget.maxHeight * .5 - 90),
+                  maxHeight: math.max(0, math.min(widget.maxHeight * .5 - 90, bounds.maxHeight * .4 - 28)),
                 ),
                 child: SingleChildScrollView(child: widget.header),
               ),
@@ -348,9 +348,13 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
                 child: widget.builder(context, _scroll),
               ),
             ),
-            if (widget.footer != null) widget.footer!,
+            if (widget.footer != null && bounds.maxHeight >= 120)
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: bounds.maxHeight * .3),
+                child: SingleChildScrollView(child: widget.footer!),
+              ),
           ],
-        ),
+        )),
       ),
     ),
   );
