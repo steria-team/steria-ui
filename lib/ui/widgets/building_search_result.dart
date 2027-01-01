@@ -37,16 +37,16 @@ List<String> _ordered(Iterable<String> fields) {
 }
 String _names(Iterable<String> fields) =>
     _ordered(fields).map((f) => _fieldNames[f] ?? f).join(', ');
-bool _hasFact(CardFact f) => f.field != 'years'
-    ? f.known : f.accuracy?.conflict == true || primaryYearText(f).isNotEmpty;
+bool _hasFact(CardFact f) => f.field != 'site_address' && (f.field != 'years'
+    ? f.known : f.accuracy?.conflict == true || primaryYearText(f).isNotEmpty);
 
 /// The list is derived from only actual displayed facts, not missing_fields.
 /// Year keeps its separate primary row but is included when unknown.
 class SearchMissingFacts {
   SearchMissingFacts(List<CardFact> facts, Set<String> filtered)
-      : unknown = _ordered(facts.where((f) => !_hasFact(f) &&
+      : unknown = _ordered(facts.where((f) => f.field != 'site_address' && !_hasFact(f) &&
             !filtered.contains(f.field)).map((f) => f.field)),
-        hidden = _ordered(facts.where((f) => !_hasFact(f) &&
+        hidden = _ordered(facts.where((f) => f.field != 'site_address' && !_hasFact(f) &&
             filtered.contains(f.field)).map((f) => f.field)),
         nothingKnown = !facts.any(_hasFact);
   final List<String> unknown, hidden;

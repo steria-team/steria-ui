@@ -191,6 +191,12 @@ class HouseData {
             hasCanonicalFacts: true,
           )
         : legacyPurpose;
+    // Site addresses are a display observation, never a canonical building
+    // field or identity. Only the separately typed, attributed Samui source
+    // is eligible; an ordinary research_info key cannot create this row.
+    final placeAddress = cityId == 'samui' && identityMatches
+        ? ResearchFact.samuiPlaceAddress(json['site_info'])
+        : null;
     return HouseData(
       name: name.trim().isEmpty
           ? (address.trim().isEmpty && hasCanonical
@@ -256,10 +262,13 @@ class HouseData {
           (cityId == 'samui' || metropolis) &&
               json['city_id'] == cityId &&
               CityIdentity.acceptsFeature(cityId, featureId)
-          ? ResearchFact.parseMap(
-              json['research_info'],
-              sourceReportedOnly: metropolis,
-            )
+          ? Map.unmodifiable({
+              ...ResearchFact.parseMap(
+                json['research_info'],
+                sourceReportedOnly: metropolis,
+              ),
+              if (placeAddress != null) 'site_address': placeAddress,
+            })
           : const {},
     );
   }
@@ -453,6 +462,7 @@ class ResearchFact {
     this.sourceReported = false,
     this.source,
     this.sourceTitle,
+    this.sourceId,
     this.sourceLicense,
     this.sourceMatch,
     this.sourceSnapshot,
@@ -468,7 +478,7 @@ class ResearchFact {
       sourceMatch == 'yandex_search_snippet' ||
       ['search_snippet', 'search_snippet_title'].contains(precision);
   final Uri? source;
-  final String? sourceTitle, sourceLicense, sourceMatch;
+  final String? sourceTitle, sourceId, sourceLicense, sourceMatch;
   final DateTime? sourceSnapshot;
   final Uri? sourceLicenseUrl;
   final String? precision;
@@ -486,6 +496,34 @@ class ResearchFact {
     'year' || 'construction_year' => 'years',
     _ => key,
   };
+  // Keep the site evidence separate from the generic researcher parser.
+  // The backend binds the observation to the exact frozen feature. A malformed
+  // or unknown source must not gain a display-only address by parsing.
+  static ResearchFact? samuiPlaceAddress(dynamic raw) {
+    if (raw is! Map || raw['address'] is! Map) return null;
+    final claim = raw['address'] as Map;
+    final source = claim['source'];
+    if (claim['confidence'] != 'source_reported' ||
+        claim['verified'] != false ||
+        claim['evidence'] != 'source_dataset' ||
+        claim['precision'] != 'associated_site_address' ||
+        source is! Map ||
+        source['url'] != 'https://docs.overturemaps.org/blog/2026/12/16/release-notes/' ||
+        source['license'] != 'CDLA-Permissive-2.0' ||
+        source['license_url'] != 'https://cdla.dev/permissive-2-0/' ||
+        source['title'] != 'Overture Maps Places' ||
+        source['snapshot'] != '2026-12-16' ||
+        source['source_id'] is! String ||
+        !RegExp(r'^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$')
+            .hasMatch(source['source_id'] as String) ||
+        !const {
+          'same_name_inside', 'same_name_near',
+          'osm_poi_same_name_inside', 'osm_poi_same_name_near',
+        }.contains(source['match'])) return null;
+    final fact = parseMap({'address': claim}, sourceReportedOnly: true)['address'];
+    return fact?.value?.trim().isNotEmpty == true ? fact : null;
+  }
+
   static Map<String, ResearchFact> parseMap(
     dynamic raw, {
     bool sourceReportedOnly = false,
@@ -561,6 +599,9 @@ class ResearchFact {
         source: valid ? uri : null,
         sourceTitle: source is Map && source['title'] is String
             ? source['title'] as String
+            : null,
+        sourceId: source is Map && source['source_id'] is String
+            ? source['source_id'] as String
             : null,
         sourceLicense: source is Map && source['license'] is String
             ? source['license'] as String

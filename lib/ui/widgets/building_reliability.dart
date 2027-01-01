@@ -198,10 +198,13 @@ class _ReliabilitySheet extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(label, style: theme.textTheme.titleMedium),
                   const SizedBox(height: 6),
-                  const Text(
-                    'У каждого поля своя надёжность. Источник не означает '
-                    'независимую проверку. Сведения относятся к зданию, '
-                    'а не к организации внутри него.',
+                  Text(fields.any((field) => field.field == 'site_address')
+                    ? 'У каждого поля своя надёжность. Источник не означает '
+                      'независимую проверку. «Адрес места» — отдельные сведения '
+                      'о публичном месте, а не об адресе или истории здания.'
+                    : 'У каждого поля своя надёжность. Источник не означает '
+                      'независимую проверку. Сведения относятся к зданию, '
+                      'а не к организации внутри него.',
                   ),
                   if (mode case final mode?) ...[
                     const SizedBox(height: 8),

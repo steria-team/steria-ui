@@ -244,6 +244,10 @@ class _FactSheet extends StatelessWidget {
     'building_footprint' => 'Контур здания',
     'exact_name_geometry' => 'Название и контур',
     'unique_public_poi_inside' => 'Публичный объект внутри контура',
+    'same_name_inside' => 'Совпадение названия и точки внутри контура',
+    'same_name_near' => 'Совпадение названия, точка рядом с контуром',
+    'osm_poi_same_name_inside' => 'Совпадение названия публичного места и точки внутри контура',
+    'osm_poi_same_name_near' => 'Совпадение названия публичного места, точка рядом с контуром',
     'building' => 'Здание',
     'site' => 'Объект или территория',
     'organization' => 'Организация',
@@ -260,6 +264,7 @@ class _FactSheet extends StatelessWidget {
     'exact_year' => 'Один год по источнику',
     'architect_or_builder' => 'Архитектор или строитель по источнику',
     'designation_address' => 'Адрес на момент охранной записи',
+    'associated_site_address' => 'Вероятный адрес места; адрес здания не установлен',
     'secondary_use_at_designation' =>
       'Дополнительное назначение на момент охранной записи',
     'exact' => 'Точная по источнику',
@@ -327,7 +332,9 @@ class _FactSheet extends StatelessWidget {
                     'Найдено в выдаче Яндекса, страница источника не проверена.',
                   ),
                 Text(
-                  'Область: здание, не организация внутри него.',
+                  fact.sources.any((source) => source.precision == 'associated_site_address')
+                      ? 'Область: публичное место или территория, не отдельное здание.'
+                      : 'Область: здание, не организация внутри него.',
                   style: TextStyle(fontSize: 13, color: muted),
                 ),
                 if (fact.conflict && fact.value != null)
@@ -385,6 +392,8 @@ class _FactSheet extends StatelessWidget {
                       '${source.searchSnippet || source.freeSourceLiteral || source.confidence == BuildingFactConfidence.sourceReported ? 'Получено' : 'Проверено'}: ${_day(source.checkedAt!)}',
                       style: TextStyle(color: muted),
                     ),
+                  if (source.precision == 'associated_site_address' && source.sourceId != null)
+                    Text('GERS: ${source.sourceId}', style: TextStyle(color: muted)),
                   if (source.snapshot != null)
                     Text(
                       'Снимок источника: ${_day(source.snapshot!)}',
