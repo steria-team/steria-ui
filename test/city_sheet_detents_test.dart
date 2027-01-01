@@ -52,6 +52,10 @@ void main() {
         ));
       await tester.pumpAndSettle();
       settled.clear();
+      controller.showCompact();
+      await tester.pumpAndSettle();
+      expect(controller.detent,SteriaSheetDetent.compact);
+      settled.clear();
       controller.showMedium();
       await tester.pumpAndSettle();
       expect(controller.detent,SteriaSheetDetent.medium);
