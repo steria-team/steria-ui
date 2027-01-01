@@ -840,6 +840,22 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
           // height, preserving legacy OSM offsets and sheet movement.
           if (vectorReady) WidgetsBinding.instance.addPostFrameCallback((_) => _measureCredits());
           final creditClearance = vectorReady ? _creditsHeight + 14 : 0.0;
+          // A tall full-width status panel at 320pt/large text can cover
+          // the upper raised vertical zoom target. Keep the controls on one
+          // row for narrow partial building sheets, independently of style.
+          bool narrowBuildingZoom()=>_citySheet!=null && buildingOffset()>0 &&
+            (constraints.maxWidth<360 || constraints.maxWidth<420 &&
+              MediaQuery.textScalerOf(context).scale(16)>19);
+          Widget zoomControls(bool horizontal)=>_MapPane(child:Flex(
+            direction:horizontal?Axis.horizontal:Axis.vertical,
+            mainAxisSize:MainAxisSize.min,children:[
+              IconButton(key:const ValueKey('map-zoom-in'),tooltip:'Приблизить карту',
+                onPressed:()=>_zoomBy(1),icon:const Icon(CupertinoIcons.plus)),
+              IconButton(key:const ValueKey('map-zoom-out'),tooltip:'Отдалить карту',
+                onPressed:()=>_zoomBy(-1),icon:const Icon(CupertinoIcons.minus)),
+            ]));
+          final verticalZoom=zoomControls(false),horizontalZoom=zoomControls(true);
+
           return Stack(
           children: [
             Listener(
@@ -987,41 +1003,17 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                   ],
                 ),
               ),
-            AnimatedBuilder(animation: sheetExtent, builder: (context, controls) => Positioned(
+            AnimatedBuilder(animation: sheetExtent, builder: (context, _) => Positioned(
               left: compactWide ? left + 12 : null,
               right: compactWide ? null : right + 12,
-              bottom:
-                  bottom + bottomOffset() +
-                  math.max(
-                    compactWide ? 8.0 : city.id == 'samui' ? 130.0 : 66.0,
-                    creditClearance + (vectorReady && city.id == 'samui' ? 72 : 0),
-                  ),
-              child: controls!,
-            ), child: _MapPane(
-                child: Flex(
-                  direction: compactWide ? Axis.horizontal : Axis.vertical,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      key: const ValueKey('map-zoom-in'),
-                      tooltip: 'Приблизить карту',
-                      onPressed: () => _zoomBy(1),
-                      icon: const Icon(CupertinoIcons.plus),
-                    ),
-                    IconButton(
-                      key: const ValueKey('map-zoom-out'),
-                      tooltip: 'Отдалить карту',
-                      onPressed: () => _zoomBy(-1),
-                      icon: const Icon(CupertinoIcons.minus),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+              bottom: bottom + bottomOffset() + math.max(
+                compactWide ? 8.0 : city.id == 'samui' ? 130.0 : 66.0,
+                creditClearance + (vectorReady && city.id == 'samui' ? 72 : 0)),
+              child: compactWide || narrowBuildingZoom() ? horizontalZoom : verticalZoom)),
             if (city.metropolis)
               AnimatedBuilder(animation: sheetExtent, builder: (context, controls) => Positioned(
                 left: left + 12,
-                right: right + 68,
+                right: right + (narrowBuildingZoom()?112:68),
                 bottom: bottom + bottomOffset() + math.max(city.id == 'nyc' ? 56.0 : 48.0, creditClearance),
                 child: controls!,
               ), child: Align(

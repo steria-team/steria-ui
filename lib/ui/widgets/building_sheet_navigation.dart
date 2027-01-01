@@ -110,6 +110,7 @@ class _BuildingSheetStep extends StatelessWidget{
   Widget build(BuildContext context)=>Material(
     color:Theme.of(context).extension<GlassColors>()?.background??Theme.of(context).colorScheme.surface,
     child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      const SizedBox(height:44), // Keep the physical grip target clear of Back.
       Align(alignment:Alignment.centerLeft,child:TextButton.icon(
         key:const ValueKey('building-sheet-step-back'),
         onPressed:()=>Navigator.of(context).pop(),

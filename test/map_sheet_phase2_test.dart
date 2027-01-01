@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show SemanticsAction, SemanticsFlag;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -51,6 +52,54 @@ final _data = {'type':'FeatureCollection','features':[
   _polygon(_c,'Нижний В',_lower,true), _point(_d,'Точка Г',_marker), _point(_e,'Точка Д',_marker),
 ]};
 
+// Freeze physical points only in real uncovered map space, not behind the
+// attribution/coverage/zoom controls that rise with the medium sheet.
+const _floatingKeys=['map-zoom-in','map-zoom-out','map-city-coverage',
+  'map-credit-osm','map-credit-dataset','map-credit-nyc','map-credit-openfreemap','map-credit-openmaptiles'];
+List<Rect> _mapControlRects(WidgetTester tester,Rect map) => [
+  for(final key in ['map-status-pane','city-selector',..._floatingKeys])
+    if(find.byKey(ValueKey(key)).evaluate().isNotEmpty)
+      tester.getRect(find.byKey(ValueKey(key))).shift(-map.topLeft),
+];
+({Offset a,Offset b,Offset marker,Offset empty}) _safeFixturePoints(
+  WidgetTester tester,Rect map,double sheetTop,double shift,{bool bothMarkers=false,bool horizontalZoom=false}) {
+  Rect? rect(String key){final f=find.byKey(ValueKey(key));return f.evaluate().isEmpty?null:tester.getRect(f).shift(-map.topLeft);}
+  final zoomIn=rect('map-zoom-in'),zoomOut=rect('map-zoom-out');
+  final occupied=[..._mapControlRects(tester,map),
+    for(final key in _floatingKeys)
+      if(!(horizontalZoom&&key.startsWith('map-zoom')))
+        if(rect(key) case final r?)r.translate(0,-shift),
+    if(horizontalZoom&&zoomIn!=null&&zoomOut!=null)
+      Rect.fromLTWH(zoomOut.right-zoomIn.width-zoomOut.width-4,
+        zoomOut.top-shift,zoomIn.width+zoomOut.width+4,math.max(zoomOut.height,zoomIn.height)),
+    // The narrower coverage label may wrap by another line when the two
+    // 44px horizontal zoom targets claim a larger right inset.
+    if(horizontalZoom)if(rect('map-city-coverage') case final r?)
+      Rect.fromLTRB(r.left,r.top-shift-28,math.min(r.right,map.width-116),r.bottom-shift),
+  ];
+  bool free(Offset p,double radius)=>p.dx>=radius+8&&p.dx<=map.width-radius-8&&
+    p.dy>=radius+8&&p.dy<=sheetTop-radius-8&&
+    occupied.every((r)=>!r.inflate(radius+2).contains(p));
+  final grid=[for(double y=28;y<sheetTop-8;y+=6)for(double x=20;x<map.width-12;x+=6)Offset(x,y)];
+  Offset choose(double radius,Offset ideal,List<Offset> others,{double separation=52}){
+    final candidates=grid.where((p)=>free(p,radius)&&others.every((o)=>(o-p).distance>=separation)).toList()
+      ..sort((a,b)=>(a-ideal).distanceSquared.compareTo((b-ideal).distanceSquared));
+    expect(candidates,isNotEmpty,reason:'Real unobstructed space at sheetTop=$sheetTop radius=$radius, controls=$occupied other targets=$others');
+    return candidates.first;
+  }
+  final marker=choose(22,Offset(map.width*.44,sheetTop-100),[]);
+  final a=choose(bothMarkers?22:10,Offset(map.width*.20,sheetTop-55),[marker]);
+  final b=choose(bothMarkers?22:10,Offset(map.width*.60,sheetTop-100),[marker,a]);
+  final empty=choose(4,a+const Offset(32,0),[marker,a,b],separation:32);
+  return(a:a,b:b,marker:marker,empty:empty);
+}
+void _expectUnobstructed(WidgetTester tester,Rect map,Offset global,{double radius=0}) {
+  final local=global-map.topLeft;
+  for(final r in _mapControlRects(tester,map)){
+    expect(r.inflate(radius).contains(local),isFalse,reason:'Exact physical hit $global intersects map control ${r.shift(map.topLeft)}');
+  }
+}
+
 void main() {
   test('overlapping markers use nearest exact physical point, ties stay a choice', () {
     final points = {'a':const Offset(0,0),'b':const Offset(20,0),'c':const Offset(20,0)};
@@ -91,17 +140,17 @@ void main() {
       final context=tester.element(root),safe=MediaQuery.paddingOf(context);
       final geometry=mapBuildingSheetLayout(context,available:rootRect.height-safe.top,compactBottom:tester.widget<CitySheetShell>(root).tabBottom+8,partialBottom:safe.bottom+8,ambiguous:false);
       final sheetTop=rootRect.bottom-geometry.mediumEdge-mapRect.top;
-      final controlsBottom=tester.getRect(find.byKey(const ValueKey('map-status-pane'))).bottom-mapRect.top;
-      final visibleY=sheetTop-40;
-      expect(visibleY,greaterThan(controlsBottom+24));
+      final shift=math.max(0.0,geometry.mediumEdge-(tester.widget<CitySheetShell>(root).tabBottom+8));
+      final points=_safeFixturePoints(tester,mapRect,sheetTop,shift,bothMarkers:true);
       final camera=controller.camera.withPosition(center:center,zoom:18);
-      first=camera.screenOffsetToLatLng(Offset(mapRect.width*.25,visibleY));
-      second=camera.screenOffsetToLatLng(Offset(mapRect.width*.65,visibleY));
+      first=camera.screenOffsetToLatLng(points.a);
+      second=camera.screenOffsetToLatLng(points.b);
       controller.move(center,18); await tester.pump(const Duration(milliseconds:350)); await tester.pumpAndSettle();
       final session=CitySheetScope.maybeOf(tester.element(map))!.coordinator.building!;
       Future<void> select(String id) async {
         final target=find.byKey(ValueKey('feature-$id'));
         expect(target.hitTestable(),findsOneWidget,reason:'Actual visible exact marker $id');
+        _expectUnobstructed(tester,tester.getRect(map),tester.getCenter(target));
         await tester.tap(target);
         await tester.pump();
         await tester.pump(); // root overlay registers and lays out without advancing the debounce clock
@@ -208,13 +257,13 @@ void main() {
           expect(requests.where((r)=>r.method!='GET'||r.url.path.startsWith('/v1/illustration/')||
             r.url.path.startsWith('/v1/photo/')||r.url.path=='/v1/house/nearby'),isEmpty);
         }
-        final topControls = tester.getRect(find.byKey(const ValueKey('map-status-pane'))).bottom - mapRect.top;
-        expect(topControls + 14, lessThan(sheetTop - 24), reason:'An actual selectable map strip remains visible');
-        final visibleY = (sheetTop - 38).clamp(topControls + 14, sheetTop - 24).toDouble();
+        final reserved=design=='classic'?rootRect.bottom-mapRect.bottom:tester.widget<CitySheetShell>(root).tabBottom+8;
+        final shift=math.max(0.0,geometry.mediumEdge-reserved);
+        final points=_safeFixturePoints(tester,mapRect,sheetTop,shift,horizontalZoom:width<360);
         final futureCamera = controller.camera.withPosition(center:_center,zoom:18);
-        final upperA = futureCamera.screenOffsetToLatLng(Offset(mapRect.width*.25,visibleY));
-        final upperB = futureCamera.screenOffsetToLatLng(Offset(mapRect.width*.70,visibleY));
-        final markerPoint = futureCamera.screenOffsetToLatLng(Offset(mapRect.width*.5,visibleY));
+        final upperA = futureCamera.screenOffsetToLatLng(points.a);
+        final upperB = futureCamera.screenOffsetToLatLng(points.b);
+        final markerPoint = futureCamera.screenOffsetToLatLng(points.marker);
         final lower = futureCamera.screenOffsetToLatLng(Offset(mapRect.width*.5,sheetTop+60));
         supplied = {'type':'FeatureCollection','features':[
           _polygon(_a,'Верхний А',upperA,true),_polygon(_b,'  ',upperB,false,address:'Верхний Б, 12'),
@@ -233,7 +282,7 @@ void main() {
         final contourTap = tester.widget<GestureDetector>(find.byKey(const ValueKey('map-contour-tap')));
         expect(contourTap.excludeFromSemantics, isTrue);
         expect(contourTap.onTapUp, isNotNull);
-        final empty = tester.getTopLeft(map)+Offset(mapRect.width*.25+25,visibleY);
+        final empty = tester.getTopLeft(map)+points.empty;
         await tester.tapAt(empty); await settle();
         expect(find.byKey(const ValueKey('map-preview-details')),findsNothing);
         expect(reads(),initialReads);
@@ -271,6 +320,7 @@ void main() {
         expect(tabBarVisible(),isFalse);
         expect(find.byKey(const ValueKey('map-zoom-in')).hitTestable(), findsOneWidget);
         expect(reads(),initialReads,reason:'Visible selected building needs no camera move/read');
+        _expectUnobstructed(tester,tester.getRect(map),tester.getTopLeft(map)+controller.camera.latLngToScreenOffset(upperB));
         await tapPoint(upperB); await settle();
         expectPartialTitle('Верхний Б, 12');
         expect(detailReads(_b),1);
@@ -394,7 +444,8 @@ void main() {
         }
         // Real map can be dragged while the nonmodal panel stays selected.
         final beforeDrag = reads();
-        final gestureMap=await tester.startGesture(tester.getTopLeft(map)+Offset(width*.4,250));
+        _expectUnobstructed(tester,tester.getRect(map),tester.getTopLeft(map)+points.empty);
+        final gestureMap=await tester.startGesture(tester.getTopLeft(map)+points.empty);
         await gestureMap.moveBy(const Offset(65,0)); await tester.pump();
         await gestureMap.up(); await settle();
         expectPartialTitle('Нижний В');

@@ -92,6 +92,7 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
   BuildingResearchAnswer? _answer;
   HouseData? _refreshedLegacy;
   bool _legacyMediaDeferred = false;
+  bool? _lastSheetSettled;
   int _mediaRevision = 0;
   bool _sawActive = false;
   String? _lastFactsRevision;
@@ -104,6 +105,7 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
   void initState() {
     super.initState();
     _accuracy = context.read<CityCubit>().accuracy;
+    _lastSheetSettled=widget.settledEntry?.value;
     widget.settledEntry?.addListener(_sheetEntryChanged);
     _read();
   }
@@ -127,7 +129,8 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
   }
 
   Future<void> _read({String? explicitSession, bool entry = false}) async {
-    if (!mounted || _reading || _submitting && explicitSession == null && !entry) return;
+    if (!mounted || _reading || _submitting && explicitSession == null && !entry ||
+        widget.settledEntry?.value==false && !_initialEntryRead) return;
     final firstEntryRead = _initialEntryRead && explicitSession == null && !entry;
     _initialEntryRead = false;
     final account = context.read<AccountCubit>();
@@ -224,8 +227,8 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
               _polls >= _maximumPolls;
     });
     _timer?.cancel();
-    if ((answer?.status.active == true || answer?.entryActive == true) && !_paused)
-      _timer = Timer(_interval, _read);
+    if ((answer?.status.active == true || answer?.entryActive == true) && !_paused &&
+        widget.settledEntry?.value!=false) _timer = Timer(_interval, _read);
     if (widget.settledEntry != null) {
       _sheetEntryChanged();
     } else if (firstEntryRead && answer != null && widget.allowEntry) {
@@ -237,7 +240,14 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
   // conjunction can decide one automatic entry. Toggling accuracy, collapsing
   // and expanding again, or receiving a late reply cannot grant another POST.
   void _sheetEntryChanged() {
+    if(!mounted)return;
+    final gate=widget.settledEntry?.value;
+    final resumed=gate==true && _lastSheetSettled==false;
+    _lastSheetSettled=gate;
+    if(gate==false){_timer?.cancel();return;}
     final answer = _answer;
+    if(resumed && !_reading && !_submitting && !_paused &&
+        (answer==null || answer.status.active || answer.entryActive))unawaited(_read());
     if(mounted && widget.settledEntry?.value == true && _legacyMediaDeferred){
       _legacyMediaDeferred=false;
       unawaited(_refreshLegacyMedia(_generation,context.read<AccountCubit>().state.session));

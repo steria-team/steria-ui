@@ -349,7 +349,7 @@ class _HousePictureState extends State<HousePicture> {
       _choice = PictureChoice.photo;
       _wanted.add(_choice);
     }
-    if (widget.house.photo == null) _wanted.addAll(_offered);
+    if (widget.house.photo == null || widget.sheetMode) _wanted.addAll(_offered);
     _progress.removeWhere((choice, _) => !_wanted.contains(choice));
   }
 
