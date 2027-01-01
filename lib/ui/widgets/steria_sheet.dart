@@ -403,7 +403,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
                   Positioned.fill(top: materialTop, child: _AdaptiveSheetMaterial(
                     radius: radius, progress: full, compactness: compactness, cityMockup: true,
                     child: const SizedBox.expand())),
-                  panel!,
+                  ClipPath(clipper: _CitySheetClipper(radius, materialTop), child: panel!),
                 ]) : _AdaptiveSheetMaterial(radius: radius, progress: full, child: panel!),
               )),
             ),
@@ -483,6 +483,23 @@ class _SheetSurface extends StatelessWidget {
             child: child,
           );
   }
+}
+
+/// Paint and hit-test the content inside the real rounded capsule while
+/// retaining only the central handle's invisible extension above the glass.
+/// This prevents the scrolling list bleeding through rounded bottom corners.
+class _CitySheetClipper extends CustomClipper<Path> {
+  const _CitySheetClipper(this.radius, this.top);
+  final BorderRadius radius;
+  final double top;
+  @override
+  Path getClip(Size size) => Path()
+    ..addRRect(radius.toRRect(Rect.fromLTRB(0, top, size.width, size.height)))
+    ..addRect(Rect.fromCenter(center: Offset(size.width/2, 22),
+      width: math.min(176, size.width), height: 44));
+  @override
+  bool shouldReclip(covariant _CitySheetClipper oldClipper) =>
+      radius != oldClipper.radius || top != oldClipper.top;
 }
 
 class _AdaptiveSheetMaterial extends StatelessWidget {

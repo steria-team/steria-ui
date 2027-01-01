@@ -94,7 +94,11 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           return point;
         };
         page.on('pageerror',e=>errors.push(e.message));
-        const shot=async(name)=>page.screenshot({path:path.join(out,design+'-'+theme+'-'+name+'.png')});
+        const shot=async(name)=>{
+          // Remove transient pointer-hover shading before visual comparison.
+          await page.mouse.move(1,1); await wait(100);
+          return page.screenshot({path:path.join(out,design+'-'+theme+'-'+name+'.png')});
+        };
         try {
           await page.goto(url);
           // Flutter Web accessibility is enabled by the stock accessibility
