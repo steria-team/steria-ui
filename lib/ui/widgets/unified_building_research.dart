@@ -91,6 +91,7 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
   final _deskKey = GlobalKey();
   BuildingResearchAnswer? _answer;
   HouseData? _refreshedLegacy;
+  bool _legacyMediaDeferred = false;
   int _mediaRevision = 0;
   bool _sawActive = false;
   String? _lastFactsRevision;
@@ -237,6 +238,10 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
   // and expanding again, or receiving a late reply cannot grant another POST.
   void _sheetEntryChanged() {
     final answer = _answer;
+    if(mounted && widget.settledEntry?.value == true && _legacyMediaDeferred){
+      _legacyMediaDeferred=false;
+      unawaited(_refreshLegacyMedia(_generation,context.read<AccountCubit>().state.session));
+    }
     if (!mounted || widget.settledEntry?.value != true || !widget.allowEntry ||
         _sheetEntryDecided || answer == null || _error || _reading || _submitting) return;
     _sheetEntryDecided = true;
@@ -315,6 +320,7 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
   /// server-owned drawing availability. Do not infer the right to generate
   /// from the presence of newly found text.
   Future<void> _refreshLegacyMedia(int generation, String? session) async {
+    if(widget.settledEntry?.value == false){ _legacyMediaDeferred=true; return; }
     try {
       final target = BuildingShareTarget.forHouse(widget.house);
       if (target == null) return;

@@ -592,6 +592,7 @@ class _HousePictureState extends State<HousePicture> {
                   onDrawn: () => setState(() => _drawn.add(entry.key)),
                   onDecoded:(ready){if(mounted && _decodedChoices.contains(entry.key)!=ready) setState((){if(ready)_decodedChoices.add(entry.key);else _decodedChoices.remove(entry.key);});},
                   onProgress: (progress) => _progressed(entry.key, progress),sheetMode:widget.sheetMode,
+                  readGate: widget.sheetFullSettled,
                 ),
               )),
         if (choices.length > 1 || more)
@@ -888,13 +889,14 @@ class _Illustration extends StatefulWidget {
     required this.overlap,
     required this.onDrawn,
     required this.onDecoded,
-    required this.onProgress,this.sheetMode=false,
+    required this.onProgress,this.sheetMode=false,this.readGate,
   });
 
   final HouseData house;
   final String path;
   final bool beta, approximate, approximateAvailable,sheetMode;
   final bool showChoiceSwitch, visible, paired;
+  final ValueListenable<bool>? readGate;
   final double height;
   final double topInset;
   final double bottomInset;
@@ -977,6 +979,7 @@ class _IllustrationState extends State<_Illustration> {
   @override
   void initState() {
     super.initState();
+    widget.readGate?.addListener(_gateChanged);
     _ask();
   }
 
@@ -997,9 +1000,20 @@ class _IllustrationState extends State<_Illustration> {
   @override
   void didUpdateWidget(_Illustration oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if(oldWidget.readGate != widget.readGate){
+      oldWidget.readGate?.removeListener(_gateChanged);
+      widget.readGate?.addListener(_gateChanged);
+      _gateChanged();
+    }
     // A previously mounted absent variant may have been created together
     // with its sibling. Returning to that view can read the new status.
     if (widget.visible && !oldWidget.visible) _catchUp();
+  }
+
+  // Hidden map detents retain the view state but never read media.
+  void _gateChanged(){
+    _timer?.cancel();
+    if(widget.readGate?.value != false && _picture==null) _ask();
   }
 
   /// Only a GET, and only if the last answer may have become outdated.
@@ -1010,13 +1024,14 @@ class _IllustrationState extends State<_Illustration> {
 
   @override
   void dispose() {
+    widget.readGate?.removeListener(_gateChanged);
     _timer?.cancel();
     super.dispose();
   }
 
   /// Every lifecycle read, mode switch and polling tick is a GET.
   Future<void> _ask() async {
-    if (_reading || _submitting || !mounted) return;
+    if (_reading || _submitting || !mounted || widget.readGate?.value == false) return;
     _reading = true;
     _asked++;
     final revision = _slot.revision;
@@ -1075,7 +1090,7 @@ class _IllustrationState extends State<_Illustration> {
           slot.attempt!.observedRunning = true;
           _stage = answer.stage;
           if (_asked < _attempts) {
-            _timer = Timer(_pause, _ask);
+            if(widget.readGate?.value != false) _timer = Timer(_pause, _ask);
           } else {
             _waiting = true;
           }
@@ -1137,6 +1152,7 @@ class _IllustrationState extends State<_Illustration> {
   /// The only entry point for an ordinary paid drawing: the create button.
   Future<void> _startExplicitDrawing() async {
     if (!_canStart ||
+        widget.readGate?.value == false ||
         _automaticImageActive ||
         _started ||
         !_available ||

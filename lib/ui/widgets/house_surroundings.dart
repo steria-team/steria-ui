@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/data/featured_houses.dart';
@@ -27,12 +28,13 @@ class HouseSurroundingsLoader extends StatefulWidget {
     super.key,
     required this.house,
     required this.builder,
-    this.memo,
+    this.memo,this.readGate,
   });
 
   final HouseData house;
   final SurroundingsBuilder builder;
   final HouseSurroundingsMemo? memo;
+  final ValueListenable<bool>? readGate;
 
   @override
   State<HouseSurroundingsLoader> createState() =>
@@ -40,7 +42,18 @@ class HouseSurroundingsLoader extends StatefulWidget {
 }
 
 class _HouseSurroundingsLoaderState extends State<HouseSurroundingsLoader> {
-  late Future<HouseSurroundings> _future = widget.memo?.read(_load) ?? _load();
+  Future<HouseSurroundings>? _future;
+  @override void initState(){
+    super.initState();widget.readGate?.addListener(_gateChanged);
+    _readIfAllowed();
+  }
+  void _readIfAllowed(){
+    if(widget.readGate?.value != false) _future ??= widget.memo?.read(_load) ?? _load();
+  }
+  void _gateChanged(){
+    if(widget.readGate?.value != false && _future==null && mounted) setState(_readIfAllowed);
+  }
+  @override void dispose(){widget.readGate?.removeListener(_gateChanged);super.dispose();}
 
   Future<HouseSurroundings> _load() async {
     final found = await HouseRepository().surroundings(widget.house);
@@ -56,14 +69,17 @@ class _HouseSurroundingsLoaderState extends State<HouseSurroundingsLoader> {
   @override
   void didUpdateWidget(covariant HouseSurroundingsLoader oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.memo != widget.memo) {
-      _future = widget.memo?.read(_load) ?? _load();
+    if(oldWidget.readGate!=widget.readGate){
+      oldWidget.readGate?.removeListener(_gateChanged);widget.readGate?.addListener(_gateChanged);
     }
+    if(oldWidget.memo!=widget.memo)_future=null;
+    _readIfAllowed();
   }
 
-  void _retry() => setState(() {
-    _future = widget.memo?.retry(_load) ?? _load();
-  });
+  void _retry(){
+    if(widget.readGate?.value==false)return;
+    setState((){_future = widget.memo?.retry(_load) ?? _load();});
+  }
 
   @override
   Widget build(BuildContext context) => FutureBuilder(

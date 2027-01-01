@@ -74,8 +74,8 @@ void main() {
     });
     const a='spb-osm-way-701',b='spb-osm-way-702';
     final center=LatLng(City.spb.lat,City.spb.lon);
-    final first=LatLng(center.latitude+.00023,center.longitude-.0004);
-    final second=LatLng(center.latitude+.00023,center.longitude+.0004);
+    var first=LatLng(center.latitude+.00023,center.longitude-.0004);
+    var second=LatLng(center.latitude+.00023,center.longitude+.0004);
     final firstRead=Completer<http.Response>();
     final calls=<http.Request>[];
     Iterable<http.Request> featureCalls(String id)=>calls.where((r)=>r.url.path=='/v1/feature/$id');
@@ -85,13 +85,29 @@ void main() {
       final rootMap=find.byType(CityMapPage);
       final map=find.descendant(of:rootMap,matching:find.byType(FlutterMap));
       final controller=tester.widget<FlutterMap>(map).mapController!;
+      controller.move(center,17.5); await tester.pump(const Duration(milliseconds:350)); await tester.pumpAndSettle();
+      final root=find.byType(CitySheetShell);
+      final rootRect=tester.getRect(root),mapRect=tester.getRect(map);
+      final context=tester.element(root),safe=MediaQuery.paddingOf(context);
+      final geometry=mapBuildingSheetLayout(context,available:rootRect.height-safe.top,compactBottom:tester.widget<CitySheetShell>(root).tabBottom+8,partialBottom:safe.bottom+8,ambiguous:false);
+      final sheetTop=rootRect.bottom-geometry.mediumEdge-mapRect.top;
+      final controlsBottom=tester.getRect(find.byKey(const ValueKey('map-status-pane'))).bottom-mapRect.top;
+      final visibleY=sheetTop-40;
+      expect(visibleY,greaterThan(controlsBottom+24));
+      final camera=controller.camera.withPosition(center:center,zoom:18);
+      first=camera.screenOffsetToLatLng(Offset(mapRect.width*.25,visibleY));
+      second=camera.screenOffsetToLatLng(Offset(mapRect.width*.65,visibleY));
       controller.move(center,18); await tester.pump(const Duration(milliseconds:350)); await tester.pumpAndSettle();
       final session=CitySheetScope.maybeOf(tester.element(map))!.coordinator.building!;
-      Future<void> select(LatLng point) async {
-        await tester.tapAt(tester.getTopLeft(map)+controller.camera.latLngToScreenOffset(point));
+      Future<void> select(String id) async {
+        final target=find.byKey(ValueKey('feature-$id'));
+        expect(target.hitTestable(),findsOneWidget,reason:'Actual visible exact marker $id');
+        await tester.tap(target);
         await tester.pump();
+        await tester.pump(); // root overlay registers and lays out without advancing the debounce clock
       }
-      await select(first);
+      await select(a);
+      expect(session.active,isTrue);
       expect(find.byKey(const ValueKey('map-building-title')),findsOneWidget);
       expect(tester.widget<Text>(find.byKey(const ValueKey('map-building-title'))).data,'Первый контур');
       await tester.pump(const Duration(milliseconds:149));
@@ -101,7 +117,7 @@ void main() {
 
       // A delayed A answer may not overwrite B. Repeated taps of the same
       // physical point must not restart or duplicate its exact read.
-      for(var i=0;i<10;i++){await select(second);}
+      for(var i=0;i<10;i++){await select(b);}
       expect(tester.widget<Text>(find.byKey(const ValueKey('map-building-title'))).data,'Второй адрес');
       expect(session.sheet.detent,SteriaSheetDetent.medium);
       expect(featureCalls(b),isEmpty);

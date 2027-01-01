@@ -120,7 +120,9 @@ SteriaSheetLayout mapBuildingSheetLayout(BuildContext context,{required double a
     required double compactBottom,required double partialBottom,required bool ambiguous}){
   final scaler=MediaQuery.textScalerOf(context);
   return SteriaSheetLayout(available:available,
-    compactHeight:26+math.max(66.0,scaler.scale(18)*2+24),
+    compactHeight:ambiguous && available<480
+        ? math.max(0,math.min(180.0,available-compactBottom-24))
+        : 26+math.max(66.0,scaler.scale(18)*2+24),
     mediumHeight:430.0+math.max(0.0,scaler.scale(16)-16)*7,
     compactBottom:compactBottom,partialBottom:partialBottom,includeFull:!ambiguous);
 }
@@ -138,7 +140,7 @@ class MapBuildingSheetHost extends StatelessWidget {
     builder:(context,scroll)=>ListenableBuilder(listenable:session,builder:(context,_) {
       final detent=layout.resolve(session.sheet.detent);
       if(session.ambiguous)return _AmbiguousBuildingContent(session:session,
-        compact:detent==SteriaSheetDetent.compact,scroll:scroll);
+        compact:detent==SteriaSheetDetent.compact && layout.positions.contains(SteriaSheetDetent.medium),scroll:scroll);
       return Stack(fit:StackFit.expand,children:[
         for(final entry in [...session.history,if(session.current case final entry?)entry])
           Offstage(key:ObjectKey(entry),offstage:!identical(entry,session.current),
@@ -156,9 +158,9 @@ class _AmbiguousBuildingContent extends StatelessWidget{
     const heading=Text('Несколько зданий',textAlign:TextAlign.center,style:TextStyle(fontSize:18,fontWeight:FontWeight.bold));
     if(compact)return const Center(child:heading);
     return ListView(controller:scroll,padding:const EdgeInsets.all(16),children:[heading,
-      for(final house in session.choices)ListTile(title:Text(mapBuildingTitle(house.name,house.fullAddress)),
+      for(final house in session.choices)Material(type:MaterialType.transparency,child:ListTile(title:Text(mapBuildingTitle(house.name,house.fullAddress)),
         subtitle:house.fullAddress==house.name?null:Text(house.fullAddress),
-        onTap:()=>session.onChoose(house,internal:false),minTileHeight:48)]);
+        onTap:()=>session.onChoose(house,internal:false),minTileHeight:48))]);
   }
 }
 

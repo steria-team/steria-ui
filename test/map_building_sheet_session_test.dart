@@ -55,10 +55,11 @@ void main(){
     expect(session.active,isFalse);await tester.pump();
   });
   testWidgets('reference compact/medium/full adapt to actual height and large text', (tester)async{
-    late SteriaSheetLayout normal,short,large;
+    late SteriaSheetLayout normal,short,large,shortAmbiguous;
     await tester.pumpWidget(MaterialApp(home:Builder(builder:(context){
       normal=mapBuildingSheetLayout(context,available:852,compactBottom:86,partialBottom:8,ambiguous:false);
       short=mapBuildingSheetLayout(context,available:460,compactBottom:86,partialBottom:8,ambiguous:false);
+      shortAmbiguous=mapBuildingSheetLayout(context,available:460,compactBottom:86,partialBottom:8,ambiguous:true);
       return MediaQuery(data:MediaQuery.of(context).copyWith(textScaler:const TextScaler.linear(1.5)),child:Builder(builder:(context){
         large=mapBuildingSheetLayout(context,available:852,compactBottom:86,partialBottom:8,ambiguous:true);return const SizedBox.shrink();
       }));
@@ -68,5 +69,7 @@ void main(){
     expect(short.positions, [SteriaSheetDetent.closed,SteriaSheetDetent.compact,SteriaSheetDetent.full]);
     expect(large.positions, [SteriaSheetDetent.closed,SteriaSheetDetent.compact,SteriaSheetDetent.medium]);
     expect(large.compactHeight,greaterThan(normal.compactHeight));
+    expect(shortAmbiguous.positions,[SteriaSheetDetent.closed,SteriaSheetDetent.compact]);
+    expect(shortAmbiguous.compactHeight,180);
   });
 }

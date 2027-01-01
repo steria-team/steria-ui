@@ -235,7 +235,7 @@ class _GlassHousePageState extends State<GlassHousePage>
     deferInitialLoad: widget.sheet==null&&houseMorphEnabled(context, widget.heroTag),
     settledEntry:widget.sheet?.fullSettled,initialFeatureDetail:widget.sheet?.initialDetail,
     builder: (context, card) => widget.sheet!=null ? BuildingSheetFullBody(card:card,presentation:widget.sheet!,
-      nearby:card.house.cityId=='spb'||card.house.featureId!=null?GlassSurroundings(house:card.house,memo:_sheetNearbyMemo,sheetOpen:widget.sheet!.openBuilding):null)
+      nearby:card.house.cityId=='spb'||card.house.featureId!=null?GlassSurroundings(house:card.house,memo:_sheetNearbyMemo,sheetOpen:widget.sheet!.openBuilding,readGate:widget.sheet!.fullSettled):null)
       : HouseSectionScroll(
       builder: (context, scroll, nearbyAnchor, jump) =>
           _content(context, card, scroll, nearbyAnchor, jump),

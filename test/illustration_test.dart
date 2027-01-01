@@ -1071,4 +1071,32 @@ void main() {
       }));
     });
   }
+  testWidgets('retained drawing polls only while the map full detent is settled', (tester) async {
+    final gate=ValueNotifier<bool>(true);
+    final request=ValueNotifier<int>(1);
+    addTearDown(gate.dispose);addTearDown(request.dispose);
+    var gets=0,posts=0;
+    await http.runWithClient(()async{
+      await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
+        home:Scaffold(body:BuildingSheetNavigator(rootTitle:'Дом',fullSettled:gate,
+          root:(_)=>HousePicture(house:_house(photo:true),height:260,sheetMode:true,
+              sheetDrawRequest:request,sheetFullSettled:gate))))));
+      await tester.pump();await tester.pump(const Duration(milliseconds:350));
+      expect(gets,greaterThan(0));expect(posts,0);
+      gate.value=false;await tester.pump();final paused=gets;
+      await tester.pump(const Duration(seconds:12));expect(gets,paused);
+      gate.value=true;await tester.pump();
+      expect(gets,greaterThan(paused));expect(posts,0);
+      gate.value=false;await tester.pump();final pausedAgain=gets;
+      await tester.pump(const Duration(seconds:12));expect(gets,pausedAgain);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },()=>MockClient((r)async{
+      if(r.method=='POST')posts++;
+      if(r.url.path=='/v1/illustration/0a1b'){
+        gets++;return http.Response('{"status":"drawing","stage":"painting"}',202);
+      }
+      return http.Response('',404);
+    }));
+  });
+
 }

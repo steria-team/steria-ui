@@ -1211,7 +1211,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
             AnimatedBuilder(
               animation: sheetExtent,
               builder: (context, credits) => Positioned(
-                bottom: bottom + 8 + cityOffset(),
+                bottom: bottom + 8 + bottomOffset(),
                 right: right + 8,
                 child: credits!,
               ),

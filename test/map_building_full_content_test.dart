@@ -52,9 +52,17 @@ void main(){
         expect(year.textAlign,TextAlign.center);
         expect(scroll.hasClients,isTrue);
         final supplement=find.byKey(const ValueKey('building-sheet-completion'));
-        await tester.ensureVisible(supplement);await tester.pumpAndSettle();await tester.tap(supplement);await tester.pumpAndSettle();
+        await tester.ensureVisible(supplement);await tester.pumpAndSettle();
+        final supplementOffset=scroll.offset;
+        expect(supplementOffset,greaterThan(0));
+        await tester.tap(supplement);await tester.pumpAndSettle();
         expect(find.text('Дополнить карточку'),findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('building-sheet-step-back')));await tester.pumpAndSettle();
+        expect(find.byType(BuildingCardLoader),findsOneWidget);
+        expect(scroll.offset,closeTo(supplementOffset,1),reason:'Returning from a typed step retains root scroll');
+        // ListView may have disposed its offscreen photo; scroll back to
+        // verify the original full card photo body is actually available.
+        scroll.jumpTo(0);await tester.pumpAndSettle();
         expect(find.byType(HousePicture),findsOneWidget);
         final offset=scroll.position.maxScrollExtent.clamp(0.0,360.0).toDouble();
         expect(offset,greaterThan(0));

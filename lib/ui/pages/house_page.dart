@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/pages/architect_page.dart';
@@ -60,7 +61,7 @@ class _HousePageState extends State<HousePage> {
     allowEntry: widget.allowEntry && !widget.drawingFirst && !widget.approximateFirst,
     settledEntry:widget.sheet?.fullSettled,initialFeatureDetail:widget.sheet?.initialDetail,
     builder: (context, card) => widget.sheet!=null ? BuildingSheetFullBody(card:card,presentation:widget.sheet!,
-      nearby:card.house.cityId=='spb'||card.house.featureId!=null?_Surroundings(house:card.house,memo:_nearbyMemo,sheetOpen:widget.sheet!.openBuilding):null)
+      nearby:card.house.cityId=='spb'||card.house.featureId!=null?_Surroundings(house:card.house,memo:_nearbyMemo,sheetOpen:widget.sheet!.openBuilding,readGate:widget.sheet!.fullSettled):null)
       : HouseSectionScroll(
       builder: (context, scroll, nearbyAnchor, jump) =>
           _content(context, card, scroll, nearbyAnchor, jump),
@@ -223,21 +224,24 @@ class _HousePageState extends State<HousePage> {
 
 /// The map and the list of the nearest buildings.
 class _Surroundings extends StatelessWidget {
-  const _Surroundings({required this.house, required this.memo,this.sheetOpen});
+  const _Surroundings({required this.house, required this.memo,this.sheetOpen,this.readGate});
 
   final HouseData house;
   final HouseSurroundingsMemo memo;
   final ValueChanged<HouseData>? sheetOpen;
+  final ValueListenable<bool>? readGate;
 
   @override
   Widget build(BuildContext context) {
     const heading = TextStyle(fontSize: 18, fontWeight: FontWeight.bold);
-    void open(HouseData house) => Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => HousePage(houseData: house, allowEntry: true)));
+    void open(HouseData house){
+      if(sheetOpen!=null){sheetOpen!(house);return;}
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => HousePage(houseData: house, allowEntry: true)));
+    }
 
     return HouseSurroundingsLoader(
       house: house,
-      memo: memo,
+      memo: memo,readGate:readGate,
       builder: (context, snapshot, retry) {
         if (snapshot.connectionState != ConnectionState.done) {
           return SizedBox(

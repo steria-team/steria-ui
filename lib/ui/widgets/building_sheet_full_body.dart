@@ -55,7 +55,7 @@ class _BuildingSheetFullBodyState extends State<BuildingSheetFullBody>{
     final title=mapBuildingTitle(house.name,house.fullAddress);
     final color=glass?.background??theme.colorScheme.surface;
     final style=TextStyle(fontSize:16,color:label);
-    return LayoutBuilder(builder:(context,bounds)=>ColoredBox(color:color,child:Stack(children:[
+    return LayoutBuilder(builder:(context,bounds)=>Material(color:color,child:Stack(children:[
       ListView(controller:widget.presentation.scroll,physics:const ClampingScrollPhysics(parent:AlwaysScrollableScrollPhysics()),
         padding:EdgeInsets.only(bottom:MediaQuery.paddingOf(context).bottom+32),children:[
           HousePicture(house:house,height:math.min(380.0,bounds.maxWidth*.77),
