@@ -411,8 +411,7 @@ class _HousePictureState extends State<HousePicture> with AutomaticKeepAliveClie
         final height=running&&widget.house.photo==null?math.max(widget.emptyHeight??widget.height,224.0):
           _showDrawing||widget.house.photo!=null?widget.height:widget.emptyHeight??widget.height;
         final ready=_showDrawing&&_progress[_choice]==DrawingProgress.ready;
-        return AnimatedSize(duration:SteriaMotion.reduced(context)?Duration.zero:SteriaMotion.transition,
-          alignment:Alignment.topCenter,curve:SteriaMotion.curve,child:Column(mainAxisSize:MainAxisSize.min,children:[
+        final content=Column(mainAxisSize:MainAxisSize.min,children:[
           SizedBox(height:height,child:_picture(context,height)),
           if(ready)Padding(padding:const EdgeInsets.fromLTRB(12,8,12,0),child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
             Flexible(child:Text(_choice==PictureChoice.approximate?widget.house.approximateDrawingLabel:
@@ -421,7 +420,11 @@ class _HousePictureState extends State<HousePicture> with AutomaticKeepAliveClie
             if(_path(_choice) case final path?)TextButton(onPressed:()=>showIllustrationStory(context,path),
               style:TextButton.styleFrom(minimumSize:const Size(44,44),visualDensity:VisualDensity.standard),child:const Text('Промпт')),
           ])),
-        ]));
+        ]);
+        // Zero-duration AnimatedSize can synchronously dirty its own layout
+        // on a retained offstage route. Reduced Motion needs no animator.
+        if(SteriaMotion.reduced(context))return content;
+        return AnimatedSize(duration:SteriaMotion.transition,alignment:Alignment.topCenter,curve:SteriaMotion.curve,child:content);
       }
       // The whole square, unless the screen is too low for it.
       final whole = math.min(
