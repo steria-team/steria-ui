@@ -202,7 +202,20 @@ http.Response response(http.Request r, {bool metro = true}) {
 Future<void> choose(WidgetTester tester, String name) async {
   await tester.tap(find.byKey(const ValueKey('city-selector')));
   await tester.pumpAndSettle();
-  await tester.tap(find.text(name).last);
+  final target = find.text(name).last;
+  // Long catalogues at 320px may require the full detent. Exercise the
+  // actual sheet interaction instead of tapping an off-screen row.
+  if (target.hitTestable().evaluate().isEmpty) {
+    final handle = find.byKey(const ValueKey('steria-sheet-detent'));
+    if (handle.evaluate().isNotEmpty) {
+      await tester.tap(handle);
+      await tester.pumpAndSettle();
+    }
+    if (target.evaluate().isNotEmpty) await tester.ensureVisible(target);
+    await tester.pumpAndSettle();
+  }
+  expect(target.hitTestable(), findsOneWidget);
+  await tester.tap(target);
   await tester.pumpAndSettle();
 }
 
