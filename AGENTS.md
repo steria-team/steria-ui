@@ -226,3 +226,7 @@ These are requirements, not claims that every feature is already implemented. Wh
 ### Search history that can be checked (owner, 1 January 2027)
 - «переработай раздел ход поиска: визуализируй этапы, добавь анимаций, добавь больше информации чтобы можно было проверять». «Ход поиска» shows every run of the common search too (free, automatic, by button): a timeline with real durations, the counts from queries to accepted facts, requested against found fields, every link with its decision, literal quotes and the cost estimate.
 - Runs marked `reconstructed` come from the job journal and have no steps or links: say so, never draw invented steps. Only the step that is running now may move; entrances play once. Reading the history stays GET-only.
+
+### Links to other sites on the card (owner, 1 January 2027)
+- «Посмотреть на других сайтах» under the card facts opens a search of this exact address: MoscowMap, 2ГИС and Дзен in Moscow, 2ГИС and Дзен in Petersburg. These sites do not allow automatic reading, so the app only opens them on a tap and sends nothing but the address.
+- The owner allowed the server to take a missing Moscow year from the title of a MoscowMap result in Yandex. It is an unverified finding (`search_title`), never shown as verified.
