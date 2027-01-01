@@ -54,6 +54,18 @@ class Release {
 /// A release of the server alone has an entry without `app`.
 const List<Release> releases = [
   Release(
+    app: '7.11.2',
+    date: '2027-01-01',
+    headline: 'Удобнее нажать',
+    artwork: 'lib/data/release_art/7.11.2.webp',
+    highlights: [
+      'Кнопки поиска сведений и «Ход поиска» сохраняют удобную область нажатия даже в компактном интерфейсе.',
+    ],
+    notes: [
+      'Кнопки не меньше 44 логических точек; изменён только размер области нажатия, правила платных запросов прежние.',
+    ],
+  ),
+  Release(
     app: '7.11.1',
     date: '2027-01-01',
     headline: 'Итог поиска на слух',

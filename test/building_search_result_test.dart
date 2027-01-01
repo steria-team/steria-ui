@@ -1,12 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/building_research.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/theme/theme_data.dart' as classic;
 import 'package:steriaf/ui/glass/glass_theme.dart';
+import 'package:steriaf/ui/glass/glass_widgets.dart';
+import 'package:steriaf/ui/research/owner_research_trace_button.dart';
+import 'package:steriaf/ui/widgets/press_feedback.dart';
 import 'package:steriaf/ui/widgets/building_card_facts.dart';
 import 'package:steriaf/ui/widgets/building_search_result.dart';
 import 'package:steriaf/ui/widgets/card_completion.dart';
@@ -186,6 +193,75 @@ void main() {
       expect(ratio(colors.label, bg), greaterThanOrEqualTo(4.5));
     }
   });
+
+  for (final glass in [false, true]) {
+    for (final brightness in Brightness.values) {
+      testWidgets('actual compact theme keeps 44pt hit targets: glass=$glass $brightness',
+          (tester) async {
+        tester.view.physicalSize = const Size(320, 850);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final handle = tester.ensureSemantics();
+        SharedPreferences.setMockInitialValues({'account.session': 'owner'});
+        final account = await AccountCubit.load();
+        final theme = (glass ? glassThemeData(brightness) : withClassicResponse(
+          brightness == Brightness.dark ? classic.classicDarkThemeData() : classic.ThemeBlack().themeData,
+        )).copyWith(visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap);
+        const labels = ['Найти сведения', 'Проверить состояние', 'Войти снова', 'Войти через Яндекс'];
+        final taps = <String>[];
+        final calls = <http.Request>[];
+        await http.runWithClient(() async {
+          await tester.pumpWidget(MultiBlocProvider(providers: [
+            BlocProvider(create: (_) => AppearanceCubit()),
+            BlocProvider.value(value: account),
+          ], child: MaterialApp(theme: theme, home: Scaffold(
+            body: SingleChildScrollView(child: BuildingSearchResult(
+              missing: missing,
+              outcome: result(a(BuildingResearchStatus.notFound, owner: true,
+                searchedAt: DateTime(2027, 1, 1))),
+              action: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [for (final label in labels) CardAction(label, () => taps.add(label))]),
+              history: const OwnerResearchTraceButton(
+                city: 'msk', feature: 'msk-osm-way-1236687632',
+                title: '2-я Квесисская улица, 24 к3'),
+            )),
+          ))));
+          await tester.pumpAndSettle();
+          for (final label in labels) {
+            final action = find.widgetWithText(CardAction, label);
+            final hit = find.descendant(of: action,
+              matching: glass ? find.byType(Pressable) : find.byType(OutlinedButton));
+            expect(hit, findsOneWidget);
+            final rect = tester.getRect(hit);
+            expect(rect.height, greaterThanOrEqualTo(44), reason: label);
+            expect(tester.getSemantics(hit).rect.height, greaterThanOrEqualTo(44), reason: label);
+            await tester.ensureVisible(hit);
+            await tester.pumpAndSettle();
+            // Exercise the edge, not just the middle of a visually padded row.
+            await tester.tapAt(tester.getCenter(hit) + const Offset(0, -21));
+            await tester.pumpAndSettle();
+          }
+          expect(taps, labels);
+          final history = find.byKey(const ValueKey('owner-research-trace'));
+          expect(history, findsOneWidget);
+          expect(tester.getSize(history).height, greaterThanOrEqualTo(44));
+          expect(tester.getSemantics(history).rect.height, greaterThanOrEqualTo(44));
+          expect(calls, hasLength(1));
+          expect(calls.single.method, 'GET');
+          expect(calls.single.url.path, '/v1/feature/msk-osm-way-1236687632/research/traces');
+          expect(calls.single.headers['Authorization'], 'Bearer owner');
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+        }, () => MockClient((request) async {
+          calls.add(request);
+          return http.Response('{"runs":[],"total":0}', 200);
+        }));
+        handle.dispose();
+        await account.close();
+      });
+    }
+  }
 
   testWidgets('shared-card screen-reader result has natural sentence boundaries', (tester) async {
     final handle = tester.ensureSemantics();

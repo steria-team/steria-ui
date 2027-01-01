@@ -36,7 +36,15 @@ class CardAction extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: colors == null
-          ? OutlinedButton(onPressed: onTap, child: Text(title))
+          ? OutlinedButton(
+              onPressed: onTap,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(44, 44),
+                visualDensity: VisualDensity.standard,
+                tapTargetSize: MaterialTapTargetSize.padded,
+              ),
+              child: Text(title),
+            )
           : Pressable(
               onTap: onTap,
               child: GlassSurface(
