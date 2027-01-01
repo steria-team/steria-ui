@@ -14,6 +14,9 @@ class HousePictureSwitch extends StatelessWidget {
     required this.selected,
     required this.onChanged,
     this.onMore,
+    this.horizontalScroll = false,
+    this.moreLabel = 'Ещё',
+    this.moreIcon,
   });
 
   final List<PictureChoice> choices;
@@ -22,6 +25,9 @@ class HousePictureSwitch extends StatelessWidget {
 
   /// Offers the other ways to draw, after what is already there.
   final VoidCallback? onMore;
+  final bool horizontalScroll;
+  final String moreLabel;
+  final IconData? moreIcon;
 
   static String title(PictureChoice value) => switch (value) {
     PictureChoice.photo => 'Фото',
@@ -105,11 +111,17 @@ class HousePictureSwitch extends StatelessWidget {
                 fontWeight: FontWeight.w600,
               ),
             ),
-            child: const Text('Ещё'),
+            child: Row(mainAxisSize:MainAxisSize.min,children:[
+              if(moreIcon case final icon?) ...[Icon(icon,size:18),const SizedBox(width:4)],
+              Text(moreLabel),
+            ]),
           ),
         ),
     ];
-    final Widget row = Wrap(alignment: WrapAlignment.end, children: segments);
+    final Widget row = horizontalScroll
+        ? SingleChildScrollView(scrollDirection:Axis.horizontal,
+            child:Row(mainAxisSize:MainAxisSize.min,children:segments))
+        : Wrap(alignment: WrapAlignment.end, children: segments);
     if (colors != null)
       return GlassSurface(
         radius: 25,
