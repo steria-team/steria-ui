@@ -1,4 +1,4 @@
-name: Isolated actual app cached tile-label experiment
+name: Isolated actual app map style smoke
 on:
   pull_request:
     branches: [master]
@@ -10,14 +10,14 @@ permissions:
 jobs:
   app-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 26
     steps:
       - uses: actions/checkout@v7
         with:
           path: probe
       - uses: actions/checkout@v7
         with:
-          ref: '1d619038156c064d7468ad0219e5f15205c25c8b'
+          ref: '7956c0dbd296dafada21909ef7c8d9033b6be322'
           path: app
       - uses: subosito/flutter-action@v2
         with:
@@ -28,15 +28,6 @@ jobs:
       - name: Build exact application with isolated mocked backend
         working-directory: app
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path('lib/ui/widgets/map_basemap.dart')
-          s=p.read_text()
-          needle='sprites: style.sprites, glyphs: style.glyphs,'
-          assert s.count(needle)==1
-          p.write_text(s.replace(needle, needle+' labelMode: vt.LabelMode.tile,'))
-          PY
-          git diff -- lib/ui/widgets/map_basemap.dart
           flutter pub get
           flutter build web --release --no-wasm-dry-run --dart-define=STERIA_API_URL=https://map-style-fixture.invalid
       - name: Browser matrix real basemap, mocked owner/catalogue
@@ -48,6 +39,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: cached-tile-label-experiment
+          name: final-map-style-acceptance
           path: probe/tool/map_style_probe/app-evidence/
           if-no-files-found: warn

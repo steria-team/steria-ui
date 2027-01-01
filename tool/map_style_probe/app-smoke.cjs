@@ -16,10 +16,11 @@ const cities=[
 const catalog={cities};
 const appVersion=JSON.parse(fs.readFileSync(path.join(root,'version.json'),'utf8')).version;
 const cases=[];
+cases.push({style:'paper',design:'glass',theme:'light',city:'nyc',narrow:true});
+cases.push({style:'plan',design:'classic',theme:'dark',city:'nyc',narrow:true});
+let k=0;for(const style of ['paper','calm','plan','osm'])for(const design of ['glass','classic'])for(const theme of ['light','dark'])cases.push({style,design,theme,city:cities[k++%cities.length].id});
+cases.push({style:'paper',design:'glass',theme:'dark',city:'spb',offline:true});
 for(const style of ['osm','paper','paper','osm','osm','paper','paper','osm']) cases.push({style,design:'glass',theme:'light',city:'spb',perf:true});
-cases.push({style:'paper',design:'classic',theme:'dark',city:'samui'});
-cases.push({style:'calm',design:'classic',theme:'light',city:'bangkok'});
-cases.push({style:'plan',design:'glass',theme:'dark',city:'nyc'});
 const cors={'access-control-allow-origin':'*','access-control-allow-headers':'Authorization,Content-Type,X-Steria-Intent','access-control-allow-methods':'GET,HEAD,OPTIONS','content-type':'application/json; charset=utf-8'};
 const feature=(city,i)=>{const x=city.lon+(i-1)*.0002,y=city.lat;return {type:'Feature',id:city.id==='nyc'?'nyc-oti-'+(123+i):city.id+'-osm-way-'+(123+i),properties:{name:'Mock building '+i,address:'Mock address '+i,source:'OpenStreetMap',has_info:true,has_meaningful_info:i===0?true:i===1?false:null},geometry:{type:'Polygon',coordinates:[[[x-.000075,y-.000055],[x+.000075,y-.000055],[x+.000075,y+.000055],[x-.000075,y+.000055],[x-.000075,y-.000055]]]}}};
 (async()=>{
@@ -30,7 +31,7 @@ const feature=(city,i)=>{const x=city.lon+(i-1)*.0002,y=city.lat;return {type:'F
   browser=await chromium.launch({executablePath:process.env.CHROME,headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   for(const [index,c] of cases.entries()){
    const city=cities.find(x=>x.id===c.city);
-   const context=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,locale:'ru-RU'});
+   const context=await browser.newContext({viewport:{width:index===0||c.narrow?320:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,locale:'ru-RU'});
    await context.addInitScript(({c,catalog,appVersion})=>{
       if(sessionStorage.getItem('style-fixture-seeded'))return;
       sessionStorage.setItem('style-fixture-seeded','1');
@@ -88,6 +89,38 @@ const feature=(city,i)=>{const x=city.lon+(i-1)*.0002,y=city.lat;return {type:'F
    await page.screenshot({path:path.join(evidence,name+'.png')});
    const actual=c.offline||c.style==='osm'?'raster':'vector';
    const fetched=tile.some(x=>x.status===200&&(actual==='vector'?x.host.includes('openfreemap')&&/planet.*pbf$/.test(x.path):x.host.includes('openstreetmap')));
+   let narrowCheck=null;
+   if(c.narrow){
+     const cdp=await context.newCDPSession(page);
+     await cdp.send('Accessibility.enable');
+     const placeholder=page.locator('flt-semantics-placeholder');
+     await placeholder.waitFor({state:'attached',timeout:15000}).catch(()=>{});
+     if(await placeholder.count()) await placeholder.evaluate(e=>{const r=e.getBoundingClientRect();e.dispatchEvent(new MouseEvent('click',{bubbles:true,composed:true,cancelable:true,clientX:r.left+r.width/2,clientY:r.top+r.height/2}));});
+     await page.waitForTimeout(500);
+     const nodes=(await cdp.send('Accessibility.getFullAXTree')).nodes.filter(n=>!n.ignored&&n.name?.value);
+     const names=['Доп. информация','Приблизить карту','Отдалить карту','NYC Open Data · OTI / LPC','OpenFreeMap','© OpenMapTiles','© OpenStreetMap'];
+     const boxes={};
+     for(const name of names){
+       const node=nodes.find(n=>n.name.value===name&&n.role?.value==='button')||nodes.find(n=>n.name.value===name&&n.backendDOMNodeId);
+       assert(node&&node.backendDOMNodeId,'Missing control '+name+'; '+nodes.map(n=>[n.role?.value,n.name?.value]).join('; '));
+       const {model}=await cdp.send('DOM.getBoxModel',{backendNodeId:node.backendDOMNodeId});
+       const q=model.border;
+       boxes[name]={left:Math.min(q[0],q[2],q[4],q[6]),right:Math.max(q[0],q[2],q[4],q[6]),top:Math.min(q[1],q[3],q[5],q[7]),bottom:Math.max(q[1],q[3],q[5],q[7])};
+     }
+     for(const control of names.slice(0,3))for(const credit of names.slice(3)){
+       const a=boxes[control],b=boxes[credit];
+       assert(a.bottom<=b.top || a.top>=b.bottom || a.left>=b.right || a.right<=b.left,'overlap '+control+' '+credit+' '+JSON.stringify(boxes));
+     }
+     const b=boxes[names[0]];
+     await page.mouse.click((b.left+b.right)/2,(b.top+b.bottom)/2);
+     await page.waitForTimeout(500);
+     const after=(await cdp.send('Accessibility.getFullAXTree')).nodes;
+     const opened=after.some(n=>!n.ignored&&n.name?.value?.includes('Дополнительная информация'));
+     assert(opened,'coverage sheet did not open from real hit target');
+     await page.screenshot({path:path.join(evidence,name+'-coverage-sheet.png')});
+     narrowCheck={nonIntersect:true,opened,boxes};
+     await cdp.detach();
+   }
    let performance=null;
    if(c.perf && fetched) {
      await page.evaluate(()=>{window.frames=[];let prev=performance.now();function sample(t){window.frames.push(t-prev);prev=t;if(window.frames.length<500)requestAnimationFrame(sample)}requestAnimationFrame(sample)});
@@ -100,7 +133,7 @@ const feature=(city,i)=>{const x=city.lon+(i-1)*.0002,y=city.lat;return {type:'F
      performance={n:frames.length,p50:sorted[Math.floor(sorted.length/2)],p95:sorted[Math.floor(sorted.length*.95)],over33:frames.filter(n=>n>33.4).length};
    }
    const mapRequests=requests.filter(r=>r.path==='/v1/map/features').slice(beforeMap);
-   const item={...c,ownerConfirmed,mapReads:mapRequests.length,mapCities:mapRequests.map(x=>x.city),actual,fetched,bad,errors,tile,performance};
+   const item={...c,ownerConfirmed,mapReads:mapRequests.length,mapCities:mapRequests.map(x=>x.city),actual,fetched,bad,errors,tile,performance,narrowCheck};
    results.push(item);fs.writeFileSync(path.join(evidence,'actual-app.json'),JSON.stringify(results,null,2));
    console.log(JSON.stringify({...item,tile:tile.length}));
    await context.close();
