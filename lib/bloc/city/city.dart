@@ -9,6 +9,7 @@ import 'package:steriaf/bloc/house/house_repository.dart';
 import 'package:steriaf/bloc/house/house_data.dart';
 
 import 'city_identity.dart';
+import 'package:steriaf/bloc/map/map_filter_model.dart';
 
 class City {
   const City({
@@ -182,7 +183,7 @@ class CityCubit extends Cubit<City> {
     if (!_closing && !isClosed && state.id == city) _mapPositions[city] = (lat:lat,lon:lon,zoom:zoom);
   }
   void rememberMapFilter(String city, String value) {
-    if (!_closing && !isClosed && state.id == city && const ['all','withInfo','outlines'].contains(value)) _mapFilter = value;
+    if (!_closing && !isClosed && state.id == city) _mapFilter = MapFilterSelection.fromStorage(value).storage;
   }
   void _emitCity(City next) {
     if (next.id != state.id) _mapFilter = 'all';

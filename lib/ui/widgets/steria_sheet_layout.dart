@@ -63,7 +63,7 @@ class SteriaSheetLayout {
 
   SteriaSheetDetent cycle(SteriaSheetDetent current) {
     final open = positions.skip(1).toList(growable: false);
-    if (open.isEmpty) return SteriaSheetDetent.closed;
+    if (open.isEmpty || open.length==1 && current==open.single) return SteriaSheetDetent.closed;
     return open[(open.indexOf(resolve(current)) + 1) % open.length];
   }
 
@@ -74,7 +74,7 @@ class SteriaSheetLayout {
   ) {
     final projected = position + velocity.clamp(-8.0, 8.0).toDouble() * .17;
     final all = positions;
-    final allowed = startedAt == SteriaSheetDetent.full && all.length > 1
+    final allowed = startedAt == SteriaSheetDetent.full && all.length > 2
       ? all.skip(1) : all;
     return allowed.reduce((a,b) =>
         (fraction(a)-projected).abs() <= (fraction(b)-projected).abs() ? a : b);

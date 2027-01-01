@@ -75,6 +75,16 @@ void main() {
     expect(filter.cycle(SteriaSheetDetent.closed),SteriaSheetDetent.medium);
     expect(filter.tabVisibility(0), 1);
   });
+  test('landscape filter with one open detent can close from the grip and downward drag',(){
+    const filter=SteriaSheetLayout(available:460,compactHeight:140,mediumHeight:340,
+      compactBottom:100,includeCompact:false);
+    expect(filter.positions,[SteriaSheetDetent.closed,SteriaSheetDetent.full]);
+    expect(filter.resolve(SteriaSheetDetent.medium),SteriaSheetDetent.full);
+    expect(filter.cycle(SteriaSheetDetent.closed),SteriaSheetDetent.full);
+    expect(filter.cycle(SteriaSheetDetent.full),SteriaSheetDetent.closed);
+    expect(filter.destination(.25,-3,SteriaSheetDetent.full),SteriaSheetDetent.closed);
+    expect(filter.destination(.85,0,SteriaSheetDetent.full),SteriaSheetDetent.full);
+  });
   test('degenerate constraints cannot create a forbidden position', () {
     const closed = SteriaSheetLayout(available: 0, compactHeight: 0,
       mediumHeight: 0, compactBottom: 0, includeMedium: false, includeFull: false);

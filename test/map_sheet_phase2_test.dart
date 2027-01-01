@@ -422,9 +422,12 @@ void main() {
         const rowLabel='Нижний В · Адрес Нижний В · Есть сведения';
         for (var i=0;i<3;i++) {
           if(i==0) {
+            tester.semantics.tap(find.semantics.byLabel('Фильтры'));
+            await tester.pumpAndSettle();
             tester.semantics.tap(find.semantics.byLabel(listLabel));
             await tester.pumpAndSettle();
           } else {
+            await pressNamed('Фильтры', i==1 ? LogicalKeyboardKey.enter : LogicalKeyboardKey.space);
             await pressNamed(listLabel, i==1 ? LogicalKeyboardKey.enter : LogicalKeyboardKey.space);
           }
           expect(find.text('Объекты в этой области'),findsWidgets);

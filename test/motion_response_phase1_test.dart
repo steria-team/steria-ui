@@ -176,8 +176,8 @@ void main() {
         await tester.tap(tab('Карта')); await tester.pumpAndSettle();
         final controller=tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
         controller.move(const LatLng(55.7501,37.6201),18); await tester.pump(const Duration(milliseconds:350)); await tester.pumpAndSettle();
-        final filter=find.byKey(const ValueKey('map-information-filter'));
-        await tester.tap(filter); await tester.pumpAndSettle(); await tester.tap(find.byKey(const ValueKey('map-information-filter-withInfo'))); await tester.pumpAndSettle();
+        final filter=find.byKey(const ValueKey('map-information-filter-withInfo'));
+        await tester.ensureVisible(filter); await tester.tap(filter); await tester.pumpAndSettle();
         final center=controller.camera.center; final zoom=controller.camera.zoom;
         await tester.tap(tab('Настройки')); await tester.pumpAndSettle();
         final settingScroll=find.byType(Scrollable).last;
@@ -193,6 +193,7 @@ void main() {
         await tester.tap(tab('Настройки')); await tester.pumpAndSettle(); expect(state.position.pixels,0);
         await tester.tap(tab('Карта')); await tester.pumpAndSettle();
         expect(find.descendant(of:filter,matching:find.text('Со сведениями')),findsOneWidget);
+        expect((tester.widget<Container>(find.byKey(const ValueKey('map-information-filter-withInfo-appearance'))).decoration as BoxDecoration).border!.dimensions.resolve(TextDirection.ltr).left,2.0);
         final next=tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
         expect(next.camera.center,center); expect(next.camera.zoom,zoom);
         expect(calls.where((r)=>r.method!='GET'),isEmpty);
