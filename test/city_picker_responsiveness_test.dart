@@ -39,9 +39,17 @@ void main() {
         }
 
         // Simulate rapid taps before another frame; hold the HTTP response.
+        final openerPosition = tester.getCenter(selector);
         await tester.tap(selector);
         await tester.tap(selector, warnIfMissed: false);
         await tester.tap(selector, warnIfMissed: false);
+        await frames();
+        // Subsequent pointer taps after the backdrop is installed must be
+        // ignored at their original opener, not toggle the sheet repeatedly.
+        for (var i = 0; i < 7; i++) {
+          await tester.tapAt(openerPosition);
+          await tester.pump(const Duration(milliseconds: 15));
+        }
         await frames();
         expect(reads, hasLength(1));
         expect(reads.single.isCompleted, isFalse);
