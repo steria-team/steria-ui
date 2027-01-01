@@ -17,6 +17,7 @@ import 'package:steriaf/ui/widgets/construction_site.dart';
 import 'package:steriaf/ui/account/sign_in_prompt.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/house_picture_switch.dart';
+import 'package:steriaf/ui/widgets/building_sheet_navigation.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 import 'package:steriaf/ui/widgets/reset_illustrations.dart';
 
@@ -1028,4 +1029,46 @@ void main() {
       expect(codes, ['не тот', 'верный']);
     }, () => client);
   });
+
+  for(final existing in [false,true]){
+    testWidgets('full map picture draw intent reads only until kind selected; existing=$existing', (tester) async {
+      final full=ValueNotifier<bool>(false);
+      final request=ValueNotifier<int>(0);
+      addTearDown(full.dispose);addTearDown(request.dispose);
+      var posts=0,gets=0;
+      await http.runWithClient(()async{
+        await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
+          home:Scaffold(body:ValueListenableBuilder<bool>(valueListenable:full,builder:(_,expanded,child)=>
+            expanded?BuildingSheetNavigator(rootTitle:'Дом',fullSettled:full,
+              root:(_)=>HousePicture(house:_house(photo:true),height:260,sheetMode:true,
+                sheetDrawRequest:request,sheetFullSettled:full)):const Text('Среднее'))),
+        )));
+        request.value=1;await tester.pumpAndSettle();
+        expect(gets,0);expect(posts,0);expect(find.byType(HousePicture),findsNothing);
+        full.value=true;await tester.pumpAndSettle();
+        expect(gets,greaterThanOrEqualTo(1));expect(posts,0);
+        if(existing){
+          expect(find.byKey(const ValueKey('draw-classic')),findsNothing);
+          expect(find.text(_label),findsOneWidget);
+        }else{
+          expect(find.byKey(const ValueKey('draw-classic')),findsOneWidget);
+          expect(find.byType(BottomSheet),findsNothing);
+          await tester.tap(find.byKey(const ValueKey('draw-classic')));
+          await tester.pumpAndSettle();
+          expect(posts,1);
+          expect(find.text(_label),findsOneWidget);
+        }
+        expect(tester.takeException(),isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },()=>MockClient((r)async{
+        if(r.url.path=='/v1/illustration/0a1b'){
+          if(r.method=='POST'){posts++;return http.Response.bytes(_png,200);}
+          expect(r.method,'GET');gets++;
+          return existing||posts>0?http.Response.bytes(_png,200):http.Response('',204);
+        }
+        expect(r.method,'GET');
+        return http.Response('',404);
+      }));
+    });
+  }
 }
