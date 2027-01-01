@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/bloc/account/account.dart';
@@ -56,11 +57,15 @@ class UnifiedBuildingResearch extends StatefulWidget {
     required this.builder,
     this.allowEntry = true,
     this.deferEntry = false,
+    this.settledEntry,
   });
   final HouseData house;
   final BuildingResearchIdentity identity;
   final UnifiedResearchBuilder builder;
   final bool allowEntry, deferEntry;
+  /// Null for page/share flows; map entry is authorized only while its exact
+  /// sheet has physically settled in the full detent (never while dragging).
+  final ValueListenable<bool>? settledEntry;
 
   @override
   State<UnifiedBuildingResearch> createState() =>
@@ -75,6 +80,7 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
   // repeated here just because a second page reports not_tried.
   static final _entryClaims = Expando<Set<String>>('building card admission');
   bool _initialEntryRead = true, _entering = false, _entryUnconfirmed = false;
+  bool _sheetEntryDecided = false;
   final _repository = const BuildingResearchRepository();
   final _deskKey = GlobalKey();
   BuildingResearchAnswer? _answer;
@@ -91,11 +97,23 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
   void initState() {
     super.initState();
     _accuracy = context.read<CityCubit>().accuracy;
+    widget.settledEntry?.addListener(_sheetEntryChanged);
     _read();
   }
 
   @override
+  void didUpdateWidget(covariant UnifiedBuildingResearch oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.settledEntry != widget.settledEntry) {
+      oldWidget.settledEntry?.removeListener(_sheetEntryChanged);
+      widget.settledEntry?.addListener(_sheetEntryChanged);
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _sheetEntryChanged(); });
+    }
+  }
+
+  @override
   void dispose() {
+    widget.settledEntry?.removeListener(_sheetEntryChanged);
     _generation++;
     _timer?.cancel();
     super.dispose();
@@ -201,8 +219,22 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
     _timer?.cancel();
     if ((answer?.status.active == true || answer?.entryActive == true) && !_paused)
       _timer = Timer(_interval, _read);
-    if (firstEntryRead && answer != null && widget.allowEntry)
+    if (widget.settledEntry != null) {
+      _sheetEntryChanged();
+    } else if (firstEntryRead && answer != null && widget.allowEntry) {
       unawaited(_maybeEnter(answer, generation, session));
+    }
+  }
+
+  // The status GET may finish before or after the sheet settles. Only their
+  // conjunction can decide one automatic entry. Toggling accuracy, collapsing
+  // and expanding again, or receiving a late reply cannot grant another POST.
+  void _sheetEntryChanged() {
+    final answer = _answer;
+    if (!mounted || widget.settledEntry?.value != true || !widget.allowEntry ||
+        _sheetEntryDecided || answer == null || _error || _reading || _submitting) return;
+    _sheetEntryDecided = true;
+    unawaited(_maybeEnter(answer, _generation, context.read<AccountCubit>().state.session));
   }
 
   Set<String> get _claims =>
@@ -230,7 +262,9 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
     if (!free && !owner) return;
     final route = ModalRoute.of(context);
     if (route == null) return;
-    if (widget.deferEntry && route is GlassHouseMorphRoute) {
+    if (widget.settledEntry != null) {
+      if (widget.settledEntry!.value != true) return;
+    } else if (widget.deferEntry && route is GlassHouseMorphRoute) {
       if (!await route.arrival) return;
     } else if (route.animation case final animation?) {
       if (animation.status == AnimationStatus.dismissed ||
@@ -252,6 +286,7 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
         context.read<AccountCubit>().state.session != session ||
         ModalRoute.of(context)?.isCurrent == false ||
         !context.read<CityCubit>().enabled ||
+        widget.settledEntry?.value == false ||
         _reading || _submitting || !identical(_answer, answer)) return;
     final key = _claimKey(answer, session);
     if (free && _claims.contains('${widget.identity.key}:free')) return;
