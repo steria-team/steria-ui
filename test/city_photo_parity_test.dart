@@ -147,8 +147,15 @@ void main() {
             await tester.tap(find.text('Настройки').last);
             await tester.pumpAndSettle();
             final item = find.text('Мои рисунки');
+            if(item.evaluate().isEmpty) await tester.scrollUntilVisible(item,120,scrollable:find.byType(Scrollable).hitTestable().first);
             await tester.ensureVisible(item);
-            await tester.tap(item);
+            await tester.pumpAndSettle();
+            if(item.hitTestable().evaluate().isEmpty) {
+              await tester.scrollUntilVisible(item.hitTestable(),120,scrollable:find.byType(Scrollable).hitTestable().first);
+              await tester.pumpAndSettle();
+            }
+            expect(item.hitTestable(), findsOneWidget);
+            await tester.tap(item.hitTestable());
             await tester.pumpAndSettle();
             for (final city in ['msk', 'bangkok', 'samui']) {
               final row = find.text('Parity $city');
