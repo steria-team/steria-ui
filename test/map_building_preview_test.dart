@@ -1,4 +1,10 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:steriaf/bloc/account/account.dart';
+import 'package:steriaf/ui/widgets/house_picture_switch.dart';
+import 'package:steriaf/ui/widgets/map_building_cover.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:steriaf/bloc/city/city.dart';
@@ -31,72 +37,165 @@ void main(){
     expect(MapBuildingPreviewData.from(snap(conflict,MapBuildingReadStatus.ready),ResearchAccuracy.expanded).yearText,'Год: разночтения');
   });
 
-  testWidgets('compact shows only title/year; static wait delayed; medium only known rows and one explicit draw chooser', (tester) async {
-    final semantics=tester.ensureSemantics();
-    final city=CityCubit();
-    final scroll=ScrollController();
-    addTearDown(city.close); addTearDown(scroll.dispose);
-    final compact=ValueNotifier<bool>(true);
-    final snapshot=ValueNotifier<MapBuildingReadSnapshot>(snap(
-      const HouseData(name:'Дом без сведений',address:'Улица, 7'),MapBuildingReadStatus.waiting));
-    addTearDown(compact.dispose); addTearDown(snapshot.dispose);
-    var expanded=0,draws=0,retries=0;
-    await tester.pumpWidget(BlocProvider.value(value:city,child:MaterialApp(home:Scaffold(
-      body:ValueListenableBuilder<bool>(valueListenable:compact,builder:(_,short,child)=>
-        ValueListenableBuilder<MapBuildingReadSnapshot>(valueListenable:snapshot,builder:(_,value,child)=>
-          MapBuildingPreview(snapshot:value,compact:short,scroll:scroll,
-            expand:()=>expanded++,retry:()=>retries++,requestDrawing:()=>draws++))),
-    ))));
-    expect(find.text('Дом без сведений'),findsOneWidget);
-    expect(find.text('Нарисовать'),findsNothing);
-    expect(find.text('Подробнее'),findsNothing);
-    expect(find.byType(HousePicture),findsNothing);
-    await tester.pump(const Duration(milliseconds:201));
-    expect(find.bySemanticsLabel('Читаю год постройки'),findsOneWidget);
-    snapshot.value=snap(const HouseData(name:'Точный дом',address:'Новая улица, 1',
-      year:'1902–1904',style:'Модерн',legacyId:'46c21a0ced64be76',
-      illustration:'/v1/illustration/46c21a0ced64be76',lat:59.93,lon:30.30),MapBuildingReadStatus.ready);
+  test('the summary names the style, its doubt and the address once', () {
+    String summary(HouseData house) => MapBuildingPreviewData.from(snap(house, MapBuildingReadStatus.ready), null).summary;
+    expect(summary(const HouseData(name: 'Дом', address: 'Улица, 7', style: 'Модерн')), 'Модерн · Улица, 7');
+    expect(summary(const HouseData(name: '', address: 'Улица, 7')), isEmpty, reason: 'The address is already the title');
+    expect(summary(const HouseData(name: 'Дом', address: 'Улица, 7', style: 'Модерн', hasCanonicalFacts: true,
+      buildingFacts: {'style': BuildingFact(value: 'Модерн', confidence: BuildingFactConfidence.aiFound)})),
+      'Модерн (найдено ИИ) · Улица, 7');
+    expect(summary(const HouseData(name: 'Дом', address: 'Улица, 7', style: 'Модерн',
+      researchFacts: {'style': ResearchFact(aiFound: true, value: 'Модерн')})), 'Модерн (найдено ИИ) · Улица, 7');
+    expect(summary(const HouseData(name: 'Дом', address: 'Улица, 7', style: 'Модерн', hasCanonicalFacts: true,
+      buildingFacts: {'style': BuildingFact(value: 'Модерн', confidence: BuildingFactConfidence.conflict, conflict: true)})),
+      contains('(разночтения)'));
+  });
+
+  Future<void> show(WidgetTester tester, Widget Function(BuildContext) child, {double width = 390, double scale = 1}) async {
+    tester.view.physicalSize = Size(width, 844); tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final city = CityCubit(); addTearDown(city.close);
+    final account = AccountCubit(); addTearDown(account.close);
+    await tester.pumpWidget(MultiBlocProvider(providers: [BlocProvider.value(value: city), BlocProvider.value(value: account)],
+      child: MaterialApp(home: Builder(builder: (context) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+        child: Scaffold(body: Align(alignment: Alignment.topLeft, child: Builder(builder: child))))))));
+  }
+
+  testWidgets('short: name, year, cross; a tap opens the card, no picture, late year', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final snapshot = ValueNotifier(snap(const HouseData(name: 'Дом без сведений', address: 'Улица, 7'),
+      MapBuildingReadStatus.waiting));
+    addTearDown(snapshot.dispose);
+    var opened = 0, closed = 0;
+    await show(tester, (_) => ValueListenableBuilder(valueListenable: snapshot,
+      builder: (_, value, _) => MapBuildingShort(snapshot: value, onOpen: () => opened++, onClose: () => closed++)));
+    await tester.pump(const Duration(milliseconds: 201));
+    expect(find.bySemanticsLabel('Читаю год постройки'), findsOneWidget);
+    snapshot.value = snap(const HouseData(name: 'Дом', address: 'Улица, 7', year: '1912', style: 'Модерн'), MapBuildingReadStatus.ready);
     await tester.pump();
-    expect(find.text('1902–1904'),findsOneWidget);
-    expect(find.text('Модерн'),findsNothing);
-    compact.value=false;await tester.pumpAndSettle();
-    expect(find.text('Модерн'),findsOneWidget);
-    expect(find.text('Архитекторы'),findsNothing);
-    expect(find.text('Пока неизвестно'),findsNothing);
-    expect(find.text('Поделиться'),findsOneWidget);
-    expect(find.text('Маршрут'),findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('map-building-draw')));
-    await tester.tap(find.byKey(const ValueKey('map-preview-details')));
-    expect(draws,1);expect(expanded,1);
-    expect(find.byType(HousePicture),findsNothing);
-    snapshot.value=snap(const HouseData(name:'Точный дом',address:'Улица',style:'Модерн',
-      hasCanonicalFacts:true,buildingFacts:{'style':BuildingFact(value:'Модерн',confidence:BuildingFactConfidence.aiFound)}),MapBuildingReadStatus.ready);
-    await tester.pumpAndSettle();
-    expect(find.text('Найдено ИИ · не проверено'),findsOneWidget);
-    snapshot.value=snap(const HouseData(name:'Точный дом',address:'Улица',style:'Модерн',
-      researchFacts:{'style':ResearchFact(aiFound:true,value:'Модерн')}),MapBuildingReadStatus.ready);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Найдено ИИ'),findsWidgets);
-    snapshot.value=snap(const HouseData(name:'Точный дом',address:'Улица',year:'1972',
-      hasCanonicalFacts:true,buildingFacts:{
-        'name':BuildingFact(value:'Точный дом',confidence:BuildingFactConfidence.aiFound),
-        'years':BuildingFact(value:'1972',confidence:BuildingFactConfidence.aiFound),
-      }),MapBuildingReadStatus.ready);
-    await tester.pumpAndSettle();
-    expect(find.text('Найдено ИИ · не проверено'),findsNWidgets(2));
-    compact.value=true;await tester.pumpAndSettle();
-    expect(find.text('1972'),findsOneWidget);expect(find.text('Найдено ИИ · не проверено'),findsNothing);
-    compact.value=false;await tester.pumpAndSettle();
-    snapshot.value=snap(const HouseData(name:'Точный дом',address:'Улица',year:'1972',
-      researchFacts:{'name':ResearchFact(aiFound:true,value:'Точный дом'),'years':ResearchFact(aiFound:true,value:'1972')}),MapBuildingReadStatus.ready);
-    await tester.pumpAndSettle();expect(find.textContaining('Найдено ИИ'),findsNWidgets(2));
-    snapshot.value=snap(const HouseData(name:'Точный дом',address:'Улица'),MapBuildingReadStatus.failed);
-    await tester.pumpAndSettle();
-    expect(find.text('Год не загрузился'),findsOneWidget);
-    expect(find.text('Нарисовать'),findsNothing);
-    await tester.tap(find.text('Повторить'));expect(retries,1);
-    expect(tester.takeException(),isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
+    expect(find.text('1912'), findsOneWidget);
+    expect(find.textContaining('Модерн'), findsNothing);
+    expect(find.byType(HousePicture), findsNothing);
+    expect(find.byType(MapBuildingCover), findsNothing);
+    await tester.tap(find.text('Дом')); expect(opened, 1);
+    final close = find.byKey(const ValueKey('map-building-short-close'));
+    expect(tester.getSize(close).shortestSide, greaterThanOrEqualTo(44));
+    await tester.tap(close); expect(closed, 1); expect(opened, 1);
     semantics.dispose();
+  });
+
+  Widget card(BuildContext context, MapBuildingReadSnapshot snapshot, {MapBuildingDrawings? drawings, ScrollController? scroll,
+      double progress = 0, double width = 362, VoidCallback? open, close, draw, retry}) {
+    final height = MapBuildingCard.heightFor(context, width);
+    return SizedBox(width: progress == 1 ? 390 : width, height: progress == 1 ? 844 : height, child: MapBuildingCard(snapshot: snapshot,
+      drawings: drawings!, progress: AlwaysStoppedAnimation(progress), height: height, scroll: scroll!, full: progress == 1,
+      onOpen: open ?? () {}, onClose: close ?? () {}, onBack: () {}, onDraw: draw ?? () {}, retry: retry ?? () {}));
+  }
+
+  for (final (width, scale) in [(390.0, 1.0), (320.0, 1.0), (320.0, 1.5)]) {
+    testWidgets('card at $width and text $scale: a long name is whole, below the grip and the picture', (tester) async {
+      final drawings = MapBuildingDrawings(), scroll = ScrollController();
+      addTearDown(drawings.dispose); addTearDown(scroll.dispose);
+      await show(tester, width: width, scale: scale, (context) => card(context, snap(const HouseData(
+        name: 'Здание трансформаторной подстанции', address: 'Большая Конюшенная улица, 27', year: '1912–1914', style: 'Модерн'),
+        MapBuildingReadStatus.ready), drawings: drawings, scroll: scroll, width: width - 28));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      final title = tester.getRect(find.byKey(const ValueKey('map-building-title')));
+      final cover = tester.getRect(find.byType(MapBuildingCover));
+      expect(title.top, greaterThanOrEqualTo(cover.bottom));
+      expect(cover.height, greaterThan(90));
+      final year = tester.getRect(find.byKey(const ValueKey('map-building-year')));
+      expect(year.top, greaterThanOrEqualTo(title.bottom));
+      if (scale == 1) expect(tester.getRect(find.byKey(const ValueKey('map-building-summary'))).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(MapBuildingCard)).bottom));
+      expect(find.text('Маршрут'), findsNothing);
+      expect(find.text('Поделиться'), findsNothing);
+    });
+  }
+
+  testWidgets('no picture: one «Нарисовать» in its place, a cross, uncertain words, retry', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final drawings = MapBuildingDrawings(), scroll = ScrollController();
+    addTearDown(drawings.dispose); addTearDown(scroll.dispose);
+    final snapshot = ValueNotifier(snap(const HouseData(name: 'Точный дом', address: 'Улица, 1', year: '1972',
+      legacyId: '46c21a0ced64be76', illustration: '/v1/illustration/46c21a0ced64be76', lat: 59.93, lon: 30.3,
+      hasCanonicalFacts: true, buildingFacts: {
+        'name': BuildingFact(value: 'Точный дом', confidence: BuildingFactConfidence.aiFound),
+        'years': BuildingFact(value: '1972', confidence: BuildingFactConfidence.aiFound)}), MapBuildingReadStatus.ready));
+    addTearDown(snapshot.dispose);
+    var opened = 0, closed = 0, draws = 0, retries = 0;
+    final calls = <http.Request>[];
+    await http.runWithClient(() async {
+      await show(tester, (context) => ValueListenableBuilder(valueListenable: snapshot, builder: (context, value, _) =>
+        card(context, value, drawings: drawings, scroll: scroll, open: () => opened++, close: () => closed++,
+          draw: () => draws++, retry: () => retries++)));
+      await tester.pump(); await tester.pump();
+      expect(calls, isEmpty, reason: 'Nothing is read before the card has settled');
+      expect(find.text('Фото пока нет'), findsNothing, reason: 'Not known yet');
+      drawings.watch(true); await tester.pumpAndSettle();
+      expect(calls.map((r) => r.method), ['GET']);
+      expect(find.text('Фото пока нет'), findsOneWidget);
+      expect(find.text('Найдено ИИ · не проверено'), findsNWidgets(2));
+      expect(find.byKey(const ValueKey('map-building-draw')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('draw-building-from-card'))); expect(draws, 1); expect(opened, 0);
+      await tester.tap(find.byKey(const ValueKey('map-building-close'))); expect(closed, 1);
+      await tester.tapAt(tester.getTopLeft(find.byType(MapBuildingCover)) + const Offset(40, 60)); expect(opened, 1);
+      await tester.tap(find.byKey(const ValueKey('map-building-title'))); expect(opened, 2);
+      snapshot.value = snap(const HouseData(name: 'Точный дом', address: 'Улица, 1'), MapBuildingReadStatus.failed);
+      await tester.pumpAndSettle();
+      expect(find.text('Год не загрузился'), findsOneWidget);
+      await tester.tap(find.text('Повторить')); expect(retries, 1);
+      expect(calls.every((r) => r.method == 'GET'), isTrue);
+    }, () => MockClient((r) async { calls.add(r); return http.Response('', 204); }));
+    semantics.dispose();
+  });
+
+  testWidgets('ready drawings are labelled and paged; a running one is polled by GET only while the card is watched', (tester) async {
+    final drawings = MapBuildingDrawings(), scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    const house = HouseData(name: 'Дом', address: 'Улица, 1', legacyId: '46c21a0ced64be76',
+      illustration: '/v1/illustration/a', illustrationBeta: '/v1/illustration/a/beta', lat: 59.93, lon: 30.3);
+    final png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
+    final calls = <http.Request>[]; var beta = false; var draws = 0;
+    await http.runWithClient(() async {
+      await show(tester, (context) => card(context, snap(house, MapBuildingReadStatus.ready), drawings: drawings,
+        scroll: scroll, draw: () => draws++));
+      await tester.pump(); drawings.watch(true); await tester.pump(); await tester.pump();
+      expect(drawings.ready.keys, [PictureChoice.classic]); expect(drawings.running, isTrue);
+      expect(find.text('Создано ИИ · примерный вид'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('map-building-draw'))); expect(draws, 1);
+      final before = calls.length;
+      drawings.watch(false); await tester.pump(const Duration(seconds: 20)); expect(calls, hasLength(before));
+      beta = true; drawings.watch(true); await tester.pump(); await tester.pump();
+      expect(drawings.ready, hasLength(2)); expect(drawings.running, isFalse);
+      await tester.pumpAndSettle();
+      await tester.drag(find.byKey(const ValueKey('map-building-drawings')), const Offset(-300, 0)); await tester.pumpAndSettle();
+      expect(find.text('Создано ИИ Бета · примерный вид'), findsOneWidget);
+      final settled = calls.length; await tester.pump(const Duration(seconds: 20)); expect(calls, hasLength(settled));
+      expect(calls.every((r) => r.method == 'GET'), isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }, () => MockClient((r) async { calls.add(r);
+      if (r.url.path.endsWith('/beta') && !beta) return http.Response('{"status":"drawing","stage":"painting"}', 202);
+      return http.Response.bytes(png, 200); }));
+    drawings.dispose();
+  });
+
+  testWidgets('a photo: pencil and cross over it, and no reading of drawings', (tester) async {
+    final drawings = MapBuildingDrawings(), scroll = ScrollController();
+    addTearDown(drawings.dispose); addTearDown(scroll.dispose);
+    final calls = <http.Request>[];
+    await http.runWithClient(() async {
+      await show(tester, (context) => card(context, snap(HouseData(name: 'Дом', address: 'Улица, 1',
+        legacyId: '46c21a0ced64be76', illustration: '/v1/illustration/a', lat: 59.93, lon: 30.3,
+        photo: HousePhoto.fromJson({'url': 'https://example.com/a.jpg', 'page': 'https://commons.wikimedia.org/wiki/File:A.jpg', 'author': 'A', 'license': 'CC0'})), MapBuildingReadStatus.ready), drawings: drawings, scroll: scroll));
+      await tester.pump(); drawings.watch(true); await tester.pump();
+      expect(find.byKey(const ValueKey('map-building-draw')), findsOneWidget);
+      expect(find.byKey(const ValueKey('map-building-close')), findsOneWidget);
+      expect(find.text('Фото пока нет'), findsNothing);
+      expect(calls.where((r) => r.url.path.contains('illustration')), isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }, () => MockClient((r) async { calls.add(r); return http.Response('', 404); }));
   });
 }

@@ -102,9 +102,9 @@ class BuildingReliabilitySummary extends StatelessWidget {
         theme.colorScheme.onSurfaceVariant;
     if(sheetMode)return SteriaPressable(key:const ValueKey('building-reliability-summary'),
       label:'Надёжность сведений: $statusLabel. Поля и источники',onTap:()=>_open(context),scale:1,
-      child:ExcludeSemantics(child:ListTile(minTileHeight:48,contentPadding:const EdgeInsets.symmetric(horizontal:15),
+      child:ExcludeSemantics(child:ListTile(minTileHeight:48,contentPadding:const EdgeInsets.symmetric(horizontal:2),
         title:const Text('Надёжность сведений'),trailing:Row(mainAxisSize:MainAxisSize.min,children:[
-          EvidenceCat(status:mood,size:30),const SizedBox(width:8),Icon(Icons.chevron_right,color:muted,size:18),
+          EvidenceCat(status:mood,size:30),const SizedBox(width:8),Icon(Icons.chevron_right,color:muted,size:20),
         ]))));
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),

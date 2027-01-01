@@ -15,12 +15,15 @@ class SteriaSheetLayout {
     required this.mediumHeight,
     required this.compactBottom,
     this.partialBottom = 8,
+    this.mediumInset = 8,
     this.includeCompact = true,
     this.includeMedium = true,
     this.includeFull = true,
   });
 
   final double available, compactHeight, mediumHeight, compactBottom, partialBottom;
+  /// Distance from the sides of the screen in the middle position.
+  final double mediumInset;
   final bool includeCompact, includeMedium, includeFull;
 
   double get _extent => math.max(1.0, available);
@@ -103,8 +106,8 @@ class SteriaSheetLayout {
   double horizontalInset(double extent) {
     if (!positions.contains(SteriaSheetDetent.medium)) return _mix(20, 0, _progress(extent, _compact, 1));
     return extent <= _medium
-        ? _mix(20, 8, _progress(extent, _compact, _medium))
-        : _mix(8, 0, _progress(extent, _medium, 1));
+        ? _mix(20, mediumInset, _progress(extent, _compact, _medium))
+        : _mix(mediumInset, 0, _progress(extent, _medium, 1));
   }
   double fullProgress(double extent) => _progress(extent,
     positions.contains(SteriaSheetDetent.medium) ? _medium : _compact, 1);

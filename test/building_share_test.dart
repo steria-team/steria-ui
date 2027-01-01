@@ -235,15 +235,14 @@ void main() {
 
   for (final glass in [false, true]) {
     for (final brightness in [Brightness.light, Brightness.dark]) {
-      for(final sheetMode in [false,true]){
       testWidgets(
-        'common actions and primary year fit 320px with large text $glass $brightness sheet=$sheetMode',
+        'common actions and primary year fit 320px with large text $glass $brightness',
         (tester) async {
           tester.view.physicalSize = const Size(320, 844);
           tester.view.devicePixelRatio = 1;
           addTearDown(tester.view.reset);
           final house = HouseData.fromJson(legacyRaw);
-          final shared = <Uri>[], routed = <Uri>[];var draw=0;
+          final shared = <Uri>[], routed = <Uri>[];
           await tester.pumpWidget(
             MaterialApp(
               theme: glass
@@ -261,7 +260,7 @@ void main() {
                       children: [
                         Text(primaryYearText(buildingCardFacts(house, null).first)),
                         BuildingCardActions(
-                          house: house,sheetMode:sheetMode,sheetDraw:sheetMode?()=>draw++:null,
+                          house: house,
                           appBase: base,
                           share: (_, uri) async {
                             shared.add(uri);
@@ -280,11 +279,6 @@ void main() {
           expect(tester.takeException(), isNull);
           expect(shared, isEmpty);
           expect(routed, isEmpty);
-          if(sheetMode){
-            final target=find.byKey(const ValueKey('map-building-draw'));
-            expect(tester.getSize(target).height,greaterThanOrEqualTo(44));
-            await tester.tap(target);expect(draw,1);
-          }
           await tester.tap(find.byKey(const ValueKey('building-share')));
           await tester.tap(find.byKey(const ValueKey('building-route')));
           expect(shared.single.queryParameters, {
@@ -298,7 +292,6 @@ void main() {
           expect(tester.takeException(), isNull);
         },
       );
-      }
     }
   }
 
@@ -470,15 +463,9 @@ void main() {
       },
     );
   }
-  testWidgets('normal 320-point map action labels fit three equal accessible tiles in one row', (tester) async{
-    tester.view.physicalSize=const Size(320,852);tester.view.devicePixelRatio=1;addTearDown(tester.view.reset);
-    final house=HouseData.fromJson(legacyRaw);
-    await tester.pumpWidget(MaterialApp(home:Scaffold(body:Padding(padding:const EdgeInsets.symmetric(horizontal:24),
-      child:BuildingCardActions(house:house,sheetMode:true,sheetDraw:(){},share:(_,__)async{},directions:(_,__)async{})))));
-    final keys=['map-building-draw','building-share','building-route'];
-    final rects=[for(final key in keys)tester.getRect(find.byKey(ValueKey(key)))];
-    for(final rect in rects){expect(rect.height,greaterThanOrEqualTo(44));expect(rect.width,greaterThanOrEqualTo(44));expect(rect.center.dy,closeTo(rects.first.center.dy,1));}
-    expect(tester.takeException(),isNull);
+  test('the sheet shares the same exact link as the page, and none without an exact building', () {
+    final house = HouseData.fromJson(legacyRaw);
+    expect(buildingShareLink(house, appBase: base)!.queryParameters, {'city': 'spb', 'building': exactLegacy});
+    expect(buildingShareLink(const HouseData(name: 'Дом', address: 'Улица, 1'), appBase: base), isNull);
   });
-
 }

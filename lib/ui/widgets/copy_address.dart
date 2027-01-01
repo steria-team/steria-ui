@@ -102,7 +102,7 @@ class _CopyAddressValueState extends State<CopyAddressValue> {
           children: [
             Expanded(child: widget.heading==null?Text(widget.address,style:widget.style):
               Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Text(widget.heading!,style:TextStyle(fontSize:12,height:1.18,color:Theme.of(context).colorScheme.onSurfaceVariant)),
+                Text(widget.heading!,style:TextStyle(fontSize:13,height:1.25,color:Theme.of(context).colorScheme.onSurfaceVariant)),
                 Text(widget.address,style:widget.style.copyWith(height:1.22)),
               ])),
             const SizedBox(width: 8),

@@ -172,8 +172,8 @@ class _CitySheetShellState extends State<CitySheetShell> {
         compactBottom: widget.tabBottom + 8, partialBottom: safe.bottom + 8);
       final building=_coordinator.building;
       final buildingActive=!_coordinator.active && destination==SteriaDestination.map && building?.active==true;
-      final buildingLayout=building==null?null:mapBuildingSheetLayout(context,available:available,
-        compactBottom:widget.tabBottom+8,partialBottom:safe.bottom+8,ambiguous:building.ambiguous);
+      final buildingLayout=building==null?null:mapBuildingSheetLayout(context,available:constraints.maxHeight,
+        compactBottom:widget.tabBottom+8,partialBottom:safe.bottom,ambiguous:building.ambiguous);
       if(building!=null)building.layout=buildingLayout;
       final filter=_coordinator.filter;
       final filterLayout=filter==null?null:mapFilterSheetLayout(context,filter.value,available:available,tabBottom:widget.tabBottom,safeBottom:safe.bottom);

@@ -5,21 +5,16 @@ import 'building_card_facts.dart';
 import 'fact_accuracy_badge.dart';
 import 'research_provenance.dart';
 
-/// Shared reference-mockup card: pale partial fill, solid full rows, hairline
-/// separators and the same evidence projection used by the ordinary card.
+/// Rows of the full building card between hairlines, straight on its page.
 class SheetFactGroup extends StatelessWidget{
-  const SheetFactGroup({super.key,required this.children,this.partial=false});
-  final List<Widget> children;final bool partial;
+  const SheetFactGroup({super.key,required this.children});
+  final List<Widget> children;
   @override Widget build(BuildContext context){
-    final theme=Theme.of(context);final glass=theme.extension<GlassColors>();
-    final color=partial?(glass?.fill??theme.colorScheme.surfaceContainerHighest):(glass?.glass??theme.colorScheme.surfaceContainerLow);
-    final separator=glass?.separator??theme.colorScheme.outlineVariant;
-    return Material(color:color,borderRadius:BorderRadius.circular(20),clipBehavior:Clip.antiAlias,
-      child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        for(final (index,child) in children.indexed)...[
-          if(index>0)Divider(height:1,thickness:1,color:separator),child,
-        ],
-      ]));
+    final theme=Theme.of(context);
+    final line=Divider(height:1,thickness:1,
+      color:theme.extension<GlassColors>()?.separator??theme.colorScheme.outlineVariant);
+    return Material(type:MaterialType.transparency,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,
+      children:[line,for(final child in children)...[child,line]]));
   }
 }
 
@@ -30,11 +25,11 @@ class SheetFactRow extends StatelessWidget{
     final theme=Theme.of(context);final glass=theme.extension<GlassColors>();
     final text=theme.textTheme.bodyLarge??const TextStyle(fontSize:16);
     final tone=glass?.label??theme.colorScheme.onSurface;
-    return ConstrainedBox(constraints:const BoxConstraints(minHeight:48),child:Padding(
-      padding:EdgeInsets.symmetric(horizontal:15,vertical:5),child:Column(
+    return ConstrainedBox(constraints:const BoxConstraints(minHeight:57),child:Padding(
+      padding:const EdgeInsets.symmetric(horizontal:2,vertical:8),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
-          if(!contentIncludesLabel)Text(fact.title,style:TextStyle(fontSize:12,height:1.18,color:theme.colorScheme.onSurfaceVariant)),
-          content??CardFactText(fact:fact,style:text.copyWith(color:tone,height:1.22),noteStyle:theme.textTheme.bodySmall??const TextStyle(fontSize:12),
+          if(!contentIncludesLabel)Text(fact.title,style:TextStyle(fontSize:13,height:1.25,color:theme.colorScheme.onSurfaceVariant)),
+          content??CardFactText(fact:fact,style:text.copyWith(color:tone,fontSize:17,height:1.22),noteStyle:theme.textTheme.bodySmall??const TextStyle(fontSize:12),
             accent:glass?.accent??theme.colorScheme.primary),
           if(fact.accuracy case final evidence?)...[
             if(evidence.displayConfidence!=BuildingFactConfidence.verified)FactStatusText(fact:evidence),

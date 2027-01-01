@@ -224,8 +224,7 @@ void main() {
         expect(tester.widget<CityMapPage>(find.byType(CityMapPage)).city.id, 'nyc');
         expect(find.byType(vt.VectorTileLayer), findsOneWidget);
         final controls = ['map-city-coverage', 'map-zoom-in', 'map-zoom-out'];
-        final credits = ['map-credit-nyc', 'map-credit-openfreemap',
-          'map-credit-openmaptiles', 'map-credit-osm'];
+        final credits = ['map-credits'];
         for (final c in controls) {
           final target = find.byKey(ValueKey(c));
           expect(target.hitTestable(), findsOneWidget);
@@ -240,6 +239,18 @@ void main() {
               reason: '$c must stay above $a');
           }
         }
+        // One short line over the map; the whole list of sources is one tap away.
+        expect(tester.getSize(find.byKey(const ValueKey('map-credits'))).width, lessThan(240));
+        expect(find.textContaining('OpenStreetMap'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('map-credits')));
+        await tester.pumpAndSettle();
+        for (final source in ['nyc', 'openfreemap', 'openmaptiles', 'osm']) {
+          final row = find.byKey(ValueKey('map-credit-$source'));
+          expect(row.hitTestable(), findsOneWidget, reason: source);
+          expect(tester.getSize(row).height, greaterThanOrEqualTo(44), reason: source);
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('map-city-coverage')));
         await tester.pumpAndSettle();
         expect(find.byType(CityAdditionalInformation), findsOneWidget);
@@ -374,8 +385,8 @@ void main() {
         expect(find.byKey(const ValueKey('map-list-samui-osm-way-1144600396')), findsNothing);
         await tester.tap(find.byKey(const ValueKey('map-list-samui-osm-way-1144600397')));
         await tester.pumpAndSettle();
-        expect(find.text('Дом 1'), findsOneWidget);
-        expect(find.text('Подробнее'), findsOneWidget);
+        expect(tester.widget<Text>(find.byKey(const ValueKey('map-building-title'))).data, 'Дом 1');
+        expect(find.byKey(const ValueKey('map-preview-details')), findsOneWidget);
         final selectedCenter = controller.camera.center;
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
@@ -449,11 +460,15 @@ void main() {
           final launcher=_MapCreditLauncher();
           UrlLauncherPlatform.instance=launcher;
           addTearDown(()=>UrlLauncherPlatform.instance=oldLauncher);
+          await tester.tap(find.byKey(const ValueKey('map-credits')));
+          await tester.pumpAndSettle();
           await tester.tap(find.byKey(const ValueKey('map-credit-openfreemap')));
           await tester.pump();
           await tester.tap(find.byKey(const ValueKey('map-credit-openmaptiles')));
           await tester.pump();
           expect(launcher.urls,['https://openfreemap.org/','https://www.openmaptiles.org/']);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
           final originalCorner = originalRing.first;
           final point = LatLng(originalCorner.latitude + .0000001, originalCorner.longitude + .0000001);
           // The new medium sheet is taller; prior selection may have
@@ -467,12 +482,12 @@ void main() {
           final global = tester.getTopLeft(map) + controller.camera.latLngToScreenOffset(point);
           await tester.tapAt(global);
           await tester.pumpAndSettle();
-          expect(find.text('Дом 1'), findsOneWidget);
-          expect(find.text('Подробнее'), findsOneWidget);
+          expect(tester.widget<Text>(find.byKey(const ValueKey('map-building-title'))).data, 'Дом 1');
+          expect(find.byKey(const ValueKey('map-preview-details')), findsOneWidget);
           final selectedPosition = controller.camera.center;
           await appearance.setMapStyle(SteriaMapStyle.osm);
           await tester.pumpAndSettle();
-          expect(find.text('Дом 1'), findsOneWidget);
+          expect(tester.widget<Text>(find.byKey(const ValueKey('map-building-title'))).data, 'Дом 1');
           expect(polygons().single.points, originalRing);
           expect(controller.camera.center, selectedPosition);
           // Adding a category keeps this exact selected contour. Removing

@@ -19,14 +19,34 @@ import 'package:steriaf/ui/account/sign_in_prompt.dart';
 import 'package:steriaf/ui/widgets/construction_site.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 import 'package:steriaf/ui/widgets/house_picture_switch.dart';
-import 'package:steriaf/ui/widgets/photo_attribution.dart';
 import 'package:steriaf/ui/widgets/illustration_story.dart';
+import 'package:steriaf/ui/widgets/map_building_cover.dart';
 import 'package:steriaf/ui/widgets/unified_building_research.dart';
 import 'package:steriaf/ui/widgets/picture_viewer.dart';
 import 'package:steriaf/ui/glass/adaptive_sheet.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/glass/glass_house_morph.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
+
+/// What the header and the facts of the map card need to know of its picture.
+@immutable
+class SheetPicture {
+  const SheetPicture({this.canDraw = false, this.caption = '', this.path});
+
+  /// «Нарисовать» has something to do: to show a drawing that exists or to
+  /// offer a new one. False while the same button is in place of the photo.
+  final bool canDraw;
+
+  /// Of the finished drawing on the screen, null for a photo.
+  final String? path;
+  final String caption;
+
+  @override
+  bool operator ==(Object other) => other is SheetPicture &&
+      other.canDraw == canDraw && other.caption == caption && other.path == path;
+  @override
+  int get hashCode => Object.hash(canDraw, caption, path);
+}
 
 /// The photo of a building with a switch to a drawing by an AI, or only the
 /// drawing when there is no photo. Opening or switching views reads existing
@@ -50,8 +70,11 @@ class HousePicture extends StatefulWidget {
     this.approximateFirst = false,
     this.sheetMode = false,
     this.sheetDrawRequest,
-    this.sheetFullSettled,this.sheetDrawingChanged,
+    this.sheetFullSettled,this.onSheetPicture,this.readyDrawings=const {},
   });
+
+  /// Drawings that are already on the screen and need no second reading.
+  final Map<PictureChoice,Uint8List> readyDrawings;
 
   final HouseData house;
 
@@ -83,7 +106,7 @@ class HousePicture extends StatefulWidget {
   final bool sheetMode;
   final ValueListenable<int>? sheetDrawRequest;
   final ValueListenable<bool>? sheetFullSettled;
-  final ValueChanged<bool>? sheetDrawingChanged;
+  final ValueChanged<SheetPicture>? onSheetPicture;
 
   @override
   State<HousePicture> createState() => _HousePictureState();
@@ -153,9 +176,6 @@ class _HousePictureState extends State<HousePicture> with AutomaticKeepAliveClie
         _choice = choice;
       }
     });
-    if(widget.sheetDrawingChanged case final changed?) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {if(mounted)changed(_progress.values.any((p)=>p==DrawingProgress.running));});
-    }
     _queueSheetDraw();
     if (!news || choice == PictureChoice.approximate) return;
     // ИИ and ИИ Бета are drawn by one request: read how the other one is.
@@ -250,7 +270,7 @@ class _HousePictureState extends State<HousePicture> with AutomaticKeepAliveClie
       final request = widget.sheetDrawRequest?.value ?? 0;
       if (request <= _handledSheetDraw) return;
       final active = _offered.where((choice)=>_progress[choice]?.visible==true);
-      if (active.isNotEmpty) {
+      if (active.isNotEmpty && !(_showDrawing && active.contains(_choice))) {
         _handledSheetDraw = request;
         // A ready or running drawing is a read-only selection, never a new POST.
         _choose(active.first,discover:false);
@@ -406,25 +426,8 @@ class _HousePictureState extends State<HousePicture> with AutomaticKeepAliveClie
     return LayoutBuilder(
     builder: (context, constraints) {
       if(widget.sheetMode){
-        final selectedProgress=_progress[_choice]??DrawingProgress.loading;
-        final running=_showDrawing&&(selectedProgress==DrawingProgress.running||selectedProgress==DrawingProgress.loading);
-        final height=running&&widget.house.photo==null?math.max(widget.emptyHeight??widget.height,224.0):
-          _showDrawing||widget.house.photo!=null?widget.height:widget.emptyHeight??widget.height;
-        final ready=_showDrawing&&_progress[_choice]==DrawingProgress.ready;
-        final content=Column(mainAxisSize:MainAxisSize.min,children:[
-          SizedBox(height:height,child:_picture(context,height)),
-          if(ready)Padding(padding:const EdgeInsets.fromLTRB(12,8,12,0),child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-            Flexible(child:Text(_choice==PictureChoice.approximate?widget.house.approximateDrawingLabel:
-              _choice==PictureChoice.beta?'Создано ИИ Бета · примерный вид':'Создано ИИ · примерный вид',
-              textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall)),
-            if(_path(_choice) case final path?)TextButton(onPressed:()=>showIllustrationStory(context,path),
-              style:TextButton.styleFrom(minimumSize:const Size(44,44),visualDensity:VisualDensity.standard),child:const Text('Промпт')),
-          ])),
-        ]);
-        // Zero-duration AnimatedSize can synchronously dirty its own layout
-        // on a retained offstage route. Reduced Motion needs no animator.
-        if(SteriaMotion.reduced(context))return content;
-        return AnimatedSize(duration:SteriaMotion.transition,alignment:Alignment.topCenter,curve:SteriaMotion.curve,child:content);
+        _reportSheetPicture();
+        return SizedBox(height:widget.height,child:_picture(context,widget.height));
       }
       // The whole square, unless the screen is too low for it.
       final whole = math.min(
@@ -461,6 +464,20 @@ class _HousePictureState extends State<HousePicture> with AutomaticKeepAliveClie
   );
   }
 
+  SheetPicture? _reported;
+  void _reportSheetPicture() {
+    final report=widget.onSheetPicture;
+    if(report==null)return;
+    final ready=_showDrawing&&_progress[_choice]==DrawingProgress.ready;
+    final fresh=_startable.any((choice)=>!_explicitChoices.contains(choice));
+    final other=!_showDrawing&&widget.house.photo!=null&&_offered.any((choice)=>_progress[choice]?.visible==true);
+    final next=SheetPicture(canDraw:!_inviting&&(fresh||other),path:ready?_path(_choice):null,
+      caption:!ready?'':drawingCaption(widget.house,_choice));
+    if(next==_reported)return;
+    _reported=next;
+    WidgetsBinding.instance.addPostFrameCallback((_) {if(mounted)report(next);});
+  }
+
   Widget _picture(BuildContext context, double height) {
     final photo = widget.house.photo;
     final paths = <PictureChoice, String>{
@@ -486,7 +503,7 @@ class _HousePictureState extends State<HousePicture> with AutomaticKeepAliveClie
               _progress[choice]?.visible == true)
             choice,
     ];
-    final more = (photo == null && !inviting || widget.sheetMode && photo != null) &&
+    final more = (photo == null && !inviting || widget.sheetMode && photo != null && choices.length > 1) &&
         startable.any((choice) => !choices.contains(choice));
     final selectedProgress=_progress[_choice]??DrawingProgress.loading;
     final sheetProgress=widget.sheetMode&&_showDrawing&&(selectedProgress==DrawingProgress.running||selectedProgress==DrawingProgress.loading);
@@ -609,6 +626,7 @@ class _HousePictureState extends State<HousePicture> with AutomaticKeepAliveClie
                   onDecoded:(ready){if(mounted && _decodedChoices.contains(entry.key)!=ready) setState((){if(ready)_decodedChoices.add(entry.key);else _decodedChoices.remove(entry.key);});},
                   onProgress: (progress) => _progressed(entry.key, progress),sheetMode:widget.sheetMode,
                   readGate: widget.sheetFullSettled,
+                  known: widget.readyDrawings[entry.key],
                 ),
               )),
         if (!sheetProgress && (choices.length > 1 || more))
@@ -630,8 +648,7 @@ class _HousePictureState extends State<HousePicture> with AutomaticKeepAliveClie
                       onChanged: _choose,
                       onMore: more ? _offerDrawing : null,
                       horizontalScroll: widget.sheetMode,
-                      moreLabel: widget.sheetMode && _drawn.isEmpty ? 'Нарисовать' : 'Ещё',
-                      moreIcon: widget.sheetMode ? Icons.brush_outlined : null,
+                      moreLabel: 'Ещё',
                     ),
                   );
                   // New full-size accessible controls wrap on narrow screens
@@ -718,16 +735,15 @@ class _DrawingInvitation extends StatelessWidget {
     if(sheetMode){final theme=Theme.of(context);final colors=theme.extension<GlassColors>();
       final accent=colors?.accent??theme.colorScheme.primary;
       final dark=theme.brightness==Brightness.dark;
-      return DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,
-        colors:dark?[const Color(0xff343b4f),const Color(0xff262b38)]:[const Color(0xffb8c2d4),const Color(0xffe2e6ee)])),
-        child:Center(child:Padding(padding:const EdgeInsets.symmetric(horizontal:16,vertical:12),
+      return DecoratedBox(decoration:BoxDecoration(gradient:noPictureGradient(dark)),
+        child:Center(child:Padding(padding:EdgeInsets.fromLTRB(16,topInset,16,bottomInset),
           child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
             Text('Фото пока нет',style:TextStyle(color:dark?Colors.white:const Color(0xff172033),fontWeight:FontWeight.w700,fontSize:16)),
             if(onDraw case final draw?)...[
               const SizedBox(height:12),FilledButton.icon(key:const ValueKey('draw-building'),onPressed:draw,
                 style:FilledButton.styleFrom(backgroundColor:accent,foregroundColor:dark?Colors.black:Colors.white,
                   minimumSize:const Size(44,44),visualDensity:VisualDensity.standard,tapTargetSize:MaterialTapTargetSize.padded,shape:const StadiumBorder()),
-                icon:const Icon(Icons.brush_outlined,size:18),label:const Text('Нарисовать')),
+                icon:const Icon(CupertinoIcons.pencil,size:19),label:const Text('Нарисовать')),
             ]else if(checking)const Padding(padding:EdgeInsets.all(10),child:CupertinoActivityIndicator())
             else if(notice case final reason?)Padding(padding:const EdgeInsets.only(top:8),child:Text(reason,textAlign:TextAlign.center)),
           ])))));
@@ -905,8 +921,11 @@ class _Illustration extends StatefulWidget {
     required this.overlap,
     required this.onDrawn,
     required this.onDecoded,
-    required this.onProgress,this.sheetMode=false,this.readGate,
+    required this.onProgress,this.sheetMode=false,this.readGate,this.known,
   });
+
+  /// The finished drawing, if it was read before.
+  final Uint8List? known;
 
   final HouseData house;
   final String path;
@@ -998,7 +1017,18 @@ class _IllustrationState extends State<_Illustration> {
   void initState() {
     super.initState();
     widget.readGate?.addListener(_gateChanged);
-    _ask();
+    if (widget.known case final known?) {
+      _picture = known;
+      _started = true;
+      _asked = 1;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        widget.onDrawn();
+        _report();
+      });
+    } else {
+      _ask();
+    }
   }
 
   @override
@@ -1349,7 +1379,9 @@ class _IllustrationState extends State<_Illustration> {
                     padding: EdgeInsets.only(bottom: widget.overlap),
                     child: visual(Image.memory(
                       picture,
-                      fit: BoxFit.contain,
+                      // Edge to edge on the full-screen card; a tap opens the
+                      // whole drawing.
+                      fit: widget.sheetMode ? BoxFit.cover : BoxFit.contain,
                       frameBuilder:(_glass||widget.sheetMode) ? (context,child,frame,sync) {
                         if(frame!=null && !_decoded) {
                           final bytes=picture;
@@ -1396,9 +1428,9 @@ class _IllustrationState extends State<_Illustration> {
                   // can occupy part of the picture. Give the viewer its own
                   // visible, reachable control rather than making the user
                   // guess which free part of the preview can be tapped.
-                  Positioned(
+                  if(!widget.sheetMode)Positioned(
                     left: 16 + MediaQuery.paddingOf(context).left,
-                    top: widget.topInset + (widget.showChoiceSwitch&&!widget.sheetMode ? 56 : 0),
+                    top: widget.topInset + (widget.showChoiceSwitch ? 56 : 0),
                     child: Material(
                       color: Colors.black54,
                       shape: const CircleBorder(),
