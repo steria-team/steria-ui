@@ -313,7 +313,9 @@ void main() {
         expect(find.text('Подробнее'), findsNothing);
         await tapPoint(const LatLng(9.50064, 100.00010)); // inside the outline
         expect(find.text('Building 312'), findsOneWidget);
-        await tester.tap(find.byKey(const ValueKey('steria-sheet-close')));
+        await tester.fling(find.byKey(const ValueKey('steria-sheet-detent')), const Offset(0, 300), 1200);
+        await tester.pumpAndSettle();
+        expect(find.text('Подробнее'), findsNothing);
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Building 315 · Контур без сведений'));
         await tester.pumpAndSettle();

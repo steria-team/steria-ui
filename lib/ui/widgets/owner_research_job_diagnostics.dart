@@ -93,16 +93,12 @@ class _ResearchJobDiagnosticsSheetState extends State<ResearchJobDiagnosticsShee
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
-              child: Row(children: [
-                Expanded(child: Text('Диагностика поиска',
-                  style: Theme.of(context).textTheme.titleLarge)),
-                IconButton(
-                  tooltip: 'Закрыть',
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close),
-                ),
-              ]),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Диагностика поиска',
+                  style: Theme.of(context).textTheme.titleLarge),
+              ),
             ),
             Expanded(child: SingleChildScrollView(
               padding: const EdgeInsets.all(16),

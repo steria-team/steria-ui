@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter/services.dart';
@@ -8,7 +9,14 @@ import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/widgets/press_feedback.dart';
 import 'package:steriaf/ui/widgets/steria_sheet.dart';
 
-const closeKey = ValueKey('steria-sheet-close');
+const handleKey = ValueKey('steria-sheet-handle');
+const closeSemanticsKey = ValueKey('steria-sheet-close-semantics');
+
+/// The owner asked for no cross in sheets (AGENTS.md).
+void expectNoCross() {
+  expect(find.byIcon(Icons.close), findsNothing);
+  expect(find.byIcon(CupertinoIcons.xmark), findsNothing);
+}
 const detentKey = ValueKey('steria-sheet-detent');
 const bodyKey = ValueKey('sheet-test-body');
 
@@ -89,11 +97,9 @@ void main() {
         expect(controller.detent, SteriaSheetDetent.half);
         expect(controller.heightFraction, closeTo(.5, .005));
         final handle = find.byKey(detentKey);
-        final close = find.byKey(closeKey);
+        expectNoCross();
         expect(tester.getSize(handle).height, greaterThanOrEqualTo(44));
         expect(tester.getSize(handle).width, greaterThanOrEqualTo(44));
-        expect(tester.getSize(close).height, greaterThanOrEqualTo(44));
-        expect(tester.getSize(close).width, greaterThanOrEqualTo(44));
         // Outside the half panel, pointer goes to the original map.
         await tester.tapAt(const Offset(160, 90));
         expect(mapTaps, 1);
@@ -144,7 +150,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Первое здание'), findsNothing);
         expect(find.text('Второе здание'), findsOneWidget);
-        expect(find.byKey(closeKey), findsOneWidget);
+        expect(find.byKey(closeSemanticsKey), findsOneWidget);
         expect(scroll.offset, 0);
         expect(controller.detent, SteriaSheetDetent.full);
 
@@ -162,11 +168,24 @@ void main() {
           await tester.pumpAndSettle();
           expect(controller.heightFraction, closeTo(1, .005));
         }
-        await tester.tap(close);
+        // A screen reader closes it without any visible button.
+        tester.semantics.tap(find.semantics.byLabel('Закрыть'));
         await tester.pumpAndSettle();
         expect(controller.heightFraction, 0);
         expect(dismissed, 1);
-        expect(find.byKey(closeKey), findsNothing);
+        expect(find.byKey(closeSemanticsKey), findsNothing);
+        // Escape and a swipe of the handle close it too.
+        controller.showHalf();
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(dismissed, 2);
+        controller.showHalf();
+        await tester.pumpAndSettle();
+        await tester.drag(handle, const Offset(0, 300));
+        await tester.pumpAndSettle();
+        expect(controller.heightFraction, 0);
+        expect(dismissed, 3);
         await tester.tapAt(const Offset(160, 580));
         expect(mapTaps, 2);
         expect(tester.binding.hasScheduledFrame, isFalse);
@@ -202,17 +221,32 @@ void main() {
         final sheet = find.byType(BottomSheet);
         expect(sheet, findsOneWidget);
         expect(tester.getSize(sheet).height, lessThan(400));
-        expect(tester.getSize(find.byKey(closeKey)).height, greaterThanOrEqualTo(44));
-        expect(tester.getSize(find.byKey(closeKey)).width, greaterThanOrEqualTo(44));
+        expectNoCross();
+        expect(tester.getSize(find.byKey(handleKey)).height, greaterThanOrEqualTo(44));
+        expect(tester.getSize(find.byKey(handleKey)).width, greaterThanOrEqualTo(44));
         await tester.tap(find.text('Выбрать'));
         await tester.pumpAndSettle();
         expect(result, 7);
         expect(sheet, findsNothing);
         await tester.tap(find.text('Открыть'));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(closeKey));
+        for (final close in <Future<void> Function()>[
+          () => tester.tap(find.byKey(handleKey)),
+          () async => tester.semantics.tap(find.semantics.byLabel('Закрыть')),
+          () => tester.tapAt(const Offset(160, 20)), // outside the sheet
+          () => tester.drag(find.byKey(handleKey), const Offset(0, 260)),
+        ]) {
+          result = -1;
+          await close();
+          await tester.pumpAndSettle();
+          expect(result, isNull);
+          expect(sheet, findsNothing);
+          await tester.tap(find.text('Открыть'));
+          await tester.pumpAndSettle();
+          expect(sheet, findsOneWidget);
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
-        expect(result, isNull);
         expect(sheet, findsNothing);
         await tester.tap(find.text('Открыть'));
         await tester.pumpAndSettle();

@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'dart:convert';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -179,7 +180,7 @@ void main() {
         expect(tester.getSize(find.byKey(const ValueKey('map-credit-osm'))).height,greaterThanOrEqualTo(44));
         final host=find.byType(SteriaSheetHost);
         final header=find.byKey(const ValueKey('steria-sheet-detent'));
-        final close=find.byKey(const ValueKey('steria-sheet-close'));
+        Future<void> close() => tester.sendKeyEvent(LogicalKeyboardKey.escape);
         final sheet=tester.widget<SteriaSheetHost>(host).controller;
         await tapPoint(upperA);
         expect(poly(_a).borderColor,oldA.borderColor);
@@ -212,16 +213,24 @@ void main() {
         await gesture.moveBy(const Offset(0,35)); await tester.pump();
         await gesture.cancel(); await tester.pumpAndSettle();
         expect(sheet.detent,SteriaSheetDetent.half);
-        await tester.tap(close); await settle();
+        await close(); await settle();
         expect(sheet.detent,SteriaSheetDetent.closed);
         expect(poly(_b).borderStrokeWidth,oldB.borderStrokeWidth);
+        expect(reads(),initialReads);
+        // There is no cross (AGENTS.md): an empty place on the map closes it.
+        expect(find.byIcon(Icons.close),findsNothing);
+        expect(find.byIcon(CupertinoIcons.xmark),findsNothing);
+        await tapPoint(upperB); await settle();
+        expect(sheet.detent,SteriaSheetDetent.half);
+        await tester.tapAt(empty); await settle();
+        expect(sheet.detent,SteriaSheetDetent.closed);
         expect(reads(),initialReads);
         // A co-located pair cannot be silently resolved by layer paint order.
         await tapPoint(markerPoint); await settle();
         expect(find.text('Несколько объектов в этой точке'),findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('map-choose-$_d'))); await settle();
         expect(find.text('Точка Г, 9'),findsOneWidget);
-        await tester.tap(close); await settle();
+        await close(); await settle();
         final beforeLower=reads(); final oldCenter=controller.camera.center;
         await tapPoint(lower); // selected building is under the new half sheet
         expect(poly(_c).borderStrokeWidth,greaterThan(oldA.borderStrokeWidth));
@@ -232,7 +241,7 @@ void main() {
         expect(reads(),beforeLower+1);
         // After automatic camera correction, close and physically hit the
         // same now-visible polygon, not its old screen position or list row.
-        await tester.tap(close); await settle();
+        await close(); await settle();
         expect(sheet.detent,SteriaSheetDetent.closed);
         expect(poly(_c).borderStrokeWidth,oldA.borderStrokeWidth);
         final afterClose=reads(); final correctedCenter=controller.camera.center;
@@ -245,7 +254,7 @@ void main() {
         // The named list is the accessibility-equivalent exact selection
         // route for both polygon and point-marker objects. Invoke its actual
         // semantic actions, not a synthetic coordinate at a node's centre.
-        await tester.tap(close); await settle();
+        await close(); await settle();
         Future<void> pressNamed(String label, LogicalKeyboardKey key) async {
           final target = find.semantics.byLabel(label);
           expect(target.evaluate(),hasLength(1));
@@ -279,7 +288,8 @@ void main() {
           expect(sheet.detent,SteriaSheetDetent.half);
           expect(reads(),afterClose);
           if(i<2) {
-            await pressNamed('Закрыть', i==0 ? LogicalKeyboardKey.enter : LogicalKeyboardKey.space);
+            if(i==0) { tester.semantics.tap(find.semantics.byLabel('Закрыть')); } else { await close(); }
+            await settle();
             expect(sheet.detent,SteriaSheetDetent.closed);
           }
         }
@@ -291,7 +301,7 @@ void main() {
         expect(find.text('Нижний В'),findsOneWidget);
         expect(sheet.detent,SteriaSheetDetent.half);
         expect(reads(), inInclusiveRange(beforeDrag, beforeDrag+1));
-        await tester.tap(close); await settle();
+        await close(); await settle();
         final beforeZoom=reads(); final zoom=controller.camera.zoom;
         await tester.tap(find.byKey(const ValueKey('map-zoom-in')));
         if (!reduced) await tester.pump(const Duration(milliseconds:50));
@@ -323,8 +333,8 @@ void main() {
           await settle();
           expect(find.text('Нижний В'),findsOneWidget);
           expect(sheet.detent,SteriaSheetDetent.half);
-          expect(close.hitTestable(),findsOneWidget);
-          await tester.tap(close); await settle();
+          expect(header.hitTestable(),findsOneWidget);
+          await close(); await settle();
         }
         expect(requests.where((r)=>r.url.path.startsWith('/v1/feature/')),isEmpty);
         expect(requests.where((r)=>r.method!='GET'),isEmpty);
