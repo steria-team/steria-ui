@@ -1,0 +1,142 @@
+{
+  "base": "4a1a1ac",
+  "method": "Union execution hits for matching instrumented line sets; intersect added/modified lines of git diff base --unified=0; all instrumented lines of new untracked Dart source files. Deleted lines excluded.",
+  "inputs": [
+    "coverage/tab-icons.lcov.info",
+    "coverage/tab-motion.info",
+    "coverage/map-tab-races.lcov.info"
+  ],
+  "stale_exclusions": [
+    "coverage/lcov.info: pre-final icon source",
+    "GlassTabBar records from map-tab-races.lcov.info: before Escape routing fix"
+  ],
+  "BRDA_entries": 0,
+  "branch_coverage": "not recorded by Dart tooling",
+  "raw_changed_hit": 527,
+  "raw_changed_total": 535,
+  "raw_changed_percent": 98.5,
+  "scoped_logic_hit": 527,
+  "scoped_logic_total": 527,
+  "scoped_logic_percent": 100.0,
+  "scoped_exclusion_reason": "Seven relocated unchanged map-open callback lines and one reformatted unchanged dark palette line; raw metric retains them.",
+  "files": [
+    {
+      "file": "lib/ui/glass/glass_app.dart",
+      "source_sha256": "d94319934a691bbf713e3b917065293690c908d15b8a0b9971e67d2a396f2483",
+      "changed_hit": 36,
+      "changed_total": 38,
+      "uncovered": [
+        194,
+        195
+      ],
+      "excluded_unchanged_legacy_lines": [
+        194,
+        195
+      ],
+      "scoped_hit": 36,
+      "scoped_total": 36,
+      "all_file_hit": 80,
+      "all_file_total": 90
+    },
+    {
+      "file": "lib/ui/glass/glass_tab_bar.dart",
+      "source_sha256": "beff171c2833b2caeeea50b1b485bcb41f9091aef6c3cc38a38e5b5e9d7b943c",
+      "changed_hit": 173,
+      "changed_total": 173,
+      "uncovered": [],
+      "excluded_unchanged_legacy_lines": [],
+      "scoped_hit": 173,
+      "scoped_total": 173,
+      "all_file_hit": 195,
+      "all_file_total": 195
+    },
+    {
+      "file": "lib/ui/pages/classic_shell.dart",
+      "source_sha256": "6bcde9eaf5201ee4dd564bc91c2f5220ac941ed183c4a2a94af1f4570d5eb811",
+      "changed_hit": 28,
+      "changed_total": 33,
+      "uncovered": [
+        103,
+        104,
+        105,
+        106,
+        107
+      ],
+      "excluded_unchanged_legacy_lines": [
+        103,
+        104,
+        105,
+        106,
+        107
+      ],
+      "scoped_hit": 28,
+      "scoped_total": 28,
+      "all_file_hit": 51,
+      "all_file_total": 58
+    },
+    {
+      "file": "lib/ui/widgets/city_map_page.dart",
+      "source_sha256": "93ddfe81b577103fd9e6c47277da18e990ee7ff928e201b58ee5ca8003739cc1",
+      "changed_hit": 21,
+      "changed_total": 21,
+      "uncovered": [],
+      "excluded_unchanged_legacy_lines": [],
+      "scoped_hit": 21,
+      "scoped_total": 21,
+      "all_file_hit": 472,
+      "all_file_total": 1074
+    },
+    {
+      "file": "lib/ui/widgets/steria_bottom_app_bar.dart",
+      "source_sha256": "6f88fdc42f3e8b12598c44342d7568aab90d244478e5ab4f0a230b7ee203220e",
+      "changed_hit": 25,
+      "changed_total": 26,
+      "uncovered": [
+        74
+      ],
+      "excluded_unchanged_legacy_lines": [
+        74
+      ],
+      "scoped_hit": 25,
+      "scoped_total": 25,
+      "all_file_hit": 41,
+      "all_file_total": 45
+    },
+    {
+      "file": "lib/ui/widgets/steria_tab_icon.dart",
+      "source_sha256": "4add73b3171596908a2955bbefac783884d3a81f6f40d5bb7ef77ccbcc13afa8",
+      "changed_hit": 120,
+      "changed_total": 120,
+      "uncovered": [],
+      "excluded_unchanged_legacy_lines": [],
+      "scoped_hit": 120,
+      "scoped_total": 120,
+      "all_file_hit": 120,
+      "all_file_total": 120
+    },
+    {
+      "file": "lib/ui/widgets/steria_tab_motion.dart",
+      "source_sha256": "442896a1cd05923035d6d12617dde1b5448dd511a9e57a5c8c34d883f9e92dc4",
+      "changed_hit": 84,
+      "changed_total": 84,
+      "uncovered": [],
+      "excluded_unchanged_legacy_lines": [],
+      "scoped_hit": 84,
+      "scoped_total": 84,
+      "all_file_hit": 84,
+      "all_file_total": 84
+    },
+    {
+      "file": "lib/ui/widgets/steria_tab_pages.dart",
+      "source_sha256": "389d8bbb24a0456d9e93876c06cce7a7da20fdf27b7aa77eef1fcf761388deab",
+      "changed_hit": 40,
+      "changed_total": 40,
+      "uncovered": [],
+      "excluded_unchanged_legacy_lines": [],
+      "scoped_hit": 40,
+      "scoped_total": 40,
+      "all_file_hit": 40,
+      "all_file_total": 40
+    }
+  ]
+}

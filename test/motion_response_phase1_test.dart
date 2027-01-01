@@ -101,8 +101,11 @@ void main() {
     final bar=find.byType(GlassTabBar); final pill=find.byKey(const ValueKey('glass-tab-selection'));
     // Real tap commits immediately, then the indicator animates. Catch mid-flight.
     await tester.tap(find.text('Настройки')); expect(calls,[2]);
+    await tester.pump(); // Start the ticker before advancing to a genuine mid-flight frame.
     await tester.pump(const Duration(milliseconds:70));
     final before=tester.getRect(pill).center.dx;
+    final barRect=tester.getRect(bar);
+    expect(before,inExclusiveRange(barRect.left+barRect.width/6,barRect.right-barRect.width/6));
     final catchGesture=await tester.startGesture(tester.getRect(bar).center);
     await tester.pump(const Duration(milliseconds:60));
     expect(tester.getRect(pill).center.dx,closeTo(before,2));
