@@ -1,4 +1,3 @@
-import 'package:steriaf/api/owner_http.dart' show publicGuest;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/city/city.dart';
@@ -106,7 +105,7 @@ class HouseCardItem extends StatelessWidget {
         if (photo == null) ...[
           const SizedBox(height: 6),
           Text(
-            publicGuest ? 'Фото пока не опубликовано' : 'Фото пока нет',
+            'Фото пока нет',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),

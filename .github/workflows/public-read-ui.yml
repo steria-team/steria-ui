@@ -1,4 +1,4 @@
-name: Draft public read UI acceptance
+name: Guest access acceptance
 on:
   pull_request:
     branches: [master]
@@ -42,7 +42,7 @@ jobs:
           cache: true
           cache-key: "flutter-trimmed-1-:os:-:channel:-:version:-:arch:-:hash:"
       - name: Build the exact app without production API
-        run: flutter pub get && flutter build web --release --no-wasm-dry-run --dart-define=STERIA_API_URL=https://public-read-fixture.invalid
+        run: flutter pub get && flutter build web --release --no-web-resources-cdn --no-wasm-dry-run --dart-define=STERIA_API_URL=https://public-read-fixture.invalid
       - name: Run real Chrome role-only fixtures
         working-directory: tool/perf
         run: |

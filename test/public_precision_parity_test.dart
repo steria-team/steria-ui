@@ -71,7 +71,7 @@ void main(){
   testWidgets('guest Samui exact card shows separately attributed site only when expanded',(tester)async{
     SharedPreferences.setMockInitialValues({
       'appearance.design':'glass','appearance.animations':false,'location.city':'samui',
-      'location.research_accuracy':'expanded',
+      'location.research_accuracy':'expanded','account.session':'guest-test',
     });
     final requests=<http.Request>[];
     final sid=fixture.id('samui');
@@ -98,7 +98,8 @@ void main(){
       await tester.pumpWidget(const SizedBox.shrink());await tester.pumpAndSettle();await account.close();
     },()=>MockClient((r)async{
       requests.add(r);
-      if(r.url.path=='/v1/auth')return fixture.jsonResponse({'providers':['yandex'],'public_read_only':true});
+      if(r.url.path=='/v1/auth')return fixture.jsonResponse({'providers':['yandex'],'guest_read_only':true});
+      if(r.url.path=='/v1/auth/owner')return http.Response('{}',403);
       if(r.url.path=='/v1/cities')return fixture.jsonResponse(fixture.catalog());
       if(r.url.path=='/v1/city/houses')return fixture.jsonResponse({'houses':[],'total':0});
       if(r.url.path=='/v1/feature/$sid')return fixture.jsonResponse(fixture.detail('samui'));
@@ -114,7 +115,7 @@ void main(){
           'appearance.design':design,'appearance.animations':false,
           'appearance.themeMode':design=='glass'?'light':'dark',
           'location.city':city,'location.research_accuracy':'expanded',
-          if(owner)'account.session':'fixture-owner',
+          'account.session':owner?'fixture-owner':'fixture-guest',
         });
         final requests=<http.Request>[];
         final held=Completer<http.Response>();
@@ -227,8 +228,8 @@ void main(){
           await tester.pumpWidget(const SizedBox.shrink());await tester.pumpAndSettle();await account.close();
         },()=>MockClient((r) async{
           requests.add(r);
-          if(r.url.path=='/v1/auth')return fixture.jsonResponse({'providers':['yandex'],'public_read_only':true});
-          if(r.url.path=='/v1/auth/owner')return fixture.jsonResponse({'owner':true});
+          if(r.url.path=='/v1/auth')return fixture.jsonResponse({'providers':['yandex'],'guest_read_only':true});
+          if(r.url.path=='/v1/auth/owner')return owner?fixture.jsonResponse({'owner':true}):http.Response('{}',403);
           if(r.url.path=='/v1/cities')return fixture.jsonResponse({'cities':[
             for(final c in fixture.catalog()['cities']){...c as Map,if(owner)'building_research_enabled':true},
           ]});

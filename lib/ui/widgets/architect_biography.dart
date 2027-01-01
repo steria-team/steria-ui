@@ -205,7 +205,7 @@ class _ArchitectBiographyState extends State<ArchitectBiography>
     );
     if (publicGuest) return _biography != null && _status == BiographyStatus.ready
         ? _Text(_biography!, widget)
-        : Text('Биография пока не опубликована.', style: note);
+        : Text('Биографии пока нет.', style: note);
     if (_submitting || _status == BiographyStatus.writing)
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

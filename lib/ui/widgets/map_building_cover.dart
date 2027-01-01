@@ -153,7 +153,7 @@ class _MapBuildingCoverState extends State<MapBuildingCover> {
     listenable: widget.drawings,
     builder: (context, _) {
       if(!widget.allowMedia)return DecoratedBox(decoration:BoxDecoration(gradient:noPictureGradient(Theme.of(context).brightness==Brightness.dark)),child:const SizedBox.expand());
-      if (widget.house.photo case final photo? when !publicGuest || photo.asset==null) {
+      if (widget.house.photo case final photo?) {
         return _openable(HouseImage(photo: photo));
       }
       final ready = widget.drawings.ready;
@@ -204,7 +204,7 @@ class _MapBuildingCoverState extends State<MapBuildingCover> {
         child: Padding(padding: const EdgeInsets.fromLTRB(16, 30, 16, 10),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             // The words let a tap through to the card below them.
-            IgnorePointer(child: Text(widget.drawings.running ? 'Рисунок готовится' : publicGuest ? 'Фото пока не опубликовано' : 'Фото пока нет',
+            IgnorePointer(child: Text(widget.drawings.running ? 'Рисунок готовится' : 'Фото пока нет',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700,
                 color: dark ? Colors.white : const Color(0xff172033)))),
             if (widget.onDraw case final draw? when ownerActionsAllowed && !widget.drawings.running) ...[

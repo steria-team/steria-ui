@@ -10,6 +10,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/house/building_share_target.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
+import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/data/featured_houses.dart';
 import 'package:steriaf/ui/widgets/building_reliability.dart';
 import 'package:steriaf/ui/glass/glass_house_page.dart';
@@ -147,6 +148,74 @@ void main() {
         return metro.jsonResponse(firstPage(city));
       }));
     });
+
+    for (final design in ['glass', 'classic']) {
+      testWidgets('$city $design: the catalogue survives leaving and coming back',
+        (tester) async {
+          // The page offset (a double) and the fold state of «Дополнительная
+          // информация» (a bool) once shared one PageStorage slot. After a
+          // scroll, coming back to the city threw and a grey box hid every
+          // building.
+          SharedPreferences.setMockInitialValues({
+            'appearance.design': design,
+            'appearance.animations': false,
+            'location.city': city,
+            'location.cities': json.encode(nyc.catalog()),
+          });
+          await http.runWithClient(() async {
+            await launch(tester, loadCities: true);
+            final page = find.byType(Scrollable).first;
+            final card = find.byKey(ValueKey('feed-house-$city-${id(city, 1)}'));
+            final cities = tester.element(page).read<CityCubit>();
+            final navigator = tester.element(page).read<NavigatorBloc>();
+            final here = cities.state;
+            double offset() => tester.state<ScrollableState>(page).position.pixels;
+
+            Future<void> leaveAndReturn({bool unfolded = false}) async {
+              final before = offset();
+              await cities.choose(cities.cities.firstWhere((it) => it.id == 'spb'));
+              await tester.pumpAndSettle();
+              await cities.choose(here);
+              await tester.pumpAndSettle();
+              expect(tester.takeException(), isNull);
+              expect(find.byType(ErrorWidget), findsNothing);
+              if (!unfolded) expect(card, findsOneWidget);
+              expect(offset(), before);
+
+              navigator.add(const NavigatorChangePageByIndex(SteriaDestination.settings));
+              await tester.pumpAndSettle();
+              navigator.add(const NavigatorChangePageByIndex(SteriaDestination.search));
+              await tester.pumpAndSettle();
+              expect(tester.takeException(), isNull);
+              expect(find.byType(ErrorWidget), findsNothing);
+              if (!unfolded) expect(card, findsOneWidget);
+            }
+
+            expect(card, findsOneWidget);
+            await tester.drag(page, const Offset(0, -120));
+            await tester.pumpAndSettle();
+            expect(offset(), greaterThan(0));
+            await leaveAndReturn();
+            if (city == 'samui') return;
+
+            // The other way round: unfolding must not break the saved offset.
+            await tester.drag(page, const Offset(0, 400));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Дополнительная информация'));
+            await tester.pumpAndSettle();
+            await leaveAndReturn(unfolded: true);
+            expect(find.byKey(ValueKey('city-coverage-$city')), findsOneWidget,
+                reason: 'The fold state is remembered too.');
+            // The long New York credits push the first card out of the viewport.
+            await tester.scrollUntilVisible(card, 200, scrollable: page);
+            expect(card, findsOneWidget);
+          }, () => MockClient((r) async => switch (r.url.path) {
+            '/v1/cities' => metro.jsonResponse(nyc.catalog()),
+            '/v1/city/houses' => metro.jsonResponse(firstPage(city)),
+            _ => http.Response('', 404),
+          }));
+        });
+    }
 
     for (final design in ['glass', 'classic']) {
       testWidgets('$city $design: curated home, exact click, ordinary search, no paid calls',

@@ -148,7 +148,7 @@ class SettingsPage extends StatelessWidget {
           else
             for (final provider in account.providers)
               (
-                publicGuest ? 'Вход владельца через ${provider.title}' : 'Войти через ${provider.title}',
+                'Войти через ${provider.title}',
                 () {
                   cubit.signIn(provider);
                 },

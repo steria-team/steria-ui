@@ -143,8 +143,8 @@ void main() {
   for(final status in [200,202,404]){
     testWidgets('guest stored illustration status=$status never offers create/story/poll',(tester)async{
       final account=AccountCubit();
-      final policy=OwnerAccessTransport(origin:Uri.parse(HouseRepository.baseUrl),currentSession:()=>account.state.session,onDenied:(){});
-      OwnerAccessTransport.active=policy;expect(policy.confirmPublicRead(true),isTrue);
+      final policy=OwnerAccessTransport(origin:Uri.parse(HouseRepository.baseUrl),currentSession:()=>'guest-test',onDenied:(){});
+      OwnerAccessTransport.active=policy;expect(policy.confirmGuest('guest-test'),isTrue);
       final requests=<http.Request>[];
       addTearDown(()async{policy.revoke();OwnerAccessTransport.active=null;await account.close();});
       await http.runWithClient(()async{
@@ -159,7 +159,7 @@ void main() {
           expect(find.text(_label),findsOneWidget);
         }else{
           await tester.pumpAndSettle();
-          expect(find.text('Рисунок пока не опубликован'),findsOneWidget);
+          expect(find.text('Рисунка пока нет'),findsOneWidget);
         }
         await tester.pump(const Duration(seconds:15));await tester.pumpAndSettle();
         expect(find.text('Создать рисунок'),findsNothing);
@@ -167,7 +167,7 @@ void main() {
         expect(find.text('Проверить состояние'),findsNothing);
         expect(requests,hasLength(1));
         expect(requests.single.method,'GET');
-        expect(requests.single.headers.containsKey('Authorization'),isFalse);
+        expect(requests.single.headers['Authorization'],'Bearer guest-test');
         await tester.pumpWidget(const SizedBox.shrink());await tester.pumpAndSettle();
       },()=>MockClient((r)async{
         requests.add(r);

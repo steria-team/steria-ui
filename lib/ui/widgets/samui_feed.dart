@@ -1,4 +1,4 @@
-import 'package:steriaf/api/owner_http.dart' show publicGuest,accessEpoch,accessEpochIsCurrent;
+import 'package:steriaf/api/owner_http.dart' show accessEpoch,accessEpochIsCurrent;
 import 'steria_motion.dart';
 import 'city_controls.dart';
 
@@ -71,7 +71,7 @@ bool _hasDetails(HouseData house) {
 }
 
 ValueKey<String> _rowKey(HouseData house) =>
-    ValueKey('feed-house-${house.cityId}-${house.featureId ?? house.legacyId}');
+    ValueKey('feed-house-${house.cityId}-${house.featureId}');
 
 /// One index serves both first-wins deduplication and sliver key lookup.
 /// Pages only append. A refresh replaces the whole window, even at equal size.
@@ -208,8 +208,7 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
         _failedOffset = null;
       });
     try {
-      final limit = publicGuest && widget.cityId == 'spb' ? 6 : 20;
-      var page = await _repository.houses(widget.cityId, offset: offset, limit: limit);
+      var page = await _repository.houses(widget.cityId, offset: offset);
       if (!mounted || !accessEpochIsCurrent(_scopeEpoch) || generation != _generation ||
           city.state.id != widget.cityId) return;
       final first = page;
@@ -221,7 +220,7 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
         final seenOffsets = <int>{0};
         while (loaded < _loadedPages && page.nextOffset != null &&
             seenOffsets.add(page.nextOffset!)) {
-          page = await _repository.houses(widget.cityId, offset: page.nextOffset!, limit: limit);
+          page = await _repository.houses(widget.cityId, offset: page.nextOffset!);
           if (!mounted || !accessEpochIsCurrent(_scopeEpoch) || generation != _generation ||
               city.state.id != widget.cityId) return;
           ordinary.addAll(page.houses);
@@ -315,7 +314,6 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
     final visible = rows.items;
     final metro = city.metropolis;
     final heading = switch (widget.cityId) {
-      'spb' => 'Здания Петербурга',
       'msk' => 'Здания Москвы',
       'bangkok' => 'Здания Бангкока',
       'nyc' => 'Здания Нью-Йорка',
@@ -379,17 +377,15 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
         if (failedOffset != null)
           SteriaInlineNotice(
             key: const ValueKey('feed-error-notice'),
-            message: publicGuest && widget.cityId == 'spb' && houses == null
-                ? 'Каталог Петербурга пока недоступен. Воспользуйтесь поиском.'
-                : houses?.isNotEmpty == true
+            message: houses?.isNotEmpty == true
                 ? 'Не удалось обновить базу. Показаны сохранённые сведения.'
-                : metro || publicGuest
+                : metro
                 ? 'Не удалось загрузить базу города. Попробуйте позже.'
                 : 'Не удалось загрузить базу Самуи. Попробуйте позже.',
             retry: () => _fetch(offset: failedOffset),
           )
         else if (houses != null && houses.isEmpty && !_busy)
-          if (metro || publicGuest)
+          if (metro)
             const Padding(
               padding: EdgeInsets.all(12),
               child: Text(
@@ -523,6 +519,8 @@ class _FeedFilters extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SingleChildScrollView(
+            // Not the slot of the page's own vertical offset.
+            key: const PageStorageKey('feed-filters-offset'),
             scrollDirection: Axis.horizontal,
             child: Row(
               mainAxisSize: MainAxisSize.min,

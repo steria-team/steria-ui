@@ -534,7 +534,7 @@ class _HousePictureState extends State<HousePicture> with AutomaticKeepAliveClie
             child: image,
           ))
         else if (photo == null && publicGuest)
-          const ColoredBox(color: Color(0xFF8E9AA8), child: NoPicture('Фото пока не опубликовано'))
+          const ColoredBox(color: Color(0xFF8E9AA8), child: NoPicture('Фото пока нет'))
         else if (photo == null)
           _DrawingInvitation(
             radius: widget.radius,
@@ -1131,7 +1131,7 @@ class _IllustrationState extends State<_Illustration> {
     if (publicGuest && answer.status != IllustrationStatus.ready) {
       setState(() {
         _picture=null;_stage=null;_signIn=_waiting=_canStart=_submitting=false;
-        _problem='Рисунок пока не опубликован';
+        _problem='Рисунка пока нет';
       });
       _report();
       return;
@@ -1472,7 +1472,7 @@ class _IllustrationState extends State<_Illustration> {
                 ],
               )
             : publicGuest
-            ? (_reading ? const Center(child:CupertinoActivityIndicator()) : const NoPicture('Рисунок пока не опубликован'))
+            ? (_reading ? const Center(child:CupertinoActivityIndicator()) : const NoPicture('Рисунка пока нет'))
             : _signIn
             ? Padding(
                 padding: EdgeInsets.only(

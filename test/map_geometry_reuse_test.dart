@@ -88,6 +88,7 @@ void main() {
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=',
       );
       var requests = 0;
+      var replacing = false;
       var pending = Completer<http.Response>();
       final client = MockClient((request) async {
         if (request.method != 'GET') throw StateError('Unexpected write');
@@ -97,7 +98,8 @@ void main() {
         if (request.url.path != '/v1/map/features') {
           throw StateError('Unexpected URL: ${request.url}');
         }
-        if (++requests == 1) return _page(Iterable.generate(500));
+        requests++;
+        if (!replacing) return _page(Iterable.generate(500));
         return pending.future;
       });
       List<Polygon<String>> polygons() => tester
@@ -149,7 +151,15 @@ void main() {
         final pins = markers();
         expect(original.length, 400);
         expect(pins.length, 100);
+        // The same squares serve the next zoom: nothing is asked for again.
+        final squares = requests;
         await tester.tap(find.byKey(const ValueKey('map-zoom-in')));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(requests, squares);
+        expect(polygons(), same(original));
+        replacing = true;
+        cities.notifyCommittedBuildingFacts('samui', 'building-312', 'next');
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
         await tester.pump(const Duration(milliseconds: 350));
@@ -211,7 +221,9 @@ void main() {
             times.add(watch.elapsedMicroseconds);
           }
         }
-        expect(requests, 2 + warmup + samples);
+        final perRound = (requests - squares) ~/ (1 + warmup + samples);
+        expect(perRound, greaterThan(0));
+        expect(requests, squares + perRound * (1 + warmup + samples));
         expect(polygons(), orderedEquals(original));
         for (var i = 0; i < pins.length; i++) {
           final pin = markers()[i], before = pins[i];

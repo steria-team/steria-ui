@@ -524,7 +524,7 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
         outcome: SearchOutcome(SearchResultState.idle,
           _reading ? 'Загружаю сохранённые сведения' : 'Данные из базы Steria',
           [
-            if (missing.unknown.isNotEmpty) 'Новые сведения пока не опубликованы.',
+            if (missing.unknown.isNotEmpty) 'Этих сведений в базе пока нет.',
             if (missing.hidden.isNotEmpty) 'Скрыто точностью: ${missing.hiddenNames}.',
           ],
           SearchResultAction.none),

@@ -387,7 +387,9 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
         old.value.isNotEmpty && old.value == next.value && old.note == next.note &&
         old.known && next.known &&
         a != null && a.value == next.value &&
-        a.confidence == BuildingFactConfidence.sourceReported &&
+        a.confidence == (petersburgCatalogue(_shownHouse, old.field)
+            ? BuildingFactConfidence.verified
+            : BuildingFactConfidence.sourceReported) &&
         !a.conflict && a.checkedAt == null && a.sources.isEmpty;
   }
 

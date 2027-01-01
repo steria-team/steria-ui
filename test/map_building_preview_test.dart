@@ -201,9 +201,9 @@ void main(){
   });
 
   testWidgets('guest stored drawing cover has no drawing action or stale polling, revocation discards late bytes',(tester)async{
-    final policy=OwnerAccessTransport(origin:Uri.parse(HouseRepository.baseUrl),currentSession:()=>null,onDenied:(){});
+    final policy=OwnerAccessTransport(origin:Uri.parse(HouseRepository.baseUrl),currentSession:()=>'guest-test',onDenied:(){});
     OwnerAccessTransport.active=policy;addTearDown(()=>OwnerAccessTransport.active=null);
-    expect(policy.confirmPublicRead(true),isTrue);
+    expect(policy.confirmGuest('guest-test'),isTrue);
     final drawings=MapBuildingDrawings(pause:const Duration(milliseconds:100)),scroll=ScrollController();
     addTearDown(drawings.dispose);addTearDown(scroll.dispose);
     const house=HouseData(name:'Exact house',address:'Address 1',legacyId:'46c21a0ced64be76',
@@ -222,7 +222,7 @@ void main(){
       drawings.offer({PictureChoice.classic:'/v1/illustration/46c21a0ced64be76?v=2'});
       await tester.pump();expect(drawings.ready,isEmpty);
       policy.revoke();late.complete(http.Response.bytes(png,200));await tester.pump();await tester.pump();
-      expect(drawings.ready,isEmpty);expect(calls.every((r)=>r.method=='GET'&&!r.headers.containsKey('authorization')),isTrue);
+      expect(drawings.ready,isEmpty);expect(calls.every((r)=>r.method=='GET'&&r.headers['authorization']=='Bearer guest-test'),isTrue);
       await tester.pumpWidget(const SizedBox.shrink());
     },()=>MockClient((r)async{
       calls.add(r);

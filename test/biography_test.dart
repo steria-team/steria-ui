@@ -77,9 +77,9 @@ void main() {
     final ready=status==200;
     testWidgets('public stored biography status=$status never offers a new job',(tester) async {
       final account=AccountCubit();
-      final policy=OwnerAccessTransport(origin:Uri.parse(HouseRepository.baseUrl),currentSession:()=>account.state.session,onDenied:(){});
+      final policy=OwnerAccessTransport(origin:Uri.parse(HouseRepository.baseUrl),currentSession:()=>'guest-test',onDenied:(){});
       OwnerAccessTransport.active=policy;
-      expect(policy.confirmPublicRead(true),isTrue);
+      expect(policy.confirmGuest('guest-test'),isTrue);
       final requests=<http.Request>[];
       addTearDown(() async {policy.revoke();OwnerAccessTransport.active=null;await account.close();});
       await http.runWithClient(() async {
@@ -87,11 +87,11 @@ void main() {
           ArchitectBiography(architect:'Fixture',house:null,frame:(child)=>child,
             color:Colors.black,secondary:Colors.grey,accent:Colors.blue)))));
         await tester.pumpAndSettle();
-        expect(find.text(ready?'Архитектор родом из Франции.':'Биография пока не опубликована.'),findsOneWidget);
+        expect(find.text(ready?'Архитектор родом из Франции.':'Биографии пока нет.'),findsOneWidget);
         await tester.pump(const Duration(seconds:15));await tester.pumpAndSettle();
         expect(requests,hasLength(1));
         expect(find.text('Найти биографию'),findsNothing);
-        expect(requests.every((r)=>r.method=='GET'&&!r.headers.containsKey('Authorization')),isTrue);
+        expect(requests.every((r)=>r.method=='GET'&&r.headers['Authorization']=='Bearer guest-test'),isTrue);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
       },()=>MockClient((r) async {requests.add(r);return ready?_ready:http.Response('',status);}));

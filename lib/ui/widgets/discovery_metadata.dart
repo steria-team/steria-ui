@@ -11,7 +11,7 @@ double discoveryPhotoHeight(double width) => math.min(320, width * .75);
 /// legacy dataset rows, but never invent a year from a map label.
 String discoveryYear(HouseData house,{ResearchAccuracy? accuracy}) {
   if (!house.hasCanonicalFacts)
-    return accuracy == ResearchAccuracy.strict ? '' : house.year?.trim() ?? '';
+    return accuracy == ResearchAccuracy.strict && !petersburgCatalogue(house, 'years') ? '' : house.year?.trim() ?? '';
   final fact = projectResearchMode(house.accuracy('years')!,field:'years',
     strict: accuracy == ResearchAccuracy.strict,
     balanced: accuracy == ResearchAccuracy.balanced);

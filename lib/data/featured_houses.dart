@@ -1,4 +1,3 @@
-import 'package:steriaf/api/owner_http.dart' show publicGuest;
 import 'package:steriaf/bloc/house/house_data.dart';
 
 /// Shown on the home page of both designs: well-known buildings of
@@ -407,7 +406,6 @@ const featuredHouses = [
 
 /// The same building with its photo, if it is one of [featuredHouses].
 HouseData withPhoto(HouseData house) {
-  if (publicGuest) return house;
   if (house.cityId != 'spb') return house;
   final featured = featuredHouses
       .where((it) => it.lat == house.lat && it.lon == house.lon)

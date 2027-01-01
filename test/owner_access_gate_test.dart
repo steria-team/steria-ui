@@ -12,7 +12,6 @@ import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
-import 'package:steriaf/bloc/house/house_data.dart' show legacyBuildingId;
 import 'package:steriaf/bloc/onboarding/onboarding_cubit.dart';
 import 'package:steriaf/bloc/release/release_cubit.dart';
 import 'package:steriaf/bloc/theme/theme.dart';
@@ -53,10 +52,7 @@ Future<(AccountCubit, OwnerAccessTransport)> mount(
   final policy = OwnerAccessTransport(
     origin: Uri.parse(HouseRepository.baseUrl),
     currentSession: () => account.state.session,
-    onDenied: () {
-      if (account.state.signedIn) { unawaited(account.expired()); }
-      else { account.invalidatePublicAccess(); }
-    },
+    onDenied: () => unawaited(account.expired()),
   );
   OwnerAccessTransport.active = policy;
   await tester.pumpWidget(MultiBlocProvider(
@@ -452,23 +448,25 @@ void main() {
   }
 
   for (final design in ['glass', 'classic']) {
-    for (final session in [null, 'old-nonowner']) {
-      testWidgets('$design $session explicit public: exact shared card, no private catalogue or action', (tester) async {
+    // A guest has signed in with Yandex. Whatever jobs the answer names, a
+    // guest only reads.
+    for (final session in ['guest', 'old-nonowner']) {
+      testWidgets('$design $session guest: exact shared card, no private catalogue or action', (tester) async {
         SharedPreferences.setMockInitialValues({
           'appearance.design': design, 'appearance.animations': false,
           'appearance.themeMode': design == 'glass' ? 'dark' : 'light',
           'location.city': 'msk',
           'location.cities': json.encode({'cities': [City.spb.toJson()]}),
-          if (session != null) 'account.session': session,
+          'account.session': session,
         });
         final requests = <http.Request>[];
-        var public = true;
+        var public = true, offline = false;
         await http.runWithClient(() async {
           final (account, policy) = await mount(tester, address: exact, design: design);
           await tester.pumpAndSettle();
           expect(policy.isGuest, isTrue);
           expect(policy.isOpen, isFalse);
-          expect(account.state.session, isNull);
+          expect(account.state.session, session);
           expect(find.byType(SteriaApp), findsOneWidget);
           expect(find.byType(BuildingReliabilitySummary), findsOneWidget);
           expect(find.text('Найти сведения'), findsNothing);
@@ -476,21 +474,29 @@ void main() {
           expect(find.text('Нарисовать'), findsNothing);
           expect(find.text('Промпт'), findsNothing);
           expect(find.text('Ход поиска'), findsNothing);
-          expect(find.text('Фото пока не опубликовано'), findsWidgets);
+          expect(find.text('Фото пока нет'), findsWidgets);
           expect(tester.element(find.byType(SteriaApp)).read<CityCubit>().publicScope, isTrue);
           expect(requests.any((r) => r.url.path == '/v1/feature/${fixture.id('msk')}'), isTrue);
           final reads=requests.where((r)=>r.url.path.startsWith('/v1/feature/')||r.url.path.startsWith('/v1/building-research/')).length;
           await tester.pump(const Duration(seconds:15));await tester.pumpAndSettle();
           expect(requests.where((r)=>r.url.path.startsWith('/v1/feature/')||r.url.path.startsWith('/v1/building-research/')).length,reads);
           expect(requests.where((r) => r.url.path != '/v1/auth/owner').every((r) =>
-            r.method == 'GET' && !r.headers.containsKey('Authorization')), isTrue);
+            r.method == 'GET' && (r.url.path == '/v1/auth' ||
+              r.headers['Authorization'] == 'Bearer $session')), isTrue);
           expect((await SharedPreferences.getInstance()).getString('location.cities'), isNull);
           final epoch = policy.generation;
           // The periodic production recheck must preserve the same guest
-          // scope when true, and close it on missing/failed capability.
+          // scope when true or when the network is lost for a moment, and
+          // close it when the server says no.
           await tester.pump(const Duration(minutes:1));
           await tester.pumpAndSettle();
           expect(policy.isCurrent(epoch),isTrue);
+          offline = true;
+          await tester.pump(const Duration(minutes:1));
+          await tester.pumpAndSettle();
+          expect(policy.isCurrent(epoch),isTrue);
+          expect(find.byType(SteriaApp), findsOneWidget);
+          offline = false;
           public = false;
           await tester.pump(const Duration(minutes:1));
           await tester.pumpAndSettle();
@@ -503,24 +509,24 @@ void main() {
         }, () => MockClient((r) async {
           requests.add(r);
           if (r.url.path == '/v1/auth') return fixture.jsonResponse({
-            'providers': ['yandex'], if (public) 'public_read_only': true,
+            'providers': ['yandex'], if (public) 'guest_read_only': true,
           });
-          if (r.url.path == '/v1/auth/owner') return http.Response('{}', 403);
+          if (r.url.path == '/v1/auth/owner') return http.Response('{}', offline ? 503 : 403);
           if (r.url.path == '/v1/feature/${fixture.id('msk')}') {
             final detail = fixture.detail('msk');
             final house = Map<String,dynamic>.from(detail['house'] as Map)
               ..remove('illustration')..remove('illustration_beta')..remove('purpose_url');
             return fixture.jsonResponse({...detail, 'house':house,
-              'photo_status':session==null?'not_published':'searching',
-              if(session!=null)...{'status':'researching','purpose_status':'searching',
+              'photo_status':session=='guest'?'not_published':'searching',
+              if(session!='guest')...{'status':'researching','purpose_status':'searching',
                 'purpose_stage':'research','research_scope':'building','research_algorithm':'managed',
                 'research_refresh_available':true,'photo_search_available':true}});
           }
           if (r.url.path.startsWith('/v1/building-research/')) return fixture.jsonResponse({
-            'city':'msk','id':fixture.id('msk'),'status':session==null?'partial':'running',
-            'reason':'public_read_only','search_available':session!=null,
-            'free_search_available':session!=null,'entry_available':session!=null,
-            if(session!=null)...{'free_status':'running','auto_status':'running',
+            'city':'msk','id':fixture.id('msk'),'status':session=='guest'?'partial':'running',
+            'reason':'public_read_only','search_available':session!='guest',
+            'free_search_available':session!='guest','entry_available':session!='guest',
+            if(session!='guest')...{'free_status':'running','auto_status':'running',
               'auto_image_status':'reserved','job_id':'stale-owner-job','quota':{'owner':true}},
 
             'building_facts':{},'missing_fields':['years'],'filtered_fields':[],
@@ -533,7 +539,7 @@ void main() {
   }
 
   for (final design in ['glass','classic']) {
-    testWidgets('$design guest settings with enlarged text expose only stored-data accuracy and owner login', (tester) async {
+    testWidgets('$design guest settings with enlarged text expose only the accuracy of stored data and the account', (tester) async {
       tester.platformDispatcher.textScaleFactorTestValue = 1.5;
       final previousError=FlutterError.onError;
       FlutterError.onError=(details){debugPrint(details.toString());previousError?.call(details);};
@@ -541,7 +547,7 @@ void main() {
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       SharedPreferences.setMockInitialValues({
         'appearance.design':design,'appearance.animations':false,'location.city':'msk',
-        'location.hidden_treasures_beta':true,
+        'location.hidden_treasures_beta':true,'account.session':'guest-test',
       });
       final requests = <http.Request>[];
       await http.runWithClient(() async {
@@ -562,7 +568,7 @@ void main() {
           }
           expect(find.text(label),findsOneWidget);
         }
-        await reveal('Вход владельца через Яндекс');
+        await reveal('Выйти');
         await reveal('Точность сведений из базы');
         expect(find.text('Мои рисунки'),findsNothing);
         expect(find.text('Сбросить рисунки ИИ'),findsNothing);
@@ -574,7 +580,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Все допустимые сохранённые сведения о точном здании, с пометками ИИ и разночтениями.'),findsOneWidget);
         expect(policy.isGuest,isTrue);
-        expect(requests.every((r)=>r.method=='GET' && !r.headers.containsKey('Authorization') &&
+        expect(requests.every((r)=>r.method=='GET' &&
           !r.url.path.startsWith('/v1/admin/') && !r.url.path.startsWith('/v1/illustrations')),isTrue);
         expect(tester.takeException(),isNull);
         await tester.pumpWidget(const SizedBox.shrink());
@@ -582,58 +588,9 @@ void main() {
         await account.close();
       },()=>MockClient((r) async {
         requests.add(r);
-        if(r.url.path=='/v1/auth')return fixture.jsonResponse({'providers':['yandex'],'public_read_only':true});
+        if(r.url.path=='/v1/auth')return fixture.jsonResponse({'providers':['yandex'],'guest_read_only':true});
+        if(r.url.path=='/v1/auth/owner')return http.Response('{}',403);
         if(r.url.path=='/v1/city/houses')return fixture.jsonResponse({'houses':[],'total':0});
-        return fixture.response(r);
-      }));
-    });
-  }
-
-  for (final supported in [true,false]) {
-    testWidgets('guest SPB bounded feed supported=$supported never uses bundled owner rows', (tester) async {
-      SharedPreferences.setMockInitialValues({'appearance.design':'glass','appearance.animations':false,'location.city':'spb'});
-      final requests=<http.Request>[];
-      final rows=List.generate(7,(i){
-        final address='Набережная, ${i+1}',lat=59.9+i/1000,lon=30.3;
-        return {'city_id':'spb','legacy_id':legacyBuildingId(address,lat,lon),
-          'r_name':'Публичный петербургский дом ${i+1}','r_adress':address,
-          'r_years_string':'1900','lat':lat,'lon':lon};
-      });
-      await http.runWithClient(() async {
-        final (account,policy)=await mount(tester,address:publicSite,design:'glass');
-        await tester.pumpAndSettle();
-        expect(policy.isGuest,isTrue);
-        expect(find.text('Исаакиевский собор'),findsNothing);
-        if(supported){
-          expect(find.text('Публичный петербургский дом 1'),findsOneWidget);
-          for(var i=0;i<7 && find.text('Показать ещё').evaluate().isEmpty;i++){
-            await tester.dragFrom(const Offset(180,650),const Offset(0,-400));
-            await tester.pumpAndSettle();
-          }
-          expect(find.text('Показать ещё'),findsOneWidget);
-          await tester.ensureVisible(find.text('Показать ещё'));
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Показать ещё'));await tester.pumpAndSettle();
-          for(var i=0;i<4 && find.text('Публичный петербургский дом 7').evaluate().isEmpty;i++){
-            await tester.dragFrom(const Offset(180,650),const Offset(0,-250));await tester.pumpAndSettle();
-          }
-          expect(find.text('Публичный петербургский дом 7'),findsOneWidget);
-          expect(requests.where((r)=>r.url.path=='/v1/city/houses').map((r)=>r.url.queryParameters['offset']),['0','6']);
-        }else{
-          expect(find.text('Каталог Петербурга пока недоступен. Воспользуйтесь поиском.'),findsOneWidget);
-        }
-        expect(requests.every((r)=>r.method=='GET'&&!r.headers.containsKey('Authorization')),isTrue);
-        expect(requests.where((r)=>r.url.path.startsWith('/v1/photo/')),isEmpty);
-        await tester.pumpWidget(const SizedBox.shrink());await tester.pumpAndSettle();await account.close();
-      },()=>MockClient((r) async {
-        requests.add(r);
-        if(r.url.path=='/v1/auth')return fixture.jsonResponse({'providers':['yandex'],'public_read_only':true});
-        if(r.url.path=='/v1/city/houses'){
-          expect(r.url.queryParameters['limit'],'6');
-          if(!supported)return http.Response('',400);
-          final offset=int.parse(r.url.queryParameters['offset']!);
-          return fixture.jsonResponse({'houses':rows.skip(offset).take(6).toList(),'total':7,if(offset==0)'next_offset':6});
-        }
         return fixture.response(r);
       }));
     });
@@ -645,7 +602,7 @@ void main() {
         'appearance.design':'glass','appearance.animations':false,
         'onboarding.seen':true,'release.seenVersion':'99.99.99',
         'location.city':'msk','location.cities':json.encode(fixture.catalog()),
-        if(!guest)'account.session':'owner-test',
+        'account.session':guest?'guest-test':'owner-test',
       });
       var denied=false;
       await http.runWithClient(() async {
@@ -665,8 +622,8 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
       },()=>MockClient((r) async {
-        if(r.url.path=='/v1/auth')return fixture.jsonResponse({'providers':['yandex'],if(guest&&!denied)'public_read_only':true});
-        if(r.url.path=='/v1/auth/owner')return fixture.jsonResponse({'owner':true});
+        if(r.url.path=='/v1/auth')return fixture.jsonResponse({'providers':['yandex'],if(guest&&!denied)'guest_read_only':true});
+        if(r.url.path=='/v1/auth/owner')return guest?http.Response('{}',403):fixture.jsonResponse({'owner':true});
         if(denied)return http.Response('{}',401,headers:{'x-steria-owner-gate':'denied'});
         if(r.url.path=='/v1/city/houses')return fixture.jsonResponse({'houses':[],'total':0});
         return fixture.response(r);

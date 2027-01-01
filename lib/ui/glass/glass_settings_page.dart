@@ -277,14 +277,14 @@ class _Account extends StatelessWidget {
       return const SizedBox.shrink();
     }
     return _Group(
-      title: publicGuest ? 'Доступ владельца' : 'Аккаунт',
+      title: 'Аккаунт',
       child: account.signedIn
           ? _Item(
               icon: CupertinoIcons.person_crop_circle_badge_xmark,
               title: 'Выйти',
               subtitle: switch (account.provider) {
-                final provider? => 'Вы вошли через ${provider.title}',
-                null => 'Вы вошли',
+                final provider? => 'Вы вошли через ${provider.title}${publicGuest ? ' как гость' : ''}',
+                null => publicGuest ? 'Вы вошли как гость' : 'Вы вошли',
               },
               onTap: cubit.signOut,
             )
@@ -293,8 +293,8 @@ class _Account extends StatelessWidget {
                 for (final provider in account.providers)
                   _Item(
                     icon: CupertinoIcons.person_crop_circle,
-                    title: publicGuest ? 'Вход владельца через ${provider.title}' : 'Войти через ${provider.title}',
-                    subtitle: account.problem ?? (publicGuest ? 'Обычный просмотр доступен без входа' : 'Чтобы ИИ рисовал здания'),
+                    title: 'Войти через ${provider.title}',
+                    subtitle: account.problem ?? 'Чтобы смотреть город',
                     onTap: () => cubit.signIn(provider),
                   ),
               ],

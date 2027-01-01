@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:steriaf/api/owner_http.dart' as http;
 import 'package:latlong2/latlong.dart';
@@ -11,6 +12,9 @@ import 'package:steriaf/bloc/city/city_identity.dart';
 String mapBuildingTitle(String name, String address, {String fallback = 'Здание без названия'}) =>
     name.trim().isNotEmpty ? name.trim() :
     address.trim().isNotEmpty ? address.trim() : fallback;
+
+/// West, south, east and north in degrees.
+typedef MapArea = ({double west, double south, double east, double north});
 
 class CityFeature {
   const CityFeature({
@@ -35,6 +39,19 @@ class CityFeature {
   // Multipolygon parts, each with outer ring followed by any holes.
   final List<List<List<LatLng>>> rings;
   final LatLng? point;
+
+  bool touches(MapArea area) {
+    var west = double.infinity, south = double.infinity;
+    var east = double.negativeInfinity, north = double.negativeInfinity;
+    for (final it in [?point, for (final part in rings) ...part.first]) {
+      west = math.min(west, it.longitude);
+      east = math.max(east, it.longitude);
+      south = math.min(south, it.latitude);
+      north = math.max(north, it.latitude);
+    }
+    return west <= area.east && east >= area.west &&
+        south <= area.north && north >= area.south;
+  }
 
   static LatLng _point(dynamic raw) {
     final items = raw as List;
@@ -371,21 +388,10 @@ class CityFeatureRepository {
         json.decode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
     final houses = <HouseData>[];
     for (final item in data['houses'] as List) {
-      if (item is! Map<String, dynamic>) continue;
-      if (city == 'spb' && http.publicGuest) {
-        // The separately bounded public SPB feed is compiled legacy data.
-        // Never use bundled media or infer a house from address/name alone.
-        final rawId = item['legacy_id'];
-        if (rawId is! String || BuildingShareTarget.exact('spb', rawId) == null ||
-            (item['city_id'] != null && item['city_id'] != 'spb') ||
-            item['feature_id'] != null) continue;
-        final house = HouseData.fromJson(item, cityId: city);
-        if (BuildingShareTarget.forHouse(house)?.id == rawId &&
-            house.name.isNotEmpty) houses.add(house);
+      if (item is! Map<String, dynamic> ||
+          item['city_id'] != city ||
+          !CityIdentity.acceptsFeature(city, item['feature_id']))
         continue;
-      }
-      if (item['city_id'] != city ||
-          !CityIdentity.acceptsFeature(city, item['feature_id'])) continue;
       final house = HouseData.fromJson(item, cityId: city);
       if (house.name.isNotEmpty) houses.add(house);
     }

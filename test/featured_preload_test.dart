@@ -205,7 +205,7 @@ void main() {
     position.pointerScroll(40);await tester.pump();
     expect(assets.photos,hasLength(1));
     position.pointerScroll(200);await tester.pump();
-    session=null;policy.revoke();expect(policy.confirmPublicRead(true),isTrue);
+    session='guest';policy.revoke();expect(policy.confirmGuest('guest'),isTrue);
     blocked.complete();await _finishDecodes(tester);
     position.pointerScroll(200);await _finishDecodes(tester);
     expect(assets.photos,hasLength(1));

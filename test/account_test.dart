@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:async';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,60 +36,6 @@ void main() {
       );
 
   final site = Uri.parse('https://app.example/steria-ui/');
-
-  test('public capability newest response wins across delayed refresh and signout', () async {
-    final replies=<Completer<http.Response>>[];
-    await http.runWithClient(() async {
-      final account=await open([]);
-      for (final current in [false,true]) {
-        final old=account.refreshAccess(),next=account.refreshAccess();
-        await Future<void>.delayed(Duration.zero);
-        expect(replies.length,greaterThanOrEqualTo(2));
-        final a=replies[replies.length-2],b=replies.last;
-        b.complete(http.Response(json.encode({'providers':['yandex'],'public_read_only':current}),200));
-        expect(await next,current);
-        a.complete(http.Response(json.encode({'providers':['yandex'],'public_read_only':!current}),200));
-        expect(await old,current);
-        expect(account.state.publicReadOnly,current);
-      }
-      final failedOld=account.refreshAccess(),fresh=account.refreshAccess();
-      await Future<void>.delayed(Duration.zero);
-      replies.last.complete(http.Response('{"providers":["yandex"],"public_read_only":true}',200));
-      expect(await fresh,isTrue);
-      replies[replies.length-2].complete(http.Response('',503));
-      expect(await failedOld,isTrue);
-      expect(account.state.publicReadOnly,isTrue);
-      final held=account.refreshAccess();await Future<void>.delayed(Duration.zero);
-      final stale=replies.last;await account.signOut();
-      stale.complete(http.Response('{"providers":["yandex"],"public_read_only":true}',200));
-      expect(await held,isFalse);expect(account.state.publicReadOnly,isFalse);
-      await account.close();
-    },()=>MockClient((r){final q=Completer<http.Response>();replies.add(q);return q.future;}));
-  });
-
-  test('delayed OAuth startup offer cannot reopen public mode after signout and new denied refresh', () async {
-    SharedPreferences.setMockInitialValues({'account.verifier':'fixture-verifier','account.provider':'yandex'});
-    final offers=<Completer<http.Response>>[];
-    await http.runWithClient(() async {
-      final account=await open([]);
-      await account.start(site.replace(queryParameters:{'signin':'fixture-ticket'}));
-      expect(account.state.session,'fixture-owner');
-      expect(offers,hasLength(1));
-      await account.signOut();expect(account.state.publicReadOnly,isFalse);
-      final latest=account.refreshAccess();await Future<void>.delayed(Duration.zero);
-      expect(offers,hasLength(2));
-      offers.last.complete(http.Response('{"providers":["yandex"]}',200));
-      expect(await latest,isFalse);
-      offers.first.complete(http.Response('{"providers":["yandex"],"public_read_only":true}',200));
-      await Future<void>.delayed(Duration.zero);
-      expect(account.state.session,isNull);
-      expect(account.state.publicReadOnly,isFalse);
-      await account.close();
-    },()=>MockClient((r) async {
-      if(r.url.path=='/v1/auth/session')return http.Response('{"session":"fixture-owner"}',200);
-      final q=Completer<http.Response>();offers.add(q);return q.future;
-    }));
-  });
 
   test('Signs in, returns to the house and remembers it', () async {
     final left = <Uri>[];

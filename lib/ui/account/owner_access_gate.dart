@@ -16,9 +16,10 @@ import 'package:steriaf/ui/glass/frosted_photo.dart';
 import 'package:steriaf/ui/pages/pages.dart';
 import 'package:steriaf/ui/widgets/shared_building_page.dart';
 
-/// The public app is only this login/check shell. Private navigation, city
-/// caches, card/search state and all media widgets are constructed inside one
-/// verified owner lifetime, never while a token is merely locally present.
+/// The public app is only this login/check shell. Navigation, city caches,
+/// card/search state and all media widgets are constructed inside one lifetime
+/// of a session that the server has confirmed as the owner's or as a guest's,
+/// never while a token is merely locally present.
 class OwnerAccessGate extends StatefulWidget {
   const OwnerAccessGate({
     super.key,
@@ -61,7 +62,7 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
 
   void _recheck() {
     if (mounted && _scope != null && !_checking) {
-      unawaited(_verify(background: true, refreshCapability: widget.transport.isGuest));
+      unawaited(_verify(background: true));
     }
   }
 
@@ -108,27 +109,18 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
   }
 
   void _accountChanged(AccountState state) {
-    if (_booting) return;
-    if (state.session == _observedSession) {
-      // A denied public read or a failed recheck immediately closes the
-      // mounted guest scope. No previous capability grants further access.
-      if (_scope?.guest == true && !state.publicReadOnly) {
-        _generation++;
-        _hidePrivateScope();
-        setState(() {
-          _checking = false;
-          _notice = 'Публичный доступ сейчас недоступен.';
-        });
-      }
-      return;
-    }
+    if (_booting || state.session == _observedSession) return;
     _observedSession = state.session;
     _generation++;
     _checking = false;
     _hidePrivateScope();
-    // A role transition needs a fresh server advertisement before a guest
-    // can mount. Do not infer it from the previous owner or local token.
-    unawaited(_verify(refreshCapability: state.session == null));
+    if (state.session == null) {
+      setState(() {
+        _notice ??= 'Войдите через Яндекс.';
+      });
+    } else {
+      unawaited(_verify());
+    }
   }
 
   void _hidePrivateScope() {
@@ -153,50 +145,43 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
     }
   }
 
-  bool _stillCurrent(int attempt, String? session) =>
+  bool _stillCurrent(int attempt, String session) =>
       mounted &&
       attempt == _generation &&
       session == _account.state.session;
 
-  Future<void> _verify({bool background = false, bool refreshCapability = false}) async {
+  Future<void> _verify({bool background = false}) async {
     if (!mounted || (_checking && background)) return;
     final attempt = ++_generation;
     final session = _account.state.session;
     _checking = true;
     if (!background) setState(() {});
     if (session == null) {
-      final advertised = refreshCapability ? await _account.refreshAccess() : _account.state.publicReadOnly;
-      if (!_stillCurrent(attempt, session)) return;
-      if (advertised && _account.state.publicReadOnly) {
-        if (_scope?.guest == true && widget.transport.isGuest) {
-          _checking = false;
-          return;
-        }
-        if (widget.transport.confirmPublicRead(true)) {
-          // Even an anonymous cold start must erase any old owner catalogue,
-          // not just ignore it. Guest rows are never persisted under this key.
-          _catalogueCleanup = Future.wait([_catalogueCleanup,
-            CityCubit.clearPersistedCatalogue()]).then((_) {});
-          await _mount(attempt, session, guest: true);
-          return;
-        }
-      }
       _hidePrivateScope();
       if (mounted) {
         setState(() {
           _checking = false;
-          _notice ??= 'Доступ только владельцу Steria.';
+          _notice ??= 'Войдите через Яндекс, чтобы смотреть город.';
         });
       }
       return;
     }
     final result = await _repository.verifyOwner(session);
     if (!_stillCurrent(attempt, session)) return;
-    if (result != OwnerVerification.owner) {
+    if (result == OwnerVerification.unavailable && background &&
+        _scope != null && widget.transport.canRead) {
+      // The network was lost for a moment. This session was confirmed before
+      // and the server still checks every request, so the person stays where
+      // they are; the next check repeats in a minute.
+      _checking = false;
+      return;
+    }
+    final guest = result == OwnerVerification.guest;
+    if (!guest && result != OwnerVerification.owner) {
       _notice = switch (result) {
         OwnerVerification.expired => 'Сеанс завершён. Войдите снова.',
         OwnerVerification.forbidden =>
-          'Этот аккаунт не является владельцем Steria.',
+          'Сейчас Steria открыта только владельцу.',
         _ => 'Не удалось подтвердить доступ. Попробуйте ещё раз.',
       };
       _hidePrivateScope();
@@ -207,11 +192,15 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
       }
       return;
     }
-    if (_scope != null && widget.transport.isOpen) {
+    final current = _scope;
+    if (current != null && widget.transport.canRead &&
+        current.guest == guest && widget.transport.isGuest == guest) {
       _checking = false;
       return;
     }
-    if (!widget.transport.confirmVerifiedOwner(session)) {
+    if (current != null) _hidePrivateScope();
+    if (!(guest ? widget.transport.confirmGuest(session)
+        : widget.transport.confirmVerifiedOwner(session))) {
       _hidePrivateScope();
       setState(() {
         _checking = false;
@@ -219,11 +208,16 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
       });
       return;
     }
-
-    await _mount(attempt, session, guest: false);
+    if (guest) {
+      // A catalogue stored by the owner's earlier session is not a guest's.
+      _catalogueCleanup = Future.wait([
+        _catalogueCleanup, CityCubit.clearPersistedCatalogue(),
+      ]).then((_) {});
+    }
+    await _mount(attempt, session, guest: guest);
   }
 
-  Future<void> _mount(int attempt, String? session, {required bool guest}) async {
+  Future<void> _mount(int attempt, String session, {required bool guest}) async {
     // A fresh scope avoids stale detail/feed/map data across auth lifetimes.
     // A revoked scope must finish local catalogue cleanup before another
     // verified session reads it. Network reads are independently cancelled.
@@ -244,7 +238,7 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
     final scope = _AccessScope(
       cities,
       shared,
-      guest ? null : _legacyReturn,
+      _legacyReturn,
       guest: guest,
     );
     _legacyReturn = null;
@@ -259,7 +253,7 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
       unawaited(startup.then((_) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && identical(_scope, scope) &&
-              widget.transport.isOpen && scope.cities.state.id == 'spb') {
+              widget.transport.canRead && scope.cities.state.id == 'spb') {
             scope.houses.add(SearchHouseEvent(scope.legacyReturn!, allowEntry: false));
           }
         });
@@ -356,13 +350,13 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
                     const SizedBox(height: 12),
                     Text(
                       _checking
-                          ? 'Подтверждаю доступ владельца…'
-                          : state.problem ?? _notice ?? 'Доступ только владельцу.',
+                          ? 'Проверяю вход…'
+                          : state.problem ?? _notice ?? 'Войдите через Яндекс, чтобы смотреть город.',
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 20),
                     if (_checking)
-                      const LinearProgressIndicator(semanticsLabel: 'Проверка доступа владельца')
+                      const LinearProgressIndicator(semanticsLabel: 'Проверка входа')
                     else ...[
                       if (state.session == null &&
                           state.providers.contains(SignInProvider.yandex))

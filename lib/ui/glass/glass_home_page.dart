@@ -1,4 +1,3 @@
-import 'package:steriaf/api/owner_http.dart' show publicGuest;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -65,7 +64,7 @@ class GlassHomePage extends StatelessWidget {
     bottomSpace: GlassSearchBar.fieldHeight(context) + GlassSearchBar.gap,
     children: [
       const CityControls(),
-      if ((publicGuest || context.watch<CityCubit>().state.id != 'spb'))
+      if (context.watch<CityCubit>().state.id != 'spb')
         const Text('Выберите объект на карте или воспользуйтесь поиском.')
       else
         Padding(
@@ -84,7 +83,7 @@ class GlassHomePage extends StatelessWidget {
         ),
     ],
     contentSlivers: [
-      if (publicGuest || context.watch<CityCubit>().state.id != 'spb')
+      if (context.watch<CityCubit>().state.id != 'spb')
         SamuiFeed(
           maxWidth: glassContentWidth,
           key: ValueKey('feed-${context.watch<CityCubit>().state.id}'),
@@ -93,10 +92,10 @@ class GlassHomePage extends StatelessWidget {
             house: house,
             photo: house.photo,
             heroTag: houseMorphIdentity(house),
-            key: ValueKey(house.featureId ?? house.legacyId),
+            key: ValueKey(house.featureId),
           ),
         )
-      else if (!publicGuest)
+      else
         FeaturedHousesSliver(
           houses: featuredHouses,
           card: (i, house) => Center(
@@ -211,7 +210,7 @@ class _HouseCard extends StatelessWidget {
       if (house.address.isNotEmpty && house.address != house.name)
         house.address,
       if (year.isNotEmpty) year,
-      if (photo == null) publicGuest ? 'Фото пока не опубликовано' : 'Фото пока нет',
+      if (photo == null) 'Фото пока нет',
     ].join(', ');
     if (photo == null) {
       return Padding(
@@ -242,7 +241,7 @@ class _HouseCard extends StatelessWidget {
                       _metadata(context, stacked: true,year:year),
                       const SizedBox(height: 6),
                       Text(
-                        publicGuest ? 'Фото пока не опубликовано' : 'Фото пока нет',
+                        'Фото пока нет',
                         style: TextStyle(
                           color: colors.secondaryLabel,
                           fontSize: 12,

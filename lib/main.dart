@@ -48,13 +48,7 @@ Future<Widget> prepareSteriaApp(Uri address) async {
   final transport = OwnerAccessTransport(
     origin: Uri.parse(HouseRepository.baseUrl),
     currentSession: () => account.state.session,
-    onDenied: () {
-      if (account.state.signedIn) {
-        unawaited(account.expired());
-      } else {
-        account.invalidatePublicAccess();
-      }
-    },
+    onDenied: () => unawaited(account.expired()),
   );
   OwnerAccessTransport.active = transport;
   return MultiBlocProvider(

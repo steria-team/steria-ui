@@ -1,4 +1,3 @@
-import 'package:steriaf/api/owner_http.dart' show publicGuest;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -29,7 +28,7 @@ class HouseImage extends StatelessWidget {
       width: double.infinity,
       color: const Color(0xFF8E9AA8),
       child: photo == null
-          ? NoPicture(publicGuest ? 'Фото пока не опубликовано' : 'Фото пока нет')
+          ? const NoPicture('Фото пока нет')
           : Image(
               image: houseImage(photo),
               fit: BoxFit.cover,

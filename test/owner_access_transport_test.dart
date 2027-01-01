@@ -11,7 +11,6 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/building_research.dart';
-import 'package:steriaf/bloc/map/city_features.dart';
 import 'package:steriaf/bloc/house/house_data.dart' show legacyBuildingId;
 import 'package:steriaf/ui/widgets/house_image.dart';
 
@@ -94,20 +93,25 @@ void main() {
     }, () => RecordingClient((_) async => answer(200), requests));
   });
 
-  test('public capability is boolean true only from successful auth bootstrap', () async {
+  test('a visitor is a guest only when the server says 403 and offers guest reading', () async {
     var advertised = <String,dynamic>{'providers':['yandex']};
-    var status = 200;
+    var status = 200, verdict = 403;
     await raw.runWithClient(() async {
       final repository = AccountRepository();
       for (final value in [null,false,'true',1,true]) {
-        advertised = {'providers':['yandex'],if(value!=null)'public_read_only':value};
-        expect((await repository.access()).publicReadOnly,value==true);
+        advertised = {'providers':['yandex'],if(value!=null)'guest_read_only':value};
+        expect(await repository.verifyOwner(session!),
+          value==true ? OwnerVerification.guest : OwnerVerification.forbidden);
       }
       expect(await repository.providers(),[SignInProvider.yandex]);
+      verdict=401;
+      expect(await repository.verifyOwner(session!),OwnerVerification.expired);
+      verdict=403;
       status=503;
-      await expectLater(repository.access(),throwsException);
+      expect(await repository.verifyOwner(session!),isNot(OwnerVerification.guest));
       expect(policy.canRead,isFalse);
-    },()=>RecordingClient((_) async=>raw.StreamedResponse(Stream.value(utf8.encode(json.encode(advertised))),status),requests));
+    },()=>RecordingClient((r) async=>r.url.path=='/v1/auth/owner'?answer(verdict):
+      raw.StreamedResponse(Stream.value(utf8.encode(json.encode(advertised))),status),requests));
   });
 
   test('blocked persistent storage preserves guest scope without any owner catalogue', () async {
@@ -121,14 +125,18 @@ void main() {
     await cities.close();
   });
 
-  test('guest requires explicit permission and only exact stored GET/HEAD routes, no bearer or write', () async {
+  test('guest requires explicit permission and only exact stored GET/HEAD routes, never a write', () async {
     await raw.runWithClient(() async {
-      expect(policy.confirmPublicRead(true), isFalse); // stored unverified token
       session = null;
-      expect(policy.confirmPublicRead(false), isFalse);
+      expect(policy.confirmGuest(''), isFalse);
+      expect(policy.confirmGuest('guest'), isFalse); // nobody has signed in
+      await expectLater(owner.get(base.resolve('/v1/cities')), throwsA(isA<raw.ClientException>()));
+      expect(requests, isEmpty);
+      session = 'guest';
+      expect(policy.confirmGuest('another'), isFalse);
       expect(owner.publicGuest, isFalse);
       expect(owner.ownerActionsAllowed, isFalse);
-      expect(policy.confirmPublicRead(true), isTrue);
+      expect(policy.confirmGuest('guest'), isTrue);
       expect(owner.publicGuest, isTrue);
       expect(policy.isOpen, isFalse);
       final epoch = policy.generation;
@@ -165,7 +173,7 @@ void main() {
       }
       await expectLater(owner.get(base.resolve('/v1/photo/42'), headers: {'Authorization':'Bearer stale'}), throwsA(isA<raw.ClientException>()));
       expect(requests.length, count);
-      expect(requests.every((r) => !r.headers.containsKey('Authorization') && !r.followRedirects), isTrue);
+      expect(requests.every((r) => r.headers['Authorization'] == 'Bearer guest' && !r.followRedirects), isTrue);
       expect(policy.isCurrent(epoch), isTrue);
       final old = owner.Client();
       session = 'new-owner';
@@ -177,72 +185,6 @@ void main() {
     }, () => RecordingClient((_) async => answer(200), requests));
   });
 
-  test('public SPB feed requires exact legacy identity and never substitutes media', () async {
-    final id = legacyBuildingId('Fixture address 1', 59.9, 30.3)!;
-    final valid = {
-      'legacy_id':id,'city_id':'spb','r_name':'Published fixture',
-      'r_adress':'Fixture address 1','lat':59.9,'lon':30.3,'r_years_string':'1900',
-      'photo':{'url':'/v1/photo/not-this-house','page':'https://commons.wikimedia.org/wiki/File:Fixture.jpg','license':'CC BY 4.0','author':'Fixture'},
-      'illustration':'/v1/illustration/not-this-house',
-    };
-    await raw.runWithClient(() async {
-      session = null;
-      expect(policy.confirmPublicRead(true), isTrue);
-      final page = await CityFeatureRepository().houses('spb',limit:6);
-      expect(page.houses.map((h)=>h.legacyId), [id]);
-      expect(page.houses.single.year,'1900');
-      expect(page.houses.single.photo,isNull);
-      expect(page.houses.single.illustration,isNull);
-      final accepted = HouseData.fromJson({...valid,
-        'photo':{...Map<String,dynamic>.from(valid['photo'] as Map),'url':'/v1/photo/538898dbe2b3d719'},
-        'illustration':'/v1/illustration/$id?v=1'},cityId:'spb');
-      expect(accepted.photo?.url,'/v1/photo/538898dbe2b3d719');
-      expect(accepted.illustration,'/v1/illustration/$id?v=1');
-      expect(page.nextOffset,6);
-      expect(page.total,7);
-      expect(requests.single.url.queryParameters,{'city':'spb','offset':'0','limit':'6'});
-      expect(requests.single.headers.containsKey('Authorization'),isFalse);
-    }, () => RecordingClient((_) async => raw.StreamedResponse(Stream.value(utf8.encode(json.encode({
-      'houses':[valid,{...valid,'legacy_id':'0123456789abcdef'},{...valid,'city_id':'msk'},{...valid,'feature_id':'invalid'}],
-      'total':7,'next_offset':6,
-    }))),200), requests));
-  });
-
-  test('all seven compiled SPB photo IDs are distinct from exact house IDs; only projected canonical media appears', () {
-    // Metadata from the immutable seven-entry catalogue; synthetic credits
-    // simulate a future approved DTO only, never claim actual rights/bytes.
-    const rows = <(String,String,String,double,double)>[
-      ('46c21a0ced64be76','9ca942b7b7e9c3c3','190000, г.Санкт-Петербург, Исаакиевская площадь, дом 4, литера А',59.934087,30.306124),
-      ('7fd8c1b7e10cc830','538898dbe2b3d719','г.Санкт-Петербург, Невский проспект, дом 28, литера А',59.935859,30.32587),
-      ('6e75632ccf52d10a','5af76d38415d25b2','г.Санкт-Петербург, Университетская набережная, дом 3, литера Б',59.94153,30.30425),
-      ('3687ee9f01feb47a','27ad6c408e024e1c','191011, г.Санкт-Петербург, набережная канала Грибоедова, дом 2б, литера А',59.940093,30.328824),
-      ('ea9997a76d5d3f25','99f0b6886c726f94','197046, г.Санкт-Петербург, Кронверкский проспект, дом 7, литера А',59.955195,30.323899),
-      ('7c336ebedd2670a4','48c20e55305841c7','191011, г.Санкт-Петербург, Невский проспект, дом 56, литера А',59.934406,30.338045),
-      ('c8fb799958d5ecab','144a08fd3c55276a','г.Санкт-Петербург, Садовая улица, дом 2, литера А',59.940414,30.33767),
-    ];
-    session=null;expect(policy.confirmPublicRead(true),isTrue);
-    for (final (houseId,photoId,address,lat,lon) in rows) {
-      final data=<String,dynamic>{'legacy_id':houseId,'city_id':'spb','r_name':'Fixture',
-        'r_adress':address,'lat':lat,'lon':lon};
-      final photo=<String,dynamic>{'url':'/v1/photo/$photoId','author':'Synthetic fixture',
-        'license':'CC BY 4.0','page':'https://commons.wikimedia.org/wiki/File:Fixture.jpg'};
-      expect(houseId,isNot(photoId));
-      final accepted=HouseData.fromJson({...data,'photo':photo});
-      expect(accepted.legacyId,houseId);expect(accepted.photo?.url,'/v1/photo/$photoId');
-      expect(accepted.photoReference,isNull);
-      expect(HouseData.fromJson(data).photo,isNull); // not projected / revoked
-      expect(HouseData.fromJson({...data,'legacy_id':'0000000000000000','photo':photo}).photo,isNull);
-      for(final bad in [
-        {...photo,'url':'https://evil.invalid/v1/photo/$photoId'},
-        {...photo,'url':'/v1/photo/$photoId?session=owner'},
-        {...photo,'url':'/v1/photo/invalid'},
-        {...photo,'author':''},
-        {...photo,'license':''},
-        {...photo,'page':'https://evil.invalid/file'},
-      ]){expect(HouseData.fromJson({...data,'photo':bad}).photo,isNull);}
-    }
-  });
-
   test('a late owner gate denial cannot revoke a newer verified public scope', () async {
     final pending=Completer<raw.StreamedResponse>();
     await raw.runWithClient(() async {
@@ -250,7 +192,7 @@ void main() {
       final request=owner.get(base.resolve('/v1/photo/old'));
       final rejection=expectLater(request,throwsA(isA<raw.ClientException>()));
       await Future<void>.delayed(Duration.zero);
-      session=null;expect(policy.confirmPublicRead(true),isTrue);
+      session='guest';expect(policy.confirmGuest('guest'),isTrue);
       final current=policy.generation;
       pending.complete(answer(401,headers:{'x-steria-owner-gate':'denied'}));
       await rejection;
@@ -264,8 +206,8 @@ void main() {
     final pending = Completer<raw.StreamedResponse>();
     var hold = true;
     await raw.runWithClient(() async {
-      session = null;
-      expect(policy.confirmPublicRead(true), isTrue);
+      session = 'guest';
+      expect(policy.confirmGuest('guest'), isTrue);
       final read = owner.get(base.resolve('/v1/photo/42'));
       final rejection = expectLater(read, throwsA(isA<raw.ClientException>()));
       await Future<void>.delayed(Duration.zero);
@@ -275,8 +217,8 @@ void main() {
       hold = false;
       pending.complete(answer(200));
       await rejection;
-      session = null;
-      expect(policy.confirmPublicRead(true), isTrue);
+      session = 'guest';
+      expect(policy.confirmGuest('guest'), isTrue);
       await expectLater(owner.get(base.resolve('/v1/photo/42')), throwsA(isA<raw.ClientException>()));
       expect(denials, 1);
       expect(policy.canRead, isFalse);
@@ -358,22 +300,22 @@ void main() {
     });
   });
 
-  testWidgets('guest photo placeholder and exact approved photo are read only without bearer', (tester) async {
+  testWidgets('guest sees the same photo as the owner, read only', (tester) async {
     final bytes = base64.decode(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
     );
     await raw.runWithClient(() async {
-      session=null;
-      expect(policy.confirmPublicRead(true),isTrue);
+      session='guest';
+      expect(policy.confirmGuest('guest'),isTrue);
       await tester.pumpWidget(const MaterialApp(home:HouseImage(photo:null)));
-      expect(find.text('Фото пока не опубликовано'),findsOneWidget);
+      expect(find.text('Фото пока нет'),findsOneWidget);
       final photo=HousePhoto.fromJson({'url':'/v1/photo/test-exact','author':'Fixture',
         'license':'CC BY 4.0','page':'https://commons.wikimedia.org/wiki/File:Fixture.jpg'});
       final image=houseImage(photo);
       await tester.pumpWidget(MaterialApp(home:HouseImage(photo:photo)));
       await tester.runAsync(() async {await precacheImage(image,tester.element(find.byType(HouseImage)));});
       await tester.pumpAndSettle();
-      expect(requests.every((r)=>r.method=='GET'&&!r.headers.containsKey('Authorization')),isTrue);
+      expect(requests.every((r)=>r.method=='GET'&&r.headers['Authorization']=='Bearer guest'),isTrue);
       expect(requests,isNotEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();

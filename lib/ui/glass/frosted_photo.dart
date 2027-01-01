@@ -6,7 +6,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/bloc/appearance/appearance.dart';
-import 'package:steriaf/api/owner_http.dart' show ownerActionsAllowed,accessEpoch,accessEpochIsCurrent;
+import 'package:steriaf/api/owner_http.dart' show accessEpoch,accessEpochIsCurrent;
 
 import 'glass_surface.dart';
 
@@ -124,12 +124,11 @@ class _FrostedPhotoState extends State<FrostedPhoto> {
     if (!accessEpochIsCurrent(_scopeEpoch)) return;
     final configuration = createLocalImageConfiguration(context);
     final image = widget.image;
-    if (image is AssetImage && image.assetName.startsWith('lib/data/photos/') && !ownerActionsAllowed) return;
     final stream = image.resolve(configuration);
     if (stream.key == _stream?.key) return;
     _stream?.removeListener(_listener);
     // A custom bundle can return arbitrary bytes for the same path.
-    final asset = ownerActionsAllowed && FrostedPhoto.reuseAssetBlurs &&
+    final asset = FrostedPhoto.reuseAssetBlurs &&
             image is AssetImage &&
             image.runtimeType == AssetImage &&
             identical(image.bundle ?? configuration.bundle, rootBundle) &&
@@ -173,7 +172,7 @@ class _FrostedPhotoState extends State<FrostedPhoto> {
     final key = (photo, size, sigma);
     final ready = _frosted;
     if (ready != null && _frostedKey == key) return ready;
-    final asset = ownerActionsAllowed && accessEpochIsCurrent(_scopeEpoch) ? _asset : null;
+    final asset = accessEpochIsCurrent(_scopeEpoch) ? _asset : null;
     final frosted = asset == null
         ? _render(photo, size, sigma)
         : _blurs.obtain(

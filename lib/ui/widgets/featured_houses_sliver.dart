@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
-import 'package:steriaf/api/owner_http.dart' show ownerActionsAllowed, accessEpoch, accessEpochIsCurrent;
+import 'package:steriaf/api/owner_http.dart' show accessEpoch, accessEpochIsCurrent;
 import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 
@@ -55,7 +55,7 @@ class _FeaturedHousesSliverState extends State<FeaturedHousesSliver> {
   }
 
   bool get _visible =>
-      mounted && ownerActionsAllowed && accessEpochIsCurrent(_scopeEpoch) &&
+      mounted && accessEpochIsCurrent(_scopeEpoch) &&
       context.read<NavigatorBloc>().state == SteriaDestination.search &&
       TickerMode.getValuesNotifier(context).value.enabled &&
       ModalRoute.isCurrentOf(context) != false;

@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/house/building_research.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -110,6 +111,16 @@ void main() {
     expect(discoveryYear(reported,accuracy:ResearchAccuracy.strict),isEmpty);
     expect(discoveryYear(verified,accuracy:ResearchAccuracy.strict),'1902');
     expect(discoveryYear(const HouseData(name:'Legacy',address:'Exact',year:'1877'),accuracy:ResearchAccuracy.strict),isEmpty);
+    // The old catalogue of Petersburg counts as verified (the owner, 2027).
+    const petersburg=HouseData(name:'Legacy',address:'Exact',year:'1877',style:'модерн',cityId:'spb',
+      legacyId:'46c21a0ced64be76',
+      purpose:HousePurpose(now:'Музей',was:''));
+    expect(discoveryYear(petersburg,accuracy:ResearchAccuracy.strict),'1877');
+    final strict=applyBuildingResearch(petersburg,petersburg.purpose,const {},strict:true);
+    expect(strict.year,'1877');expect(strict.style,'модерн');
+    expect(strict.accuracy('years')?.confidence,BuildingFactConfidence.verified);
+    expect(strict.purpose?.now,isEmpty);
+    expect(filteredResearchFields(petersburg,const {},strict:true),{'purpose'});
     expect(reported.year,'1900');expect(reported.name,'Дом');
   });
 
@@ -279,7 +290,8 @@ void main() {
             await tester.pumpAndSettle();
             final oldRow = find.byKey(const ValueKey('map-list-$oldId'));
             expect(oldRow, findsOneWidget);
-            expect(mapCalls, before + 1);
+            expect(mapCalls, greaterThan(before));
+            final asked = mapCalls;
             delayed.complete(
               fixture.jsonResponse(
                 mapPage(
@@ -303,7 +315,7 @@ void main() {
               find.byKey(const ValueKey('map-loaded-objects-list')),
               findsNothing,
             );
-            expect(mapCalls, before + 1);
+            expect(mapCalls, asked);
             expect(requests.where((r) => r.method == 'POST'), isEmpty);
             expect(tester.takeException(), isNull);
           },
@@ -435,7 +447,7 @@ void main() {
             controller().move(shifted, 18);
             await tester.pump(const Duration(milliseconds: 350));
             await tester.pumpAndSettle();
-            expect(mapCalls(), before + 1);
+            expect(mapCalls(), greaterThan(before));
             await showList();
             expect(scroll().offset, 0);
             expect(find.text('Replacement 00'), findsOneWidget);

@@ -35,8 +35,6 @@ class AccountCubit extends Cubit<AccountState> {
   final void Function(Uri address) _replaceAddress;
   final _repository = AccountRepository();
   Future<void>? _signOutCleanup;
-  int _offerRevision = 0;
-  Future<bool?>? _offerInFlight;
 
   // In-memory admission guard for legacy explicit searches. Closing or
   // opening a card cannot turn a lost/limited POST into another paid request.
@@ -114,7 +112,6 @@ class AccountCubit extends Cubit<AccountState> {
       await _save(_sessionKey, session);
       emit(AccountState(
         providers: state.providers,
-        publicReadOnly: state.publicReadOnly,
         session: session,
         provider: SignInProvider.values.asNameMap()[_prefs?.get(_providerKey)],
       ));
@@ -125,60 +122,22 @@ class AccountCubit extends Cubit<AccountState> {
     return house;
   }
 
-  /// Wait for the newest applicable public advertisement, even if an
-  /// older startup/OAuth request finishes after a later refresh.
-  Future<bool> refreshAccess() async {
-    var pending = _offer();
-    while (true) {
-      final value = await pending;
-      final newest = _offerInFlight;
-      if (newest != null && !identical(newest, pending)) {
-        pending = newest;
-        continue;
-      }
-      return value ?? state.publicReadOnly;
-    }
-  }
-
-  void invalidatePublicAccess() {
-    _offerRevision++;
-    _offerInFlight = null;
-    emit(AccountState(providers: state.providers, session: state.session,
-      provider: state.provider, problem: state.problem));
-  }
-
-  Future<bool?> _offer() {
-    final revision = ++_offerRevision;
-    late final Future<bool?> request;
-    request = _readOffer(revision).whenComplete(() {
-      if (identical(_offerInFlight, request)) _offerInFlight = null;
-    });
-    return _offerInFlight = request;
-  }
-
-  Future<bool?> _readOffer(int revision) async {
+  Future<void> _offer() async {
     try {
-      final offer = await _repository.access();
-      if (isClosed || revision != _offerRevision) return null;
+      final providers = await _repository.providers();
       emit(AccountState(
-        providers: offer.providers,
-        publicReadOnly: offer.publicReadOnly,
+        providers: providers,
         session: state.session,
         provider: state.provider,
         problem: state.problem,
       ));
-      return offer.publicReadOnly;
     } catch (_) {
-      if (isClosed || revision != _offerRevision) return null;
-      // Never retain public access on a failed or unknown capability.
-      emit(AccountState(providers: state.providers, session: state.session,
-        provider: state.provider, problem: state.problem));
-      return false;
+      // Asked again when a drawing needs the sign-in.
     }
   }
 
   void _fail(String problem) =>
-      emit(AccountState(providers: state.providers, problem: problem, publicReadOnly: state.publicReadOnly));
+      emit(AccountState(providers: state.providers, problem: problem));
 
   /// Leaves the app for the page of [provider]. The [house], an address, opens
   /// again on return.
@@ -212,8 +171,6 @@ class AccountCubit extends Cubit<AccountState> {
   }
 
   Future<void> signOut() async {
-    _offerRevision++;
-    _offerInFlight = null;
     // Keep opaque unresolved legacy admission claims until the app closes;
     // ending a session is not permission to repeat potentially paid work.
     emit(AccountState(providers: state.providers));

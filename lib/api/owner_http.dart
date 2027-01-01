@@ -19,25 +19,21 @@ class OwnerAccessTransport {
   final Uri origin;
   final String? Function() currentSession;
   final void Function() onDenied;
-  String? _ownerSession;
+  String? _session;
   bool _guest = false;
   int _generation = 0;
   final _privateClients = <Client>{};
 
   int get generation => _generation;
-  bool get isOpen =>
-      _ownerSession != null && _ownerSession == currentSession();
-  bool get isGuest => _guest && currentSession() == null;
-  bool get canRead => isOpen || isGuest;
+  /// Somebody is confirmed: the owner, or a guest who may only read.
+  bool get canRead => _session != null && _session == currentSession();
+  bool get isOpen => canRead && !_guest;
+  bool get isGuest => canRead && _guest;
   bool isCurrent(int epoch) => epoch == _generation && canRead;
 
-  /// Only call after a fresh, exact auth capability says public_read_only:true.
-  bool confirmPublicRead(bool advertised) {
-    if (!advertised || currentSession() != null) return false;
-    revoke();
-    _guest = true;
-    return true;
-  }
+  /// Only call after the server has answered that this exact session is not
+  /// the owner's and that guests are accepted.
+  bool confirmGuest(String session) => _confirm(session, guest: true);
 
   bool owns(Uri uri) =>
       uri.scheme == origin.scheme &&
@@ -49,16 +45,19 @@ class OwnerAccessTransport {
   /// Only call after the new owner-status endpoint has returned owner:true
   /// for this exact still-current session, never after login merely exchanged
   /// a ticket or restored the local token.
-  bool confirmVerifiedOwner(String session) {
+  bool confirmVerifiedOwner(String session) => _confirm(session, guest: false);
+
+  bool _confirm(String session, {required bool guest}) {
     if (session.isEmpty || session != currentSession()) return false;
     revoke();
-    _ownerSession = session;
+    _session = session;
+    _guest = guest;
     return true;
   }
 
   void revoke({bool denied = false}) {
-    final hadAccess = _ownerSession != null || _guest;
-    _ownerSession = null;
+    final hadAccess = _session != null;
+    _session = null;
     _guest = false;
     _generation++;
     for (final client in List<Client>.of(_privateClients)) {
@@ -153,16 +152,15 @@ class Client extends raw.BaseClient {
       return _inner.send(request);
     }
     if (!policy.canRead || _epoch != policy.generation) _blocked();
-    final guest = policy.isGuest;
-    if (guest && (!policy._guestRead(request) || supplied.isNotEmpty)) _blocked();
-    final session = policy._ownerSession;
+    if (policy.isGuest && !policy._guestRead(request)) _blocked();
+    final session = policy._session;
     if (supplied.isNotEmpty &&
         (supplied.length != 1 || supplied.single != 'Bearer $session')) {
       // Do not change the account of a stale explicit action.
       _blocked();
     }
     final epoch = policy.generation;
-    if (!guest) request.headers['Authorization'] = 'Bearer $session';
+    request.headers['Authorization'] = 'Bearer $session';
     policy._privateClients.add(this);
     final response = await _inner.send(request);
     if (_closed || !policy.isCurrent(epoch)) _blocked();
@@ -222,7 +220,7 @@ Future<raw.Response> post(
 
 
 // Direct widget tests may not install the production policy. Once installed,
-// only verified owner access can start a mutation; a public scope is read-only.
+// only verified owner access can start a mutation; a guest only reads.
 bool get publicGuest => OwnerAccessTransport.active?.isGuest == true;
 bool get ownerActionsAllowed => OwnerAccessTransport.active?.isOpen ?? true;
 

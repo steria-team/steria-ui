@@ -16,7 +16,6 @@ class AccountState extends Equatable {
     this.session,
     this.provider,
     this.problem,
-    this.publicReadOnly = false,
   });
 
   /// What the backend offers. Empty when no sign-in is needed, and until the
@@ -31,10 +30,9 @@ class AccountState extends Equatable {
 
   /// Why the last sign-in did not work.
   final String? problem;
-  final bool publicReadOnly;
 
   bool get signedIn => session != null;
 
   @override
-  List<Object?> get props => [providers, session, provider, problem, publicReadOnly];
+  List<Object?> get props => [providers, session, provider, problem];
 }

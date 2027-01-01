@@ -1,4 +1,3 @@
-import 'package:steriaf/api/owner_http.dart' show publicGuest;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -65,7 +64,7 @@ class HomePage extends StatelessWidget {
                   ),
                   const SizedBox(height: 20),
                   const CityControls(),
-                  if ((publicGuest || context.watch<CityCubit>().state.id != 'spb'))
+                  if (context.watch<CityCubit>().state.id != 'spb')
                     const Text('Выберите объект на карте или воспользуйтесь поиском.')
                   else
                     Text(
@@ -75,7 +74,7 @@ class HomePage extends StatelessWidget {
                     ),
                 ]),
               ),
-              if (publicGuest || context.watch<CityCubit>().state.id != 'spb')
+              if (context.watch<CityCubit>().state.id != 'spb')
                 SamuiFeed(
                   key: ValueKey('feed-${context.watch<CityCubit>().state.id}'),
                   cityId: context.watch<CityCubit>().state.id,
@@ -84,7 +83,7 @@ class HomePage extends StatelessWidget {
                     child: HouseCard(houseData: house, photo: house.photo),
                   ),
                 )
-              else if (!publicGuest)
+              else
                 FeaturedHousesSliver(
                   houses: featuredHouses,
                   card: (_, house) => Padding(

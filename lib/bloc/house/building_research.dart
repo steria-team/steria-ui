@@ -336,6 +336,16 @@ bool _strictLegacy(ResearchFact? fact,String? value) => fact?.verifiedPurpose ==
     fact!.value?.trim() == value?.trim() && value?.trim().isNotEmpty == true &&
     !fact.searchSnippet && _strictCitation(fact.source);
 
+/// The owner counts the old catalogue of Petersburg as verified (1 January
+/// 2027). Its rows may come without canonical facts: from the home page and
+/// from lists. A purpose is not from the catalogue.
+bool petersburgCatalogue(HouseData house, String field) =>
+    house.cityId == 'spb' &&
+    (house.legacyId != null || house.legacyIdentityAmbiguous) &&
+    !house.buildingFacts.containsKey(field) &&
+    const {'architect', 'style', 'years'}.contains(field) &&
+    house.fact(field) == null;
+
 bool _hideSource(BuildingFactSource source, {
   required bool strict,
   required bool balanced,
@@ -435,6 +445,7 @@ Set<String> filteredResearchFields(
     for (final entry in _legacyHistorical(house, legacyPurpose).entries)
       if (entry.value?.trim().isNotEmpty == true &&
           !house.buildingFacts.containsKey(entry.key) &&
+          !petersburgCatalogue(house, entry.key) &&
           !_strictLegacy(house.fact(entry.key),entry.value) &&
           !_strictPrimary((legacyPurpose ?? house.purpose)?.accuracy(entry.key) ?? const BuildingFact()))
         entry.key,
@@ -500,7 +511,8 @@ HouseData applyBuildingResearch(
           facts[item.key] = projectResearchMode(canonicalPurpose,field:item.key,strict:true);
           continue;
         }
-        final confidence = strict && _strictLegacy(legacyFact,item.value)
+        final confidence = petersburgCatalogue(house, item.key) ||
+                strict && _strictLegacy(legacyFact,item.value)
             ? BuildingFactConfidence.verified
             : legacyFact?.aiFound == true || (purposeField && purpose?.ai == true)
             ? BuildingFactConfidence.aiFound
