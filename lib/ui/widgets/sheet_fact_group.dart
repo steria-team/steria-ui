@@ -24,17 +24,17 @@ class SheetFactGroup extends StatelessWidget{
 }
 
 class SheetFactRow extends StatelessWidget{
-  const SheetFactRow({super.key,required this.fact,this.content,this.partial=false});
-  final CardFact fact;final Widget? content;final bool partial;
+  const SheetFactRow({super.key,required this.fact,this.content,this.partial=false,this.contentIncludesLabel=false});
+  final CardFact fact;final Widget? content;final bool partial,contentIncludesLabel;
   @override Widget build(BuildContext context){
     final theme=Theme.of(context);final glass=theme.extension<GlassColors>();
     final text=theme.textTheme.bodyLarge??const TextStyle(fontSize:16);
     final tone=glass?.label??theme.colorScheme.onSurface;
     return ConstrainedBox(constraints:const BoxConstraints(minHeight:48),child:Padding(
-      padding:const EdgeInsets.symmetric(horizontal:15,vertical:8),child:Column(
+      padding:EdgeInsets.symmetric(horizontal:15,vertical:partial?5:8),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(fact.title,style:TextStyle(fontSize:12,color:theme.colorScheme.onSurfaceVariant)),
-          content??CardFactText(fact:fact,style:text.copyWith(color:tone),noteStyle:theme.textTheme.bodySmall??const TextStyle(fontSize:12),
+          if(!contentIncludesLabel)Text(fact.title,style:TextStyle(fontSize:12,height:partial?1.18:null,color:theme.colorScheme.onSurfaceVariant)),
+          content??CardFactText(fact:fact,style:text.copyWith(color:tone,height:partial?1.22:null),noteStyle:theme.textTheme.bodySmall??const TextStyle(fontSize:12),
             accent:glass?.accent??theme.colorScheme.primary),
           if(fact.accuracy case final evidence? when !partial||evidence.displayConfidence!=BuildingFactConfidence.verified)FactStatusText(fact:evidence)
           else if(fact.provenance?.needsLabel==true)ResearchProvenance(fact:fact.provenance),

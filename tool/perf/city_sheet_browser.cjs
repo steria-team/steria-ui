@@ -128,11 +128,19 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           await wait(650);
           const positions=/(Короткое|Среднее|Полное) положение/;
           const uniqueHandle=async(expected)=>{
-            const handles=(await findAX(positions)).filter(n=>n.role?.value==='button');
-            assert.equal(handles.length,1,'exactly one actionable sheet handle');
-            assert.match(handles[0].name.value,expected);
-            await target(handles[0],44,'handle '+expected);
-            return handles[0];
+            // Browser semantics can briefly be absent during a frame while
+            // the visual sheet settles. Never tolerate duplicate handles.
+            const until=Date.now()+3000;
+            do {
+              const handles=(await findAX(positions)).filter(n=>n.role?.value==='button');
+              assert(handles.length<=1,'duplicate actionable sheet handles');
+              if(handles.length===1&&expected.test(handles[0].name.value)){
+                await target(handles[0],44,'handle '+expected);
+                return handles[0];
+              }
+              await wait(50);
+            } while(Date.now()<until);
+            assert.fail('exactly one actionable sheet handle did not settle: '+expected);
           };
           let handle=await uniqueHandle(/Среднее положение/);
           assert((await findAX(/Москва/)).some(n=>n.role?.value==='button'),'city list actionable in medium');

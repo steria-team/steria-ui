@@ -79,11 +79,11 @@ class MapBuildingPreview extends StatelessWidget {
     final title=Column(mainAxisSize:MainAxisSize.min,children:[
       Semantics(header:true,child:Text(value.title,key:const ValueKey('map-building-title'),
         textAlign:TextAlign.center,maxLines:compact?1:2,overflow:TextOverflow.ellipsis,
-        style:TextStyle(fontSize:compact?17:24,fontWeight:FontWeight.w700))),
-      const SizedBox(height:4),
+        style:TextStyle(fontSize:compact?17:24,height:1.16,fontWeight:FontWeight.w700))),
+      const SizedBox(height:2),
       if(value.yearText case final text?)
         Text(text,key:const ValueKey('map-building-year'),textAlign:TextAlign.center,
-          style:TextStyle(fontSize:compact?16:19,fontWeight:compact?FontWeight.w400:FontWeight.w600,
+          style:TextStyle(fontSize:compact?16:19,height:1.16,fontWeight:compact?FontWeight.w400:FontWeight.w600,
             color:compact?theme.colorScheme.onSurfaceVariant:color))
       else
         DelayedStaticLoading(key:const ValueKey('map-building-year-wait'),reserveSpace:true,
@@ -106,17 +106,18 @@ class MapBuildingPreview extends StatelessWidget {
         title,
         if(value.status==MapBuildingReadStatus.failed)
           Center(child:TextButton(onPressed:retry,child:const Text('Повторить'))),
-        const SizedBox(height:8),
+        const SizedBox(height:4),
         BuildingCardActions(house:house,sheetMode:true,
           sheetDraw:drawAllowed?requestDrawing:null,drawingInSession:drawingInSession),
         if(value.rows.isNotEmpty)SheetFactGroup(partial:true,children:[
-          for(final fact in value.rows)SheetFactRow(fact:fact,partial:true,content:
-            fact.field=='address'&&fact.value.isNotEmpty?CopyAddressValue(address:fact.value,style:textStyle,
+          for(final fact in value.rows)SheetFactRow(fact:fact,partial:true,contentIncludesLabel:fact.field=='address'&&fact.value.isNotEmpty,content:
+            fact.field=='address'&&fact.value.isNotEmpty?CopyAddressValue(address:fact.value,style:textStyle,heading:fact.title,
               icon:Icons.copy,iconColor:theme.colorScheme.onSurfaceVariant):null),
         ]),
-        const SizedBox(height:10),
+        const SizedBox(height:6),
         FilledButton(key:const ValueKey('map-preview-details'),onPressed:expand,
           style:FilledButton.styleFrom(minimumSize:const Size(44,44),
+            visualDensity:VisualDensity.standard,tapTargetSize:MaterialTapTargetSize.padded,
             backgroundColor:theme.extension<GlassColors>()?.accent??theme.colorScheme.primary,
             foregroundColor:theme.brightness==Brightness.dark?Colors.black:Colors.white,
             shape:const StadiumBorder()),child:const Text('Подробнее')),
