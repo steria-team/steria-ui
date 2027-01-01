@@ -9,6 +9,9 @@ import 'package:steriaf/ui/widgets/city_map_page.dart';
 import 'package:steriaf/ui/widgets/city_sheet_shell.dart';
 import 'package:steriaf/ui/widgets/initial_city_catalogue_loading.dart';
 import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
+import 'package:steriaf/ui/widgets/steria_motion.dart';
+import 'package:steriaf/ui/widgets/steria_tab_motion.dart';
+import 'package:steriaf/ui/widgets/steria_tab_pages.dart';
 
 /// A single root route for the classic design. Detail routes are pushed onto
 /// that navigator and returning never rebuilds another copy of the tabs.
@@ -20,7 +23,10 @@ class ClassicShell extends StatefulWidget {
   State<ClassicShell> createState() => _ClassicShellState();
 }
 
-class _ClassicShellState extends State<ClassicShell> {
+class _ClassicShellState extends State<ClassicShell>
+    with SingleTickerProviderStateMixin {
+  late final SteriaTabMotionController _tabsMotion;
+
   @override
   void initState() {
     super.initState();
@@ -30,8 +36,20 @@ class _ClassicShellState extends State<ClassicShell> {
       widget.initialDestination,
       city.showControls,
     );
+    final tabs = SteriaDestination.tabs(city.showControls);
+    _tabsMotion = SteriaTabMotionController(
+      vsync: this,
+      count: tabs.length,
+      index: tabs.indexOf(destination),
+    );
     if (!city.awaitingInitialCatalogue && nav.state != destination)
       nav.add(NavigatorChangePageByIndex(destination));
+  }
+
+  @override
+  void dispose() {
+    _tabsMotion.dispose();
+    super.dispose();
   }
 
   @override
@@ -41,6 +59,12 @@ class _ClassicShellState extends State<ClassicShell> {
     final destination = SteriaDestination.visible(
       context.watch<NavigatorBloc>().state,
       showMap,
+    );
+    final tabs = SteriaDestination.tabs(showMap);
+    _tabsMotion.sync(
+      index: tabs.indexOf(destination),
+      count: tabs.length,
+      reduced: SteriaMotion.reduced(context),
     );
     return BlocListener<CityCubit, City>(
       listener: (context, _) {
@@ -55,41 +79,50 @@ class _ClassicShellState extends State<ClassicShell> {
       child: Scaffold(
         body: CitySheetShell(
           tabBottom: 100,
-          body: Padding(padding: const EdgeInsets.only(bottom: 100), child: IndexedStack(
-          index: destination,
-          children: [
-            ExcludeFocus(
-              excluding: destination != SteriaDestination.search,
-              child: context.read<CityCubit>().awaitingInitialCatalogue
-                  ? const InitialCityCatalogueLoading()
-                  : HomePage(showBottomBar: false),
-            ),
-            ExcludeFocus(
-              excluding: destination != SteriaDestination.settings,
-              child: SettingsPage(showBottomBar: false),
-            ),
-            if (destination == SteriaDestination.map)
-              CityMapPage(
-                key: ValueKey('map-tab-${city.id}'),
-                city: city,
-                embedded: true,
-                onOpen: (house) async {
-                  await Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => HousePage(houseData: house, allowEntry: true),
+          body: Padding(
+            padding: const EdgeInsets.only(bottom: 100),
+            child: SteriaTabPages(
+              controller: _tabsMotion,
+              pages: [
+                SteriaTabPage(
+                  destination: SteriaDestination.search,
+                  builder: (context, _) =>
+                      context.read<CityCubit>().awaitingInitialCatalogue
+                      ? const InitialCityCatalogueLoading()
+                      : HomePage(showBottomBar: false),
+                ),
+                if (showMap)
+                  SteriaTabPage(
+                    destination: SteriaDestination.map,
+                    maintainState: false,
+                    builder: (_, active) => CityMapPage(
+                      key: ValueKey('map-tab-${city.id}'),
+                      city: city,
+                      embedded: true,
+                      active: active,
+                      onOpen: (house) async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                HousePage(houseData: house, allowEntry: true),
+                          ),
+                        );
+                      },
                     ),
-                  );
-                },
-              )
-            else
-              const SizedBox.shrink(),
-          ],
-        )),
-        tabBar: const SteriaBottomAppBar(
-          fabLocation: FloatingActionButtonLocation.miniCenterFloat,
-          shape: CircularNotchedRectangle(),
-          inShell: true,
-        ),
+                  ),
+                SteriaTabPage(
+                  destination: SteriaDestination.settings,
+                  builder: (_, _) => SettingsPage(showBottomBar: false),
+                ),
+              ],
+            ),
+          ),
+          tabBar: SteriaBottomAppBar(
+            controller: _tabsMotion,
+            fabLocation: FloatingActionButtonLocation.miniCenterFloat,
+            shape: CircularNotchedRectangle(),
+            inShell: true,
+          ),
         ),
       ),
     );

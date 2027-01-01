@@ -74,10 +74,14 @@ class CityMapPage extends StatefulWidget {
     required this.city,
     required this.onOpen,
     this.embedded = false,
+    this.active = true,
   });
   final City city;
   final ValueChanged<HouseData> onOpen;
   final bool embedded;
+  /// A sliding preview paints the map but cannot start viewport/detail reads.
+  /// The shell retires it once it has moved completely off screen.
+  final bool active;
 
   @override
   State<CityMapPage> createState() => _CityMapPageState();
@@ -286,9 +290,9 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
 
   void _scheduleFactRefresh() {
     _factDebounce?.cancel();
-    if (!_mapReady || !_tiles.hasStale || _cameraMoving || _mapPointers.isNotEmpty) return;
+    if (!widget.active || !_mapReady || !_tiles.hasStale || _cameraMoving || _mapPointers.isNotEmpty) return;
     _factDebounce = Timer(const Duration(milliseconds: 300), () {
-      if (!mounted || _tiles.running || _debounce?.isActive == true || _cameraMoving || _mapPointers.isNotEmpty) return;
+      if (!mounted || !widget.active || _tiles.running || _debounce?.isActive == true || _cameraMoving || _mapPointers.isNotEmpty) return;
       _tiles.refresh();
       _showTiles();
     });
@@ -310,6 +314,24 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   @override
   void didUpdateWidget(covariant CityMapPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active) {
+      if (widget.active) {
+        _schedule();
+        _scheduleFactRefresh();
+      } else {
+        _debounce?.cancel();
+        _factDebounce?.cancel();
+        _stopCamera();
+        _arrivals?.cancel();
+        // Keep the painted snapshot while sliding out, but retire queued tile
+        // reads and late replies. A quick return gets a fresh read scope.
+        _tiles.dispose();
+        _tiles = _newTiles();
+        _mapPointers.clear();
+        _mapTapEligible = false;
+        _pointerOffset = null;
+      }
+    }
     if (oldWidget.city.id != widget.city.id) {
       _filter = const MapFilterSelection.empty();
 
@@ -368,7 +390,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   /// While the map moves, several arrivals are shown together: every new list
   /// of outlines is drawn anew.
   void _onTiles() {
-    if (!mounted) return;
+    if (!mounted || !widget.active) return;
     if (!_cameraMoving && _mapPointers.isEmpty && _debounce?.isActive != true) {
       _arrivals?.cancel();
       _arrivals = null;
@@ -435,6 +457,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   /// Asks for the squares around the screen, also in the middle of a movement.
   /// Cheap while the same squares are wanted.
   MapArea? _wantTiles() {
+    if (!widget.active) return null;
     final camera = _controller.camera;
     if (camera.zoom.floor() < 15) return null;
     final visible = _inCity(camera.visibleBounds);
@@ -450,7 +473,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
 
   void _schedule() {
     _debounce?.cancel();
-    if (!_mapReady || _cameraMoving || _mapPointers.isNotEmpty) return;
+    if (!widget.active || !_mapReady || _cameraMoving || _mapPointers.isNotEmpty) return;
     _debounce = Timer(const Duration(milliseconds: 300), _load);
   }
 
@@ -541,7 +564,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
 
   /// The map has settled: what it shows now belongs to this viewport.
   void _load({bool retry = false}) {
-    if (!mounted || !_mapReady || _cameraMoving || _mapPointers.isNotEmpty) return;
+    if (!mounted || !widget.active || !_mapReady || _cameraMoving || _mapPointers.isNotEmpty) return;
     final camera = _controller.camera;
     final city = widget.city;
     _cities.rememberMapPosition(city.id, camera.center.latitude, camera.center.longitude, camera.zoom);
@@ -563,11 +586,11 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _scheduleFactRefresh();
   }
 
-  bool _validSelection(CityFeature feature) => mounted && _cities.enabled &&
+  bool _validSelection(CityFeature feature) => mounted && widget.active && _cities.enabled &&
       _cities.state.id == widget.city.id && CityIdentity.acceptsFeature(widget.city.id, feature.id);
 
   void _select(String id, {CityFeature? snapshot, String? snapshotCity, LatLng? anchor,bool internal=false}) {
-    if (_showing || !mounted || ModalRoute.of(context)?.isCurrent == false) return;
+    if (_showing || !mounted || !widget.active || ModalRoute.of(context)?.isCurrent == false) return;
     if (snapshot != null && (snapshotCity != widget.city.id || snapshot.id != id)) return;
     final feature = snapshot ?? _drawnFeatures.where((it) => it.id == id).firstOrNull;
     if (feature == null || !_validSelection(feature)) return;
