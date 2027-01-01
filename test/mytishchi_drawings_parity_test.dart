@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_map/flutter_map.dart' show BuiltInMapCachingProvider;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -51,6 +52,11 @@ Map<String, dynamic> _house() => {
 };
 
 void _preferences(WidgetTester tester, String design) {
+  // The full card includes the ordinary nearby map. Keep its widget-test
+  // cache local/read-only instead of invoking an unavailable native plugin.
+  BuiltInMapCachingProvider.getOrCreateInstance(
+    cacheDirectory: '.dart_tool/mytishchi_drawing_tiles', readOnly: true,
+  );
   SharedPreferences.setMockInitialValues({
     'appearance.design': design,
     'appearance.animations': false,
@@ -286,9 +292,11 @@ void main() {
                   ('beta', 'Создано ИИ Бета · примерный вид'),
                   ('approximate', 'ИИ по описанию · примерный вид, не фото'),
                 ]) {
-                  await tester.tap(
-                    find.byKey(ValueKey('picture-choice-$kind')),
-                  );
+                  final choice = find.byKey(ValueKey('picture-choice-$kind'));
+                  await Scrollable.ensureVisible(tester.element(choice), alignment: .45);
+                  await tester.pumpAndSettle();
+                  expect(choice.hitTestable(), findsOneWidget);
+                  await tester.tap(choice.hitTestable());
                   await tester.pumpAndSettle();
                   expect(find.text(caption), findsOneWidget);
                 }

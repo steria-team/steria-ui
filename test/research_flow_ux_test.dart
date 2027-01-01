@@ -265,7 +265,10 @@ void main() {
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 480));
           expect(stage.hitTestable(), findsOneWidget);
-          final scroll = Scrollable.of(tester.element(stage)).position;
+          // The compact supplement can keep the stage visible even at its
+          // top. Return to the actual card while its durable job continues.
+          await closeBuildingSupplement(tester);
+          final scroll = tester.state<ScrollableState>(buildingDetailScrollable()).position;
           scroll.jumpTo(scroll.minScrollExtent);
           await tester.pump();
           expect(stage.hitTestable(), findsNothing);
@@ -278,6 +281,7 @@ void main() {
           await tester.pump(const Duration(seconds: 30));
           expect(reads, pausedAt);
           expect(scroll.pixels, scroll.minScrollExtent);
+          await openBuildingSupplement(tester);
           await tester.scrollUntilVisible(
             retry,
             150,
