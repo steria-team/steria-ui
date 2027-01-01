@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'steria_motion.dart';
+import 'package:steriaf/ui/glass/glass_theme.dart';
 
 /// The full building presentation has an internal Navigator, not another
 /// overlay/route above the map. Existing typed sheet results are returned by
@@ -15,9 +16,9 @@ class BuildingSheetNavigationScope extends InheritedWidget {
       context.dependOnInheritedWidgetOfExactType<BuildingSheetNavigationScope>();
 
   Future<T?> step<T>(BuildContext context,WidgetBuilder builder,
-    {String title='Подробнее'}) {
+    {String title='Подробнее',bool showTitle=true}) {
     final previous=ModalRoute.of(context)?.settings.name;
-    return state.step<T>(builder,title:title,
+    return state.step<T>(builder,title:title,showTitle:showTitle,
       previousTitle:previous==null||previous==BuildingSheetNavigator.rootRoute
         ?rootTitle:previous);
   }
@@ -49,7 +50,7 @@ class BuildingSheetNavigatorState extends State<BuildingSheetNavigator> {
   }
 
   Future<T?> step<T>(WidgetBuilder builder,{required String title,
-    required String previousTitle}){
+    required String previousTitle,bool showTitle=true}){
     final navigator=_navigator.currentState;
     // No hidden partial sheet can launch an internal action. The root
     // building remains mounted while a step is presented or collapsed.
@@ -59,7 +60,7 @@ class BuildingSheetNavigatorState extends State<BuildingSheetNavigator> {
       transitionDuration:SteriaMotion.fade(context),
       reverseTransitionDuration:SteriaMotion.fade(context),
       pageBuilder:(context,_,__)=>_BuildingSheetStep(
-        previousTitle:previousTitle,title:title,builder:builder),
+        previousTitle:previousTitle,title:title,builder:builder,showTitle:showTitle),
       transitionsBuilder:(_,animation,__,child)=>FadeTransition(opacity:animation,child:child),
     ));
   }
@@ -94,24 +95,24 @@ class BuildingSheetNavigatorState extends State<BuildingSheetNavigator> {
 /// same full sheet and its content can still return any existing typed value.
 class _BuildingSheetStep extends StatelessWidget{
   const _BuildingSheetStep({required this.previousTitle,required this.title,
-    required this.builder});
+    required this.builder,required this.showTitle});
   final String previousTitle,title;
-  final WidgetBuilder builder;
+  final WidgetBuilder builder;final bool showTitle;
   @override
   Widget build(BuildContext context)=>Material(
-    color:Theme.of(context).colorScheme.surface,
+    color:Theme.of(context).extension<GlassColors>()?.background??Theme.of(context).colorScheme.surface,
     child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Align(alignment:Alignment.centerLeft,child:TextButton.icon(
         key:const ValueKey('building-sheet-step-back'),
         onPressed:()=>Navigator.of(context).pop(),
-        style:TextButton.styleFrom(minimumSize:const Size(44,44)),
+        style:TextButton.styleFrom(minimumSize:const Size(44,44),visualDensity:VisualDensity.standard,tapTargetSize:MaterialTapTargetSize.padded),
         icon:const Icon(Icons.chevron_left),
         label:Text('Назад · $previousTitle',maxLines:1,
           overflow:TextOverflow.ellipsis))),
-      Semantics(header:true,child:Padding(
+      if(showTitle)Semantics(header:true,child:Padding(
         padding:const EdgeInsets.symmetric(horizontal:16,vertical:4),
         child:Text(title,style:Theme.of(context).textTheme.titleLarge,
-          textAlign:TextAlign.center))),
+          textAlign:TextAlign.start))),
       Expanded(child:Builder(builder:builder)),
     ]),
   );

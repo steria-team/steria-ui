@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'steria_feedback.dart';
+import 'press_feedback.dart';
+import 'package:steriaf/ui/glass/glass_theme.dart';
 
 import 'package:steriaf/bloc/house/building_share_target.dart';
 import 'package:steriaf/bloc/house/house.dart';
@@ -76,6 +78,7 @@ class BuildingCardActions extends StatelessWidget {
     this.directions = openBuildingDirections,
     this.appBase,
     this.leadingAction,
+    this.sheetMode=false,this.sheetDraw,this.drawingInSession=false,
   });
   final HouseData house;
   final PublicCardAction share, directions;
@@ -83,6 +86,8 @@ class BuildingCardActions extends StatelessWidget {
   /// A sheet can prepend its explicit draw chooser without changing the
   /// normal page's share/directions behavior or guessing eligibility.
   final Widget? leadingAction;
+  final bool sheetMode,drawingInSession;
+  final VoidCallback? sheetDraw;
   @override
   Widget build(BuildContext context) {
     final target = BuildingShareTarget.forHouse(house);
@@ -94,6 +99,28 @@ class BuildingCardActions extends StatelessWidget {
         : Uri.parse('https://steria-team.github.io/steria-ui/');
     final shareLink = target?.link(publicBase);
     final route = buildingDirections(house);
+    if(sheetMode){
+      final colors=Theme.of(context).extension<GlassColors>();
+      final accent=colors?.accent??Theme.of(context).colorScheme.primary;
+      final actions=<Widget>[
+        if(sheetDraw!=null)_SheetCardAction(key:const ValueKey('map-building-draw'),
+          icon:Icons.brush_outlined,label:drawingInSession?'Рисую…':'Нарисовать',accent:accent,onTap:sheetDraw),
+        _SheetCardAction(key:const ValueKey('building-share'),icon:Icons.ios_share,
+          label:'Поделиться',accent:accent,onTap:shareLink==null?null:()=>share(context,shareLink)),
+        _SheetCardAction(key:const ValueKey('building-route'),icon:Icons.near_me,
+          label:'Маршрут',accent:accent,onTap:route==null?null:()=>directions(context,route)),
+      ];
+      return Padding(padding:const EdgeInsets.only(top:4,bottom:8),child:LayoutBuilder(builder:(context,box){
+        final minimum=MediaQuery.textScalerOf(context).scale(92);
+        if(box.maxWidth>=minimum*actions.length+8*(actions.length-1)){
+          return Row(children:[for(final (i,action) in actions.indexed)...[
+            if(i>0)const SizedBox(width:8),Expanded(child:action),
+          ]]);
+        }
+        final width=box.maxWidth>minimum*2+8?(box.maxWidth-8)/2:box.maxWidth;
+        return Wrap(spacing:8,runSpacing:8,children:[for(final action in actions)SizedBox(width:width,child:action)]);
+      }));
+    }
     final buttons = [
       if (leadingAction != null) leadingAction!,
       OutlinedButton.icon(
@@ -137,4 +164,18 @@ class BuildingCardActions extends StatelessWidget {
       ),
     );
   }
+}
+
+class _SheetCardAction extends StatelessWidget{
+  const _SheetCardAction({super.key,required this.icon,required this.label,required this.accent,this.onTap});
+  final IconData icon;final String label;final Color accent;final VoidCallback? onTap;
+  @override Widget build(BuildContext context)=>SteriaPressable(onTap:onTap,label:label,
+    scale:1,highlight:true,child:ExcludeSemantics(child:Container(
+      constraints:const BoxConstraints(minHeight:54),padding:const EdgeInsets.symmetric(horizontal:5,vertical:7),
+      decoration:BoxDecoration(color:accent.withValues(alpha:.12),borderRadius:BorderRadius.circular(20)),
+      child:Column(mainAxisSize:MainAxisSize.min,mainAxisAlignment:MainAxisAlignment.center,children:[
+        Icon(icon,size:18,color:accent),const SizedBox(height:4),
+        Text(label,textAlign:TextAlign.center,style:TextStyle(color:accent,fontWeight:FontWeight.w600,fontSize:12)),
+      ]),
+    )));
 }

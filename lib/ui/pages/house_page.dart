@@ -7,6 +7,7 @@ import 'package:steriaf/ui/widgets/building_card_facts.dart';
 import 'package:steriaf/ui/widgets/building_card_header.dart';
 import 'package:steriaf/ui/widgets/building_card_loader.dart';
 import 'package:steriaf/ui/widgets/building_sheet_card_presentation.dart';
+import 'package:steriaf/ui/widgets/building_sheet_full_body.dart';
 import 'package:steriaf/ui/widgets/copy_address.dart';
 import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
 import 'package:steriaf/ui/widgets/classic_nearby_list.dart';
@@ -45,7 +46,6 @@ class _HousePageState extends State<HousePage> {
   // Cache belongs to this exact route; the lazy map can unmount while the
   // sticky anchor is aligning without repeating its GET.
   HouseSurroundingsMemo _nearbyMemo = HouseSurroundingsMemo();
-  final _sheetNearbyAnchor=GlobalKey();
 
   @override
   void didUpdateWidget(covariant HousePage oldWidget) {
@@ -58,10 +58,9 @@ class _HousePageState extends State<HousePage> {
   Widget build(BuildContext context) => BuildingCardLoader(
     house: widget.houseData,
     allowEntry: widget.allowEntry && !widget.drawingFirst && !widget.approximateFirst,
-    settledEntry:widget.sheet?.fullSettled,
-    initialFeatureDetail:widget.sheet?.initialDetail,
-    builder: (context, card) => widget.sheet != null
-      ? _content(context,card,widget.sheet!.scroll,_sheetNearbyAnchor,(){})
+    settledEntry:widget.sheet?.fullSettled,initialFeatureDetail:widget.sheet?.initialDetail,
+    builder: (context, card) => widget.sheet!=null ? BuildingSheetFullBody(card:card,presentation:widget.sheet!,
+      nearby:card.house.cityId=='spb'||card.house.featureId!=null?_Surroundings(house:card.house,memo:_nearbyMemo,sheetOpen:widget.sheet!.openBuilding):null)
       : HouseSectionScroll(
       builder: (context, scroll, nearbyAnchor, jump) =>
           _content(context, card, scroll, nearbyAnchor, jump),
@@ -81,11 +80,25 @@ class _HousePageState extends State<HousePage> {
     final valueStyle = TextStyle(color: onPage, fontSize: 16);
     final nameAccuracy = houseData.accuracy('name');
     final hasNearby = houseData.cityId == 'spb' || houseData.featureId != null;
-    final content = ListView(
+    return Scaffold(
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      appBar: AppBar(
+        title: Text(houseData.name),
+        actions: [
+          if (hasNearby)
+            IconButton(
+              key: const ValueKey('house-jump-nearby'),
+              tooltip: 'На карте — перейти к карте и соседним зданиям',
+              icon: const Icon(Icons.map_outlined),
+              onPressed: jump,
+            ),
+        ],
+      ),
+      body: ListView(
         controller: scroll,
         // Keep the last source/action reachable with comfortable clearance
         // above the Classic navigation bar and device bottom inset.
-        padding: EdgeInsets.fromLTRB(20, widget.sheet==null?20:0, 20, 44 + MediaQuery.paddingOf(context).bottom),
+        padding: EdgeInsets.fromLTRB(20, 20, 20, 44 + MediaQuery.paddingOf(context).bottom),
         children: [
           // Mount the card's completion with the facts even on a short
           // screen. A running search can then reveal its real stage on reopen;
@@ -101,14 +114,10 @@ class _HousePageState extends State<HousePage> {
                 approximateFirst: widget.approximateFirst,
                 allowApproximate: cardAllowsApproximate(context, houseData),
                 allowDrawings: cardAllowsDrawings(context, houseData),
-                sheetMode:widget.sheet!=null,
-                sheetDrawRequest:widget.sheet?.drawRequest,
-                sheetFullSettled:widget.sheet?.fullSettled,
               ),
               SizedBox(height: 10),
               Text(
                 houseData.name,
-                textAlign:widget.sheet==null?null:TextAlign.center,
                 style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
               ),
               if (nameAccuracy != null)
@@ -120,8 +129,7 @@ class _HousePageState extends State<HousePage> {
                 facts: card.facts,
                 mode: card.accuracy,
                 filteredFields: card.filteredFields,
-                searchResult: card.searchResult,
-                centeredSheetYear:widget.sheet!=null,
+                                searchResult: card.searchResult,
                 afterPrimary: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -162,11 +170,12 @@ class _HousePageState extends State<HousePage> {
                             // The colours of the themes are hard to read on the
                             // grey page.
                             accent: onPage,
-                            onOpen: (name) {
-                              final sheet=widget.sheet;
-                              if(sheet!=null) {sheet.openArchitect(context,name,houseData);}
-                              else {ArchitectPage.open(context,name,house:houseData.fullAddress,city:houseData.cityId);}
-                            },
+                            onOpen: (name) => ArchitectPage.open(
+                              context,
+                              name,
+                              house: houseData.fullAddress,
+                              city: houseData.cityId,
+                            ),
                           ),
                           'purpose' => CardFactText(
                             fact: fact,
@@ -191,11 +200,10 @@ class _HousePageState extends State<HousePage> {
           if (hasNearby)
             KeyedSubtree(
               key: nearbyAnchor,
-              child: _Surroundings(house: houseData, memo: _nearbyMemo,
-                sheetOpen:widget.sheet?.openBuilding),
+              child: _Surroundings(house: houseData, memo: _nearbyMemo),
             ),
           SizedBox(height: 30),
-          if(widget.sheet==null) OutlinedButton(
+          OutlinedButton(
             onPressed: () => Navigator.pop(context),
             child: Padding(
               padding: const EdgeInsets.all(12),
@@ -203,23 +211,7 @@ class _HousePageState extends State<HousePage> {
             ),
           ),
         ],
-    );
-    if(widget.sheet!=null)return content;
-    return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: Text(houseData.name),
-        actions: [
-          if (hasNearby)
-            IconButton(
-              key: const ValueKey('house-jump-nearby'),
-              tooltip: 'На карте — перейти к карте и соседним зданиям',
-              icon: const Icon(Icons.map_outlined),
-              onPressed: jump,
-            ),
-        ],
       ),
-      body: content,
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       bottomNavigationBar: SteriaBottomAppBar(
         fabLocation: FloatingActionButtonLocation.miniCenterFloat,
@@ -240,10 +232,8 @@ class _Surroundings extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const heading = TextStyle(fontSize: 18, fontWeight: FontWeight.bold);
-    void open(HouseData house) {
-      if(sheetOpen!=null){sheetOpen!(house);return;}
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => HousePage(houseData: house, allowEntry: true)));
-    }
+    void open(HouseData house) => Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => HousePage(houseData: house, allowEntry: true)));
 
     return HouseSurroundingsLoader(
       house: house,

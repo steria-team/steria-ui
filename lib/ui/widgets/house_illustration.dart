@@ -50,7 +50,7 @@ class HousePicture extends StatefulWidget {
     this.approximateFirst = false,
     this.sheetMode = false,
     this.sheetDrawRequest,
-    this.sheetFullSettled,
+    this.sheetFullSettled,this.sheetDrawingChanged,
   });
 
   final HouseData house;
@@ -83,6 +83,7 @@ class HousePicture extends StatefulWidget {
   final bool sheetMode;
   final ValueListenable<int>? sheetDrawRequest;
   final ValueListenable<bool>? sheetFullSettled;
+  final ValueChanged<bool>? sheetDrawingChanged;
 
   @override
   State<HousePicture> createState() => _HousePictureState();
@@ -151,6 +152,9 @@ class _HousePictureState extends State<HousePicture> {
         _choice = choice;
       }
     });
+    if(widget.sheetDrawingChanged case final changed?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {if(mounted)changed(_progress.values.any((p)=>p==DrawingProgress.running));});
+    }
     _queueSheetDraw();
     if (!news || choice == PictureChoice.approximate) return;
     // ИИ and ИИ Бета are drawn by one request: read how the other one is.
@@ -194,8 +198,8 @@ class _HousePictureState extends State<HousePicture> {
     if (choices.isEmpty) return;
     final choice = await showSteriaSheet<PictureChoice>(
       context: context,
-      stepTitle: 'Как нарисовать?',
-      builder: (_) => _DrawingKinds(choices: choices),
+      stepTitle: 'Как нарисовать?',stepHasHeading:true,
+      builder: (_) => _DrawingKinds(choices: choices,sheetMode:widget.sheetMode),
     );
     if (choice == null || !mounted || !_offered.contains(choice)) return;
     _choose(choice);
@@ -378,7 +382,7 @@ class _HousePictureState extends State<HousePicture> {
     if(next>=0 && next<choices.length) _choose(choices[next],discover:false);
   }
   void _readyPhoto(HousePhoto? value) {
-    if(!mounted || !_glass || _photoReady || value==null || widget.house.photo?.asset!=value.asset || widget.house.photo?.url!=value.url) return;
+    if(!mounted || (!_glass&&!widget.sheetMode) || _photoReady || value==null || widget.house.photo?.asset!=value.asset || widget.house.photo?.url!=value.url) return;
     setState(()=>_photoReady=true);
   }
   Widget _mediaStretch(Widget child) {
@@ -395,6 +399,20 @@ class _HousePictureState extends State<HousePicture> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      if(widget.sheetMode){
+        final height=_showDrawing||widget.house.photo!=null?widget.height:widget.emptyHeight??widget.height;
+        final ready=_showDrawing&&_progress[_choice]==DrawingProgress.ready;
+        return Column(mainAxisSize:MainAxisSize.min,children:[
+          SizedBox(height:height,child:_picture(context,height)),
+          if(ready)Padding(padding:const EdgeInsets.fromLTRB(12,8,12,0),child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+            Flexible(child:Text(_choice==PictureChoice.approximate?widget.house.approximateDrawingLabel:
+              _choice==PictureChoice.beta?'Создано ИИ Бета · примерный вид':'Создано ИИ · примерный вид',
+              textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall)),
+            if(_path(_choice) case final path?)TextButton(onPressed:()=>showIllustrationStory(context,path),
+              style:TextButton.styleFrom(minimumSize:const Size(44,44),visualDensity:VisualDensity.standard),child:const Text('Промпт')),
+          ])),
+        ]);
+      }
       // The whole square, unless the screen is too low for it.
       final whole = math.min(
         constraints.maxWidth + widget.overlap,
@@ -485,7 +503,7 @@ class _HousePictureState extends State<HousePicture> {
           _DrawingInvitation(
             radius: widget.radius,
             topInset: widget.topInset,
-            bottomInset: widget.bottomInset,
+            bottomInset: widget.bottomInset,sheetMode:widget.sheetMode,
             checking:
                 inviting &&
                 startable.isEmpty &&
@@ -573,7 +591,7 @@ class _HousePictureState extends State<HousePicture> {
                   overlap: widget.overlap,
                   onDrawn: () => setState(() => _drawn.add(entry.key)),
                   onDecoded:(ready){if(mounted && _decodedChoices.contains(entry.key)!=ready) setState((){if(ready)_decodedChoices.add(entry.key);else _decodedChoices.remove(entry.key);});},
-                  onProgress: (progress) => _progressed(entry.key, progress),
+                  onProgress: (progress) => _progressed(entry.key, progress),sheetMode:widget.sheetMode,
                 ),
               )),
         if (choices.length > 1 || more)
@@ -583,7 +601,7 @@ class _HousePictureState extends State<HousePicture> {
             left: (widget.sheetMode ? 16 : 64) + MediaQuery.paddingOf(context).left,
             right: 16 + MediaQuery.paddingOf(context).right,
             child: Align(
-              alignment: Alignment.centerRight,
+              alignment: widget.sheetMode?Alignment.center:Alignment.centerRight,
               child: Builder(
                 builder: (context) {
                   final control = GlassHouseMorphReveal(
@@ -611,7 +629,7 @@ class _HousePictureState extends State<HousePicture> {
           ),
       ],
     );
-    final canSwipe=_glass && _readyChoices.length>1 && _readyChoices.contains(_choice);
+    final canSwipe=(_glass||widget.sheetMode) && _readyChoices.length>1 && _readyChoices.contains(_choice);
     return canSwipe ? GestureDetector(
       key:const ValueKey('ready-picture-swipe'),
       excludeFromSemantics:true,
@@ -669,17 +687,35 @@ class _DrawingInvitation extends StatelessWidget {
     required this.bottomInset,
     required this.checking,
     required this.notice,
-    required this.onDraw,
+    required this.onDraw,this.sheetMode=false,
   });
 
   final BorderRadius radius;
   final double topInset, bottomInset;
-  final bool checking;
+  final bool checking,sheetMode;
   final String? notice;
   final VoidCallback? onDraw;
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
+  Widget build(BuildContext context) {
+    if(sheetMode){final theme=Theme.of(context);final colors=theme.extension<GlassColors>();
+      final accent=colors?.accent??theme.colorScheme.primary;
+      final dark=theme.brightness==Brightness.dark;
+      return DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,
+        colors:dark?[const Color(0xff343b4f),const Color(0xff262b38)]:[const Color(0xffb8c2d4),const Color(0xffe2e6ee)])),
+        child:Center(child:Padding(padding:const EdgeInsets.symmetric(horizontal:16,vertical:12),
+          child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+            Text('Фото пока нет',style:TextStyle(color:dark?Colors.white:const Color(0xff172033),fontWeight:FontWeight.w700,fontSize:16)),
+            if(onDraw case final draw?)...[
+              const SizedBox(height:12),FilledButton.icon(key:const ValueKey('draw-building'),onPressed:draw,
+                style:FilledButton.styleFrom(backgroundColor:accent,foregroundColor:dark?Colors.black:Colors.white,
+                  minimumSize:const Size(44,44),shape:const StadiumBorder()),
+                icon:const Icon(Icons.brush_outlined,size:18),label:const Text('Нарисовать')),
+            ]else if(checking)const Padding(padding:EdgeInsets.all(10),child:CupertinoActivityIndicator())
+            else if(notice case final reason?)Padding(padding:const EdgeInsets.only(top:8),child:Text(reason,textAlign:TextAlign.center)),
+          ])))));
+    }
+    return ClipRRect(
     borderRadius: radius,
     child: Container(
       width: double.infinity,
@@ -734,13 +770,14 @@ class _DrawingInvitation extends StatelessWidget {
       ),
     ),
   );
+  }
 }
 
 /// The kinds of a new drawing. Each row starts one.
 class _DrawingKinds extends StatelessWidget {
-  const _DrawingKinds({required this.choices});
+  const _DrawingKinds({required this.choices,this.sheetMode=false});
 
-  final List<PictureChoice> choices;
+  final List<PictureChoice> choices;final bool sheetMode;
 
   static (IconData, String) _about(PictureChoice choice) => switch (choice) {
     PictureChoice.approximate => (
@@ -763,6 +800,20 @@ class _DrawingKinds extends StatelessWidget {
     final paired =
         choices.contains(PictureChoice.classic) &&
         choices.contains(PictureChoice.beta);
+    if(sheetMode)return SingleChildScrollView(padding:const EdgeInsets.fromLTRB(16,12,16,16),child:Column(
+      crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        const Text('Как нарисовать?',style:TextStyle(fontSize:24,fontWeight:FontWeight.w700)),
+        const SizedBox(height:6),Text('Рисунок начнётся сразу и расходует дневной лимит.${paired?' ИИ и ИИ Бета готовятся одним запросом.':''}',style:TextStyle(color:muted,fontSize:14)),
+        const SizedBox(height:10),Material(color:colors?.glass??Theme.of(context).colorScheme.surfaceContainerLow,
+          borderRadius:BorderRadius.circular(20),clipBehavior:Clip.antiAlias,child:Column(children:[
+            for(final (i,choice) in choices.indexed)...[
+              if(i>0)const Divider(height:1,thickness:1),ListTile(key:ValueKey('draw-${choice.name}'),
+                title:Text(HousePictureSwitch.title(choice),style:const TextStyle(fontWeight:FontWeight.w600)),
+                subtitle:Text(_about(choice).$2,style:TextStyle(color:muted)),
+                onTap:()=>Navigator.of(context).pop(choice),minTileHeight:48),
+            ],
+          ])),
+      ]));
     return Material(
       type: MaterialType.transparency,
       child: SingleChildScrollView(
@@ -837,12 +888,12 @@ class _Illustration extends StatefulWidget {
     required this.overlap,
     required this.onDrawn,
     required this.onDecoded,
-    required this.onProgress,
+    required this.onProgress,this.sheetMode=false,
   });
 
   final HouseData house;
   final String path;
-  final bool beta, approximate, approximateAvailable;
+  final bool beta, approximate, approximateAvailable,sheetMode;
   final bool showChoiceSwitch, visible, paired;
   final double height;
   final double topInset;
@@ -1251,7 +1302,7 @@ class _IllustrationState extends State<_Illustration> {
                     child: visual(Image.memory(
                       picture,
                       fit: BoxFit.contain,
-                      frameBuilder:_glass ? (context,child,frame,sync) {
+                      frameBuilder:(_glass||widget.sheetMode) ? (context,child,frame,sync) {
                         if(frame!=null && !_decoded) {
                           final bytes=picture;
                           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1287,7 +1338,7 @@ class _IllustrationState extends State<_Illustration> {
                             : 'Рисунок ИИ'}: ${widget.house.name}',
                     caption: _caption,
                   ),
-                  Positioned(
+                  if(!widget.sheetMode)Positioned(
                     left: 16 + MediaQuery.paddingOf(context).left,
                     right: 16 + MediaQuery.paddingOf(context).right,
                     bottom: widget.bottomInset,
@@ -1299,7 +1350,7 @@ class _IllustrationState extends State<_Illustration> {
                   // guess which free part of the preview can be tapped.
                   Positioned(
                     left: 16 + MediaQuery.paddingOf(context).left,
-                    top: widget.topInset + (widget.showChoiceSwitch ? 56 : 0),
+                    top: widget.topInset + (widget.showChoiceSwitch&&!widget.sheetMode ? 56 : 0),
                     child: Material(
                       color: Colors.black54,
                       shape: const CircleBorder(),

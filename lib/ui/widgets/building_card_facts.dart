@@ -11,6 +11,7 @@ import 'package:steriaf/ui/glass/glass_theme.dart';
 
 import 'fact_accuracy_badge.dart';
 import 'building_reliability.dart';
+import 'sheet_fact_group.dart';
 
 /// One field of the building card. Every city and both designs show the same
 /// list, made by [buildingCardFacts].
@@ -240,7 +241,7 @@ class BuildingCardFacts extends StatefulWidget {
     this.beforePrimary,
     this.externalAnchor,
     this.searchResult,
-    this.centeredSheetYear=false,
+    this.centeredSheetYear=false,this.sheetSupplement,
   });
 
   final HouseData house;
@@ -262,6 +263,7 @@ class BuildingCardFacts extends StatefulWidget {
   final GlobalKey? externalAnchor;
   final CardSearchResultBuilder? searchResult;
   final bool centeredSheetYear;
+  final VoidCallback? sheetSupplement;
 
 
   /// Draws a field in the current design.
@@ -628,6 +630,37 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
       house.accuracy('name'),
       for (final fact in facts.where((fact) => fact.known)) fact.accuracy,
     ].any((fact) => fact != null && fact.displayConfidence.unchecked);
+    if(widget.centeredSheetYear){
+      // Shared canonical facts, but the owner's sheet mock has actions
+      // before the grouped rows, followed by reliability and completion.
+      final sheetFacts=[if(address!=null)address,...known];
+      return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        if(beforePrimary!=null)beforePrimary,
+        if(year!=null)KeyedSubtree(key:const ValueKey('building-primary-year'),child:_anchored('years',Column(children:[
+          Text(buildingSheetYearText(year,filteredFields),textAlign:TextAlign.center,
+            style:const TextStyle(fontSize:19,fontWeight:FontWeight.w600)),
+          if(year.accuracy case final evidence?)FactStatusText(fact:evidence),
+        ]))),
+        if(afterPrimary!=null)...[const SizedBox(height:6),afterPrimary],
+        if(sheetFacts.isNotEmpty)SheetFactGroup(children:[
+          for(final (index,fact) in sheetFacts.indexed)_factRow(index,fact),
+        ]),
+        const SizedBox(height:10),
+        SheetFactGroup(children:[
+          _anchored('reliability',BuildingReliabilitySummary(fields:buildingReliabilityFields(house,facts,filteredFields:filteredFields),
+            mode:mode,photo:house.photo,sheetMode:true)),
+          if(widget.sheetSupplement!=null)ListTile(key:const ValueKey('building-sheet-completion'),
+            title:const Text('Дополнить карточку'),trailing:const Icon(Icons.chevron_right,size:18),
+            contentPadding:const EdgeInsets.symmetric(horizontal:15),minTileHeight:48,onTap:widget.sheetSupplement),
+        ]),
+        if(unchecked)Padding(padding:const EdgeInsets.only(top:8),child:Text(
+          'Сведения из открытых источников без отметки «Проверено» независимо не проверены.',
+          style:TextStyle(color:muted,fontSize:13))),
+        if(widget.sheetSupplement==null && widget.searchResult!=null)widget.searchResult!(house,facts,filteredFields),
+        if(widget.sheetSupplement==null && widget.searchResult==null && unknown.isNotEmpty)
+          Padding(padding:const EdgeInsets.only(top:8),child:Text(folded,style:TextStyle(color:muted,fontSize:13))),
+      ]);
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -635,14 +668,7 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
         if (year != null)
           KeyedSubtree(
             key: const ValueKey('building-primary-year'),
-            child: widget.centeredSheetYear ? _anchored('years',Padding(
-                padding:const EdgeInsets.only(bottom:12),
-                child:Column(children:[
-                  Text(buildingSheetYearText(year,filteredFields),textAlign:TextAlign.center,
-                    style:Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w700)),
-                  if(year.accuracy case final evidence?)FactStatusText(fact:evidence),
-                ]),
-              )) : filteredFields.contains(year.field) && !year.known
+            child: filteredFields.contains(year.field) && !year.known
                 ? Padding(
                     padding: const EdgeInsets.only(bottom: 12),
                     child: Text('Год постройки: скрыто настройкой точности', style: TextStyle(color: muted)),

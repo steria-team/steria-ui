@@ -12,7 +12,7 @@ class BuildingSheetCardPresentation {
   const BuildingSheetCardPresentation({
     required this.scroll,required this.fullSettled,
     required this.openBuilding,required this.openArchitect,
-    this.initialDetail,this.drawRequest,
+    this.initialDetail,this.drawRequest,this.drawingChanged,
   });
   final ScrollController scroll;
   final ValueListenable<bool> fullSettled;
@@ -20,4 +20,5 @@ class BuildingSheetCardPresentation {
   final ValueChanged<HouseData> openBuilding;
   final SheetArchitectOpen openArchitect;
   final ValueListenable<int>? drawRequest;
+  final ValueChanged<bool>? drawingChanged;
 }

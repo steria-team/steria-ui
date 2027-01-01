@@ -174,7 +174,7 @@ class _SelectedBuildingContentState extends State<_SelectedBuildingContent>{
             root:(context){
               final presentation=BuildingSheetCardPresentation(scroll:_fullScroll,
                 fullSettled:session.fullSettled,initialDetail:_fullDetail,
-                drawRequest:session.drawRequest,openBuilding:session.onChoose,
+                drawRequest:session.drawRequest,drawingChanged:session.setDrawing,openBuilding:session.onChoose,
                 openArchitect:(context,name,origin){
                   BuildingSheetNavigationScope.maybeOf(context)?.step<void>(context,
                     (context)=>ArchitectWorksLoader(architect:name,city:origin.cityId,

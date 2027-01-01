@@ -9,8 +9,9 @@ Future<T?> showSteriaSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   String stepTitle = 'Подробнее',
+  bool stepHasHeading=false,
 }) {
   final internal = BuildingSheetNavigationScope.maybeOf(context);
-  if (internal != null) return internal.step<T>(context,builder,title:stepTitle);
+  if (internal != null) return internal.step<T>(context,builder,title:stepTitle,showTitle:!stepHasHeading);
   return showSteriaModalSheet<T>(context: context, builder: builder);
 }

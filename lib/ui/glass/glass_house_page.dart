@@ -7,6 +7,7 @@ import 'package:steriaf/ui/widgets/building_card_facts.dart';
 import 'package:steriaf/ui/widgets/building_card_header.dart';
 import 'package:steriaf/ui/widgets/building_card_loader.dart';
 import 'package:steriaf/ui/widgets/building_sheet_card_presentation.dart';
+import 'package:steriaf/ui/widgets/building_sheet_full_body.dart';
 import 'package:steriaf/ui/widgets/house_surroundings.dart';
 import 'package:steriaf/ui/widgets/card_media_stretch.dart';
 import 'package:steriaf/ui/widgets/steria_motion.dart';
@@ -105,7 +106,6 @@ class _GlassHousePageState extends State<GlassHousePage>
   final _cardContact = ValueNotifier<bool>(false);
   final _cardPointers = <int>{};
   final _titleAnchor = GlobalKey();
-  final _sheetNearbyAnchor=GlobalKey();
   final _sheetNearbyMemo=HouseSurroundingsMemo();
   late final AnimationController _return;
 
@@ -162,7 +162,6 @@ class _GlassHousePageState extends State<GlassHousePage>
 
   bool _onScroll(ScrollNotification notification, ScrollController scroll) {
     if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) return false;
-    if(widget.sheet!=null){_scheduleTitleCheck(scroll);return false;}
     final metrics = notification.metrics;
     if (notification is ScrollStartNotification && notification.dragDetails != null) {
       _interruptReturn();
@@ -233,11 +232,10 @@ class _GlassHousePageState extends State<GlassHousePage>
   Widget build(BuildContext context) => BuildingCardLoader(
     house: widget.house,
     allowEntry: widget.allowEntry && !widget.drawingFirst && !widget.approximateFirst,
-    deferInitialLoad: widget.sheet==null && houseMorphEnabled(context, widget.heroTag),
-    settledEntry:widget.sheet?.fullSettled,
-    initialFeatureDetail:widget.sheet?.initialDetail,
-    builder: (context, card) => widget.sheet!=null
-      ? _content(context,card,widget.sheet!.scroll,_sheetNearbyAnchor,(){})
+    deferInitialLoad: widget.sheet==null&&houseMorphEnabled(context, widget.heroTag),
+    settledEntry:widget.sheet?.fullSettled,initialFeatureDetail:widget.sheet?.initialDetail,
+    builder: (context, card) => widget.sheet!=null ? BuildingSheetFullBody(card:card,presentation:widget.sheet!,
+      nearby:card.house.cityId=='spb'||card.house.featureId!=null?GlassSurroundings(house:card.house,memo:_sheetNearbyMemo,sheetOpen:widget.sheet!.openBuilding):null)
       : HouseSectionScroll(
       builder: (context, scroll, nearbyAnchor, jump) =>
           _content(context, card, scroll, nearbyAnchor, jump),
@@ -271,28 +269,33 @@ class _GlassHousePageState extends State<GlassHousePage>
     final photoHeight = MediaQuery.sizeOf(context).height * 0.42;
     final valueStyle = TextStyle(color: colors.label, fontSize: 17);
      final hasNearby = house.cityId == 'spb' || house.featureId != null;
-    final content=NotificationListener<ScrollNotification>(
+    return GlassBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Stack(
+          children: [
+            NotificationListener<ScrollNotification>(
               onNotification: (notification) => _onScroll(notification, scroll),
               child: Listener(
                 behavior: HitTestBehavior.translucent,
                 onPointerDown: (event) {
                   _cardPointers.add(event.pointer);
                   _cardContact.value = true;
-                  if (widget.sheet!=null || _pointer != null) return;
+                  if (_pointer != null) return;
                   _pointer = event.pointer;
                   _interruptReturn();
                 },
                 onPointerUp: (event) {
                   _cardPointers.remove(event.pointer);
                   _cardContact.value = _cardPointers.isNotEmpty;
-                  if (widget.sheet!=null || _pointer != event.pointer) return;
+                  if (_pointer != event.pointer) return;
                   _pointer = null;
                   _finishPull();
                 },
                 onPointerCancel: (event) {
                   _cardPointers.remove(event.pointer);
                   _cardContact.value = _cardPointers.isNotEmpty;
-                  if (widget.sheet!=null || _pointer != event.pointer) return;
+                  if (_pointer != event.pointer) return;
                   _pointer = null;
                   _finishPull();
                 },
@@ -300,7 +303,7 @@ class _GlassHousePageState extends State<GlassHousePage>
               controller: scroll,
               physics: const ClampingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
               padding: EdgeInsets.only(
-                bottom: insets.bottom + (widget.sheet!=null ? 32 : hasNearby ? 90 : 32),
+                bottom: insets.bottom + (hasNearby ? 90 : 32),
               ),
               children: [
                 CardMediaStretch(
@@ -322,9 +325,6 @@ class _GlassHousePageState extends State<GlassHousePage>
                   approximateFirst: widget.approximateFirst,
                   allowApproximate: cardAllowsApproximate(context, house),
                   allowDrawings: cardAllowsDrawings(context, house),
-                  sheetMode:widget.sheet!=null,
-                  sheetDrawRequest:widget.sheet?.drawRequest,
-                  sheetFullSettled:widget.sheet?.fullSettled,
                   panel: Padding(
                     padding: EdgeInsets.fromLTRB(
                       16 + insets.left,
@@ -352,8 +352,7 @@ class _GlassHousePageState extends State<GlassHousePage>
                                     child: Semantics(
                                       key: _titleAnchor,
                                       header: true,
-                                      child: widget.sheet!=null ? Text(house.name,textAlign:TextAlign.center,
-                                        style:TextStyle(color:colors.label,fontSize:28,fontWeight:FontWeight.w700)) : GlassHouseMorphText(
+                                      child: GlassHouseMorphText(
                                         identity: morphIdentity,
                                         part: 'title',
                                         text: house.name,
@@ -373,7 +372,6 @@ class _GlassHousePageState extends State<GlassHousePage>
                                 mode: card.accuracy,
                                 filteredFields: card.filteredFields,
                                 searchResult: card.searchResult,
-                                centeredSheetYear:widget.sheet!=null,
                                 stabilizeLateFacts: true,
                                 loading: card.loading,
                                 scrollController: scroll,
@@ -433,11 +431,13 @@ class _GlassHousePageState extends State<GlassHousePage>
                                               architects: fact.value,
                                               style: valueStyle,
                                               accent: colors.accent,
-                                              onOpen: (name){
-                                                final sheet=widget.sheet;
-                                                if(sheet!=null){sheet.openArchitect(context,name,house);}
-                                                else{GlassArchitectPage.open(context,name,house:house.fullAddress,city:house.cityId);}
-                                              },
+                                              onOpen: (name) =>
+                                                  GlassArchitectPage.open(
+                                                    context,
+                                                    name,
+                                                    house: house.fullAddress,
+                                                    city: house.cityId,
+                                                  ),
                                             ),
                                             'purpose' => CardFactText(
                                               fact: fact,
@@ -493,32 +493,14 @@ class _GlassHousePageState extends State<GlassHousePage>
                         constraints: const BoxConstraints(
                           maxWidth: glassContentWidth,
                         ),
-                        child: GlassSurroundings(house:house,sheetOpen:widget.sheet?.openBuilding,
-                          memo:widget.sheet==null?null:_sheetNearbyMemo),
+                        child: GlassSurroundings(house: house),
                       ),
                     ),
                   ),
               ],
             ),
               ),
-    );
-    if(widget.sheet!=null)return Stack(children:[
-      content,
-      Positioned(top:0,left:16,right:16,child:IgnorePointer(
-        child:ValueListenableBuilder<bool>(valueListenable:_compact,builder:(_,visible,__) =>
-          !visible?const SizedBox.shrink():ExcludeSemantics(child:Material(
-            color:Theme.of(context).colorScheme.surface,
-            borderRadius:BorderRadius.circular(16),
-            child:Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),
-              child:Text(house.name,maxLines:1,overflow:TextOverflow.ellipsis,
-                textAlign:TextAlign.center,style:TextStyle(color:colors.label,fontWeight:FontWeight.w600)))))))),
-    ]);
-    return GlassBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: Stack(
-          children: [
-            content,
+            ),
             Positioned(
               top: insets.top + 14,
               left: insets.left + 68,

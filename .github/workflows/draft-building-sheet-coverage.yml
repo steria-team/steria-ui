@@ -3,7 +3,7 @@ on:
   push:
     branches: ['draft/sheets-building-20270101']
   pull_request:
-    branches: ['draft/sheets-city-20270101']
+    branches: [master]
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,7 +38,7 @@ jobs:
               elif line.startswith('DA:') and file:
                   number,hits,*_=line[3:].split(',')
                   rows[file][int(number)]=int(hits)
-          base='e141bdacd4f96c6a12f496fcad6bd09ec9b1b800'
+          base=subprocess.check_output(['git','merge-base','origin/master','HEAD'],text=True).strip()
           diff=subprocess.check_output(['git','diff','--unified=0',base,'HEAD','--','lib/'],text=True)
           file=None; changed={}
           for line in diff.splitlines():

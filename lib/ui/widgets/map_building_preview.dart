@@ -4,15 +4,15 @@ import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/building_research.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
+import 'package:steriaf/ui/glass/glass_theme.dart';
+import 'sheet_fact_group.dart';
 
 import 'building_card_facts.dart';
 import 'building_card_header.dart';
 import 'building_card_loader.dart';
 import 'catalogue_loading.dart';
 import 'copy_address.dart';
-import 'fact_accuracy_badge.dart';
 import 'map_building_read.dart';
-import 'research_provenance.dart';
 
 /// The very same evidence projection/field labels used by the full card.
 /// This model never mounts photos, drawing state or neighbouring requests.
@@ -79,11 +79,12 @@ class MapBuildingPreview extends StatelessWidget {
     final title=Column(mainAxisSize:MainAxisSize.min,children:[
       Semantics(header:true,child:Text(value.title,key:const ValueKey('map-building-title'),
         textAlign:TextAlign.center,maxLines:compact?1:2,overflow:TextOverflow.ellipsis,
-        style:theme.textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w700))),
+        style:TextStyle(fontSize:compact?17:24,fontWeight:FontWeight.w700))),
       const SizedBox(height:4),
       if(value.yearText case final text?)
         Text(text,key:const ValueKey('map-building-year'),textAlign:TextAlign.center,
-          style:theme.textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w600))
+          style:TextStyle(fontSize:compact?16:19,fontWeight:compact?FontWeight.w400:FontWeight.w600,
+            color:compact?theme.colorScheme.onSurfaceVariant:color))
       else
         DelayedStaticLoading(key:const ValueKey('map-building-year-wait'),reserveSpace:true,
           child:Semantics(label:'Читаю год постройки',liveRegion:true,
@@ -101,34 +102,24 @@ class MapBuildingPreview extends StatelessWidget {
     final textStyle=theme.textTheme.bodyLarge ?? TextStyle(color:color,fontSize:16);
     return ListView(controller:scroll,
       key:const ValueKey('map-building-medium'),
-      padding:const EdgeInsets.fromLTRB(16,3,16,12),children:[
+      padding:const EdgeInsets.fromLTRB(16,0,16,12),children:[
         title,
         if(value.status==MapBuildingReadStatus.failed)
           Center(child:TextButton(onPressed:retry,child:const Text('Повторить'))),
-        BuildingCardActions(house:house,leadingAction:drawAllowed?
-          OutlinedButton.icon(key:const ValueKey('map-building-draw'),
-            onPressed:requestDrawing,icon:const Icon(Icons.brush_outlined),
-            label:Text(drawingInSession?'Рисую…':'Нарисовать')):null),
-        for(final fact in value.rows)
-          Padding(padding:const EdgeInsets.symmetric(vertical:7),child:Column(
-            crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Text(fact.title,style:theme.textTheme.labelMedium),
-              if(fact.field=='address' && fact.value.isNotEmpty)
-                CopyAddressValue(address:fact.value,style:textStyle,
-                  icon:Icons.copy,iconColor:theme.colorScheme.onSurfaceVariant)
-              else if(fact.value.isNotEmpty)
-                CardFactText(fact:fact,style:textStyle,
-                  noteStyle:theme.textTheme.bodySmall ?? textStyle.copyWith(fontSize:12),
-                  accent:theme.colorScheme.primary),
-              if(fact.accuracy case final evidence?)
-                FactStatusText(fact:evidence)
-              else if(fact.provenance?.needsLabel==true)
-                ResearchProvenance(fact:fact.provenance),
-            ],
-          )),
         const SizedBox(height:8),
+        BuildingCardActions(house:house,sheetMode:true,
+          sheetDraw:drawAllowed?requestDrawing:null,drawingInSession:drawingInSession),
+        if(value.rows.isNotEmpty)SheetFactGroup(partial:true,children:[
+          for(final fact in value.rows)SheetFactRow(fact:fact,content:
+            fact.field=='address'&&fact.value.isNotEmpty?CopyAddressValue(address:fact.value,style:textStyle,
+              icon:Icons.copy,iconColor:theme.colorScheme.onSurfaceVariant):null),
+        ]),
+        const SizedBox(height:10),
         FilledButton(key:const ValueKey('map-preview-details'),onPressed:expand,
-          child:const Text('Подробнее')),
+          style:FilledButton.styleFrom(minimumSize:const Size(44,44),
+            backgroundColor:theme.extension<GlassColors>()?.accent??theme.colorScheme.primary,
+            foregroundColor:theme.brightness==Brightness.dark?Colors.black:Colors.white,
+            shape:const StadiumBorder()),child:const Text('Подробнее')),
       ],
     );
   }
