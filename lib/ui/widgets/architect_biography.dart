@@ -1,3 +1,4 @@
+import 'package:steriaf/api/owner_http.dart' show publicGuest, ownerActionsAllowed, accessEpoch, accessEpochIsCurrent;
 import 'press_feedback.dart';
 import 'dart:async';
 
@@ -81,8 +82,9 @@ class _ArchitectBiographyState extends State<ArchitectBiography>
   }
 
   Future<void> _ask({String? explicitSession}) async {
-    if (_requesting || !mounted) return;
+    if (_requesting || !mounted || explicitSession != null && !ownerActionsAllowed) return;
     final generation = _generation;
+    final epoch=accessEpoch;
     final account = context.read<AccountCubit>();
     final readRevision = account.legacySearchRevision(_attemptKey);
     _requesting = true;
@@ -110,7 +112,8 @@ class _ArchitectBiographyState extends State<ArchitectBiography>
       // Unknown outcomes are read-only recoverable, never resubmitted.
       answer = (BiographyStatus.failed, null);
     }
-    if (!mounted || generation != _generation) return;
+    if (!mounted || !accessEpochIsCurrent(epoch) || generation != _generation) return;
+    if (publicGuest && answer.$1 != BiographyStatus.ready) answer=(BiographyStatus.absent,null);
     final (status, biography) = answer;
     if (status == BiographyStatus.writing)
       account.rememberLegacySearch(_attemptKey);
@@ -127,6 +130,7 @@ class _ArchitectBiographyState extends State<ArchitectBiography>
   }
 
   void _start() {
+    if (!ownerActionsAllowed) return;
     final account = context.read<AccountCubit>();
     final session = account.state.session;
     if (_requesting || _status != BiographyStatus.absent || session == null)
@@ -199,6 +203,9 @@ class _ArchitectBiographyState extends State<ArchitectBiography>
         if (!_requesting) button('Проверить состояние', _check),
       ],
     );
+    if (publicGuest) return _biography != null && _status == BiographyStatus.ready
+        ? _Text(_biography!, widget)
+        : Text('Биографии пока нет.', style: note);
     if (_submitting || _status == BiographyStatus.writing)
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

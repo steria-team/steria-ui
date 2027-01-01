@@ -1,3 +1,4 @@
+import 'package:steriaf/api/owner_http.dart' show ownerActionsAllowed;
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
@@ -22,7 +23,7 @@ import 'map_building_read.dart';
 import 'research_provenance.dart';
 
 /// The very same evidence projection/field labels used by the full card.
-/// This model starts no requests of its own.
+/// This model never mounts photos, drawing state or neighbouring requests.
 class MapBuildingPreviewData {
   MapBuildingPreviewData._(this.house, this.title, this.yearText,this.yearFact, this.rows,
     this.status);
@@ -80,7 +81,7 @@ class MapBuildingPreviewData {
 MapBuildingPreviewData _previewData(BuildContext context, MapBuildingReadSnapshot snapshot) {
   final cubit = context.watch<CityCubit>();
   return MapBuildingPreviewData.from(snapshot,
-    cubit.state.buildingResearchEnabled == true ? cubit.accuracy : null);
+    cubit.accuracy);
 }
 
 class _Year extends StatelessWidget {
@@ -147,9 +148,11 @@ class MapBuildingCard extends StatelessWidget {
   const MapBuildingCard({super.key, required this.snapshot, required this.drawings,
     required this.progress, required this.height, required this.scroll,
     required this.full, required this.onOpen, required this.onClose,
-    required this.onBack, required this.onDraw, required this.retry});
+    required this.onBack, required this.onDraw, required this.retry,this.mediaSnapshot});
 
   final MapBuildingReadSnapshot snapshot;
+  // Null means no media has been admitted at a physical settle yet.
+  final MapBuildingReadSnapshot? mediaSnapshot;
   final MapBuildingDrawings drawings;
 
   /// From 0 in the middle position to 1 on the full screen.
@@ -175,14 +178,15 @@ class MapBuildingCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final value = _previewData(context, snapshot);
     final house = value.house;
+    final media=mediaSnapshot?.house;
     final theme = Theme.of(context);
     final colors = theme.extension<GlassColors>();
     final label = colors?.label ?? theme.colorScheme.onSurface;
-    final drawAllowed = cardAllowsDrawings(context, house) &&
+    final drawAllowed = media!=null && ownerActionsAllowed && (cardAllowsDrawings(context, house) &&
             (house.illustration != null || house.illustrationBeta != null) ||
-        cardAllowsApproximate(context, house) && house.illustrationApproximate != null;
-    if (!snapshot.waiting && house.photo == null) {
-      final paths = MapBuildingDrawings.paths(house,
+        cardAllowsApproximate(context, house) && house.illustrationApproximate != null);
+    if (media!=null && !mediaSnapshot!.waiting && media.photo == null) {
+      final paths = MapBuildingDrawings.paths(media,
         drawings: cardAllowsDrawings(context, house),
         approximate: cardAllowsApproximate(context, house));
       // Reads and reports later; until then the card does not say «Фото пока нет».
@@ -229,7 +233,7 @@ class MapBuildingCard extends StatelessWidget {
       children: [
         LayoutId(id: _Part.cover, child: ClipRRect(
           clipper: _CoverClipper(progress),
-          child: MapBuildingCover(house: house, waiting: snapshot.waiting, drawings: drawings,
+          child: MapBuildingCover(house: media??house, allowMedia:media!=null,waiting: mediaSnapshot?.waiting??true, drawings: drawings,
             onOpen: full ? null : onOpen, onDraw: drawAllowed ? onDraw : null))),
         LayoutId(id: _Part.page, child: IgnorePointer(child: CustomPaint(
           painter: _PagePainter(progress, page)))),
@@ -238,7 +242,7 @@ class MapBuildingCard extends StatelessWidget {
           progress: progress, title: value.title, year: value.yearText ?? '',
           onClose: onClose, onBack: onBack,
           // Without a picture the same button is in the middle of its place.
-          onDraw: drawAllowed && (house.photo != null || drawings.ready.isNotEmpty) ? onDraw : null,
+          onDraw: drawAllowed && (media?.photo != null || drawings.ready.isNotEmpty) ? onDraw : null,
           onShare: link == null ? null : () => shareBuilding(context, link)))),
       ],
     );

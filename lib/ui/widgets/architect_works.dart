@@ -4,6 +4,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/city/city.dart';
+import 'discovery_metadata.dart';
 import 'package:steriaf/data/featured_houses.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 
@@ -111,9 +113,9 @@ String workTitle(HouseData house) =>
     house.name == house.address ? house.shortAddress : house.name;
 
 /// «Невский проспект, 28 · 1902-1904», without what the title already says.
-String workSubtitle(HouseData house) => [
+String workSubtitle(HouseData house,{ResearchAccuracy? accuracy}) => [
   if (house.name != house.address) house.shortAddress,
-  if (house.year case final year? when year.isNotEmpty) year,
+  if (discoveryYear(house,accuracy:accuracy) case final year when year.isNotEmpty) year,
 ].join(' · ');
 
 /// A small photo of a building, or an icon. A drawing is shown only if it is

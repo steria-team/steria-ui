@@ -1,3 +1,6 @@
+import 'package:steriaf/api/owner_http.dart' show ownerActionsAllowed;
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/city/city.dart';
 import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -30,7 +33,7 @@ class MapBuildingSheetEntry{
   ScrollController? fullScroll;
   /// The floating card stays mounted after it was first needed. A sheet that
   /// is only short never reads a picture.
-  bool cardSeen=false,disposed=false;
+  bool cardSeen=false,mediaSettled=false,disposed=false;
   bool get atTop=>fullScroll?.hasClients!=true||fullScroll!.offset<=.5;
   void dispose(){settled.dispose();drawRequest.dispose();drawings.dispose();}
 }
@@ -59,11 +62,18 @@ class MapBuildingSheetSession extends ChangeNotifier {
   MapBuildingReadSnapshot get snapshot=>read.snapshot;
   void _changed(){if(!_disposed)notifyListeners();}
   void _readChanged(){if(current case final entry?) entry.snapshot=read.snapshot;_changed();}
-  void _requested(){if(sheet.detent!=SteriaSheetDetent.full)moving();
-    if(sheet.detent!=SteriaSheetDetent.medium)current?.drawings.watch(false);_changed();}
+  bool get _atMedium=>layout!=null&&sheet.detent==SteriaSheetDetent.medium&&
+    (sheet.heightFraction-layout!.fraction(SteriaSheetDetent.medium)).abs()<.001;
+  void _requested(){
+    if(!(_atMedium&&current?.mediaSettled==true)){
+      if(sheet.detent!=SteriaSheetDetent.full)moving();
+      else {current?.mediaSettled=false;current?.drawings.watch(false);}
+    }
+    _changed();
+  }
   void _retire(MapBuildingSheetEntry? entry){
     if(entry==null||entry.disposed)return;
-    entry.settled.value=false;entry.disposed=true;_retired.add(entry);
+    entry.settled.value=false;entry.mediaSettled=false;entry.drawings.watch(false);entry.disposed=true;_retired.add(entry);
     WidgetsBinding.instance.addPostFrameCallback((_) {if(_retired.remove(entry))entry.dispose();});
   }
   void _clearHistory(){for(final entry in history)_retire(entry);history.clear();}
@@ -78,14 +88,14 @@ class MapBuildingSheetSession extends ChangeNotifier {
     final identity=MapBuildingReadController.identity(house)??house.legacyId;
     final oldIdentity=previous==null?null:MapBuildingReadController.identity(previous.seed)??previous.seed.legacyId;
     if(identity!=null&&identity==oldIdentity){read.retry();return;}
-    if(previous!=null){previous.settled.value=false;if(internal){history.add(previous);}else{_retire(previous);_clearHistory();}}
+    if(previous!=null){previous.settled.value=false;previous.mediaSettled=false;previous.drawings.watch(false);if(internal){history.add(previous);}else{_retire(previous);_clearHistory();}}
     final entry=MapBuildingSheetEntry(house,previousTitle:internal?previous?.navigator.currentState?.activeTitle??previous?.seed.name:null);
     current=entry;
     entry.settled.value=_physicallyFull&&sheet.detent==SteriaSheetDetent.full;
+    entry.mediaSettled=entry.settled.value||_atMedium;
     _readEntry(entry);
     if(sheet.detent==SteriaSheetDetent.closed)sheet.showMedium();
-    else if(layout case final layout? when sheet.detent==SteriaSheetDetent.medium &&
-      (sheet.heightFraction-layout.fraction(SteriaSheetDetent.medium)).abs()<.001)entry.drawings.watch(true);
+    else if(_atMedium)entry.drawings.watch(true);
     _changed();
   }
   void showChoices(List<HouseData> houses){
@@ -93,12 +103,13 @@ class MapBuildingSheetSession extends ChangeNotifier {
     if(sheet.detent!=SteriaSheetDetent.compact)sheet.showMedium();_changed();
   }
   void expand(){if(active&&!ambiguous)sheet.showFull();}
-  void draw(){if(!active||ambiguous)return;final entry=current;if(entry!=null)entry.drawRequest.value++;expand();}
-  void moving(){_physicallyFull=false;current?.settled.value=false;}
+  void draw(){if(!ownerActionsAllowed||!active||ambiguous)return;final entry=current;if(entry!=null)entry.drawRequest.value++;expand();}
+  void moving(){_physicallyFull=false;current?.settled.value=false;current?.mediaSettled=false;current?.drawings.watch(false);}
   void settled(SteriaSheetDetent detent){
     if(!active)return;
     if(detent==SteriaSheetDetent.closed){forceClose();return;}
     _physicallyFull=detent==SteriaSheetDetent.full;current?.settled.value=_physicallyFull;
+    current?.mediaSettled=detent==SteriaSheetDetent.medium||_physicallyFull;
     current?.drawings.watch(detent==SteriaSheetDetent.medium);
     if(!_physicallyFull)onPartialSettled();_changed();
   }
@@ -117,7 +128,8 @@ class MapBuildingSheetSession extends ChangeNotifier {
     if(!active)return false;
     if(history.isNotEmpty){
       _retire(current);final previous=history.removeLast();current=previous;
-      previous.settled.value=_physicallyFull;_readEntry(previous);onRestore(previous.seed);_changed();return true;
+      previous.settled.value=_physicallyFull;previous.mediaSettled=_physicallyFull||_atMedium;
+      previous.drawings.watch(_atMedium);_readEntry(previous);onRestore(previous.seed);_changed();return true;
     }
     if(collapse())return true;
     dismiss();return true;
@@ -206,6 +218,7 @@ class _SelectedBuildingContentState extends State<_SelectedBuildingContent>{
   final _fullScroll=ScrollController();
   HouseData? _fullHouse;
   FeatureDetail? _fullDetail;
+  MapBuildingReadSnapshot? _coverSnapshot;
   @override void dispose(){
     if(identical(widget.entry.fullScroll,_fullScroll))widget.entry.fullScroll=null;
     _fullScroll.dispose();super.dispose();
@@ -230,7 +243,7 @@ class _SelectedBuildingContentState extends State<_SelectedBuildingContent>{
       root:(context){
         final presentation=BuildingSheetCardPresentation(scroll:_fullScroll,
           fullSettled:entry.settled,initialDetail:_fullDetail,
-          drawRequest:entry.drawRequest,readyDrawings:entry.drawings.ready,requestDrawing:session.draw,
+          drawRequest:entry.drawRequest,readyDrawings:entry.drawings.ready,requestDrawing:ownerActionsAllowed?session.draw:null,
           previousTitle:entry.previousTitle,back:session.back,openBuilding:(house)=>session.onChoose(house,internal:true),
           openArchitect:(context,name,origin){
             BuildingSheetNavigationScope.maybeOf(context)?.step<void>(context,
@@ -239,10 +252,10 @@ class _SelectedBuildingContentState extends State<_SelectedBuildingContent>{
                   if(snapshot.hasError)return Center(child:TextButton(onPressed:retry,child:const Text('Повторить')));
                   if(!snapshot.hasData)return const Center(child:CircularProgressIndicator());
                   return ListView(children:[for(final work in snapshot.data!)ListTile(
-                    title:Text(workTitle(work)),subtitle:Text(workSubtitle(work)),onTap:()=>session.onChoose(work,internal:true),minTileHeight:48)]);
+                    title:Text(workTitle(work)),subtitle:Text(workSubtitle(work,accuracy:context.watch<CityCubit?>()?.accuracy)),onTap:()=>session.onChoose(work,internal:true),minTileHeight:48)]);
                 }),title:name);
           });
-        return glass?GlassHousePage(house:house,sheet:presentation,allowEntry:true):HousePage(houseData:house,sheet:presentation,allowEntry:true);
+        return glass?GlassHousePage(house:house,sheet:presentation,allowEntry:ownerActionsAllowed):HousePage(houseData:house,sheet:presentation,allowEntry:ownerActionsAllowed);
       });
   }
 
@@ -260,6 +273,9 @@ class _SelectedBuildingContentState extends State<_SelectedBuildingContent>{
     final layout=widget.layout;
     if(widget.detent!=SteriaSheetDetent.compact)entry.cardSeen=true;
     final short=widget.detent==SteriaSheetDetent.compact;
+    // While short or moving keep only the previously settled media inputs.
+    // A late detail must not mount a new photo until actual medium/full settle.
+    if(widget.active&&entry.mediaSettled&&!short)_coverSnapshot=snapshot;
     final width=math.min(640.0,MediaQuery.sizeOf(context).width);
     return Stack(fit:StackFit.expand,children:[
       if(widget.active)...[
@@ -277,7 +293,7 @@ class _SelectedBuildingContentState extends State<_SelectedBuildingContent>{
           child:_layer(live:!short&&!showFull,
             // Under the full card there is nothing to paint.
             opacity:_of((extent)=>showFull&&layout.fullProgress(extent)>=.4?0:((1-layout.tabVisibility(extent))*2).clamp(0.0,1.0)),
-            child:MapBuildingCard(snapshot:snapshot,drawings:entry.drawings,
+            child:MapBuildingCard(snapshot:snapshot,mediaSnapshot:_coverSnapshot,drawings:entry.drawings,
               progress:_of(layout.fullProgress),
               height:layout.visibleHeight(layout.fraction(SteriaSheetDetent.medium)),
               scroll:widget.scroll,full:full,onOpen:session.expand,onClose:session.dismiss,

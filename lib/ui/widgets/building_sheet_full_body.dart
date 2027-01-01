@@ -1,3 +1,4 @@
+import 'package:steriaf/api/owner_http.dart' show publicGuest,ownerActionsAllowed;
 import 'package:flutter/material.dart';
 import 'package:steriaf/bloc/house/building_fact.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
@@ -88,7 +89,7 @@ class _BuildingSheetFullBodyState extends State<BuildingSheetFullBody>{
               const SizedBox(height:3),
               BuildingCardFacts(house:house,facts:card.facts,mode:card.accuracy,filteredFields:card.filteredFields,
                 searchResult:card.searchResult,centeredSheetYear:true,
-                sheetSupplement:()=>_openSupplement(context),stabilizeLateFacts:true,
+                sheetSupplement:publicGuest?null:()=>_openSupplement(context),stabilizeLateFacts:true,
                 scrollController:widget.presentation.scroll,loading:card.loading,
                 beforePrimary:(shown){
                   final evidence=shown.accuracy('name');
@@ -97,7 +98,7 @@ class _BuildingSheetFullBodyState extends State<BuildingSheetFullBody>{
                 },
                 afterPrimary:ValueListenableBuilder(valueListenable:_picture,builder:(context,shown,_)=>
                   shown.path==null?const SizedBox.shrink():_DrawingNote(text:shown.caption,
-                    onStory:()=>showIllustrationStory(context,shown.path!))),
+                    onStory:publicGuest?null:()=>showIllustrationStory(context,shown.path!))),
                 row:(_,fact)=>SheetFactRow(fact:fact,contentIncludesLabel:fact.field=='address'&&fact.value.isNotEmpty,content:switch(fact.field){
                   'address' when fact.value.isNotEmpty=>CopyAddressValue(address:fact.value,style:style,heading:fact.title,icon:Icons.copy,iconColor:theme.colorScheme.onSurfaceVariant),
                   'architect' when fact.value.isNotEmpty=>ArchitectNames(architects:fact.value,style:style,accent:accent,
@@ -107,6 +108,7 @@ class _BuildingSheetFullBodyState extends State<BuildingSheetFullBody>{
                 })),
               if(house.photo case final photo?)PhotoAttribution(photo:photo),
               PhotoReferencePanel(house:house),
+              if(publicGuest) ?card.completion,
               ?widget.nearby,
             ]))),
         ]),
@@ -115,7 +117,7 @@ class _BuildingSheetFullBodyState extends State<BuildingSheetFullBody>{
           progress:const AlwaysStoppedAnimation(1),scrolled:_sticky,title:title,year:year,
           backLabel:switch(widget.presentation.previousTitle){final previous?=>'Назад · $previous',null=>'Назад к карте'},
           onBack:()=>widget.presentation.back?.call(),
-          onDraw:shown.canDraw?widget.presentation.requestDrawing:null,
+          onDraw:ownerActionsAllowed&&shown.canDraw?widget.presentation.requestDrawing:null,
           onShare:link==null?null:()=>shareBuilding(context,link)))),
     ]));
   }
@@ -124,12 +126,12 @@ class _BuildingSheetFullBodyState extends State<BuildingSheetFullBody>{
 /// What is drawn, next to the name: it must not pass for a photo.
 class _DrawingNote extends StatelessWidget{
   const _DrawingNote({required this.text,required this.onStory});
-  final String text;final VoidCallback onStory;
+  final String text;final VoidCallback? onStory;
   @override Widget build(BuildContext context){
     final theme=Theme.of(context);final colors=theme.extension<GlassColors>();
     return Wrap(alignment:WrapAlignment.center,crossAxisAlignment:WrapCrossAlignment.center,children:[
       Text(text,textAlign:TextAlign.center,style:TextStyle(fontSize:13,color:colors?.secondaryLabel??theme.colorScheme.onSurfaceVariant)),
-      TextButton(onPressed:onStory,style:TextButton.styleFrom(minimumSize:const Size(44,44),visualDensity:VisualDensity.standard,
+      if(onStory!=null)TextButton(onPressed:onStory,style:TextButton.styleFrom(minimumSize:const Size(44,44),visualDensity:VisualDensity.standard,
         textStyle:const TextStyle(fontSize:13,fontWeight:FontWeight.w600)),child:const Text('Промпт')),
     ]);
   }

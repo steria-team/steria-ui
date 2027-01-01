@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:steriaf/api/owner_http.dart' show publicGuest;
 
 import 'building_fact.dart';
 import '../city/city_identity.dart';
@@ -225,7 +226,7 @@ class HouseData {
       lat: (json['lat'] as num?)?.toDouble(),
       lon: (json['lon'] as num?)?.toDouble(),
       photo: photo,
-      photoReference: photoReference,
+      photoReference: publicGuest ? null : photoReference,
       illustration: drawing('illustration'),
       illustrationBeta: drawing('illustration_beta', beta: true),
       illustrationApproximate: approximate,

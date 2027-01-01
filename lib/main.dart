@@ -32,8 +32,12 @@ import 'package:steriaf/bloc/city/city_identity.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  runApp(await prepareSteriaApp(Uri.base));
+}
+
+/// Shared production bootstrap; no protected widget mounts before the gate.
+Future<Widget> prepareSteriaApp(Uri address) async {
   // Read before the first frame, so that the other design does not flash.
-  final address = Uri.base;
   final appearance = await AppearanceCubit.load();
   final account = await AccountCubit.load();
   final release = await ReleaseCubit.load(address);
@@ -47,8 +51,7 @@ Future<void> main() async {
     onDenied: () => unawaited(account.expired()),
   );
   OwnerAccessTransport.active = transport;
-  runApp(
-    MultiBlocProvider(
+  return MultiBlocProvider(
       providers: [
         BlocProvider.value(value: appearance),
         BlocProvider.value(value: onboarding),
@@ -61,7 +64,6 @@ Future<void> main() async {
         transport: transport,
         app: (shared) => SteriaApp(shared: shared),
       ),
-    ),
   );
 }
 
@@ -128,7 +130,7 @@ class ClassicApp extends StatelessWidget {
       title: "Steria",
       builder: (context, child) => MotionScope(
         child: AppUpdateBanner(
-          child: OnboardingGate(child: ReleaseGate(child: child!)),
+          child: publicGuest ? child! : OnboardingGate(child: ReleaseGate(child: child!)),
         ),
       ),
       theme: withClassicResponse(context.watch<ThemeBloc>().state.theme.themeData),

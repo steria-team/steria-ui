@@ -1,3 +1,4 @@
+import 'package:steriaf/api/owner_http.dart' show accessEpoch,accessEpochIsCurrent;
 import 'steria_motion.dart';
 import 'city_controls.dart';
 
@@ -95,6 +96,7 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
     int pages, int? next, int? total, bool showCatalogue, _FeedFilter filter,
   })>>();
   final _repository = CityFeatureRepository();
+  final _scopeEpoch=accessEpoch;
   late final StreamSubscription<void> _changes;
   late final StreamSubscription<({String city, String id, String revision})> _facts;
   bool _refreshPending = false;
@@ -195,7 +197,7 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
   }
 
   Future<void> _fetch({int offset = 0}) async {
-    if (!mounted) return;
+    if (!mounted || !accessEpochIsCurrent(_scopeEpoch)) return;
     final city = context.read<CityCubit>();
     if (!city.enabled || city.state.id != widget.cityId) return;
     final generation = ++_generation;
@@ -207,7 +209,7 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
       });
     try {
       var page = await _repository.houses(widget.cityId, offset: offset);
-      if (!mounted || generation != _generation ||
+      if (!mounted || !accessEpochIsCurrent(_scopeEpoch) || generation != _generation ||
           city.state.id != widget.cityId) return;
       final first = page;
       final ordinary = [...page.houses];
@@ -219,7 +221,7 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
         while (loaded < _loadedPages && page.nextOffset != null &&
             seenOffsets.add(page.nextOffset!)) {
           page = await _repository.houses(widget.cityId, offset: page.nextOffset!);
-          if (!mounted || generation != _generation ||
+          if (!mounted || !accessEpochIsCurrent(_scopeEpoch) || generation != _generation ||
               city.state.id != widget.cityId) return;
           ordinary.addAll(page.houses);
           loaded++;
@@ -249,7 +251,7 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
         _rememberView();
       });
     } catch (_) {
-      if (!mounted ||
+      if (!mounted || !accessEpochIsCurrent(_scopeEpoch) ||
           generation != _generation ||
           city.state.id != widget.cityId)
         return;
@@ -258,7 +260,7 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
         _failedOffset = offset;
       });
     } finally {
-      if (mounted && generation == _generation && _refreshPending) {
+      if (mounted && accessEpochIsCurrent(_scopeEpoch) && generation == _generation && _refreshPending) {
         _refreshPending = false;
         _markDirty();
       }

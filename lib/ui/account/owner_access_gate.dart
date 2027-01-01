@@ -12,12 +12,14 @@ import 'package:steriaf/bloc/house/building_share_target.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
+import 'package:steriaf/ui/glass/frosted_photo.dart';
 import 'package:steriaf/ui/pages/pages.dart';
 import 'package:steriaf/ui/widgets/shared_building_page.dart';
 
-/// The public app is only this login/check shell. Private navigation, city
-/// caches, card/search state and all media widgets are constructed inside one
-/// verified owner lifetime, never while a token is merely locally present.
+/// The public app is only this login/check shell. Navigation, city caches,
+/// card/search state and all media widgets are constructed inside one lifetime
+/// of a session that the server has confirmed as the owner's or as a guest's,
+/// never while a token is merely locally present.
 class OwnerAccessGate extends StatefulWidget {
   const OwnerAccessGate({
     super.key,
@@ -40,7 +42,7 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
   final _repository = AccountRepository();
   AppLifecycleListener? _lifecycle;
   Timer? _checkTimer;
-  _PrivateOwnerScope? _scope;
+  _AccessScope? _scope;
   SharedBuildingLaunch? _pendingShared;
   String? _legacyReturn, _notice, _observedSession;
   bool _booting = true, _checking = true;
@@ -114,7 +116,7 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
     _hidePrivateScope();
     if (state.session == null) {
       setState(() {
-        _notice ??= 'Войдите в аккаунт владельца.';
+        _notice ??= 'Войдите через Яндекс.';
       });
     } else {
       unawaited(_verify());
@@ -125,6 +127,7 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
     // Revocation precedes another frame or any asynchronous cleanup. The
     // private navigator is removed without an AnimatedSwitcher retaining it.
     widget.transport.revoke();
+    FrostedPhoto.clearOwnerAssetBlurs();
     final old = _scope;
     _scope = null;
     _pendingShared ??= SharedBuildingLaunch.fromUri(Uri.base);
@@ -158,18 +161,27 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
       if (mounted) {
         setState(() {
           _checking = false;
-          _notice ??= 'Доступ только владельцу Steria.';
+          _notice ??= 'Войдите через Яндекс, чтобы смотреть город.';
         });
       }
       return;
     }
     final result = await _repository.verifyOwner(session);
     if (!_stillCurrent(attempt, session)) return;
-    if (result != OwnerVerification.owner) {
+    if (result == OwnerVerification.unavailable && background &&
+        _scope != null && widget.transport.canRead) {
+      // The network was lost for a moment. This session was confirmed before
+      // and the server still checks every request, so the person stays where
+      // they are; the next check repeats in a minute.
+      _checking = false;
+      return;
+    }
+    final guest = result == OwnerVerification.guest;
+    if (!guest && result != OwnerVerification.owner) {
       _notice = switch (result) {
         OwnerVerification.expired => 'Сеанс завершён. Войдите снова.',
         OwnerVerification.forbidden =>
-          'Этот аккаунт не является владельцем Steria.',
+          'Сейчас Steria открыта только владельцу.',
         _ => 'Не удалось подтвердить доступ. Попробуйте ещё раз.',
       };
       _hidePrivateScope();
@@ -180,11 +192,15 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
       }
       return;
     }
-    if (_scope != null && widget.transport.isOpen) {
+    final current = _scope;
+    if (current != null && widget.transport.canRead &&
+        current.guest == guest && widget.transport.isGuest == guest) {
       _checking = false;
       return;
     }
-    if (!widget.transport.confirmVerifiedOwner(session)) {
+    if (current != null) _hidePrivateScope();
+    if (!(guest ? widget.transport.confirmGuest(session)
+        : widget.transport.confirmVerifiedOwner(session))) {
       _hidePrivateScope();
       setState(() {
         _checking = false;
@@ -192,14 +208,23 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
       });
       return;
     }
+    if (guest) {
+      // A catalogue stored by the owner's earlier session is not a guest's.
+      _catalogueCleanup = Future.wait([
+        _catalogueCleanup, CityCubit.clearPersistedCatalogue(),
+      ]).then((_) {});
+    }
+    await _mount(attempt, session, guest: guest);
+  }
 
+  Future<void> _mount(int attempt, String session, {required bool guest}) async {
     // A fresh scope avoids stale detail/feed/map data across auth lifetimes.
     // A revoked scope must finish local catalogue cleanup before another
     // verified session reads it. Network reads are independently cancelled.
     await _catalogueCleanup;
-    if (!_stillCurrent(attempt, session) || !widget.transport.isOpen) return;
-    final cities = await CityCubit.load();
-    if (!_stillCurrent(attempt, session) || !widget.transport.isOpen) {
+    if (!_stillCurrent(attempt, session) || !widget.transport.canRead) return;
+    final cities = await CityCubit.load(publicScope: guest);
+    if (!_stillCurrent(attempt, session) || !widget.transport.canRead) {
       // This unpublished controller never owns the active cache. A later
       // verified scope may already be using it.
       await cities.close();
@@ -210,10 +235,11 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
     final startup = cities.beginStartupRefresh();
     final shared = _pendingShared;
     _pendingShared = null;
-    final scope = _PrivateOwnerScope(
+    final scope = _AccessScope(
       cities,
       shared,
       _legacyReturn,
+      guest: guest,
     );
     _legacyReturn = null;
     setState(() {
@@ -227,7 +253,7 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
       unawaited(startup.then((_) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && identical(_scope, scope) &&
-              widget.transport.isOpen && scope.cities.state.id == 'spb') {
+              widget.transport.canRead && scope.cities.state.id == 'spb') {
             scope.houses.add(SearchHouseEvent(scope.legacyReturn!, allowEntry: false));
           }
         });
@@ -269,6 +295,7 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
     _checkTimer?.cancel();
     _lifecycle?.dispose();
     widget.transport.revoke();
+    FrostedPhoto.clearOwnerAssetBlurs();
     final old = _scope;
     if (old != null) unawaited(old.close());
     super.dispose();
@@ -277,7 +304,7 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
   @override
   Widget build(BuildContext context) {
     final scope = _scope;
-    if (scope != null && widget.transport.isOpen) {
+    if (scope != null && widget.transport.canRead && scope.guest == widget.transport.isGuest) {
       return MultiBlocProvider(
         key: ObjectKey(scope),
         providers: [
@@ -323,13 +350,13 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
                     const SizedBox(height: 12),
                     Text(
                       _checking
-                          ? 'Подтверждаю доступ владельца…'
-                          : state.problem ?? _notice ?? 'Доступ только владельцу.',
+                          ? 'Проверяю вход…'
+                          : state.problem ?? _notice ?? 'Войдите через Яндекс, чтобы смотреть город.',
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 20),
                     if (_checking)
-                      const LinearProgressIndicator(semanticsLabel: 'Проверка доступа владельца')
+                      const LinearProgressIndicator(semanticsLabel: 'Проверка входа')
                     else ...[
                       if (state.session == null &&
                           state.providers.contains(SignInProvider.yandex))
@@ -366,8 +393,8 @@ class _OwnerAccessGateState extends State<OwnerAccessGate> {
   }
 }
 
-class _PrivateOwnerScope {
-  _PrivateOwnerScope(this.cities, this.shared, this.legacyReturn)
+class _AccessScope {
+  _AccessScope(this.cities, this.shared, this.legacyReturn, {required this.guest})
       : navigator = NavigatorBloc(
           initialDestination: shared != null || legacyReturn != null
               ? SteriaDestination.search
@@ -376,6 +403,7 @@ class _PrivateOwnerScope {
                   ) ?? SteriaDestination.search,
         );
 
+  final bool guest;
   final CityCubit cities;
   final SharedBuildingLaunch? shared;
   final String? legacyReturn;

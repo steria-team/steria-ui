@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/house/building_research.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -101,6 +102,28 @@ Future<void> showCard(
 }
 
 void main() {
+  test('discovery year uses shared verified-only strict precision without changing raw card identity',(){
+    const reported=HouseData(name:'Дом',address:'Улица',year:'1900',hasCanonicalFacts:true,
+      buildingFacts:{'years':BuildingFact(value:'1900',confidence:BuildingFactConfidence.sourceReported)});
+    final verified=HouseData(name:'Дом',address:'Улица',year:'1902',hasCanonicalFacts:true,
+      buildingFacts:{'years':BuildingFact(value:'1902',confidence:BuildingFactConfidence.verified,sources:[BuildingFactSource(value:'1902',confidence:BuildingFactConfidence.verified,url:Uri.parse('https://example.org/year'))])});
+    expect(discoveryYear(reported,accuracy:ResearchAccuracy.expanded),'1900');
+    expect(discoveryYear(reported,accuracy:ResearchAccuracy.strict),isEmpty);
+    expect(discoveryYear(verified,accuracy:ResearchAccuracy.strict),'1902');
+    expect(discoveryYear(const HouseData(name:'Legacy',address:'Exact',year:'1877'),accuracy:ResearchAccuracy.strict),isEmpty);
+    // The old catalogue of Petersburg counts as verified (the owner, 2027).
+    const petersburg=HouseData(name:'Legacy',address:'Exact',year:'1877',style:'модерн',cityId:'spb',
+      legacyId:'46c21a0ced64be76',
+      purpose:HousePurpose(now:'Музей',was:''));
+    expect(discoveryYear(petersburg,accuracy:ResearchAccuracy.strict),'1877');
+    final strict=applyBuildingResearch(petersburg,petersburg.purpose,const {},strict:true);
+    expect(strict.year,'1877');expect(strict.style,'модерн');
+    expect(strict.accuracy('years')?.confidence,BuildingFactConfidence.verified);
+    expect(strict.purpose?.now,isEmpty);
+    expect(filteredResearchFields(petersburg,const {},strict:true),{'purpose'});
+    expect(reported.year,'1900');expect(reported.name,'Дом');
+  });
+
   for (final (width, dark, scale) in [
     (320.0, true, 2.0),
     (390.0, false, 1.0),

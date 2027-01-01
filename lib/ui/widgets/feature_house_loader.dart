@@ -1,3 +1,4 @@
+import 'package:steriaf/api/owner_http.dart' show publicGuest, ownerActionsAllowed, accessEpoch, accessEpochIsCurrent;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -20,6 +21,7 @@ import 'unified_building_research.dart';
 import 'card_completion.dart';
 import 'feature_photo_panel.dart';
 import 'building_data_disclosure.dart';
+import 'stored_site_info.dart';
 import 'osm_evidence_panel.dart';
 
 import 'package:steriaf/ui/research/owner_research_trace_button.dart';
@@ -78,6 +80,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   bool _quotaChecking = false;
 
   Future<void> _refreshQuota({ResearchQuota? supplied}) async {
+    if (!ownerActionsAllowed) return;
     if (!mounted || widget.seed.cityId != 'samui') return;
     if(!_sheetCanRead){_sheetQuotaPending=true;return;}
     final request = ++_quotaGeneration;
@@ -259,6 +262,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
 
 
   void _acceptDetail(FeatureDetail detail, {String? session}) {
+    if (publicGuest) detail=detail.asPublicRead();
     final firstRead = _detail == null;
     // Status-only responses contain no replacement for the visible card.
     final facts = detail.json['info'];
@@ -319,7 +323,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     String? accuracy,
     bool night = false,
   }) async {
-    if (!mounted) return;
+    if (!mounted || session != null && !ownerActionsAllowed) return;
     final city = context.read<CityCubit>();
     if (!city.enabled ||
         city.state.id != widget.seed.cityId ||
@@ -328,6 +332,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     if(!_sheetCanRead){_sheetRefreshPending=true;return;}
     if(widget.settledEntry!=null){if(_sheetInFlight)return;_sheetInFlight=true;}
     final generation = ++_generation;
+    final epoch=accessEpoch;
     _timer?.cancel();
     if (session != null) {
       setState(() {
@@ -348,15 +353,15 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         night: night,
         enrichment: city.enabled && city.hiddenTreasures,
       );
-      if (!await _stableForUpdate() || !mounted || generation != _generation || !_acceptSheetRead())
+      if (!await _stableForUpdate() || !mounted || !accessEpochIsCurrent(epoch) || generation != _generation || !_acceptSheetRead())
         return;
       _acceptDetail(detail, session:session);
     } on FeatureRequestFailure catch (failure) {
-      if (!await _stableForUpdate() || !mounted || generation != _generation || !_acceptSheetRead())
+      if (!await _stableForUpdate() || !mounted || !accessEpochIsCurrent(epoch) || generation != _generation || !_acceptSheetRead())
         return;
       if (failure.code == 401 && session != null)
         await context.read<AccountCubit>().expired();
-      if (!mounted || generation != _generation) return;
+      if (!mounted || !accessEpochIsCurrent(epoch) || generation != _generation) return;
       setState(() {
         _busy = false;
         _submitting = false;
@@ -413,7 +418,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         );
       }
     } catch (_) {
-      if (!await _stableForUpdate() || !mounted || generation != _generation || !_acceptSheetRead())
+      if (!await _stableForUpdate() || !mounted || !accessEpochIsCurrent(epoch) || generation != _generation || !_acceptSheetRead())
         return;
       setState(() {
         _busy = false;
@@ -589,10 +594,54 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
             key: _historyKey, city: widget.seed.cityId,
             feature: widget.seed.featureId!, title: _house.name)
         : null;
+    final storedChildren = <Widget>[
+        if(publicGuest && detail != null && city.accuracy != ResearchAccuracy.strict)
+          StoredSiteInfo(info:detail.siteInfo,
+            scope:detail.json['site_scope']=='organization'?'organization':'site'),
+        BuildingDataDisclosure(
+          children: [
+            if (city.accuracy != ResearchAccuracy.strict && info is Map)
+              for (final entry in info.entries)
+                if (!_house.hasCanonicalFacts ||
+                    !BuildingFact.fields.contains(
+                      BuildingFact.canonicalField(entry.key.toString()),
+                    ))
+                  if (entry.value is Map)
+                    if ((entry.value as Map)['source'] case final Map source)
+                      _SourceLink(
+                        source: source,
+                        label: _house.hasCanonicalFacts
+                            ? null
+                            : switch (entry.key) {
+                                'purpose' => 'Назначение',
+                                'original_purpose' =>
+                                  'Первоначальное назначение',
+                                'year' ||
+                                'years' ||
+                                'construction_year' => 'Год постройки',
+                                'name' => 'Название',
+                                'address' => 'Адрес',
+                                'architect' => 'Архитектор',
+                                'style' => 'Стиль',
+                                _ => 'Сведения',
+                              },
+                      ),
+            if (city.accuracy != ResearchAccuracy.strict)
+              for (final source in sources) _SourceLink(source: source),
+            if (_house.lat != null && _house.lon != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Координаты: ${_house.lat!.toStringAsFixed(5)}, ${_house.lon!.toStringAsFixed(5)}',
+                ),
+              ),
+          ],
+        ),
+    ];
     final panel = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (showOsm)
+        if (showOsm && city.accuracy != ResearchAccuracy.strict)
           OsmEvidencePanel(
             key: ValueKey('osm-${widget.seed.featureId}'),
             siteSourceId: detail?.siteSourceId,
@@ -789,44 +838,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
             onStart: () => _research(managed: true, night: true),
             onRefresh: () => _refreshQuota(),
           ),
-        BuildingDataDisclosure(
-          children: [
-            if (info is Map)
-              for (final entry in info.entries)
-                if (!_house.hasCanonicalFacts ||
-                    !BuildingFact.fields.contains(
-                      BuildingFact.canonicalField(entry.key.toString()),
-                    ))
-                  if (entry.value is Map)
-                    if ((entry.value as Map)['source'] case final Map source)
-                      _SourceLink(
-                        source: source,
-                        label: _house.hasCanonicalFacts
-                            ? null
-                            : switch (entry.key) {
-                                'purpose' => 'Назначение',
-                                'original_purpose' =>
-                                  'Первоначальное назначение',
-                                'year' ||
-                                'years' ||
-                                'construction_year' => 'Год постройки',
-                                'name' => 'Название',
-                                'address' => 'Адрес',
-                                'architect' => 'Архитектор',
-                                'style' => 'Стиль',
-                                _ => 'Сведения',
-                              },
-                      ),
-            for (final source in sources) _SourceLink(source: source),
-            if (_house.lat != null && _house.lon != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  'Координаты: ${_house.lat!.toStringAsFixed(5)}, ${_house.lon!.toStringAsFixed(5)}',
-                ),
-              ),
-          ],
-        ),
+        ...storedChildren,
       ],
     );
     return BlocListener<AccountCubit, AccountState>(
@@ -858,7 +870,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
                     _generation > 0 &&
                     _busy &&
                     _detail == null;
-                return widget.builder(context, _house, panel, reading, unified == null ? null : history);
+                return widget.builder(context, _house, publicGuest ? Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:storedChildren) : panel, reading, publicGuest || unified == null ? null : history);
               },
             ),
         ),

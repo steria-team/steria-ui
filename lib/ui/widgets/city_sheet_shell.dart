@@ -160,7 +160,7 @@ class _CitySheetShellState extends State<CitySheetShell> {
       // The handle and every city chip retain their actual 44pt hit target.
       final compact = 44.0 + math.max(44.0, font.scale(15) * 1.4 + 20) + 10;
       final rowHeight = math.max(48.0, font.scale(16) * 1.4 + 20);
-      final hasAccuracy = cubit.cities.any((city) => city.buildingResearchEnabled == true);
+      final hasAccuracy = cubit.publicScope || cubit.cities.any((city) => city.buildingResearchEnabled == true);
       final narrow = cityAccuracyNeedsRows(context, math.min(640.0, constraints.maxWidth) - 48);
       // Header's real hit area is 44pt, not its visual grabber height.
       // Budget all list padding and title gaps as well as measured row size.

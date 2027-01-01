@@ -53,7 +53,10 @@ class SearchMissingFacts {
   final bool nothingKnown;
   bool get hasBlock => unknown.isNotEmpty || hidden.isNotEmpty;
   bool get yearUnknown => unknown.contains('years');
-  String get title => nothingKnown && hidden.isEmpty
+  String get hiddenNames => _names(hidden);
+  String get title => unknown.isEmpty && hidden.isNotEmpty
+      ? 'Скрыто выбранной точностью'
+      : nothingKnown && hidden.isEmpty
       ? 'О здании · пока нет сведений' : 'Пока не знаем';
   String get names {
     final text = _names(unknown);

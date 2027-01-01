@@ -222,6 +222,9 @@ List<ReliabilityField> buildingReliabilityFields(
       filtered: filteredFields.contains(fact.field),
       note: fact.note,
     ),
+  for (final (field,title) in const [('opened','Торговый центр открыт'),('floors','Этажей'),('series','Серия дома')])
+    if (filteredFields.contains(field) && !facts.any((fact)=>fact.field==field))
+      ReliabilityField(field:field,title:title,fact:const BuildingFact(),filtered:true),
 ];
 
 /// Uses the exact facts currently displayed (including stabilized late facts).
@@ -388,7 +391,9 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
         old.value.isNotEmpty && old.value == next.value && old.note == next.note &&
         old.known && next.known &&
         a != null && a.value == next.value &&
-        a.confidence == BuildingFactConfidence.sourceReported &&
+        a.confidence == (petersburgCatalogue(_shownHouse, old.field)
+            ? BuildingFactConfidence.verified
+            : BuildingFactConfidence.sourceReported) &&
         !a.conflict && a.checkedAt == null && a.sources.isEmpty;
   }
 

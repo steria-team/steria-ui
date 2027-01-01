@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/api/owner_http.dart' show publicGuest,ownerActionsAllowed,accessEpoch,accessEpochIsCurrent;
 import 'package:steriaf/ui/glass/glass_theme.dart';
 
 import 'house_image.dart';
@@ -17,20 +18,23 @@ class MapBuildingDrawings extends ChangeNotifier {
   MapBuildingDrawings({this.pause = const Duration(seconds: 5)});
 
   final Duration pause;
+  final _scopeEpoch=accessEpoch;
+  bool get _current=>!_disposed&&accessEpochIsCurrent(_scopeEpoch);
   static const _polls = 240;
 
-  final ready = <PictureChoice, Uint8List>{};
+  final _ready = <PictureChoice, Uint8List>{};
+  Map<PictureChoice,Uint8List> get ready=>_current?_ready:const {};
   final _running = <PictureChoice>{};
   final _busy = <PictureChoice>{};
   Map<PictureChoice, String> _paths = const {};
   Timer? _timer;
-  int _polled = 0;
+  int _polled = 0, _pathsRevision=0;
   bool _disposed = false, _watching = false, _answered = false;
 
-  bool get running => _running.isNotEmpty;
+  bool get running => _current&&_running.isNotEmpty;
 
   /// Nothing is known yet: do not claim that there is no picture.
-  bool get checking => _paths.isNotEmpty && !_answered;
+  bool get checking => _current&&_paths.isNotEmpty && !_answered;
 
   static Map<PictureChoice, String> paths(HouseData house,
       {required bool drawings, required bool approximate}) => {
@@ -44,17 +48,18 @@ class MapBuildingDrawings extends ChangeNotifier {
   /// What can be read for the current building. A repeated call with the same
   /// paths reads nothing again.
   void offer(Map<PictureChoice, String> paths) {
-    if (_disposed || paths.length == _paths.length &&
+    if (!_current || paths.length == _paths.length &&
         paths.entries.every((it) => _paths[it.key] == it.value)) return;
-    _paths = paths;
+    _ready.removeWhere((choice, _) => paths[choice] != _paths[choice]);
+    _running.removeWhere((choice)=>paths[choice]!=_paths[choice]);
+    _paths = paths;_pathsRevision++;
     _answered = false;
-    ready.removeWhere((choice, _) => !paths.containsKey(choice));
     if (_watching) _read();
   }
 
   /// Whether the card with the picture is what the person looks at.
   void watch(bool value) {
-    if (_disposed || _watching == value) return;
+    if (!_current || _watching == value) return;
     _watching = value;
     _timer?.cancel();
     if (value) {
@@ -64,28 +69,32 @@ class MapBuildingDrawings extends ChangeNotifier {
   }
 
   Future<void> _read() async {
+    if(!_current)return;
+    final revision=_pathsRevision;
     final wanted = [
       for (final entry in _paths.entries)
-        if (!ready.containsKey(entry.key) && !_busy.contains(entry.key)) entry,
+        if (!_ready.containsKey(entry.key) && !_busy.contains(entry.key)) entry,
     ];
     if (wanted.isEmpty) return;
     await Future.wait([for (final entry in wanted) _one(entry.key, entry.value)]);
-    if (_disposed) return;
+    if (!_current) return;
+    if(revision!=_pathsRevision){if(_watching)unawaited(_read());return;}
     _answered = true;
     notifyListeners();
     _timer?.cancel();
-    if (_watching && running && _polled++ < _polls) _timer = Timer(pause, _read);
+    if (ownerActionsAllowed && _watching && running && _polled++ < _polls) _timer = Timer(pause, _read);
   }
 
   Future<void> _one(PictureChoice choice, String path) async {
     _busy.add(choice);
     try {
       final answer = await HouseRepository().illustration(path);
-      if (_disposed || _paths[choice] != path) return;
+      if (!_current || _paths[choice] != path) return;
+      if(publicGuest&&answer.status!=IllustrationStatus.ready){_running.remove(choice);return;}
       answer.status == IllustrationStatus.drawing
           ? _running.add(choice) : _running.remove(choice);
       if (answer.status == IllustrationStatus.ready) {
-        if (answer.picture case final picture?) ready[choice] = picture;
+        if (answer.picture case final picture?) _ready[choice] = picture;
       }
     } catch (_) {
       // Without a network the last known state stays.
@@ -97,6 +106,7 @@ class MapBuildingDrawings extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _ready.clear();_running.clear();
     _timer?.cancel();
     super.dispose();
   }
@@ -106,12 +116,12 @@ class MapBuildingDrawings extends ChangeNotifier {
 /// ready, or a calm background with «Нарисовать».
 class MapBuildingCover extends StatefulWidget {
   const MapBuildingCover({super.key, required this.house, required this.waiting,
-    required this.drawings, required this.onOpen, this.onDraw});
+    required this.drawings, required this.onOpen, this.onDraw,this.allowMedia=true});
 
   final HouseData house;
 
   /// The facts of the building are still being read.
-  final bool waiting;
+  final bool waiting,allowMedia;
   final MapBuildingDrawings drawings;
 
   /// Null on the full screen, where the card is already open.
@@ -142,6 +152,7 @@ class _MapBuildingCoverState extends State<MapBuildingCover> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.drawings,
     builder: (context, _) {
+      if(!widget.allowMedia)return DecoratedBox(decoration:BoxDecoration(gradient:noPictureGradient(Theme.of(context).brightness==Brightness.dark)),child:const SizedBox.expand());
       if (widget.house.photo case final photo?) {
         return _openable(HouseImage(photo: photo));
       }
@@ -196,7 +207,7 @@ class _MapBuildingCoverState extends State<MapBuildingCover> {
             IgnorePointer(child: Text(widget.drawings.running ? 'Рисунок готовится' : 'Фото пока нет',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700,
                 color: dark ? Colors.white : const Color(0xff172033)))),
-            if (widget.onDraw case final draw? when !widget.drawings.running) ...[
+            if (widget.onDraw case final draw? when ownerActionsAllowed && !widget.drawings.running) ...[
               const SizedBox(height: 12),
               FilledButton.icon(key: const ValueKey('draw-building-from-card'), onPressed: draw,
                 style: FilledButton.styleFrom(

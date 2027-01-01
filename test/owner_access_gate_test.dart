@@ -16,6 +16,7 @@ import 'package:steriaf/bloc/onboarding/onboarding_cubit.dart';
 import 'package:steriaf/bloc/release/release_cubit.dart';
 import 'package:steriaf/bloc/theme/theme.dart';
 import 'package:steriaf/main.dart';
+import 'package:steriaf/main.dart' as production;
 import 'package:steriaf/ui/account/owner_access_gate.dart';
 import 'package:steriaf/ui/widgets/building_reliability.dart';
 import 'package:steriaf/data/featured_houses.dart';
@@ -25,6 +26,7 @@ import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
 
 import 'metropolises_test.dart' as fixture;
+import 'settings_navigation.dart';
 
 final publicSite = Uri.parse('https://steria-team.github.io/steria-ui/');
 final exact = publicSite.replace(queryParameters: {
@@ -37,8 +39,9 @@ Future<(AccountCubit, OwnerAccessTransport)> mount(
   required String design,
   List<Uri>? left,
   List<Uri>? rewritten,
+  double? width,
 }) async {
-  tester.view.physicalSize = Size(design == 'classic' ? 320 : 390, 844);
+  tester.view.physicalSize = Size(width ?? (design == 'classic' ? 320 : 390), 844);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final appearance = await AppearanceCubit.load();
@@ -443,6 +446,203 @@ void main() {
         return fixture.response(r);
       }));
     }, timeout: const Timeout(Duration(seconds: 45)));
+  }
+
+  for (final design in ['glass', 'classic']) {
+    // A guest has signed in with Yandex. Whatever jobs the answer names, a
+    // guest only reads.
+    for (final session in ['guest', 'old-nonowner']) {
+      testWidgets('$design $session guest: exact shared card, no private catalogue or action', (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'appearance.design': design, 'appearance.animations': false,
+          'appearance.themeMode': design == 'glass' ? 'dark' : 'light',
+          'location.city': 'msk',
+          'location.cities': json.encode({'cities': [City.spb.toJson()]}),
+          'account.session': session,
+        });
+        final requests = <http.Request>[];
+        var public = true, offline = false;
+        await http.runWithClient(() async {
+          final (account, policy) = await mount(tester, address: exact, design: design);
+          await tester.pumpAndSettle();
+          expect(policy.isGuest, isTrue);
+          expect(policy.isOpen, isFalse);
+          expect(account.state.session, session);
+          expect(find.byType(SteriaApp), findsOneWidget);
+          expect(find.byType(BuildingReliabilitySummary), findsOneWidget);
+          expect(find.text('Найти сведения'), findsNothing);
+          expect(find.text('Дополнить карточку'), findsNothing);
+          expect(find.text('Нарисовать'), findsNothing);
+          expect(find.text('Промпт'), findsNothing);
+          expect(find.text('Ход поиска'), findsNothing);
+          expect(find.text('Фото пока нет'), findsWidgets);
+          expect(tester.element(find.byType(SteriaApp)).read<CityCubit>().publicScope, isTrue);
+          expect(requests.any((r) => r.url.path == '/v1/feature/${fixture.id('msk')}'), isTrue);
+          final reads=requests.where((r)=>r.url.path.startsWith('/v1/feature/')||r.url.path.startsWith('/v1/building-research/')).length;
+          await tester.pump(const Duration(seconds:15));await tester.pumpAndSettle();
+          expect(requests.where((r)=>r.url.path.startsWith('/v1/feature/')||r.url.path.startsWith('/v1/building-research/')).length,reads);
+          expect(requests.where((r) => r.url.path != '/v1/auth/owner').every((r) =>
+            r.method == 'GET' && (r.url.path == '/v1/auth' ||
+              r.headers['Authorization'] == 'Bearer $session')), isTrue);
+          expect((await SharedPreferences.getInstance()).getString('location.cities'), isNull);
+          final epoch = policy.generation;
+          // The periodic production recheck must preserve the same guest
+          // scope when true or when the network is lost for a moment, and
+          // close it when the server says no.
+          await tester.pump(const Duration(minutes:1));
+          await tester.pumpAndSettle();
+          expect(policy.isCurrent(epoch),isTrue);
+          offline = true;
+          await tester.pump(const Duration(minutes:1));
+          await tester.pumpAndSettle();
+          expect(policy.isCurrent(epoch),isTrue);
+          expect(find.byType(SteriaApp), findsOneWidget);
+          offline = false;
+          public = false;
+          await tester.pump(const Duration(minutes:1));
+          await tester.pumpAndSettle();
+          expect(policy.isCurrent(epoch), isFalse);
+          expect(find.byType(SteriaApp), findsNothing);
+          expect(find.byKey(const ValueKey('owner-access-shell')), findsOneWidget);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+          await account.close();
+        }, () => MockClient((r) async {
+          requests.add(r);
+          if (r.url.path == '/v1/auth') return fixture.jsonResponse({
+            'providers': ['yandex'], if (public) 'guest_read_only': true,
+          });
+          if (r.url.path == '/v1/auth/owner') return http.Response('{}', offline ? 503 : 403);
+          if (r.url.path == '/v1/feature/${fixture.id('msk')}') {
+            final detail = fixture.detail('msk');
+            final house = Map<String,dynamic>.from(detail['house'] as Map)
+              ..remove('illustration')..remove('illustration_beta')..remove('purpose_url');
+            return fixture.jsonResponse({...detail, 'house':house,
+              'photo_status':session=='guest'?'not_published':'searching',
+              if(session!='guest')...{'status':'researching','purpose_status':'searching',
+                'purpose_stage':'research','research_scope':'building','research_algorithm':'managed',
+                'research_refresh_available':true,'photo_search_available':true}});
+          }
+          if (r.url.path.startsWith('/v1/building-research/')) return fixture.jsonResponse({
+            'city':'msk','id':fixture.id('msk'),'status':session=='guest'?'partial':'running',
+            'reason':'public_read_only','search_available':session!='guest',
+            'free_search_available':session!='guest','entry_available':session!='guest',
+            if(session!='guest')...{'free_status':'running','auto_status':'running',
+              'auto_image_status':'reserved','job_id':'stale-owner-job','quota':{'owner':true}},
+
+            'building_facts':{},'missing_fields':['years'],'filtered_fields':[],
+          });
+          if (r.url.path == '/v1/city/houses') return fixture.jsonResponse({'houses':[], 'total':0});
+          return fixture.response(r);
+        }));
+      });
+    }
+  }
+
+  for (final design in ['glass','classic']) {
+    testWidgets('$design guest settings with enlarged text expose only the accuracy of stored data and the account', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      final previousError=FlutterError.onError;
+      FlutterError.onError=(details){debugPrint(details.toString());previousError?.call(details);};
+      addTearDown(()=>FlutterError.onError=previousError);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      SharedPreferences.setMockInitialValues({
+        'appearance.design':design,'appearance.animations':false,'location.city':'msk',
+        'location.hidden_treasures_beta':true,'account.session':'guest-test',
+      });
+      final requests = <http.Request>[];
+      await http.runWithClient(() async {
+        final (account,policy) = await mount(tester,address:publicSite,design:design,width:320);
+        await tester.pumpAndSettle();
+        final context = tester.element(find.byType(SteriaApp));
+        final cities = context.read<CityCubit>();
+        expect(cities.publicScope,isTrue);
+        expect(cities.hiddenTreasures,isFalse);
+        await cities.setHiddenTreasures(true);
+        expect(cities.hiddenTreasures,isFalse);
+        context.read<NavigatorBloc>().add(const NavigatorChangePageByIndex(SteriaDestination.settings));
+        await tester.pumpAndSettle();
+        Future<void> reveal(String label) async {
+          for(var i=0;i<8 && find.text(label).evaluate().isEmpty;i++){
+            await tester.dragFrom(Offset(tester.view.physicalSize.width/2,680),const Offset(0,-400));
+            await tester.pumpAndSettle();
+          }
+          expect(find.text(label),findsOneWidget);
+        }
+        final glass = design == 'glass';
+        if (glass) {
+          // Nothing of the owner's is offered on the compact root page.
+          expect(find.text('Для владельца'),findsNothing);
+          expect(find.byKey(const ValueKey('settings-open-management')),findsNothing);
+          expect(find.byKey(const ValueKey('settings-open-drawings')),findsNothing);
+          await openCompactSettingsSection(tester,'account');
+          expect(find.textContaining('как гость'),findsOneWidget);
+          await returnToSettingsRoot(tester);
+          await openCompactSettingsSection(tester,'research');
+          expect(find.byKey(const ValueKey('settings-open-automatic')),findsNothing);
+        } else {
+          await reveal('Выйти');
+          await reveal('Точность сведений из базы');
+        }
+        expect(find.text('Мои рисунки'),findsNothing);
+        expect(find.text('Сбросить рисунки ИИ'),findsNothing);
+        expect(find.text('Рисунки ИИ'),findsNothing);
+        await cities.setResearchAccuracy(ResearchAccuracy.strict);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Только проверенные сохранённые сведения.'),findsOneWidget);
+        await cities.setResearchAccuracy(ResearchAccuracy.expanded);
+        await tester.pumpAndSettle();
+        expect(find.text('Все допустимые сохранённые сведения о точном здании, с пометками ИИ и разночтениями.'),findsOneWidget);
+        expect(policy.isGuest,isTrue);
+        expect(requests.every((r)=>r.method=='GET' &&
+          !r.url.path.startsWith('/v1/admin/') && !r.url.path.startsWith('/v1/illustrations')),isTrue);
+        expect(tester.takeException(),isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        await account.close();
+      },()=>MockClient((r) async {
+        requests.add(r);
+        if(r.url.path=='/v1/auth')return fixture.jsonResponse({'providers':['yandex'],'guest_read_only':true});
+        if(r.url.path=='/v1/auth/owner')return http.Response('{}',403);
+        if(r.url.path=='/v1/city/houses')return fixture.jsonResponse({'houses':[],'total':0});
+        return fixture.response(r);
+      }));
+    });
+  }
+
+  for (final guest in [true,false]) {
+    testWidgets('actual main: ${guest?'guest':'owner'} gate denial immediately removes scope', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.design':'glass','appearance.animations':false,
+        'onboarding.seen':true,'release.seenVersion':'99.99.99',
+        'location.city':'msk','location.cities':json.encode(fixture.catalog()),
+        'account.session':guest?'guest-test':'owner-test',
+      });
+      var denied=false;
+      await http.runWithClient(() async {
+        await tester.pumpWidget(await production.prepareSteriaApp(publicSite));
+        await tester.pumpAndSettle();
+        final policy=OwnerAccessTransport.active!;
+        expect(policy.isGuest,guest);
+        expect(policy.isOpen,!guest);
+        expect(find.byType(SteriaApp),findsOneWidget);
+        denied=true;
+        final old=policy.generation;
+        await expectLater(get(Uri.parse(HouseRepository.baseUrl).resolve('/v1/cities')),
+          throwsA(isA<http.ClientException>()));
+        await tester.pumpAndSettle();
+        expect(policy.isCurrent(old),isFalse);
+        expect(find.byKey(const ValueKey('owner-access-shell')),findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },()=>MockClient((r) async {
+        if(r.url.path=='/v1/auth')return fixture.jsonResponse({'providers':['yandex'],if(guest&&!denied)'guest_read_only':true});
+        if(r.url.path=='/v1/auth/owner')return guest?http.Response('{}',403):fixture.jsonResponse({'owner':true});
+        if(denied)return http.Response('{}',401,headers:{'x-steria-owner-gate':'denied'});
+        if(r.url.path=='/v1/city/houses')return fixture.jsonResponse({'houses':[],'total':0});
+        return fixture.response(r);
+      }));
+    });
   }
 
   testWidgets('owner login keeps exact target through existing verifier callback', (tester) async {

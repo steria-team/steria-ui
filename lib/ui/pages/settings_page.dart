@@ -1,3 +1,4 @@
+import 'package:steriaf/api/owner_http.dart' show publicGuest, ownerActionsAllowed;
 import 'package:flutter/material.dart';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -231,10 +232,10 @@ class SettingsPage extends StatelessWidget {
             SizedBox(height: 24),
             _designButtonSelecter(context),
             _account(context),
-            const OwnerExpenseSettings(),
+            if (!publicGuest) const OwnerExpenseSettings(),
             if (compact) const SizedBox(height: 14) else const Spacer(),
             _menuItem('Кто мы?', Icons.people, themeData),
-            _menuItem(
+            if (!publicGuest) _menuItem(
               'Как пользоваться',
               Icons.help_outline,
               themeData,
@@ -246,34 +247,34 @@ class SettingsPage extends StatelessWidget {
               themeData,
               onTap: () => ReleasesPage.open(context),
             ),
-            if (context.watch<AccountCubit>().state.signedIn)
+            if (ownerActionsAllowed && context.watch<AccountCubit>().state.signedIn)
               _menuItem(
                 myDrawingsTitle,
                 Icons.brush,
                 themeData,
                 onTap: () => MyDrawingsPage.open(context),
               ),
-            _menuItem(
+            if (!publicGuest) _menuItem(
               resetIllustrationsTitle,
               Icons.delete_outline,
               themeData,
               onTap: () => resetIllustrations(context),
             ),
             SizedBox(height: 10),
-            _illustrationStats(),
+            if (!publicGuest) _illustrationStats(),
             SizedBox(height: 10),
             if (compact) const SizedBox(height: 14) else const Spacer(),
             _versionInfo(),
             const MotionSettings(),
-            const OwnerPilotSettings(),
+            if (!publicGuest) const OwnerPilotSettings(),
             if (context.watch<CityCubit>().available ||
                 !context.watch<CityCubit>().enabled)
-              const Column(
+              Column(
                 children: [
-                  CityModeSwitch(),
-                  MetropolisesSwitch(),
-                  HiddenTreasuresSwitch(),
-                  ResearchAccuracySettings(),
+                  const CityModeSwitch(),
+                  const MetropolisesSwitch(),
+                  if (!publicGuest) const HiddenTreasuresSwitch(),
+                  const ResearchAccuracySettings(),
                 ],
               ),
             Text(

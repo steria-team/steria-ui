@@ -145,13 +145,13 @@ enum ResearchAccuracy {
 }
 
 class CityCubit extends Cubit<City> {
-  CityCubit([this._prefs]) : super(City.spb) {
+  CityCubit([this._prefs, this.publicScope = false]) : super(City.spb) {
     try {
       _enabled = _prefs?.getBool(_enabledKey) ?? true;
       _metropolises = _prefs?.getBool(_metroKey) ?? true;
       _lastCore = _prefs?.getString(_coreKey) ?? 'spb';
       if (City.isMetropolis(_lastCore)) _lastCore = 'spb';
-      _hiddenTreasures = _prefs?.getBool(_treasuresKey) ?? false;
+      _hiddenTreasures = !publicScope && (_prefs?.getBool(_treasuresKey) ?? false);
       _accuracy =
           ResearchAccuracy.values.asNameMap()[_prefs?.getString(
             _accuracyKey,
@@ -161,7 +161,7 @@ class CityCubit extends Cubit<City> {
       if (_prefs?.getString(_coreKey) == null &&
           !City.isMetropolis(_remembered))
         _lastCore = _remembered;
-      final raw = _prefs?.getString(_catalogKey);
+      final raw = publicScope ? null : _prefs?.getString(_catalogKey);
       if (raw != null) {
         _cities = _parse(json.decode(raw));
         _hasCachedCatalogue = _cities.isNotEmpty;
@@ -197,6 +197,7 @@ class CityCubit extends Cubit<City> {
   static const _treasuresKey = 'location.hidden_treasures_beta';
   static const _accuracyKey = 'location.research_accuracy';
   final SharedPreferences? _prefs;
+  final bool publicScope;
   List<City> _cities = const [City.spb];
   List<City> get cities => List.unmodifiable(
     _cities.where((city) => _metropolises || !city.metropolis),
@@ -328,7 +329,7 @@ class CityCubit extends Cubit<City> {
     _mapPositions.clear();
     _mapFilter = 'all';
     _cities = const [City.spb];
-    return _ownerCatalogueCleanup ??= clearPersistedCatalogue();
+    return _ownerCatalogueCleanup ??= publicScope ? Future<void>.value() : clearPersistedCatalogue();
   }
 
   Future<void> closeOwnerScope() async {
@@ -337,11 +338,12 @@ class CityCubit extends Cubit<City> {
     await cleanup;
   }
 
-  static Future<CityCubit> load() async {
+  static Future<CityCubit> load({bool publicScope = false,
+    Future<SharedPreferences> Function()? loadPreferences}) async {
     try {
-      return CityCubit(await SharedPreferences.getInstance());
+      return CityCubit(await (loadPreferences ?? SharedPreferences.getInstance)(), publicScope);
     } catch (_) {
-      return CityCubit();
+      return CityCubit(null, publicScope);
     }
   }
 
@@ -431,7 +433,7 @@ class CityCubit extends Cubit<City> {
       _hasCachedCatalogue = true;
       if (!isClosed && (changed || wasAwaiting)) _emitCity(City.fromJson(next.toJson()));
       try {
-        if (_closing) return cities;
+        if (_closing || publicScope) return cities;
         await _prefs?.setString(
           _catalogKey,
           json.encode({'cities': _cities.map((it) => it.toJson()).toList()}),
@@ -466,7 +468,7 @@ class CityCubit extends Cubit<City> {
   }
 
   Future<void> setHiddenTreasures(bool enabled) async {
-    if (_hiddenTreasures == enabled || _closing || isClosed) return;
+    if (publicScope || _hiddenTreasures == enabled || _closing || isClosed) return;
     _hiddenTreasures = enabled;
     // Preserve selected city; changing this independent preference cannot
     // start research or switch the old city/map mode on.

@@ -31,6 +31,7 @@ class BuildingFactSource {
     this.confidence = BuildingFactConfidence.unknown,
     this.evidence,
     this.precision,
+    this.verifiedClaim,
   });
 
   factory BuildingFactSource.fromJson(Map raw) {
@@ -49,11 +50,13 @@ class BuildingFactSource {
           : BuildingFactConfidence.parse(raw['confidence']),
       evidence: _text(raw['evidence']),
       precision: _text(raw['precision']),
+      verifiedClaim: raw['verified'] is bool ? raw['verified'] as bool : null,
     );
   }
 
   final String? value, title, license, match, evidence, precision;
   final BuildingFactConfidence confidence;
+  final bool? verifiedClaim;
   final Uri? url, licenseUrl;
   final DateTime? snapshot, checkedAt;
   bool get searchSnippet => _snippet(match, precision);

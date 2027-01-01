@@ -1,3 +1,4 @@
+import 'package:steriaf/api/owner_http.dart' show publicGuest;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -75,8 +76,8 @@ class GlassSettingsPage extends StatelessWidget {
                 title: account.signedIn ? 'Личный аккаунт' : 'Аккаунт',
                 subtitle: account.signedIn
                     ? account.provider == null
-                          ? 'Вы вошли'
-                          : 'Вход через ${account.provider!.title}'
+                          ? publicGuest ? 'Вы вошли как гость' : 'Вы вошли'
+                          : 'Вход через ${account.provider!.title}${publicGuest ? ', гость' : ''}'
                     : 'Войти в Steria',
                 onTap: () => _open(context, _Section.account),
               ),
@@ -105,7 +106,7 @@ class GlassSettingsPage extends StatelessWidget {
                   ? cities.accuracy.title
                   : 'Прежний режим Петербурга',
             ),
-            _Item(
+            if (!publicGuest) _Item(
               key: const ValueKey('settings-open-drawings'),
               icon: CupertinoIcons.paintbrush,
               title: myDrawingsTitle,
@@ -120,7 +121,7 @@ class GlassSettingsPage extends StatelessWidget {
         ),
         // The app mounts this page inside OwnerAccessGate. Subpanels still
         // validate their own current backend permissions before showing data.
-        if (account.signedIn)
+        if (account.signedIn && !publicGuest)
           _Group(
             title: 'Для владельца',
             child: _link(
@@ -135,7 +136,7 @@ class GlassSettingsPage extends StatelessWidget {
             context,
             _Section.about,
             CupertinoIcons.question_circle,
-            'Как пользоваться · Что нового',
+            publicGuest ? 'Что нового · Версии' : 'Как пользоваться · Что нового',
           ),
         ),
         Text(
@@ -162,8 +163,10 @@ enum _Section {
   drawingStats('Рисунки ИИ'),
   searchHistory('Ход поиска');
 
-  const _Section(this.title);
-  final String title;
+  const _Section(this._title);
+  final String _title;
+  String get title =>
+      this == research && publicGuest ? 'Точность сведений' : _title;
   String get key => this == drawingStats ? 'drawing-stats' : name;
 }
 
@@ -242,6 +245,14 @@ class _SettingsSectionPage extends StatelessWidget {
     final appearance = context.watch<AppearanceCubit>();
     final cities = context.watch<CityCubit>();
     final signedIn = context.watch<AccountCubit>().state.signedIn;
+    // A guest only reads; the server refuses these panels as well.
+    if (publicGuest && const {
+      _Section.management, _Section.expenses, _Section.automatic,
+      _Section.experiments, _Section.logs, _Section.drawingStats,
+      _Section.searchHistory,
+    }.contains(section)) {
+      return const [];
+    }
     switch (section) {
       case _Section.appearance:
         return [
@@ -324,7 +335,7 @@ class _SettingsSectionPage extends StatelessWidget {
                 ),
               ),
             ),
-            const _Group(
+            if (!publicGuest) const _Group(
               title: 'Дополнительные сведения',
               child: HiddenTreasuresSwitch(),
             ),
@@ -349,7 +360,7 @@ class _SettingsSectionPage extends StatelessWidget {
               ),
             ),
           ],
-          if (signedIn)
+          if (signedIn && !publicGuest)
             _Group(
               child: _link(
                 context,
@@ -504,8 +515,8 @@ class _SettingsSectionPage extends StatelessWidget {
                 title: 'Выйти',
                 destructive: true,
                 subtitle: account.state.provider == null
-                    ? 'Вы вошли в Steria'
-                    : 'Вы вошли через ${account.state.provider!.title}',
+                    ? publicGuest ? 'Вы вошли как гость' : 'Вы вошли в Steria'
+                    : 'Вы вошли через ${account.state.provider!.title}${publicGuest ? ' как гость' : ''}',
                 onTap: account.signOut,
               ),
             )
@@ -534,7 +545,7 @@ class _SettingsSectionPage extends StatelessWidget {
         return [
           _Group(
             child: _Rows([
-              _Item(
+              if (!publicGuest) _Item(
                 icon: CupertinoIcons.question_circle,
                 title: 'Как пользоваться',
                 onTap: () => context.read<OnboardingCubit>().open(),

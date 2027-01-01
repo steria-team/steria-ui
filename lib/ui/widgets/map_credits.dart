@@ -63,7 +63,9 @@ class MapCredits extends StatelessWidget {
         Icon(CupertinoIcons.info_circle, size: 13,
           color: colors?.secondaryLabel ?? theme.colorScheme.onSurfaceVariant),
       ]));
-    return SteriaPressable(
+    // Its own node: otherwise a screen reader takes the whole map for this
+    // button, and a tap on a building opens the list of sources.
+    return Semantics(container: true, child: SteriaPressable(
       key: const ValueKey('map-credits'), label: '© OpenStreetMap. Все источники карты',
       onTap: () => _open(context),
       child: ExcludeSemantics(child: SizedBox(height: height, child: Align(widthFactor: 1,
@@ -71,6 +73,6 @@ class MapCredits extends StatelessWidget {
             ? GlassSurface(radius: 14, minTint: .9, blur: false, child: text)
             : Material(color: theme.colorScheme.surface.withValues(alpha: .94),
                 borderRadius: BorderRadius.circular(14), child: text)))),
-    );
+    ));
   }
 }

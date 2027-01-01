@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:async';
+import 'package:steriaf/api/owner_http.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -13,6 +15,10 @@ import 'package:steriaf/bloc/house/building_research.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/map_building_preview.dart';
 import 'package:steriaf/ui/widgets/map_building_read.dart';
+import 'package:steriaf/ui/widgets/map_building_sheet.dart';
+import 'package:steriaf/ui/widgets/steria_sheet.dart';
+import 'package:steriaf/ui/widgets/house_image.dart';
+import 'package:steriaf/bloc/map/city_features.dart';
 
 MapBuildingReadSnapshot snap(HouseData house,MapBuildingReadStatus status)=>
   MapBuildingReadSnapshot(seed:house,status:status);
@@ -35,6 +41,18 @@ void main(){
     const conflict=HouseData(name:'Дом',address:'Улица, 7',year:'1902',
       hasCanonicalFacts:true,buildingFacts:{'years':BuildingFact(value:'1902',confidence:BuildingFactConfidence.conflict,conflict:true)});
     expect(MapBuildingPreviewData.from(snap(conflict,MapBuildingReadStatus.ready),ResearchAccuracy.expanded).yearText,'Год: разночтения');
+  });
+
+  test('source-reported historical year is hidden in strict map preview but identity is stable',(){
+    const house=HouseData(name:'Дом',address:'Улица, 7',year:'1877',legacyId:'46c21a0ced64be76',
+      hasCanonicalFacts:true,buildingFacts:{
+        'name':BuildingFact(value:'Дом',confidence:BuildingFactConfidence.mapDerived),
+        'address':BuildingFact(value:'Улица, 7',confidence:BuildingFactConfidence.mapDerived),
+        'years':BuildingFact(value:'1877',confidence:BuildingFactConfidence.sourceReported)});
+    final open=MapBuildingPreviewData.from(snap(house,MapBuildingReadStatus.ready),ResearchAccuracy.expanded);
+    final strict=MapBuildingPreviewData.from(snap(house,MapBuildingReadStatus.ready),ResearchAccuracy.strict);
+    expect(open.yearText,'1877');expect(strict.yearText,'Год скрыт точностью');
+    expect(strict.title,'Дом');expect(strict.house.address,house.address);expect(strict.house.legacyId,house.legacyId);
   });
 
   test('the summary names the style, its doubt and the address once', () {
@@ -89,7 +107,7 @@ void main(){
       double progress = 0, double width = 362, VoidCallback? open, close, draw, retry}) {
     final height = MapBuildingCard.heightFor(context, width);
     return SizedBox(width: progress == 1 ? 390 : width, height: progress == 1 ? 844 : height, child: MapBuildingCard(snapshot: snapshot,
-      drawings: drawings!, progress: AlwaysStoppedAnimation(progress), height: height, scroll: scroll!, full: progress == 1,
+      drawings: drawings!, mediaSnapshot:snapshot, progress: AlwaysStoppedAnimation(progress), height: height, scroll: scroll!, full: progress == 1,
       onOpen: open ?? () {}, onClose: close ?? () {}, onBack: () {}, onDraw: draw ?? () {}, retry: retry ?? () {}));
   }
 
@@ -180,6 +198,74 @@ void main(){
       if (r.url.path.endsWith('/beta') && !beta) return http.Response('{"status":"drawing","stage":"painting"}', 202);
       return http.Response.bytes(png, 200); }));
     drawings.dispose();
+  });
+
+  testWidgets('guest stored drawing cover has no drawing action or stale polling, revocation discards late bytes',(tester)async{
+    final policy=OwnerAccessTransport(origin:Uri.parse(HouseRepository.baseUrl),currentSession:()=>'guest-test',onDenied:(){});
+    OwnerAccessTransport.active=policy;addTearDown(()=>OwnerAccessTransport.active=null);
+    expect(policy.confirmGuest('guest-test'),isTrue);
+    final drawings=MapBuildingDrawings(pause:const Duration(milliseconds:100)),scroll=ScrollController();
+    addTearDown(drawings.dispose);addTearDown(scroll.dispose);
+    const house=HouseData(name:'Exact house',address:'Address 1',legacyId:'46c21a0ced64be76',
+      illustration:'/v1/illustration/46c21a0ced64be76',illustrationBeta:'/v1/illustration/46c21a0ced64be76/beta');
+    final png=base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
+    final calls=<http.Request>[];
+    final late=Completer<http.Response>();
+    await http.runWithClient(()async{
+      await show(tester,(context)=>card(context,snap(house,MapBuildingReadStatus.ready),drawings:drawings,scroll:scroll,
+        draw:()=>fail('guest drawing action')));
+      await tester.pump();drawings.watch(true);await tester.pump();await tester.pump();
+      expect(drawings.ready.keys,[PictureChoice.classic]);expect(drawings.running,isFalse);
+      expect(find.byKey(const ValueKey('map-building-draw')),findsNothing);
+      expect(find.text('Нарисовать'),findsNothing);expect(find.text('Промпт'),findsNothing);
+      final before=calls.length;await tester.pump(const Duration(seconds:3));expect(calls,hasLength(before));
+      drawings.offer({PictureChoice.classic:'/v1/illustration/46c21a0ced64be76?v=2'});
+      await tester.pump();expect(drawings.ready,isEmpty);
+      policy.revoke();late.complete(http.Response.bytes(png,200));await tester.pump();await tester.pump();
+      expect(drawings.ready,isEmpty);expect(calls.every((r)=>r.method=='GET'&&r.headers['authorization']=='Bearer guest-test'),isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },()=>MockClient((r)async{
+      calls.add(r);
+      if(r.url.hasQuery)return late.future;
+      if(r.url.path.endsWith('/beta'))return http.Response('{"status":"drawing","stage":"painting"}',202);
+      return http.Response.bytes(png,200);
+    }));
+  });
+
+  testWidgets('medium drawing status polling stops throughout a held physical movement',(tester)async{
+    final session=MapBuildingSheetSession(read:(city,id)async=>FeatureDetail({'city':city,'id':id,'status':'known'}),
+      onClose:(){},onChoose:(_,{required internal}){},onRestore:(_){},onPartialSettled:(){});
+    addTearDown(session.dispose);
+    final calls=<http.Request>[];
+    await http.runWithClient(()async{
+      session.select(const HouseData(name:'Exact',address:'Address',legacyId:'46c21a0ced64be76'));
+      session.current!.drawings.offer({PictureChoice.classic:'/v1/illustration/46c21a0ced64be76'});
+      session.settled(SteriaSheetDetent.medium);await tester.pump();await tester.pump();
+      expect(calls,hasLength(1));expect(session.current!.mediaSettled,isTrue);
+      session.moving();expect(session.current!.mediaSettled,isFalse);
+      await tester.pump(const Duration(seconds:7));expect(calls,hasLength(1));
+      session.settled(SteriaSheetDetent.medium);await tester.pump();await tester.pump();
+      expect(calls,hasLength(2));expect(calls.every((r)=>r.method=='GET'),isTrue);
+      session.forceClose();await tester.pump();
+    },()=>MockClient((r)async{calls.add(r);return http.Response('{"status":"drawing","stage":"painting"}',202);}));
+  });
+
+  testWidgets('late photo is not mounted before physical media admission',(tester)async{
+    final drawings=MapBuildingDrawings(),scroll=ScrollController();
+    addTearDown(drawings.dispose);addTearDown(scroll.dispose);
+    final photo=HousePhoto.fromJson({'url':'https://example.org/photo.jpg','page':'https://commons.wikimedia.org/wiki/File:A.jpg','author':'A','license':'CC0'});
+    final late=snap(HouseData(name:'Exact',address:'Address',photo:photo,legacyId:'46c21a0ced64be76'),MapBuildingReadStatus.ready);
+    final admitted=ValueNotifier(false);addTearDown(admitted.dispose);
+    final calls=<http.Request>[];
+    await http.runWithClient(()async{
+      await show(tester,(context)=>ValueListenableBuilder(valueListenable:admitted,builder:(context,ready,_)=>SizedBox(width:362,height:MapBuildingCard.heightFor(context,362),
+        child:MapBuildingCard(snapshot:late,mediaSnapshot:ready?late:null,drawings:drawings,progress:const AlwaysStoppedAnimation(0),height:MapBuildingCard.heightFor(context,362),
+          scroll:scroll,full:false,onOpen:(){},onClose:(){},onBack:(){},onDraw:(){},retry:(){}))));
+      await tester.pump();expect(find.byType(HouseImage,skipOffstage:false),findsNothing);
+      expect(calls,isEmpty);expect(find.text('Exact'),findsWidgets);
+      admitted.value=true;await tester.pump();expect(find.byType(HouseImage),findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },()=>MockClient((r)async{calls.add(r);return http.Response('',404);}));
   });
 
   testWidgets('a photo: pencil and cross over it, and no reading of drawings', (tester) async {

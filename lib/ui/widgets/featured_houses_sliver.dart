@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/api/owner_http.dart' show accessEpoch, accessEpochIsCurrent;
 import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 
@@ -29,6 +30,7 @@ class FeaturedHousesSliver extends StatefulWidget {
 }
 
 class _FeaturedHousesSliverState extends State<FeaturedHousesSliver> {
+  final _scopeEpoch = accessEpoch;
   ScrollPosition? _position;
   double? _start;
   double? _pendingEnd;
@@ -53,7 +55,7 @@ class _FeaturedHousesSliverState extends State<FeaturedHousesSliver> {
   }
 
   bool get _visible =>
-      mounted &&
+      mounted && accessEpochIsCurrent(_scopeEpoch) &&
       context.read<NavigatorBloc>().state == SteriaDestination.search &&
       TickerMode.getValuesNotifier(context).value.enabled &&
       ModalRoute.isCurrentOf(context) != false;
@@ -119,6 +121,8 @@ class _FeaturedHousesSliverState extends State<FeaturedHousesSliver> {
       // Let the next scroll or the card itself retry the same bundled file.
       if (imageCache.statusForKey(key).pending) imageCache.evict(key);
     });
+    // A speculative bundled asset decode must not populate another role's cache.
+    if (!accessEpochIsCurrent(_scopeEpoch)) imageCache.evict(key);
   }
 
   @override

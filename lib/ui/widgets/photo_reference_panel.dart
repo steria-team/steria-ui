@@ -1,3 +1,4 @@
+import 'package:steriaf/api/owner_http.dart' show publicGuest;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:steriaf/bloc/house/house.dart';
@@ -10,6 +11,7 @@ class PhotoReferencePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (publicGuest) return const SizedBox.shrink();
     final reference = house.photoReference;
     if (reference == null || house.photo?.page == reference.page)
       return const SizedBox.shrink();

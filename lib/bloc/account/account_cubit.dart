@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:steriaf/browser/browser.dart' as browser;
+import 'package:steriaf/api/owner_http.dart' as transport;
 
 import 'account_repository.dart';
 import 'account_state.dart';
@@ -44,7 +45,7 @@ class AccountCubit extends Cubit<AccountState> {
   int legacySearchRevision(String key) => _legacySearchRevisions[key] ?? 0;
   bool hasLegacySearchAttempt(String key) => _legacySearchAttempts.contains(key);
   bool claimLegacySearch(String key, {required int revision}) =>
-      state.signedIn && revision == legacySearchRevision(key) && _legacySearchAttempts.add(key);
+      transport.ownerActionsAllowed && state.signedIn && revision == legacySearchRevision(key) && _legacySearchAttempts.add(key);
   void rememberLegacySearch(String key) {
     _legacySearchAttempts.add(key);
     _legacySearchObserved.add(key);

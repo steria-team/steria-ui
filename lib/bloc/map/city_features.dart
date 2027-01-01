@@ -111,6 +111,24 @@ class FeaturePage {
 class FeatureDetail {
   const FeatureDetail(this.json);
   final Map<String, dynamic> json;
+
+  /// The public server already returns this subset. A stale positive owner
+  /// status must not revive a legacy poll, quota, history, photo search, or
+  /// completion state. Preserve only exact stored facts and safe media.
+  FeatureDetail asPublicRead() {
+    final data = <String,dynamic>{
+      for (final key in const ['city','id','name','address','district_id','lat','lon',
+        'building_facts','info','site_scope','site_info','sources'])
+        if (json.containsKey(key)) key:json[key],
+      'status': const {'known','partial','metadata_only'}.contains(status) ? status : 'metadata_only',
+      'photo_status': photoStatus == 'ready' ? 'ready' : 'not_published',
+    };
+    if (json['house'] case final Map<String,dynamic> house) {
+      data['house'] = {...house}..remove('purpose_url')..remove('photo_reference')
+        ..remove('illustration_approximate_available');
+    }
+    return FeatureDetail(data);
+  }
   String get status => json['status'] as String? ?? 'failed';
   String get name => json['name'] as String? ?? '';
   String get address => json['address'] as String? ?? '';
@@ -599,7 +617,8 @@ class CityFeatureRepository {
     if (data['city'] != city || data['id'] != id) {
       throw const FormatException('feature identity mismatch');
     }
-    return FeatureDetail(data);
+    final detail = FeatureDetail(data);
+    return http.publicGuest ? detail.asPublicRead() : detail;
   }
 }
 

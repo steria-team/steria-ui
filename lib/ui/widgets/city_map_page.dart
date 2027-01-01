@@ -1,3 +1,4 @@
+import 'package:steriaf/api/owner_http.dart' show publicGuest, ownerActionsAllowed, accessEpoch, accessEpochIsCurrent;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -1638,7 +1639,7 @@ class _FeatureSheetState extends State<_FeatureSheet> {
   }
 
   Future<void> _load({String? session}) async {
-    if (!mounted ||
+    if (session != null && !ownerActionsAllowed || !mounted ||
         !context.read<CityCubit>().enabled ||
         context.read<CityCubit>().state.id != widget.city.id)
       return;
@@ -1647,19 +1648,20 @@ class _FeatureSheetState extends State<_FeatureSheet> {
         _busy = true;
         _failed = false;
       });
+    final epoch=accessEpoch;
     try {
       final detail = await _repository.detail(
         widget.city.id,
         widget.feature.id,
         session: session,
       );
-      if (!mounted) return;
+      if (!mounted || !accessEpochIsCurrent(epoch)) return;
       setState(() {
-        _detail = detail;
+        _detail = publicGuest ? detail.asPublicRead() : detail;
         _busy = false;
         _failed = false;
       });
-      if (detail.status == 'researching') {
+      if (ownerActionsAllowed && detail.status == 'researching') {
         if (++_polls <= 40) {
           _timer = Timer(const Duration(seconds: 3), _load);
         } else {
@@ -1667,7 +1669,7 @@ class _FeatureSheetState extends State<_FeatureSheet> {
         }
       }
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || !accessEpochIsCurrent(epoch)) return;
       setState(() {
         _busy = false;
         _failed = true;
@@ -1786,7 +1788,7 @@ class _FeatureSheetState extends State<_FeatureSheet> {
             onPressed: () => widget.onOpen(house),
             child: const Text('Подробнее'),
           ),
-        if (!_busy &&
+        if (!publicGuest && !_busy &&
             !unidentified &&
             status != 'researching' &&
             status != 'known' &&

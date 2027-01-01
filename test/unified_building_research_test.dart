@@ -198,7 +198,7 @@ void main() {
     );
   });
 
-  test('strict projection hides cached AI claims but preserves catalogue and identity', () {
+  test('strict projection hides unverified stored claims but preserves identity and photo', () {
     final seed = HouseData.fromJson({
       ...photo.house('msk', photo: true),
       'building_facts': {
@@ -213,14 +213,14 @@ void main() {
       'architect': _fact('Проверенный архитектор', 'verified'),
     });
     final hidden = strictFilteredResearchFields(seed, incoming);
-    expect(hidden, {'purpose', 'style'});
+    expect(hidden, {'years','purpose', 'style'});
     final projected = applyBuildingResearch(seed, seed.purpose, incoming, strict: true);
     expect(projected.name, seed.name);
     expect(projected.address, seed.address);
     expect(projected.featureId, seed.featureId);
     expect(projected.photo, same(seed.photo));
-    expect(projected.year, '1900');
-    expect(projected.accuracy('years')?.confidence, BuildingFactConfidence.sourceReported);
+    expect(projected.year, isNull);
+    expect(projected.accuracy('years')?.confidence, BuildingFactConfidence.unknown);
     expect(projected.purpose?.now, isEmpty);
     expect(projected.style ?? '', isEmpty);
     expect(projected.architect, 'Проверенный архитектор');
@@ -266,6 +266,115 @@ void main() {
     }, identity, expectedAccuracy: 'strict'), isNull);
   });
 
+  test('strict verified-only projection retains verified alternatives and never resurrects old raw literals', () {
+    const v=BuildingFactConfidence.verified, r=BuildingFactConfidence.sourceReported,
+      ai=BuildingFactConfidence.aiFound, map=BuildingFactConfidence.mapDerived;
+    final verified=BuildingFactSource(value:'1902',confidence:v,title:'Verified archive',url:Uri.parse('https://example.org/archive'));
+    final other=BuildingFactSource(value:'1910',confidence:v,title:'Second verified archive',url:Uri.parse('https://example.org/second'));
+    const unverified=BuildingFactSource(value:'1900',confidence:r,title:'Unverified source');
+    const aiSource=BuildingFactSource(value:'2000',confidence:ai,title:'AI source');
+    final prioritized=BuildingFact(value:'1902',confidence:v,conflict:true,sources:[verified,unverified,aiSource]);
+    final strictPrimary=projectResearchMode(prioritized,strict:true);
+    expect(strictPrimary.value,'1902');expect(strictPrimary.conflict,isFalse);
+    expect(strictPrimary.sources,[verified]);
+    final two=projectResearchMode(BuildingFact(confidence:BuildingFactConfidence.conflict,
+      conflict:true,sources:[verified,other,unverified]),strict:true);
+    expect(two.conflict,isTrue);expect(two.value,isNull);expect(two.sources,[verified,other]);
+    final one=projectResearchMode(BuildingFact(confidence:BuildingFactConfidence.conflict,
+      conflict:true,sources:[verified,unverified]),strict:true);
+    expect(one.value,'1902');expect(one.confidence,v);expect(one.conflict,isFalse);
+    final none=projectResearchMode(const BuildingFact(confidence:BuildingFactConfidence.conflict,
+      conflict:true,sources:[unverified,aiSource]),strict:true);
+    expect(none.confidence,BuildingFactConfidence.unknown);expect(none.sources,isEmpty);
+    expect(projectResearchMode(const BuildingFact(value:'1920',confidence:map),strict:true).value,isNull);
+    final legacy=HouseData(name:'Exact identity',address:'Known address',year:'1877',
+      architect:'Legacy architect',style:'Legacy style',
+      purpose:HousePurpose(now:'Legacy purpose',was:'Verified use',hasCanonicalFacts:true,
+        buildingFacts:{'purpose':BuildingFact(value:'Legacy purpose',confidence:r),
+          'original_purpose':BuildingFact(value:'Verified use',confidence:v,sources:[BuildingFactSource(value:'Verified use',confidence:v,url:Uri.parse('https://example.org/use'))])}));
+    final hidden=applyBuildingResearch(legacy,legacy.purpose,const {},strict:true);
+    expect(hidden.name,legacy.name);expect(hidden.address,legacy.address);
+    expect(hidden.year,isNull);expect(hidden.architect,isNull);expect(hidden.style,isNull);
+    expect(hidden.purpose?.now,isEmpty);expect(hidden.purpose?.was,'Verified use');
+    expect(hidden.accuracy('original_purpose')?.confidence,v);
+    final registry=applyBuildingResearch(HouseData(name:'Registry',address:'Exact',
+      hasCanonicalFacts:true,buildingFacts:{'floors':BuildingFact(value:'5',confidence:r),
+        'series':BuildingFact(value:'I-123',confidence:v,sources:[BuildingFactSource(value:'I-123',confidence:v,url:Uri.parse('https://example.org/series'))])}),null,const {},strict:true);
+    expect(registry.accuracy('floors')?.value,isNull);
+    expect(registry.accuracy('series')?.value,'I-123');
+    expect(projectResearchMode(prioritized),same(prioritized)); // expanded unchanged
+  });
+
+  test('strict requires exact verified citation and accepts authoritative filtered tombstone',(){
+    final valid=BuildingFact.fromJson(_fact('1902','verified'));
+    expect(projectResearchMode(valid,strict:true).value,'1902');
+    final unsupported=[
+      const BuildingFact(value:'1902',confidence:BuildingFactConfidence.verified),
+      BuildingFact.fromJson({'value':'1902','confidence':'verified','sources':[{'value':'1902','confidence':'verified','verified':false,'source':{'url':'https://example.org/year'}}]}),
+      BuildingFact.fromJson({'value':'1902','confidence':'verified','sources':[{'value':'1902','confidence':'verified','source':{'title':'no URL'}}]}),
+      BuildingFact.fromJson({'value':'1902','confidence':'verified','sources':[{'value':'1902','confidence':'verified','source':{'url':'http://example.org/year'}}]}),
+      BuildingFact.fromJson({'value':'1902','confidence':'verified','sources':[{'value':'1902','confidence':'verified','source':{'url':'https://127.0.0.1/year'}}]}),
+    ];
+    for(final fact in unsupported){
+      expect(projectResearchMode(fact,strict:true).value,isNull);
+      expect(projectResearchMode(fact),same(fact));
+    }
+    final wrong=BuildingFact.fromJson({'value':'1902','confidence':'verified','sources':[{'value':'1910','confidence':'verified','source':{'url':'https://example.org/actual'}}]});
+    expect(projectResearchMode(wrong,strict:true).value,'1910');
+    final stale=HouseData(name:'Exact',address:'Address',year:'1902',hasCanonicalFacts:true,buildingFacts:{'years':valid});
+    expect(applyBuildingResearch(stale,null,const {},strict:true).year,'1902');
+    expect(applyBuildingResearch(stale,null,const {'years':BuildingFact()},strict:true,serverFiltered:{'years'}).year,isNull);
+    expect(applyBuildingResearch(stale,null,const {},strict:true,serverFiltered:{'years'}).year,isNull);
+    final legacy=HouseData(name:'Exact',address:'Address',purpose:const HousePurpose(now:'Wrong',was:''),
+      researchFacts:{'purpose':ResearchFact(aiFound:false,verifiedPurpose:true,value:'Different',source:Uri.parse('https://example.org/use'))});
+    expect(applyBuildingResearch(legacy,legacy.purpose,const {},strict:true).purpose?.now,isEmpty);
+    final exact=HouseData(name:'Exact',address:'Address',purpose:HousePurpose(now:'Museum',was:'',
+      sources:[Uri.parse('https://example.org/shared-uncertain')]),
+      researchFacts:{'purpose':ResearchFact(aiFound:false,verifiedPurpose:true,value:'Museum',source:Uri.parse('https://example.org/verified'))});
+    final precise=applyBuildingResearch(exact,exact.purpose,const {},strict:true);
+    expect(precise.purpose?.now,'Museum');
+    expect(precise.accuracy('purpose')!.sources.map((source)=>source.url.toString()),['https://example.org/verified']);
+
+  });
+
+  test('strict conflict keys follow exact server controlled vocabulary and verified ties',(){
+    BuildingFactSource src(String value, [String url='https://example.org/record']) =>
+      BuildingFactSource(value:value,url:Uri.parse(url),confidence:BuildingFactConfidence.verified);
+    final groups=[
+      ['Museum','музей','พิพิธภัณฑ์'],['hotel','гостиница','отель','โรงแรม'],
+      ['post office','почта','почтамт','ที่ทำการไปรษณีย์'],['school','школа','โรงเรียน'],
+      ['library','библиотека','ห้องสมุด'],['hospital','больница','โรงพยาบาล'],
+      ['office building','office','офис','офисное здание'],['residential building','жилой дом'],
+      ['warehouse','склад'],['theatre','theater','театр','โรงละคร'],['church','церковь'],
+      ['market','рынок'],['bank','банк'],['palace','дворец'],['unknown use','UNKNOWN   USE'],
+    ];
+    for(final group in groups){
+      final projected=projectResearchMode(BuildingFact(value:group.first,confidence:BuildingFactConfidence.verified,
+        sources:group.map((word)=>src(word)).toList()),field:'purpose',strict:true);
+      expect(projected.conflict,isFalse,reason:group.toString());
+      expect(projected.value,group.first);
+    }
+    final tie=projectResearchMode(BuildingFact(value:'1902',confidence:BuildingFactConfidence.verified,
+      sources:[src('1902'),src('1910')]),field:'years',strict:true);
+    expect(tie.value,isNull);expect(tie.conflict,isTrue);
+    final unrelated=projectResearchMode(BuildingFact(confidence:BuildingFactConfidence.conflict,
+      sources:[src('Museum'),src('Музей')]),field:'style',strict:true);
+    expect(unrelated.conflict,isTrue);
+    final whitespace=projectResearchMode(BuildingFact(confidence:BuildingFactConfidence.conflict,
+      sources:[src(' Art   Deco '),src('art deco')]),field:'style',strict:true);
+    expect(whitespace.conflict,isFalse);
+    for(final url in ['https://example.local/record','https://example.internal/record','https://source/record',
+      'https://source.invalid/record','https://source.example.org:8443/record','https://user@source.example.org/record',
+      'https://[::1]/record','https://source.example.org/record?token=secret','https://source.example.org/record#fragment']){
+      expect(projectResearchMode(BuildingFact(value:'1902',confidence:BuildingFactConfidence.verified,
+        sources:[src('1902',url)]),strict:true).value,isNull,reason:url);
+    }
+    for(final url in ['https://prawdom.ru/dom.php?hm=1-ya-parkovaya_2','https://www.moscowmap.ru/adress_all.asp?dom=123']){
+      expect(projectResearchMode(BuildingFact(value:'1902',confidence:BuildingFactConfidence.verified,
+        sources:[src('1902',url)]),strict:true).value,'1902');
+    }
+  });
+
   testWidgets('changing accuracy rereads one durable job and never POSTs', (tester) async {
     const city = 'msk';
     final id = fixture.id(city);
@@ -295,7 +404,7 @@ void main() {
         final strict = tester.widget<BuildingCardFacts>(card);
         expect(strict.house.purpose?.now, isNot('Музей'));
         expect(strict.filteredFields, contains('purpose'));
-        expect(strict.house.year, '1920');
+        expect(strict.house.year, isNull);
         expect(strict.mode, ResearchAccuracy.strict);
         await cubit.setResearchAccuracy(ResearchAccuracy.expanded);
         await tester.pumpAndSettle();
@@ -822,8 +931,8 @@ void main() {
           await cubit.setResearchAccuracy(ResearchAccuracy.strict);
           await tester.pumpAndSettle();
           expect(find.text('Музей из открытой базы'), findsNothing);
-          if (design == 'glass') expect(find.textContaining('1890'), findsWidgets);
-          else expect(find.text('1901'), findsNothing);
+          expect(find.textContaining('1890'), findsNothing);
+          expect(find.text('1901'), findsNothing);
           await cubit.setResearchAccuracy(ResearchAccuracy.expanded);
           await tester.pumpAndSettle();
           expect(find.text('Музей из открытой базы'), findsOneWidget);
@@ -1103,7 +1212,7 @@ void main() {
     expect(projected.accuracy('years')?.conflict,isTrue);
     expect(projected.accuracy('years')?.sources.single.value,'1901');
     final strict = applyBuildingResearch(known,null,conflict,strict:true);
-    expect(strict.year,'1890');
+    expect(strict.year,isNull);
     expect(strict.accuracy('years')?.sources.where((s)=>s.value=='1901'),isEmpty);
   });
 

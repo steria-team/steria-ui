@@ -1,3 +1,5 @@
+import 'package:steriaf/bloc/city/city.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter/material.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
@@ -123,7 +125,7 @@ class _WorkTile extends StatelessWidget {
                 ),
                 SizedBox(height: 2),
                 Text(
-                  workSubtitle(house),
+                  workSubtitle(house,accuracy:context.watch<CityCubit?>()?.accuracy),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

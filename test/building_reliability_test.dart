@@ -25,7 +25,7 @@ void main() {
     final summary = BuildingReliabilitySummary(fields: fields);
     expect(summary.statusLabel, 'Сведения разной надёжности');
     expect(summary.mood, BuildingFactConfidence.sourceReported);
-    expect(fields.last.label, 'Скрыто режимом поиска');
+    expect(fields.last.label, 'Скрыто точностью');
     final legacy = reliabilityFact('Старый каталог', null, null);
     expect(legacy.displayConfidence, BuildingFactConfidence.unknown);
     expect(legacy.sources, isEmpty);
@@ -118,7 +118,7 @@ void main() {
           await tester.sendKeyEvent(LogicalKeyboardKey.tab);
           await tester.sendKeyEvent(LogicalKeyboardKey.enter);
           await tester.pumpAndSettle();
-          expect(find.text('Режим поиска: Строгая'), findsOneWidget);
+          expect(find.text('Точность сведений: Строгая'), findsOneWidget);
           final field = find.byKey(const ValueKey('reliability-field-years'));
           await tester.ensureVisible(field);
           await tester.tap(field);
@@ -129,7 +129,7 @@ void main() {
           await tester.pumpAndSettle();
           final hidden = find.byKey(const ValueKey('reliability-field-style'));
           await tester.ensureVisible(hidden);
-          expect(find.text('Скрыто режимом поиска'), findsOneWidget);
+          expect(find.text('Скрыто точностью'), findsOneWidget);
           expect(tester.takeException(), isNull);
           semantics.dispose();
         });
