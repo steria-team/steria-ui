@@ -190,7 +190,10 @@ List<ReliabilityField> buildingReliabilityFields(
     title: 'Название',
     // The fallback title may be just an address ("Здание") and is not
     // evidence of an official name.
-    fact: reliabilityFact(house.name, house.accuracy('name'), house.fact('name')),
+    fact: reliabilityFact(
+      house.name.trim() == house.address.trim() || house.name == 'Здание без названия'
+          ? null : house.name,
+      house.accuracy('name'), house.fact('name')),
     filtered: filteredFields.contains('name'),
   ),
   for (final fact in facts)

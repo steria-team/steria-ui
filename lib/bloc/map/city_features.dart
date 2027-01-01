@@ -6,6 +6,12 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/house/building_share_target.dart';
 import 'package:steriaf/bloc/city/city_identity.dart';
 
+/// A map label is only a display fallback: do not write the address into
+/// canonical name facts, or use it to change the selected feature identity.
+String mapBuildingTitle(String name, String address, {String fallback = 'Здание без названия'}) =>
+    name.trim().isNotEmpty ? name.trim() :
+    address.trim().isNotEmpty ? address.trim() : fallback;
+
 class CityFeature {
   const CityFeature({
     required this.id,
@@ -19,6 +25,7 @@ class CityFeature {
   });
 
   final String id, name, address, source;
+  String get displayTitle => mapBuildingTitle(name, address);
   final bool hasInfo;
   // Canonical server classification; absent on older responses means unknown,
   // never treat legacy has_info, names, address or geometry as substantive.
@@ -228,6 +235,9 @@ class FeatureDetail {
           : null;
     }
 
+    final resolvedAddress = validated['r_adress']?.toString().trim().isNotEmpty == true
+        ? validated['r_adress'].toString()
+        : address.trim().isNotEmpty ? address : seed.address;
     final houseJson = <String, dynamic>{
       ...validated,
       'city_id': city,
@@ -243,16 +253,16 @@ class FeatureDetail {
       },
       'r_name': (validated['r_name']?.toString().trim().isNotEmpty == true
           ? validated['r_name']
-          : name.isNotEmpty
+          : name.trim().isNotEmpty
           ? name
-          : seed.name.isNotEmpty
+          // A preview can carry a display-only fallback. Do not let that
+          // suppress a more precise address supplied by the detail response.
+          : seed.name.trim().isNotEmpty &&
+              seed.name.trim() != seed.address.trim() &&
+              seed.name.trim() != 'Здание без названия'
           ? seed.name
-          : 'Здание без названия'),
-      'r_adress': (validated['r_adress']?.toString().trim().isNotEmpty == true
-          ? validated['r_adress']
-          : address.isNotEmpty
-          ? address
-          : seed.address),
+          : resolvedAddress.trim().isEmpty ? 'Здание без названия' : ''),
+      'r_adress': resolvedAddress,
       'r_architect': validated['r_architect'] ?? fact('architect'),
       'r_style': validated['r_style'] ?? fact('style'),
       'r_years_string':

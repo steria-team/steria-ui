@@ -138,6 +138,23 @@ void main() {
     expect(floors.accuracy!.sources, isNotEmpty);
   });
 
+  test('address-only preview retains exact identity and updated address in legacy detail', () {
+    final id = fixture.id('msk');
+    final seed = HouseData(name: 'Старый адрес, 1', address: 'Старый адрес, 1',
+      cityId: 'msk', featureId: id);
+    final detail = FeatureDetail({
+      'city': 'msk', 'id': id, 'address': 'Новый адрес, 1',
+    });
+    final house = detail.displayHouse(seed);
+    expect(house.name, 'Новый адрес, 1');
+    expect(house.address, 'Новый адрес, 1');
+    expect(house.featureId, id);
+    expect(house.fact('name'), isNull);
+    expect(mapBuildingTitle(' Дом ', 'Адрес'), 'Дом');
+    expect(mapBuildingTitle('  ', 'Адрес'), 'Адрес');
+    expect(mapBuildingTitle('', ' '), 'Здание без названия');
+  });
+
   test('public site never becomes header, identity is city and feature ID', () {
     final seed = HouseData(
       name: 'A',

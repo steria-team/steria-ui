@@ -455,7 +455,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     final city = widget.city.id;
     final generation = _selectionGeneration;
     final point = _anchor(feature);
-    var house = HouseData(name: feature.name.isNotEmpty ? feature.name : 'Здание без названия',
+    var house = HouseData(name: feature.displayTitle,
         address: feature.address, cityId: city, featureId: feature.id,
         lat: point?.latitude, lon: point?.longitude);
     setState(() { _opening = true; _previewError = null; });
@@ -793,7 +793,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                           height: 44,
                           child: IconButton(
                             key: ValueKey('feature-${feature.id}'),
-                            tooltip: '${feature.name.isEmpty ? 'Объект' : feature.name} · ${_infoLabel(feature)}${feature.id == selected?.id ? ' · Выбрано' : ''}',
+                            tooltip: '${feature.displayTitle} · ${_infoLabel(feature)}${feature.id == selected?.id ? ' · Выбрано' : ''}',
                             constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                             style: IconButton.styleFrom(
                               minimumSize: const Size(44,44),
@@ -1040,8 +1040,9 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                     padding: const EdgeInsets.fromLTRB(18, 6, 18, 72),
                     children: [
                       if (_selected case final feature?) ...[
-                        Semantics(header: true, child: Text(feature.name.isNotEmpty ? feature.name : 'Здание без названия', style: Theme.of(context).textTheme.titleLarge)),
-                        Text(feature.address.isNotEmpty ? feature.address : 'Адрес неизвестен'),
+                        Semantics(header: true, child: Text(feature.displayTitle, style: Theme.of(context).textTheme.titleLarge)),
+                        if (feature.address.trim().isEmpty) const Text('Адрес неизвестен')
+                        else if (feature.address.trim() != feature.displayTitle) Text(feature.address),
                         const SizedBox(height: 8),
                         FilledButton(key: const ValueKey('map-preview-details'), onPressed: _opening ? null : _openSelected,
                           child: Text(_opening ? 'Открываю…' : 'Подробнее')),
@@ -1052,8 +1053,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                         Text('Несколько объектов в этой точке', style: Theme.of(context).textTheme.titleLarge),
                         for (final feature in _ambiguous)
                           ListTile(key: ValueKey('map-choose-${feature.id}'),
-                            title: Text(feature.name.isNotEmpty ? feature.name : 'Здание без названия'),
-                            subtitle: Text([if (feature.address.isNotEmpty) feature.address, feature.id].join(' · ')),
+                            title: Text(feature.displayTitle),
+                            subtitle: Text([if (feature.address.trim().isNotEmpty && feature.address.trim() != feature.displayTitle) feature.address, feature.id].join(' · ')),
                             onTap: () => _select(feature.id, snapshot: feature, snapshotCity: city.id)),
                       ],
                     ],
@@ -1275,13 +1276,9 @@ class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
               separatorBuilder: (_, _) => const Divider(height: 1),
               itemBuilder: (context, index) {
                 final feature = features[index];
-                final title = feature.name.trim().isNotEmpty
-                    ? feature.name
-                    : feature.address.trim().isNotEmpty
-                    ? feature.address
-                    : 'Здание без названия';
+                final title = feature.displayTitle;
                 final subtitle = [
-                  if (feature.address.isNotEmpty && feature.address != title)
+                  if (feature.address.trim().isNotEmpty && feature.address.trim() != title)
                     feature.address,
                   _infoLabel(feature),
                 ].join(' · ');
@@ -1343,7 +1340,7 @@ Future<void> openCityFeature(
       );
     }
     final seed = HouseData(
-      name: feature.name.isNotEmpty ? feature.name : 'Здание без названия',
+      name: feature.displayTitle,
       address: feature.address,
       cityId: city.id,
       featureId: feature.id,
@@ -1367,7 +1364,7 @@ Future<void> openCityFeature(
                 seed.name,
                 style: Theme.of(sheetContext).textTheme.titleLarge,
               ),
-              if (seed.address.isNotEmpty) Text(seed.address),
+              if (seed.address.trim().isNotEmpty && seed.address.trim() != seed.name) Text(seed.address),
               const SizedBox(height: 10),
               if (city.id == 'nyc')
                 TextButton(
@@ -1547,20 +1544,18 @@ class _FeatureSheetState extends State<_FeatureSheet> {
         : widget.feature.address;
     final info = detail?.json['info'];
     final unidentified = detail?.reason == 'unidentified_building';
+    final title = mapBuildingTitle(name, address,
+      fallback: unidentified ? 'Здание без названия' : 'Объект на карте');
     final coords = (detail?.json['lat'], detail?.json['lon']);
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          name.isNotEmpty
-              ? name
-              : unidentified
-              ? 'Здание без названия'
-              : 'Объект на карте',
+          title,
           style: Theme.of(context).textTheme.titleLarge,
         ),
-        if (address.isNotEmpty) Text(address),
+        if (address.trim().isNotEmpty && address.trim() != title) Text(address),
         if (widget.feature.source.isNotEmpty)
           Text('Источник: ${widget.feature.source}'),
         if (_busy) const LinearProgressIndicator(),

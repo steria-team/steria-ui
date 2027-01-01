@@ -29,17 +29,17 @@ final _upperA = LatLng(_center.latitude + .00022, _center.longitude - .00035);
 final _upperB = LatLng(_center.latitude + .00020, _center.longitude + .00035);
 final _lower = LatLng(_center.latitude - .00022, _center.longitude);
 final _marker = LatLng(_center.latitude + .00023, _center.longitude);
-Map<String,dynamic> _polygon(String id, String name, LatLng point, bool info) => {
+Map<String,dynamic> _polygon(String id, String name, LatLng point, bool info, {String? address}) => {
   'type':'Feature','id':id,
-  'properties':{'name':name,'address':'Адрес $name','source':'OpenStreetMap','has_meaningful_info':info},
+  'properties':{'name':name,'address':address ?? 'Адрес $name','source':'OpenStreetMap','has_meaningful_info':info},
   'geometry':{'type':'Polygon','coordinates':[[
     [point.longitude-.00005,point.latitude-.000035], [point.longitude+.00005,point.latitude-.000035],
     [point.longitude+.00005,point.latitude+.000035], [point.longitude-.00005,point.latitude+.000035],
     [point.longitude-.00005,point.latitude-.000035],
   ]]},
 };
-Map<String,dynamic> _point(String id, String name, LatLng p) => {
-  'type':'Feature','id':id,'properties':{'name':name,'address':'Адрес $name','has_meaningful_info':false},
+Map<String,dynamic> _point(String id, String name, LatLng p, {String? address}) => {
+  'type':'Feature','id':id,'properties':{'name':name,'address':address ?? 'Адрес $name','has_meaningful_info':false},
   'geometry':{'type':'Point','coordinates':[p.longitude,p.latitude]},
 };
 final _data = {'type':'FeatureCollection','features':[
@@ -143,8 +143,8 @@ void main() {
         final markerPoint = futureCamera.screenOffsetToLatLng(Offset(mapRect.width*.5,visibleY));
         final lower = futureCamera.screenOffsetToLatLng(Offset(mapRect.width*.5,sheetTop+60));
         supplied = {'type':'FeatureCollection','features':[
-          _polygon(_a,'Верхний А',upperA,true),_polygon(_b,'Верхний Б',upperB,false),
-          _polygon(_c,'Нижний В',lower,true),_point(_d,'Точка Г',markerPoint),_point(_e,'Точка Д',markerPoint),
+          _polygon(_a,'Верхний А',upperA,true),_polygon(_b,'  ',upperB,false,address:'Верхний Б, 12'),
+          _polygon(_c,'Нижний В',lower,true),_point(_d,'',markerPoint,address:'Точка Г, 9'),_point(_e,'Точка Д',markerPoint),
         ]};
         controller.move(_center,18); await settle();
         final initialReads=reads();
@@ -173,6 +173,7 @@ void main() {
         expect(reads(),initialReads);
         final oldA=poly(_a); final oldB=poly(_b);
         expect(tester.getSize(find.byKey(const ValueKey('feature-$_d'))).height,greaterThanOrEqualTo(44));
+        expect(tester.widget<IconButton>(find.byKey(const ValueKey('feature-$_d'))).tooltip, startsWith('Точка Г, 9 ·'));
         expect(tester.getSize(find.byKey(const ValueKey('map-credit-osm'))).height,greaterThanOrEqualTo(44));
         final host=find.byType(SteriaSheetHost);
         final header=find.byKey(const ValueKey('steria-sheet-detent'));
@@ -194,7 +195,7 @@ void main() {
         expect(find.byKey(const ValueKey('map-zoom-in')).hitTestable(), findsOneWidget);
         expect(reads(),initialReads,reason:'Visible selected building needs no camera move/read');
         await tapPoint(upperB); await settle();
-        expect(find.text('Верхний Б'),findsOneWidget);
+        expect(find.text('Верхний Б, 12'),findsOneWidget);
         expect(find.text('Верхний А'),findsNothing);
         expect(tester.widget<SteriaSheetHost>(host).controller,same(sheet));
         expect(poly(_a).borderStrokeWidth,oldA.borderStrokeWidth);
@@ -217,7 +218,7 @@ void main() {
         await tapPoint(markerPoint); await settle();
         expect(find.text('Несколько объектов в этой точке'),findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('map-choose-$_d'))); await settle();
-        expect(find.text('Точка Г'),findsOneWidget);
+        expect(find.text('Точка Г, 9'),findsOneWidget);
         await tester.tap(close); await settle();
         final beforeLower=reads(); final oldCenter=controller.camera.center;
         await tapPoint(lower); // selected building is under the new half sheet
