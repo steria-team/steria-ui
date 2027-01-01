@@ -138,6 +138,8 @@ class BuildingFact {
     'years',
     'architect',
     'style',
+    'floors',
+    'series',
   };
   static String canonicalField(String field) => switch (field) {
     'year' || 'construction_year' => 'years',

@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/ui/widgets/building_card_facts.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 import 'package:steriaf/ui/glass/glass_house_page.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
@@ -116,6 +117,26 @@ void main() {
       }
     },
   );
+
+  test('floors and series are shown only when a register knows them', () {
+    final plain = HouseData.fromJson(raw('msk'), cityId: 'msk');
+    List<String> shown(HouseData house) =>
+        buildingCardFacts(house, house.purpose).map((f) => f.field).toList();
+    expect(shown(plain), isNot(contains('floors')));
+    expect(shown(plain), isNot(contains('series')));
+    final house = HouseData.fromJson({
+      ...raw('msk'),
+      'building_facts': {
+        ...facts('msk'),
+        'floors': fact('5–9', 'source_reported'),
+        'series': fact('П-44', 'source_reported'),
+      },
+    }, cityId: 'msk');
+    expect(shown(house).take(3), ['years', 'floors', 'series']);
+    final floors = buildingCardFacts(house, house.purpose)[1];
+    expect((floors.title, floors.value), ('Этажей', '5–9'));
+    expect(floors.accuracy!.sources, isNotEmpty);
+  });
 
   test('public site never becomes header, identity is city and feature ID', () {
     final seed = HouseData(

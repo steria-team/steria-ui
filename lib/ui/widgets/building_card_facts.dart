@@ -120,9 +120,14 @@ List<CardFact> buildingCardFacts(HouseData house, HousePurpose? purpose) {
     ),
     plain('years', 'Год постройки', house.year),
     plain('style', 'Стиль', house.style),
+    // Only registers of apartment houses have these. Nobody searches for
+    // them, so they are not listed among the unknown.
+    for (final (field, title) in const [('floors', 'Этажей'), ('series', 'Серия дома')])
+      if (house.accuracy(field) case final fact? when fact.displayConfidence != BuildingFactConfidence.unknown)
+        plain(field, title, fact.value),
   ];
   // Construction year is the foremost architectural fact in every city.
-  const order = ['years', 'style', 'purpose', 'original_purpose', 'address', 'architect'];
+  const order = ['years', 'floors', 'series', 'style', 'purpose', 'original_purpose', 'address', 'architect'];
   result.sort((a, b) => order.indexOf(a.field).compareTo(order.indexOf(b.field)));
   return result;
 }
@@ -555,6 +560,8 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
     'architect' => 'архитектор',
     'years' => 'год',
     'style' => 'стиль',
+    'floors' => 'этажи',
+    'series' => 'серия',
     _ => field,
   };
 
