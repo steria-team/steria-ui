@@ -1,0 +1,3 @@
+# Isolated map style feasibility — never merge this probe
+
+Tests public OpenFreeMap vector tiles v2.12.0 alongside the existing OSM raster parameters, in a standalone web build with no private catalogue, owner login or paid/backend requests. The six style files are taken directly from the supplied archive. Browser ABBA, screenshots, palette checks and offline fallback are evidence only of the map layer in a software-rendered headless browser. No phone/FPS, full Steria integration, or release acceptance implied. Production app sources and versions are unchanged; this branch must stay draft. Later style PR must remove this temporary runner and use actual shared maps, settings, geometry and application tests.
