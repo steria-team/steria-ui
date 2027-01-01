@@ -3,6 +3,9 @@ on:
   pull_request:
     branches: [master]
   workflow_dispatch:
+concurrency:
+  group: draft-city-sheet-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
