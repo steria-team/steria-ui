@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:steriaf/api/owner_http.dart' as http;
 import 'package:latlong2/latlong.dart';
@@ -11,6 +12,9 @@ import 'package:steriaf/bloc/city/city_identity.dart';
 String mapBuildingTitle(String name, String address, {String fallback = 'Здание без названия'}) =>
     name.trim().isNotEmpty ? name.trim() :
     address.trim().isNotEmpty ? address.trim() : fallback;
+
+/// West, south, east and north in degrees.
+typedef MapArea = ({double west, double south, double east, double north});
 
 class CityFeature {
   const CityFeature({
@@ -35,6 +39,19 @@ class CityFeature {
   // Multipolygon parts, each with outer ring followed by any holes.
   final List<List<List<LatLng>>> rings;
   final LatLng? point;
+
+  bool touches(MapArea area) {
+    var west = double.infinity, south = double.infinity;
+    var east = double.negativeInfinity, north = double.negativeInfinity;
+    for (final it in [?point, for (final part in rings) ...part.first]) {
+      west = math.min(west, it.longitude);
+      east = math.max(east, it.longitude);
+      south = math.min(south, it.latitude);
+      north = math.max(north, it.latitude);
+    }
+    return west <= area.east && east >= area.west &&
+        south <= area.north && north >= area.south;
+  }
 
   static LatLng _point(dynamic raw) {
     final items = raw as List;

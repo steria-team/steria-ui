@@ -568,56 +568,62 @@ class CityAdditionalInformation extends StatelessWidget {
   final bool searchHome;
 
   @override
-  Widget build(BuildContext context) => ExpansionTile(
-    key: ValueKey('city-extra-${cities.map((c) => c.id).join('-')}'),
-    initiallyExpanded: initiallyExpanded,
-    title: const Text(
-      'Дополнительная информация',
-      style: TextStyle(fontSize: 14),
+  Widget build(BuildContext context) => KeyedSubtree(
+    // Its own PageStorage slot. Without it the fold state (a bool) lands in
+    // the slot of the page's scroll offset (a double), and either one throws
+    // when it reads the other.
+    key: PageStorageKey('city-extra-state-${cities.map((c) => c.id).join('-')}'),
+    child: ExpansionTile(
+      key: ValueKey('city-extra-${cities.map((c) => c.id).join('-')}'),
+      initiallyExpanded: initiallyExpanded,
+      title: const Text(
+        'Дополнительная информация',
+        style: TextStyle(fontSize: 14),
+      ),
+      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      expandedAlignment: Alignment.centerLeft,
+      children: [
+        for (final city in cities)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (cities.length > 1)
+                Text(
+                  city.name,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              Text(city.coverageLabel, key: ValueKey('city-coverage-${city.id}')),
+              if (!searchHome && city.coverageNote?.isNotEmpty == true)
+                Text(city.coverageNote!),
+              if (city.buildingCount != null)
+                Text('Контуров в снимке: ${city.buildingCount}'),
+              if (total != null)
+                Text(searchHome ? 'Карточек в каталоге: $total' : 'Карточек с источниками: $total'),
+              if (city.snapshot case final snapshot?)
+                Text(
+                  'Снимок: ${snapshot.day}.${snapshot.month}.${snapshot.year}',
+                ),
+              if (!searchHome)
+                Text(
+                city.id == 'msk' && city.researchEnabled == true
+                    ? 'История из открытых источников. Управляемый поиск включён для владельца.'
+                    : city.photoSearchEnabled == true
+                    ? 'История и фотографии из открытых источников.'
+                    : 'Сведения из открытых источников. Поиск ИИ и рисунки пока недоступны.',
+              ),
+              if (city.id == 'nyc') ...[
+                if (!searchHome &&
+                    city.researchEnabled != true &&
+                    city.illustrationEnabled != true)
+                  const Text('Поиск сведений ИИ и рисунки пока недоступны.'),
+                NycDataAttribution(searchHome: searchHome),
+              ] else
+                Text(searchHome ? '© OpenStreetMap' : '© OpenStreetMap · данные из открытых источников'),
+              const SizedBox(height: 8),
+            ],
+          ),
+      ],
     ),
-    childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-    expandedAlignment: Alignment.centerLeft,
-    children: [
-      for (final city in cities)
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (cities.length > 1)
-              Text(
-                city.name,
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-            Text(city.coverageLabel, key: ValueKey('city-coverage-${city.id}')),
-            if (!searchHome && city.coverageNote?.isNotEmpty == true)
-              Text(city.coverageNote!),
-            if (city.buildingCount != null)
-              Text('Контуров в снимке: ${city.buildingCount}'),
-            if (total != null)
-              Text(searchHome ? 'Карточек в каталоге: $total' : 'Карточек с источниками: $total'),
-            if (city.snapshot case final snapshot?)
-              Text(
-                'Снимок: ${snapshot.day}.${snapshot.month}.${snapshot.year}',
-              ),
-            if (!searchHome)
-              Text(
-              city.id == 'msk' && city.researchEnabled == true
-                  ? 'История из открытых источников. Управляемый поиск включён для владельца.'
-                  : city.photoSearchEnabled == true
-                  ? 'История и фотографии из открытых источников.'
-                  : 'Сведения из открытых источников. Поиск ИИ и рисунки пока недоступны.',
-            ),
-            if (city.id == 'nyc') ...[
-              if (!searchHome &&
-                  city.researchEnabled != true &&
-                  city.illustrationEnabled != true)
-                const Text('Поиск сведений ИИ и рисунки пока недоступны.'),
-              NycDataAttribution(searchHome: searchHome),
-            ] else
-              Text(searchHome ? '© OpenStreetMap' : '© OpenStreetMap · данные из открытых источников'),
-            const SizedBox(height: 8),
-          ],
-        ),
-    ],
   );
 }
 

@@ -480,7 +480,7 @@ void main() {
         'location.cities': json.encode(catalog()),
       });
       final viewports = <http.Request>[];
-      var offline = false;
+      var offline = false, moved = false;
       const closeUpId = 'msk-osm-way-43';
       final closeUp = polygon('msk');
       closeUp['features'].single['id'] = closeUpId;
@@ -500,42 +500,43 @@ void main() {
             await tester.pumpAndSettle();
           }
 
-          void expectViewport(http.Request request, int zoom) {
-            final camera = MapCamera.of(tester.element(layer));
-            final bounds = camera.visibleBounds;
-            expect(camera.zoom, zoom);
-            expect(request.method, 'GET');
-            expect(request.url.queryParameters['city'], 'msk');
-            expect(request.url.queryParameters['zoom'], '$zoom');
-            final bbox = request.url.queryParameters['bbox']!
-                .split(',')
-                .map(double.parse);
-            expect(bbox, [
-              closeTo(bounds.west, .00001),
-              closeTo(bounds.south, .00001),
-              closeTo(bounds.east, .00001),
-              closeTo(bounds.north, .00001),
-            ]);
+          /// The requested squares cover the whole screen.
+          void expectCovered(Iterable<http.Request> requests) {
+            final boxes = [
+              for (final r in requests)
+                r.url.queryParameters['bbox']!.split(',').map(double.parse).toList(),
+            ];
+            expect(requests.every((r) => r.method == 'GET' &&
+                r.url.queryParameters['city'] == 'msk'), isTrue);
+            final bounds = MapCamera.of(tester.element(layer)).visibleBounds;
+            for (final point in [bounds.northWest, bounds.northEast, bounds.southWest, bounds.southEast, bounds.center]) {
+              expect(boxes.any((it) =>
+                it[0] - .00001 <= point.longitude && it[2] + .00001 >= point.longitude &&
+                it[1] - .00001 <= point.latitude && it[3] + .00001 >= point.latitude), isTrue);
+            }
           }
 
           await settleViewport();
           final provider = tester
               .widget<TileLayer>(find.byType(TileLayer))
               .tileProvider;
-          expectViewport(viewports.single, 16);
-          final initial = viewports.single.url;
+          expectCovered(viewports);
+          expect(viewports.map((r) => r.url).toSet(), hasLength(viewports.length));
+          final first = viewports.length;
           expect(outline(), id('msk'));
 
+          // A closer look needs nothing new, also without a connection.
           offline = true;
           await tester.tap(find.byKey(const ValueKey('map-zoom-in')));
           await settleViewport();
-          expect(viewports, hasLength(2));
-          expectViewport(viewports.last, 17);
-          final failed = viewports.last.url;
-          expect(
-            failed.queryParameters['bbox'],
-            isNot(initial.queryParameters['bbox']),
-          );
+          expect(viewports, hasLength(first));
+          expect(find.text('Повторить'), findsNothing);
+
+          final controller = tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
+          final home = controller.camera.center;
+          controller.move(LatLng(home.latitude, home.longitude + .06), 17);
+          await settleViewport();
+          expect(viewports.length, greaterThan(first));
           expect(
             find.text(
               'Не удалось загрузить объекты. Последние данные сохранены.',
@@ -545,9 +546,11 @@ void main() {
           expect(outline(), id('msk'));
 
           offline = false;
+          moved = true;
+          final failed = viewports.length;
           await tester.tap(find.text('Повторить'));
           await settleViewport();
-          expect(viewports.map((r) => r.url), [initial, failed, failed]);
+          expectCovered(viewports.skip(failed));
           expect(find.text('Повторить'), findsNothing);
           expect(outline(), closeUpId);
           expect(
@@ -555,21 +558,17 @@ void main() {
             same(provider),
           );
 
-          await tester.tap(find.byKey(const ValueKey('map-zoom-out')));
+          final all = viewports.length;
+          controller.move(home, 16);
           await settleViewport();
-          expectViewport(viewports.first, 16);
-          expect(
-            viewports,
-            hasLength(3),
-            reason: 'the original viewport is cached',
-          );
+          expect(viewports, hasLength(all), reason: 'the squares are kept');
           expect(outline(), id('msk'));
         },
         () => MockClient((request) async {
           if (request.url.path == '/v1/map/features') {
             viewports.add(request);
             if (offline) return http.Response('', 503);
-            if (request.url.queryParameters['zoom'] == '17')
+            if (moved)
               return jsonResponse(closeUp);
           }
           return response(request);
