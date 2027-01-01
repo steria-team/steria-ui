@@ -277,7 +277,7 @@ const researchProjectionFields = {
 /// Precision affects architectural evidence, not the exact physical
 /// identity used to find and route to a building.
 const historicalPrecisionFields = {
-  'purpose','original_purpose','years','architect','style','opened','floors','series',
+  'purpose','original_purpose','years','architect','style','opened','floors','series','heritage_status','condominium_registered',
 };
 bool _precisionField(String field, bool strict) => strict
     ? historicalPrecisionFields.contains(field)

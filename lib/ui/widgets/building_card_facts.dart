@@ -127,13 +127,17 @@ List<CardFact> buildingCardFacts(HouseData house, HousePurpose? purpose) {
     for (final (field, title) in const [('floors', 'Этажей'), ('series', 'Серия дома')])
       if (house.accuracy(field) case final fact? when fact.displayConfidence != BuildingFactConfidence.unknown)
         plain(field, title, fact.value),
+    // Thai register notices identify a record, not a construction date.
+    for (final (field, title) in const [('heritage_status', 'Реестр памятников'), ('condominium_registered', 'Регистрация кондоминиума')])
+      if (house.accuracy(field) case final fact? when fact.displayConfidence != BuildingFactConfidence.unknown)
+        plain(field, title, fact.value ?? {for (final source in fact.sources) ?source.value}.join(' или ')),
     // The opening is never the year of construction. Two sources may differ.
     if (house.accuracy('opened') case final fact? when fact.displayConfidence != BuildingFactConfidence.unknown)
       plain('opened', 'Торговый центр открыт',
           fact.value ?? {for (final source in fact.sources) ?source.value}.join(' или ')),
   ];
   // Construction year is the foremost architectural fact in every city.
-  const order = ['years', 'opened', 'floors', 'series', 'style', 'purpose', 'original_purpose', 'address', 'architect'];
+  const order = ['years', 'opened', 'heritage_status', 'condominium_registered', 'floors', 'series', 'style', 'purpose', 'original_purpose', 'address', 'architect'];
   result.sort((a, b) => order.indexOf(a.field).compareTo(order.indexOf(b.field)));
   return result;
 }
@@ -222,7 +226,7 @@ List<ReliabilityField> buildingReliabilityFields(
       filtered: filteredFields.contains(fact.field),
       note: fact.note,
     ),
-  for (final (field,title) in const [('opened','Торговый центр открыт'),('floors','Этажей'),('series','Серия дома')])
+  for (final (field,title) in const [('opened','Торговый центр открыт'),('heritage_status','Реестр памятников'),('condominium_registered','Регистрация кондоминиума'),('floors','Этажей'),('series','Серия дома')])
     if (filteredFields.contains(field) && !facts.any((fact)=>fact.field==field))
       ReliabilityField(field:field,title:title,fact:const BuildingFact(),filtered:true),
 ];
@@ -596,6 +600,8 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
     'years' => 'год',
     'style' => 'стиль',
     'opened' => 'год открытия',
+    'heritage_status' => 'реестр памятников',
+    'condominium_registered' => 'регистрация кондоминиума',
     'floors' => 'этажи',
     'series' => 'серия',
     _ => field,
