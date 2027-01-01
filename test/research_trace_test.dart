@@ -1166,4 +1166,108 @@ void main() {
       );
     },
   );
+
+  for (final (design, motion) in [('glass', true), ('classic', false)]) {
+    testWidgets(
+      '$design: a common search shows its steps, losses, quotes and cost',
+      (tester) async {
+        SharedPreferences.setMockInitialValues(
+          prefs('owner', design: design, motion: motion),
+        );
+        final calls = <http.Request>[];
+        final run = {
+          ...summary(),
+          'research_algorithm': 'unified',
+          'unified_mode': 'auto',
+          'target_address': 'Тверская улица, 10',
+          'requested_fields': ['years', 'style'],
+          'events': [
+            {'stage': 'searching_web', 'status': 'started', 'elapsed_ms': 0},
+            {
+              'stage': 'reading_sources',
+              'status': 'started',
+              'elapsed_ms': 1000,
+            },
+            {'stage': 'done', 'status': 'completed', 'elapsed_ms': 4000},
+          ],
+          'retrieval': [
+            {
+              'language': 'ru',
+              'query': 'Тверская 10 год постройки',
+              'status': 'completed',
+              'results': [
+                {
+                  'url': 'https://example.org/good',
+                  'title': 'Дом на Тверской, 10',
+                  'decision': 'selected',
+                  'reason': 'source_evidence_selected',
+                  'duration_ms': 300,
+                  'fields': ['years'],
+                },
+                {
+                  'url': 'https://example.com/closed',
+                  'decision': 'rejected',
+                  'reason': 'robots_disallow',
+                  'duration_ms': 20,
+                },
+              ],
+            },
+          ],
+          'facts': [
+            {
+              'field': 'years',
+              'value': '1911',
+              'source_url': 'https://example.org/good',
+              'decision': 'ai_found',
+              'reason': 'accepted_ai_found',
+              'precision': 'literal_public_page',
+              'excerpt': 'Москва, Тверская улица, 10. Год постройки: 1911.',
+            },
+          ],
+          'calls': [
+            {
+              'operation': 'direct_web',
+              'outcome': 'observed',
+              'http_status': 200,
+              'estimated_milli_rub': 488,
+            },
+          ],
+        };
+        await http.runWithClient(
+          () async {
+            await openHouse(tester, width: 390);
+            await tester.ensureVisible(ownerButton);
+            await tester.pumpAndSettle();
+            await tester.tap(ownerButton);
+            await tester.pumpAndSettle();
+            for (final text in [
+              'Тверская улица, 10',
+              'Открытые страницы',
+              'example.org: год постройки',
+              'example.com: сайт запретил автоматическое чтение',
+              'Чего не хватало и что нашли',
+              'Не найдено',
+              'Дом на Тверской, 10',
+              '«Москва, Тверская улица, 10. Год постройки: 1911.»',
+              'Оценка по тарифу: 0,49 ₽',
+            ]) {
+              await visible(tester, find.text(text).first);
+              expect(tester.takeException(), isNull, reason: text);
+            }
+            expect(calls.where((r) => r.method != 'GET'), isEmpty);
+          },
+          () => MockClient((r) async {
+            calls.add(r);
+            if (r.url.path == listPath)
+              return jsonResponse({
+                'runs': [summary()],
+                'total': 1,
+              });
+            if (r.url.path == '$listPath/run-new') return jsonResponse(run);
+            return common(r) ?? http.Response('', 404);
+          }),
+        );
+      },
+    );
+  }
 }

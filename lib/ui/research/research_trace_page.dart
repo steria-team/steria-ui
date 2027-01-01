@@ -11,6 +11,8 @@ import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/glass/glass_widgets.dart';
 
+import 'research_trace_visuals.dart';
+
 /// Owner diagnostics are fetched afresh on entry. No operation in this page
 /// starts research or generation, even when an old record has no trace.
 class ResearchTracePage extends StatefulWidget {
@@ -59,6 +61,7 @@ class _ResearchTracePageState extends State<ResearchTracePage>
   DateTime? _lastUpdated;
   List<ResearchTraceSummary> _runs = const [];
   ResearchTraceRun? _detail;
+  final _seen = <String>{};
 
   @override
   void initState() {
@@ -384,7 +387,8 @@ class _ResearchTracePageState extends State<ResearchTracePage>
               ),
           ],
         ),
-        if (selected != null) _summary(context, run?.summary ?? selected),
+        if (selected != null)
+          _summary(context, run?.summary ?? selected, run),
         if (_detailError != null)
           _panel(
             context,
@@ -400,16 +404,21 @@ class _ResearchTracePageState extends State<ResearchTracePage>
           ),
         if (run != null && run.summary.id == _selected) ...[
           _events(context, run),
+          if (run.requestedFields.isNotEmpty) _fields(context, run),
           if (run.retrieval.isNotEmpty ||
               run.summary.researchAlgorithm == 'managed')
-            _retrieval(context, run),
-          _raw(context, run),
+            _retrieval(context, run)
+          else if (run.hosts.isNotEmpty)
+            _hosts(context, run),
+          if (!_unified(run)) _raw(context, run),
           _facts(context, run),
-          _photos(context, run),
-          _saved(context, run),
+          if (_unified(run) && run.rawAnswer != null) _raw(context, run),
+          if (!_unified(run)) _photos(context, run),
+          if (!_unified(run)) _saved(context, run),
+          if (run.calls.isNotEmpty) _calls(context, run),
           if (run.summary.researchScope == 'site' || run.savedSiteFacts != null)
             _savedSite(context, run),
-          _errors(context, run),
+          if (!_unified(run) || run.errors.isNotEmpty) _errors(context, run),
         ],
       ],
       const SizedBox(height: 16),
@@ -442,7 +451,13 @@ class _ResearchTracePageState extends State<ResearchTracePage>
                   _date(run.startedAt),
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
-                Text(_status(run.status), style: _secondary(context)),
+                Text(
+                  [
+                    if (_mode(run) case final mode?) mode,
+                    _runStatus(run),
+                  ].join(' · '),
+                  style: _secondary(context),
+                ),
               ],
             ),
           ),
@@ -475,25 +490,61 @@ class _ResearchTracePageState extends State<ResearchTracePage>
     );
   }
 
-  Widget _summary(BuildContext context, ResearchTraceSummary summary) => _panel(
+  Widget _summary(
+    BuildContext context,
+    ResearchTraceSummary summary,
+    ResearchTraceRun? run,
+  ) => _panel(
     context,
     title: 'Обзор запуска',
     children: [
-      _line(context, 'Состояние', _status(summary.status)),
+      if (run != null && run.summary.id == summary.id) ...[
+        if (run.targetAddress != null || run.targetName != null) ...[
+          Text('Что искали', style: _secondary(context)),
+          SelectableText(
+            [run.targetName, run.targetAddress].nonNulls.join(', '),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 10),
+        ],
+        if (_flow(run) case final steps?) ...[
+          TraceReveal(
+            key: ValueKey('trace-flow-${summary.id}'),
+            id: '${summary.id}/flow',
+            seen: _seen,
+            child: TraceFlow(steps: steps),
+          ),
+          const SizedBox(height: 10),
+        ],
+      ],
+      if (summary.reconstructed)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 6),
+          child: Text(
+            'Этот поиск прошёл до появления подробного журнала. Показано то, что сохранилось; отдельные шаги и ссылки не записаны.',
+          ),
+        ),
+      _line(context, 'Состояние', _runStatus(summary)),
       _line(context, 'Начало', _date(summary.startedAt)),
-      _line(context, 'Завершение', _date(summary.finishedAt)),
+      if (summary.researchAlgorithm != 'unified')
+        _line(context, 'Завершение', _date(summary.finishedAt)),
       _line(context, 'Длительность', _duration(summary.durationMs)),
-      _line(context, 'Этап', _stage(summary.stage)),
-      _line(context, 'Алгоритм', summary.algorithm ?? 'Не указан'),
+      if (summary.researchAlgorithm != 'unified')
+        _line(context, 'Этап', _stage(summary.stage)),
+      if (summary.researchAlgorithm != 'unified')
+        _line(context, 'Алгоритм', summary.algorithm ?? 'Не указан'),
       if (summary.researchAlgorithm != null)
         _line(
           context,
           'Режим поиска',
-          summary.researchAlgorithm == 'managed'
-              ? 'Управляемый (бета)'
-              : 'Обычный',
+          switch (summary.researchAlgorithm) {
+            'managed' => 'Управляемый (бета)',
+            'unified' => _mode(summary) ?? 'Общий поиск сведений',
+            _ => 'Обычный',
+          },
         ),
-      if (summary.researchScope != null)
+      if (summary.researchScope != null &&
+          summary.researchAlgorithm != 'unified')
         _line(
           context,
           'Область',
@@ -501,7 +552,8 @@ class _ResearchTracePageState extends State<ResearchTracePage>
               ? 'Публичный объект внутри здания'
               : 'Здание',
         ),
-      if (summary.researchAccuracy != null)
+      if (summary.researchAccuracy != null &&
+          summary.researchAlgorithm != 'unified')
         _line(context, 'Точность проверки', switch (summary.researchAccuracy) {
           'strict' => 'Строгая',
           'expanded' => 'Расширенная',
@@ -518,37 +570,306 @@ class _ResearchTracePageState extends State<ResearchTracePage>
     context,
     title: 'Этапы поиска',
     children: [
-      if (run.events.isEmpty) const Text('Этапы этого запуска не записаны.'),
-      for (final event in run.events) ...[
-        _entry(
-          context,
-          _stage(event.stage),
-          children: [
-            _line(
-              context,
-              'Статус',
-              event.status == null ? 'Не записан' : _status(event.status),
-            ),
-            _line(context, 'Время', _date(event.at)),
-            _line(context, 'От начала', _duration(event.elapsedMs)),
-            if (event.durationMs != null)
-              _line(context, 'Длительность этапа', _duration(event.durationMs)),
-          ],
+      if (run.events.isEmpty)
+        const Text('Этапы этого запуска не записаны.')
+      else
+        TraceTimeline(
+          key: ValueKey('trace-timeline-${run.summary.id}'),
+          run: run.summary.id,
+          steps: _steps(run),
+          seen: _seen,
         ),
-      ],
     ],
   );
 
+  static bool _unified(ResearchTraceRun run) =>
+      run.summary.researchAlgorithm == 'unified';
+
+  /// Null when nothing was counted, so that a missing record is not a zero.
+  List<TraceFlowStep>? _flow(ResearchTraceRun run) {
+    final searches = run.retrieval.where((r) => !r.known).length;
+    final links = run.retrieval.expand((r) => r.results);
+    final recorded = run.retrieval.isNotEmpty;
+    if (!recorded && run.searchQueries == null) return null;
+    return [
+      if (!recorded || searches > 0)
+        TraceFlowStep(
+          Icons.search,
+          'Запросы в поиск',
+          recorded ? searches : run.searchQueries!,
+        ),
+      TraceFlowStep(
+        Icons.link,
+        'Ссылки',
+        recorded ? links.length : run.candidateResults ?? 0,
+      ),
+      TraceFlowStep(
+        Icons.menu_book_outlined,
+        'Открытые страницы',
+        recorded ? links.where((l) => l.opened).length : run.pageReads ?? 0,
+      ),
+      TraceFlowStep(
+        Icons.check_circle_outline,
+        'Принятые сведения',
+        run.facts.where((f) => f.accepted).length,
+        good: true,
+      ),
+    ];
+  }
+
+  List<TraceStep> _steps(ResearchTraceRun run) {
+    final events = run.events;
+    int? spent(int i) {
+      if (events[i].durationMs != null) return events[i].durationMs;
+      if (i + 1 >= events.length) return null;
+      final from = events[i].elapsedMs, to = events[i + 1].elapsedMs;
+      return from != null && to != null && to >= from ? to - from : null;
+    }
+
+    final times = [for (var i = 0; i < events.length; i++) spent(i)];
+    final longest = times.nonNulls.fold(0, (a, b) => a > b ? a : b);
+    final searches = run.retrieval.where((r) => !r.known).toList();
+    var query = -1;
+    return [
+      for (final (i, event) in events.indexed)
+        TraceStep(
+          icon: switch (event.stage) {
+            'queued' => Icons.hourglass_empty,
+            'identification' => Icons.location_on_outlined,
+            'free_sources' => Icons.collections_bookmark_outlined,
+            'searching_web' || 'research' => Icons.search,
+            'reading_sources' => Icons.menu_book_outlined,
+            'extracting' => Icons.auto_awesome_outlined,
+            'checking_sources' => Icons.fact_check_outlined,
+            'photos' => Icons.photo_outlined,
+            'saving' => Icons.save_outlined,
+            'failed' => Icons.close,
+            _ => Icons.check,
+          },
+          title: _stage(event.stage),
+          time: _clock(event.at),
+          state: event.status == 'failed'
+              ? TraceStepState.failed
+              : event.status == 'skipped'
+              ? TraceStepState.skipped
+              : run.summary.active && i == events.length - 1
+              ? TraceStepState.active
+              : TraceStepState.done,
+          duration: times[i] == null ? null : _duration(times[i]),
+          share: longest == 0 || times[i] == null ? 0 : times[i]! / longest,
+          details: _stepDetails(
+            run,
+            event.stage,
+            event.stage == 'searching_web'
+                ? searches.elementAtOrNull(++query)
+                : event.stage == 'reading_sources'
+                ? searches.elementAtOrNull(query < 0 ? 0 : query)
+                : null,
+          ),
+        ),
+    ];
+  }
+
+  /// Only what the record holds; a step without data stays a bare step.
+  List<String> _stepDetails(
+    ResearchTraceRun run,
+    String? stage,
+    ResearchTraceRetrieval? search,
+  ) {
+    final known = run.retrieval.where((r) => r.known).firstOrNull;
+    switch (stage) {
+      case 'identification':
+        return [if (run.targetAddress != null) run.targetAddress!];
+      case 'free_sources' when known != null:
+        return ['Известных источников: ${known.results.length}'];
+      case 'searching_web' when search != null:
+        return [
+          if (search.query != null) search.query!,
+          'Ссылок в ответе: ${search.results.length}',
+        ];
+      case 'reading_sources' when (search ?? known) != null:
+        return [
+          for (final page in (search ?? known)!.results.where((r) => r.opened))
+            '${_host(page)}: ${page.fields.isEmpty ? _retrievalReason(page.reason).toLowerCase() : page.fields.map((f) => _field(f).toLowerCase()).join(', ')}',
+        ];
+      case 'checking_sources' when run.facts.isNotEmpty:
+        final accepted = run.facts.where((f) => f.accepted).length;
+        return [
+          'Принято: $accepted, отклонено: ${run.facts.length - accepted}',
+        ];
+    }
+    return const [];
+  }
+
+  static String _host(ResearchTraceRetrievalResult result) =>
+      result.url?.host ?? result.sourceOriginHost ?? 'Адрес скрыт';
+
+  Widget _fields(BuildContext context, ResearchTraceRun run) {
+    final tones = TraceTones.of(context);
+    return _panel(
+      context,
+      title: 'Чего не хватало и что нашли',
+      children: [
+        for (final (index, field) in run.requestedFields.indexed)
+          TraceReveal(
+            key: ValueKey('trace-field-${run.summary.id}-$field'),
+            id: '${run.summary.id}/field/$field',
+            seen: _seen,
+            order: index,
+            child: Builder(
+              builder: (context) {
+                final values = {
+                  for (final fact in run.facts)
+                    if (fact.field == field &&
+                        fact.accepted &&
+                        fact.value != null)
+                      fact.value!,
+                };
+                final found = values.isNotEmpty;
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: MergeSemantics(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          found
+                              ? Icons.check_circle
+                              : Icons.remove_circle_outline,
+                          size: 20,
+                          color: !found
+                              ? tones.muted
+                              : values.length > 1
+                              ? tones.warn
+                              : tones.good,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(_field(field), style: _secondary(context)),
+                              Text(
+                                found
+                                    ? values.join(' или ')
+                                    : run.summary.active
+                                    ? 'Пока не найдено'
+                                    : 'Не найдено',
+                                style: TextStyle(
+                                  fontWeight: found
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                ),
+                              ),
+                              if (values.length > 1)
+                                const Text('Источники расходятся'),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _hosts(BuildContext context, ResearchTraceRun run) => _panel(
+    context,
+    title: 'Сайты из поиска',
+    children: [
+      for (final host in run.hosts)
+        _entry(
+          context,
+          host.host,
+          children: [
+            _line(context, 'Ссылок', '${host.results}'),
+            for (final (label, count) in [
+              ('Дали сведения', host.accepted),
+              ('Открыты, но точных сведений о доме нет', host.noEvidence),
+              ('Сайт не в списке разрешённых', host.notApproved),
+              ('Сайт запретил чтение', host.denied),
+              ('Не открылись', host.failed),
+            ])
+              if (count > 0) _line(context, label, '$count'),
+          ],
+        ),
+    ],
+  );
+
+  Widget _calls(BuildContext context, ResearchTraceRun run) {
+    final known = run.calls.map((c) => c.estimatedMilliRub).nonNulls;
+    return _panel(
+      context,
+      title: 'Платные запросы',
+      children: [
+        Text(
+          'Оценка по тарифу: ${_rubles(known.fold(0, (a, b) => a + b))}',
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        Text(
+          known.length == run.calls.length
+              ? 'Это расчёт, а не счёт от Яндекса.'
+              : 'Это расчёт, а не счёт от Яндекса. Стоимость части запросов неизвестна.',
+          style: _secondary(context),
+        ),
+        for (final call in run.calls)
+          _entry(
+            context,
+            switch (call.operation) {
+              'direct_web' => 'Поиск в Яндексе',
+              'flash_extract' => 'Разбор страниц моделью',
+              _ => 'Запрос',
+            },
+            children: [
+              _line(context, 'Итог', switch (call.outcome) {
+                'observed' => 'Ответ получен',
+                'rejected' => 'Сервис отказал',
+                'not_dispatched' => 'Не отправлен',
+                'reserved' => 'Ждём ответа',
+                _ => 'Неизвестен',
+              }),
+              _line(
+                context,
+                'Стоимость',
+                call.estimatedMilliRub != null
+                    ? _rubles(call.estimatedMilliRub!)
+                    : call.reservedMilliRub != null
+                    ? 'неизвестна, заложено до ${_rubles(call.reservedMilliRub!)}'
+                    : 'неизвестна',
+              ),
+              if (call.httpStatus != null)
+                _line(context, 'HTTP', '${call.httpStatus}'),
+              if (call.inputTokens != null && call.outputTokens != null)
+                _line(
+                  context,
+                  'Токены',
+                  '${call.inputTokens} на входе, ${call.outputTokens} в ответе',
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  static String _rubles(int milli) =>
+      '${(milli / 1000).toStringAsFixed(2).replaceFirst('.', ',')} ₽';
+
   Widget _retrieval(BuildContext context, ResearchTraceRun run) => _panel(
     context,
-    title: 'Управляемый поиск источников',
+    title: _unified(run) ? 'Источники' : 'Управляемый поиск источников',
     children: [
       if (run.retrieval.isEmpty)
         const Text('Запросы и решения этого запуска ещё не записаны.'),
       for (final retrieval in run.retrieval)
         _entry(
           context,
-          retrieval.language == 'en'
+          retrieval.known
+              ? 'Источники, уже указанные на карточке'
+              : retrieval.language == 'en'
               ? 'Поиск на английском'
               : retrieval.language == 'th'
               ? 'Поиск на тайском'
@@ -556,7 +877,26 @@ class _ResearchTracePageState extends State<ResearchTracePage>
               ? 'Поиск на русском'
               : 'Поисковый запрос',
           children: [
-            if (retrieval.query != null) SelectableText(retrieval.query!),
+            if (retrieval.query != null) ...[
+              SelectableText(retrieval.query!),
+              if (_unified(run))
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(44, 44),
+                    ),
+                    onPressed: () => launchUrl(
+                      Uri.https('yandex.ru', '/search/', {
+                        'text': retrieval.query!,
+                      }),
+                    ),
+                    icon: const Icon(Icons.open_in_new, size: 16),
+                    label: const Text('Повторить в Яндексе'),
+                  ),
+                ),
+            ],
             _line(context, 'Статус', _status(retrieval.status)),
             _line(context, 'Длительность', _duration(retrieval.durationMs)),
             if (retrieval.reason != null)
@@ -573,6 +913,17 @@ class _ResearchTracePageState extends State<ResearchTracePage>
               _line(context, 'Код сервиса', retrieval.providerCode!),
             for (final result in retrieval.results) ...[
               const Divider(),
+              if (result.title != null)
+                Text(
+                  result.title!,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              if (result.fields.isNotEmpty)
+                _line(
+                  context,
+                  'Дала сведения',
+                  result.fields.map((f) => _field(f).toLowerCase()).join(', '),
+                ),
               _line(context, 'Решение', switch (result.decision) {
                 'selected' => 'Источник выбран',
                 'discovery_only' =>
@@ -621,6 +972,20 @@ class _ResearchTracePageState extends State<ResearchTracePage>
     'timeout' => 'Истекло время ожидания',
     'cancelled' => 'Запрос отменён',
     'invalid_response' => 'Некорректный ответ сервиса',
+    'no_exact_evidence' =>
+      'Открыта, но точных сведений именно об этом доме нет',
+    'title_conflict' => 'В заголовке другой адрес, страницу не открывали',
+    'pdf_not_supported' => 'PDF пока не читаем',
+    'unsafe_url' || 'host_or_route' => 'Адрес страницы не подходит для чтения',
+    'robots_disallow' ||
+    'robots_content' ||
+    'page_header' => 'Сайт запретил автоматическое чтение',
+    'robots_fetch' || 'robots_invalid' =>
+      'Не удалось проверить правила сайта, страницу не открывали',
+    'page_fetch' => 'Страница не загрузилась',
+    'page_status' => 'Сайт ответил ошибкой',
+    'page_mime' => 'Это не обычная веб-страница',
+    'page_content' => 'Содержимое страницы нельзя надёжно прочитать',
     null => 'Не указана',
     _ => 'Другой код решения',
   };
@@ -689,11 +1054,14 @@ class _ResearchTracePageState extends State<ResearchTracePage>
           children: [
             _decision(context, fact.decision),
             if (fact.value != null) SelectableText(fact.value!),
+            if (fact.excerpt != null) _quote(context, fact.excerpt!),
+            if (_precision(fact.precision) case final how?)
+              _line(context, 'Откуда взято', how),
             _line(context, 'Причина', _reason(fact.reason)),
             if (fact.strictReason != null)
               _line(context, 'Строгая проверка', _reason(fact.strictReason)),
             _line(context, 'Уверенность', _confidence(fact.confidence)),
-            _source(context, fact.source),
+            _source(context, fact.source, title: fact.sourceTitle),
           ],
         ),
     ],
@@ -813,6 +1181,26 @@ class _ResearchTracePageState extends State<ResearchTracePage>
         ),
     ],
   );
+
+  Widget _quote(BuildContext context, String text) => Container(
+    margin: const EdgeInsets.symmetric(vertical: 6),
+    padding: const EdgeInsets.only(left: 10),
+    decoration: BoxDecoration(
+      border: Border(
+        left: BorderSide(width: 3, color: TraceTones.of(context).accent),
+      ),
+    ),
+    child: SelectableText('«$text»'),
+  );
+
+  static String? _precision(String? code) => switch (code) {
+    'source_structured_record' => 'таблица или карточка здания на странице',
+    'source_qualified_period' => 'примерный период, как он назван в источнике',
+    'source_expanded_literal' => 'текст страницы, дословно',
+    'free_source_literal' || 'literal_public_page' =>
+      'запись с точным адресом на странице',
+    _ => null,
+  };
 
   Widget _entry(
     BuildContext context,
@@ -977,6 +1365,26 @@ class _ResearchTracePageState extends State<ResearchTracePage>
     return '${two(d.day)}.${two(d.month)}.${d.year} ${two(d.hour)}:${two(d.minute)}:${two(d.second)}';
   }
 
+  static String _clock(DateTime? date) =>
+      date == null ? 'время не записано' : _date(date).split(' ').last;
+
+  static String? _mode(ResearchTraceSummary run) => switch (run.unifiedMode) {
+    'free' => 'Бесплатная проверка источников',
+    'auto' => 'Автопоиск при открытии',
+    'manual' => 'Поиск по кнопке',
+    _ => null,
+  };
+
+  static String _runStatus(ResearchTraceSummary run) =>
+      run.researchAlgorithm != 'unified'
+      ? _status(run.status)
+      : switch (run.status) {
+          'known' => 'Сведения найдены',
+          'partial' => 'Найдена часть сведений',
+          'not_found' => 'Ничего не найдено',
+          _ => _status(run.status),
+        };
+
   static String _duration(int? ms) {
     if (ms == null) return 'Не указано';
     if (ms < 1000) return '$ms мс';
@@ -988,6 +1396,7 @@ class _ResearchTracePageState extends State<ResearchTracePage>
     'queued' => 'Очередь',
     'identification' => 'Определение здания',
     'research' => 'Поиск сведений',
+    'free_sources' => 'Проверка известных источников',
     'searching_web' => 'Поиск веб-источников',
     'reading_sources' => 'Чтение разрешённых источников',
     'extracting' => 'Извлечение сведений',
@@ -1080,7 +1489,7 @@ class _ResearchTracePageState extends State<ResearchTracePage>
   static String _field(String? value) => switch (value) {
     'purpose' => 'Назначение',
     'original_purpose' => 'Первоначальное назначение',
-    'year' || 'construction_year' => 'Год постройки',
+    'year' || 'years' || 'construction_year' => 'Год постройки',
     'architect' => 'Архитектор',
     'style' => 'Стиль',
     'address' => 'Адрес',
