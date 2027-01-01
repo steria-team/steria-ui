@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:steriaf/ui/widgets/steria_sheet.dart';
+import 'package:steriaf/ui/widgets/building_sheet_navigation.dart';
 
 /// All ordinary sheets retain their existing typed route result and body.
 /// The shared frame supplies the single-height modal interaction in both
@@ -7,4 +8,9 @@ import 'package:steriaf/ui/widgets/steria_sheet.dart';
 Future<T?> showSteriaSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
-}) => showSteriaModalSheet<T>(context: context, builder: builder);
+  String stepTitle = 'Подробнее',
+}) {
+  final internal = BuildingSheetNavigationScope.maybeOf(context);
+  if (internal != null) return internal.step<T>(context,builder,title:stepTitle);
+  return showSteriaModalSheet<T>(context: context, builder: builder);
+}
