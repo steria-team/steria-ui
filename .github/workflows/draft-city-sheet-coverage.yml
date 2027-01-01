@@ -25,9 +25,11 @@ jobs:
       - name: Report measured coverage
         if: always()
         shell: python
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           from pathlib import Path
-          import subprocess, re
+          import subprocess, re, os
           p=Path('coverage/lcov.info')
           if not p.exists():
               print('No LCOV coverage produced; do not report as covered.')
@@ -44,7 +46,13 @@ jobs:
           pure=next((v for k,v in rows.items() if k.endswith('steria_sheet_layout.dart')), {})
           ratio=lambda v: 100*sum(n>0 for n in v.values())/len(v) if v else 0
           print('Pure detent layout line coverage', f'{ratio(pure):.2f}%', 'uncovered:',[i for i,n in pure.items() if n==0])
-          diff=subprocess.check_output(['git','diff','--unified=0','9b60525a2cd039caf8a27bae03543108cf5c3590','HEAD','--','lib/'],text=True)
+          # PR checkout is GitHub's synthetic merge with current master.
+          # Compare its actual target base, never stale 7.10 master, so
+          # separately released search-summary or map-style lines are not
+          # wrongly attributed to this PR.
+          base=os.environ.get('BASE_SHA') or subprocess.check_output(['git','merge-base','origin/master','HEAD'],text=True).strip()
+          print('Coverage base:',base)
+          diff=subprocess.check_output(['git','diff','--unified=0',base,'HEAD','--','lib/'],text=True)
           file=None
           changed={}
           for line in diff.splitlines():
