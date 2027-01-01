@@ -213,12 +213,46 @@ void main() {
           expect(find.text(missing.names),findsOneWidget);
           expect(find.text('Искали, но ничего не нашли'),findsOneWidget);
           expect(find.text('Фото ещё проверяется.'),findsOneWidget);
+          expect(tester.getRect(find.byType(CardAction)).height,greaterThanOrEqualTo(44));
           for(final label in ['Проверить состояние','Ход поиска']) {
             final target=find.text(label);
             await tester.ensureVisible(target); await tester.pumpAndSettle();
             await tester.tap(target); await tester.pumpAndSettle();
           }
           expect(checks,1); expect(histories,1); expect(tester.takeException(),isNull);
+          // Exercise every other mockup/table-state layout at the same
+          // physical width, design, theme and 1.6 text scale (Chrome too).
+          for (final model in [
+            result(a(BuildingResearchStatus.notTried),canStart:true),
+            result(a(BuildingResearchStatus.running),active:true),
+            result(a(BuildingResearchStatus.partial,found:['style'],searchedAt:DateTime(2027,1,1))),
+            result(a(BuildingResearchStatus.failed)),
+            result(a(BuildingResearchStatus.unknown),canCheck:true),
+            result(a(BuildingResearchStatus.notTried,reason:'quota_exhausted',resetAt:DateTime(2027,1,2,7)),canCheck:true),
+            result(a(BuildingResearchStatus.partial),facts:hidden),
+            result(a(BuildingResearchStatus.notTried,reason:'unidentified_building')),
+            result(a(BuildingResearchStatus.notTried,reason:'busy'),canCheck:true),
+            result(a(BuildingResearchStatus.notTried,reason:'disabled')),
+            result(a(BuildingResearchStatus.notTried,reason:'auth_required'),signIn:true),
+            result(null,error:true,canCheck:true),
+          ]) {
+            await tester.pumpWidget(BlocProvider(create:(_)=>AppearanceCubit(),child:MaterialApp(
+              theme:glass?glassThemeData(brightness):ThemeData(brightness:brightness),
+              home:MediaQuery(data:const MediaQueryData(textScaler:TextScaler.linear(1.6),disableAnimations:true),child:Scaffold(
+                body:SingleChildScrollView(child:Padding(padding:const EdgeInsets.all(16),child:BuildingSearchResult(
+                  missing:model.state==SearchResultState.filtered?hidden:missing,
+                  outcome:model,
+                  scene:model.state==SearchResultState.active?const Text('Ищу веб-источники'):null,
+                  action:model.action==SearchResultAction.none?null:CardAction(
+                    model.action==SearchResultAction.start?'Найти сведения':model.action==SearchResultAction.signIn?'Войти':'Проверить состояние',(){}),
+                ))),
+              )),
+            )));
+            await tester.pumpAndSettle();
+            if(model.title.isNotEmpty) expect(find.text(model.title),findsOneWidget);
+            else expect(find.text('Ищу веб-источники'),findsOneWidget);
+            expect(tester.takeException(),isNull,reason:model.state.toString());
+          }
         });
       }
     }
