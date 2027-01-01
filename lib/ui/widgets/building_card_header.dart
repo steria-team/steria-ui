@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -102,7 +103,7 @@ class BuildingCardActions extends StatelessWidget {
     if(sheetMode){
       final colors=Theme.of(context).extension<GlassColors>();
       final accent=colors?.accent??Theme.of(context).colorScheme.primary;
-      final actions=<Widget>[
+      final actions=<_SheetCardAction>[
         if(sheetDraw!=null)_SheetCardAction(key:const ValueKey('map-building-draw'),
           icon:Icons.brush_outlined,label:drawingInSession?'Рисую…':'Нарисовать',accent:accent,onTap:sheetDraw),
         _SheetCardAction(key:const ValueKey('building-share'),icon:Icons.ios_share,
@@ -111,7 +112,13 @@ class BuildingCardActions extends StatelessWidget {
           label:'Маршрут',accent:accent,onTap:route==null?null:()=>directions(context,route)),
       ];
       return Padding(padding:const EdgeInsets.only(top:4,bottom:8),child:LayoutBuilder(builder:(context,box){
-        final minimum=MediaQuery.textScalerOf(context).scale(92);
+        double minimum=44;
+        final textStyle=DefaultTextStyle.of(context).style.merge(const TextStyle(fontSize:12,fontWeight:FontWeight.w600));
+        for(final action in actions){
+          final painter=TextPainter(text:TextSpan(text:action.label,style:textStyle),
+            textDirection:Directionality.of(context),textScaler:MediaQuery.textScalerOf(context))..layout();
+          minimum=math.max(minimum,painter.width.ceilToDouble()+12);painter.dispose();
+        }
         if(box.maxWidth>=minimum*actions.length+8*(actions.length-1)){
           return Row(children:[for(final (i,action) in actions.indexed)...[
             if(i>0)const SizedBox(width:8),Expanded(child:action),

@@ -242,6 +242,7 @@ class _HousePictureState extends State<HousePicture> {
     if (!widget.sheetMode || _sheetDrawQueued ||
         (widget.sheetDrawRequest?.value ?? 0) <= _handledSheetDraw) return;
     _sheetDrawQueued = true;
+    WidgetsBinding.instance.ensureVisualUpdate();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _sheetDrawQueued = false;
       if (!mounted || widget.sheetFullSettled?.value != true) return;
@@ -401,7 +402,10 @@ class _HousePictureState extends State<HousePicture> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       if(widget.sheetMode){
-        final height=_showDrawing||widget.house.photo!=null?widget.height:widget.emptyHeight??widget.height;
+        final selectedProgress=_progress[_choice]??DrawingProgress.loading;
+        final running=_showDrawing&&(selectedProgress==DrawingProgress.running||selectedProgress==DrawingProgress.loading);
+        final height=running&&widget.house.photo==null?math.max(widget.emptyHeight??widget.height,224.0):
+          _showDrawing||widget.house.photo!=null?widget.height:widget.emptyHeight??widget.height;
         final ready=_showDrawing&&_progress[_choice]==DrawingProgress.ready;
         return Column(mainAxisSize:MainAxisSize.min,children:[
           SizedBox(height:height,child:_picture(context,height)),
@@ -475,6 +479,8 @@ class _HousePictureState extends State<HousePicture> {
     ];
     final more = (photo == null && !inviting || widget.sheetMode && photo != null) &&
         startable.any((choice) => !choices.contains(choice));
+    final selectedProgress=_progress[_choice]??DrawingProgress.loading;
+    final sheetProgress=widget.sheetMode&&_showDrawing&&(selectedProgress==DrawingProgress.running||selectedProgress==DrawingProgress.loading);
     final image = ClipRRect(
       borderRadius: widget.radius,
       child: HouseImage(photo: photo, height: height,onReady:()=>_readyPhoto(photo)),
@@ -596,7 +602,7 @@ class _HousePictureState extends State<HousePicture> {
                   readGate: widget.sheetFullSettled,
                 ),
               )),
-        if (choices.length > 1 || more)
+        if (!sheetProgress && (choices.length > 1 || more))
           Positioned(
             top: widget.sheetMode ? null : widget.topInset,
             bottom: widget.sheetMode ? widget.bottomInset : null,

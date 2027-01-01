@@ -137,7 +137,7 @@ void main(){
     final house=HouseData.fromJson(canary.house(),cityId:canary.city);
     await http.runWithClient(()async{
       await tester.pumpWidget(BlocProvider.value(value:account,child:MaterialApp(home:Scaffold(
-        body:_offstage(full,GeometryCanaryPanel(house:house,blocked:false,settledEntry:full))))));
+        body:_offstage(full,SingleChildScrollView(child:GeometryCanaryPanel(house:house,blocked:false,settledEntry:full)))))));
       await _turn(tester);expect(statuses,1);
       full.value=false;pending.complete(http.Response('',500));await _turn(tester);
       await tester.pump(const Duration(seconds:7));await _turn(tester);

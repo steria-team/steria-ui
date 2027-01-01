@@ -470,4 +470,15 @@ void main() {
       },
     );
   }
+  testWidgets('normal 320-point map action labels fit three equal accessible tiles in one row', (tester) async{
+    tester.view.physicalSize=const Size(320,852);tester.view.devicePixelRatio=1;addTearDown(tester.view.reset);
+    final house=HouseData.fromJson(legacyRaw);
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:Padding(padding:const EdgeInsets.symmetric(horizontal:24),
+      child:BuildingCardActions(house:house,sheetMode:true,sheetDraw:(){},share:(_,__)async{},directions:(_,__)async{})))));
+    final keys=['map-building-draw','building-share','building-route'];
+    final rects=[for(final key in keys)tester.getRect(find.byKey(ValueKey(key)))];
+    for(final rect in rects){expect(rect.height,greaterThanOrEqualTo(44));expect(rect.width,greaterThanOrEqualTo(44));expect(rect.center.dy,closeTo(rects.first.center.dy,1));}
+    expect(tester.takeException(),isNull);
+  });
+
 }

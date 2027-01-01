@@ -1087,6 +1087,7 @@ void main() {
               sheetDrawRequest:request,sheetFullSettled:active,sheetDrawingChanged:drawing.add)))))));
       await tester.pump();await tester.pump(const Duration(milliseconds:350));
       expect(gets,greaterThan(0));expect(posts,0);expect(drawing,contains(true));
+      expect(find.byType(HousePictureSwitch),findsNothing,reason:'Running cat stage is never obscured by the sheet media selector');
       gate.value=false;await tester.pump();final paused=gets;
       await tester.pump(const Duration(seconds:12));expect(gets,paused);
       gates.value=replacement;await tester.pump();gate.value=true;await tester.pump();
@@ -1165,12 +1166,38 @@ void main() {
               sheetDrawRequest:signal,sheetFullSettled:gate)))))));
       await tester.pumpAndSettle();
       intents.value=second;await tester.pumpAndSettle();
+      expect(tester.widget<HousePicture>(find.byType(HousePicture)).sheetDrawRequest,same(second));
+      expect(find.byKey(const ValueKey('picture-choice-more')),findsOneWidget);
       first.value=1;await tester.pumpAndSettle();expect(find.byKey(const ValueKey('draw-classic')),findsNothing);
-      second.value=1;await tester.pumpAndSettle();expect(find.byKey(const ValueKey('draw-classic')),findsOneWidget);
+      second.value=1;expect(tester.binding.hasScheduledFrame,isTrue,reason:'New draw intent schedules its own real frame');
+      await tester.pump();await tester.pumpAndSettle();expect(find.byKey(const ValueKey('draw-classic')),findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('building-sheet-step-back')));await tester.pumpAndSettle();
       expect(calls.every((r)=>r.method=='GET'),isTrue);
       await tester.pumpWidget(const SizedBox.shrink());expect(tester.takeException(),isNull);
     },()=>MockClient((r)async{calls.add(r);return r.url.path=='/v1/illustration/0a1b'?http.Response('',204):http.Response('',404);}));
+  });
+
+  testWidgets('no-photo running sheet uses unobstructed compact cat media, ready restores full selector', (tester) async {
+    final gate=ValueNotifier<bool>(true),request=ValueNotifier<int>(1);
+    addTearDown(gate.dispose);addTearDown(request.dispose);
+    var ready=false;
+    await http.runWithClient(()async{
+      await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
+        home:Scaffold(body:BuildingSheetNavigator(rootTitle:'Дом',fullSettled:gate,
+          root:(_)=>HousePicture(house:_house(),height:303,emptyHeight:194,sheetMode:true,
+            sheetDrawRequest:request,sheetFullSettled:gate))))));
+      await tester.pump();await tester.pump(const Duration(milliseconds:350));
+      expect(find.byType(HousePictureSwitch),findsNothing);
+      expect(tester.getSize(find.byType(HousePicture)).height,closeTo(224,1));
+      ready=true;await tester.pump(const Duration(seconds:3));await tester.pumpAndSettle();
+      expect(find.textContaining('Создано ИИ'),findsOneWidget);
+      expect(tester.getSize(find.byType(HousePicture)).height,greaterThanOrEqualTo(303));
+      expect(tester.takeException(),isNull);await tester.pumpWidget(const SizedBox.shrink());
+    },()=>MockClient((r)async{
+      expect(r.method,'GET');
+      if(r.url.path=='/v1/illustration/0a1b')return ready?http.Response.bytes(_png,200):http.Response('{"status":"drawing","stage":"painting"}',202);
+      return http.Response('',404);
+    }));
   });
 
 }
