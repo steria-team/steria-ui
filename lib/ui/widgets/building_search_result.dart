@@ -15,11 +15,12 @@ enum SearchResultState {
 enum SearchResultAction { none, check, signIn, signInAgain, start }
 
 class SearchOutcome {
-  const SearchOutcome(this.state, this.title, this.lines, this.action, {this.extras = const []});
+  const SearchOutcome(this.state, this.title, this.lines, this.action, {this.extras = const [], this.checkAlso = false});
   final SearchResultState state;
   final String title;
   final List<String> lines, extras;
   final SearchResultAction action;
+  final bool checkAlso;
 }
 
 const _fieldOrder = ['years', 'style', 'purpose', 'original_purpose', 'architect',
@@ -154,7 +155,7 @@ SearchOutcome searchOutcome({
     state = reading ? SearchResultState.reading : SearchResultState.idle; title = '';
   }
   // Internal free-source outcomes are not a second explanation after a web result.
-  if (!active && !completed && state != SearchResultState.uncertain &&
+  if (!active && !completed && status != BuildingResearchStatus.failed && state != SearchResultState.uncertain &&
       state != SearchResultState.disconnected) {
     if (answer?.freeStatus == 'failed') lines.add('Не удалось завершить бесплатную проверку.');
     if (answer?.freeStatus == 'unavailable' &&
@@ -187,7 +188,8 @@ SearchOutcome searchOutcome({
     };
     if (photo != null) extras.add(photo);
   }
-  return SearchOutcome(state, title, List.unmodifiable([...lines, ...extras]), action, extras: List.unmodifiable(extras));
+  return SearchOutcome(state, title, List.unmodifiable([...lines, ...extras]), action, extras: List.unmodifiable(extras),
+      checkAlso: action == SearchResultAction.start && canCheck);
 }
 
 /// The same no-blur result surface in both Glass and Classic.
@@ -248,10 +250,9 @@ class BuildingSearchResult extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           AnimatedSwitcher(
             duration: SteriaMotion.reduced(context) ? Duration.zero : const Duration(milliseconds: 160),
-            layoutBuilder: (current, previous) => Stack(alignment: Alignment.topCenter, children: [
-              for (final child in previous) ExcludeSemantics(child: IgnorePointer(child: TickerMode(enabled: false, child: child))),
-              if (current != null) current,
-            ]),
+            // Fade the incoming scene/result only; an interrupted transition
+            // never leaves a second cat key, ticker or semantic subtree mounted.
+            layoutBuilder: (current, previous) => current ?? const SizedBox.shrink(),
             child: KeyedSubtree(key: ValueKey(scene != null ? 'active' : 'result'),
               child: scene ?? text ?? const SizedBox.shrink()),
           ),

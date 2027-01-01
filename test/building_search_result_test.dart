@@ -117,6 +117,8 @@ void main() {
     expect(result(a(n,reason:'unsupported_locality',freeStatus:'unavailable',entryReason:'storage_unavailable'),mytishchi:true).lines,
       contains('Бесплатная проверка сейчас недоступна.'));
     expect(result(a(n,freeStatus:'failed')).lines,contains('Не удалось завершить бесплатную проверку.'));
+    expect(result(a(BuildingResearchStatus.failed,freeStatus:'failed')).lines,isNot(contains('Не удалось завершить бесплатную проверку.')));
+    expect(result(a(n,owner:true,autoImageStatus:'photo_lookup_pending'),canStart:true,canCheck:true).checkAlso,isTrue);
     for(final (image,text) in [
       ('failed','Автоматическая иллюстрация не готова.'),
       ('unknown','Результат автоматической иллюстрации не подтверждён.'),
@@ -171,18 +173,22 @@ void main() {
           scene:active?const Text('Котик ищет'):null,
         ),
       )));
-    final handle=tester.ensureSemantics(); addTearDown(handle.dispose);
+    final handle=tester.ensureSemantics();
     await tester.pumpWidget(show(active:true,reduced:false));
     expect(find.text('Котик ищет'),findsOneWidget);
     await tester.pumpWidget(show(active:false,reduced:false));
     await tester.pumpAndSettle();
     expect(find.text('Котик ищет'),findsNothing);
     expect(find.text('Искали, но ничего не нашли'),findsOneWidget);
+    final live=find.bySemanticsLabel(RegExp('Искали, но ничего не нашли'));
+    expect(live,findsOneWidget);
+    expect(tester.getSemantics(live).getSemanticsData().flagsCollection.isLiveRegion,isTrue);
     await tester.pumpWidget(show(active:true,reduced:true));
     await tester.pumpWidget(show(active:false,reduced:true));
     await tester.pump();
     expect(find.text('Котик ищет'),findsNothing);
     expect(find.text('Искали, но ничего не нашли'),findsOneWidget);
+    handle.dispose();
   });
 
   for(final glass in [false,true]) {

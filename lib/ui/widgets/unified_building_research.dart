@@ -466,7 +466,9 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
       return BuildingSearchResult(
         key: const ValueKey('unified-research-controls'),
         missing: missing, outcome: outcome, history: history, reading: _reading,
-        action: action, scene: active ? ResearchDesk(
+        action: outcome.checkAlso ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          ?action, CardAction('Проверить состояние', _check, key: const ValueKey('unified-research-check')),
+        ]) : action, scene: active ? ResearchDesk(
           key: _deskKey, algorithm: 'managed', stage: stage, label: label,
           awaitingStart: _submitting, active: !_paused && !_error,
           checkingStatus: _paused && _reading,
