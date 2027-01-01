@@ -10,6 +10,7 @@ import 'package:steriaf/ui/widgets/city_controls.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
 import 'package:steriaf/ui/widgets/samui_feed.dart';
 import 'package:steriaf/ui/widgets/discovery_metadata.dart';
+import 'package:steriaf/ui/widgets/featured_houses_sliver.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 
 import 'frosted_photo.dart';
@@ -95,16 +96,16 @@ class GlassHomePage extends StatelessWidget {
           ),
         )
       else
-        SliverList.builder(
-          itemCount: featuredHouses.length,
-          itemBuilder: (context, i) => Center(
+        FeaturedHousesSliver(
+          houses: featuredHouses,
+          card: (i, house) => Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: glassContentWidth),
               child: SizedBox(
                 width: double.infinity,
                 child: i < _onFirstScreen
-                    ? Appear(order: i, child: _card(i, featuredHouses[i]))
-                    : _card(i, featuredHouses[i]),
+                    ? Appear(order: i, child: _card(i, house))
+                    : _card(i, house),
               ),
             ),
           ),

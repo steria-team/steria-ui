@@ -1402,10 +1402,9 @@ class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
     final color = glass?.label ?? Theme.of(context).colorScheme.onSurface;
     final secondary =
         glass?.secondaryLabel ?? Theme.of(context).colorScheme.onSurfaceVariant;
+    final maxHeight = MediaQuery.sizeOf(context).height * .66;
     return ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * .66,
-      ),
+      constraints: BoxConstraints(maxHeight: maxHeight),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1425,6 +1424,11 @@ class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
             ),
           ),
           Flexible(
+            // Every SteriaPressable is at least one touch target tall. When
+            // the rows already fill the sheet, keep scroll layout in the list.
+            fit: features.length * SteriaMotion.minimumTarget >= maxHeight
+                ? FlexFit.tight
+                : FlexFit.loose,
             child: ListView.separated(
               key: const ValueKey('map-loaded-objects-list'),
               controller: _scroll,
