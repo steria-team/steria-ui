@@ -384,10 +384,8 @@ class HouseData {
       ? null
       : switch (illustrationApproximateReason) {
           'description_required' => 'Для рисунка по описанию нужны сведения об архитектуре или назначении здания.',
-          'unidentified_building' when isMytishchi => 'Рисунки для Мытищ пока недоступны.',
           'unidentified_building' || 'ambiguous_building' =>
             'Для рисунка по описанию нужно однозначно определить здание.',
-          'mode_disabled' when isMytishchi => 'Рисунки для Мытищ пока недоступны.',
           'mode_disabled' => 'Рисунки по описанию пока недоступны.',
           _ => null,
         };

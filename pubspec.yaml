@@ -1,7 +1,7 @@
 name: steriaf
 description: Steria UI application.
 publish_to: 'none'
-version: 7.22.0
+version: 7.23.0
 
 environment:
   sdk: ^3.14.4
