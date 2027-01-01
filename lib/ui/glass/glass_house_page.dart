@@ -372,6 +372,7 @@ class _GlassHousePageState extends State<GlassHousePage>
                                 facts: card.facts,
                                 mode: card.accuracy,
                                 filteredFields: card.filteredFields,
+                                searchResult: card.searchResult,
                                 centeredSheetYear:widget.sheet!=null,
                                 stabilizeLateFacts: true,
                                 loading: card.loading,

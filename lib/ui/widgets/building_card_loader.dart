@@ -8,6 +8,7 @@ import 'package:steriaf/bloc/house/building_research.dart';
 import 'package:steriaf/bloc/map/city_features.dart' show FeatureDetail;
 
 import 'building_card_facts.dart';
+import 'building_search_result.dart';
 import 'card_completion.dart';
 import 'external_sites.dart';
 import 'feature_house_loader.dart';
@@ -24,11 +25,13 @@ class BuildingCard {
     this.completion,
     this.accuracy,
     this.filteredFields = const {},
+    this.searchResult,
   });
 
   final HouseData house;
   final ResearchAccuracy? accuracy;
   final Set<String> filteredFields;
+  final CardSearchResultBuilder? searchResult;
   final List<CardFact> facts;
 
   /// The details are on their way. The page keeps a line for it.
@@ -78,12 +81,13 @@ class BuildingCardLoader extends StatelessWidget {
       return _content(
         context,
         null,
-        const Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            CardCompletionTitle(),
-            Text('Здание пока не определено однозначно. Поиск сведений недоступен.'),
-          ],
+        (house, facts, filtered, history) => BuildingSearchResult(
+          missing: SearchMissingFacts(facts, filtered),
+          outcome: const SearchOutcome(SearchResultState.unidentified,
+            'Не можем точно определить здание',
+            ['Чтобы не перепутать его с соседним, поиск не запускаем.'],
+            SearchResultAction.none),
+          history: history,
         ),
         identityUnavailable: true,
       );
@@ -102,7 +106,7 @@ class BuildingCardLoader extends StatelessWidget {
   Widget _content(
     BuildContext context,
     BuildingResearchAnswer? answer,
-    Widget? unifiedControls, {
+    UnifiedResultBuilder? unifiedControls, {
     bool identityUnavailable = false,
   }) {
     final house =
@@ -112,7 +116,7 @@ class BuildingCardLoader extends StatelessWidget {
       HouseData house,
       HousePurpose? legacyPurpose,
       Widget? completion,
-      bool loading,
+      bool loading, [Widget? history]
     ) {
       final accuracy = unifiedControls == null
           ? null
@@ -143,12 +147,13 @@ class BuildingCardLoader extends StatelessWidget {
           accuracy: accuracy,
           filteredFields: filtered,
           loading: loading,
-          completion: unifiedControls == null && sites.isEmpty
+          searchResult: unifiedControls == null ? null :
+            (shown, facts, filtered) => unifiedControls(shown, facts, filtered, history),
+          completion: sites.isEmpty
               ? completion
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    ?unifiedControls,
                     ?completion,
                     if (sites.isNotEmpty) ExternalSitesPanel(sites: sites),
                   ],
@@ -166,7 +171,8 @@ class BuildingCardLoader extends StatelessWidget {
       HouseData house,
       Widget completion,
       bool loading,
-    ) => finish(context, house, house.purpose, completion, loading);
+      Widget? history,
+    ) => finish(context, house, house.purpose, completion, loading, history);
     if (house.metropolis && house.featureId != null)
       return MetropolisHouseLoader(
         seed: house,

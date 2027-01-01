@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'steria_motion.dart';
 import 'package:steriaf/ui/glass/adaptive_sheet.dart';
 import 'city_sheet_shell.dart';
 import 'steria_sheet.dart';
@@ -461,6 +463,13 @@ class _CityButton extends StatelessWidget {
     final colors = Theme.of(context).extension<GlassColors>();
     if (colors == null)
       return OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(44, 44),
+          visualDensity: VisualDensity.standard,
+          tapTargetSize: MaterialTapTargetSize.padded,
+          backgroundColor: Theme.of(context).colorScheme.surface,
+          foregroundColor: Theme.of(context).colorScheme.onSurface,
+        ),
         icon: Icon(icon),
         label: label,
         onPressed: onPressed,
@@ -604,22 +613,22 @@ class NycDataAttribution extends StatelessWidget {
 }
 
 
-/// Measure full labels, not a width breakpoint guessed from English text.
-bool cityAccuracyNeedsRows(BuildContext context, double width) {
+/// The mock has proportional segment widths; measure every full label in
+/// the current type scale, reserving padding and an actual 44pt target.
+List<double> cityAccuracyWidths(BuildContext context) {
   const style = TextStyle(fontSize: 12);
   final scale = MediaQuery.textScalerOf(context);
-  final direction = Directionality.of(context);
-  var widest = 0.0;
-  for (final mode in ResearchAccuracy.values) {
+  return [for (final mode in ResearchAccuracy.values) (() {
     final painter = TextPainter(text: TextSpan(text: mode.title, style: style),
-      textDirection: direction, textScaler: scale, maxLines: 1)..layout();
-    if (painter.width > widest) widest = painter.width;
+      textDirection: Directionality.of(context), textScaler: scale, maxLines: 1)..layout();
+    final width = math.max(44.0, painter.width.ceilToDouble() + 16);
     painter.dispose();
-  }
-  // Both controls lay out equal-width segments. Summing unequal label
-  // widths can still clip the longest label even when the total fits.
-  return (widest + 20) * ResearchAccuracy.values.length > width;
+    return width;
+  })()];
 }
+
+bool cityAccuracyNeedsRows(BuildContext context, double width) =>
+    cityAccuracyWidths(context).fold(4.0, (sum, value) => sum + value) > width;
 
 String cityAccuracyExplanation(ResearchAccuracy value) => switch(value) {
   ResearchAccuracy.strict => 'Видны только независимо проверенные сведения.',
@@ -645,6 +654,14 @@ class CitySheetContent extends StatelessWidget {
     final current = cubit.state.id;
     final theme = Theme.of(context);
     final glass = theme.extension<GlassColors>();
+    final palette = theme.colorScheme;
+    final label = glass?.label ?? palette.onSurface;
+    final selected = glass?.accent ?? palette.primary;
+    final selectedLabel = glass == null ? palette.onPrimary :
+      theme.brightness == Brightness.dark ? Colors.black : Colors.white;
+    final fill = glass?.fill ?? palette.surfaceContainerHighest;
+    final separator = glass?.separator ?? palette.outlineVariant;
+    final card = glass?.glass ?? palette.surfaceContainerLow;
     if (detent == SteriaSheetDetent.compact) {
       final ordered = [
         ...cities.where((city) => city.id == current),
@@ -653,16 +670,22 @@ class CitySheetContent extends StatelessWidget {
       return SingleChildScrollView(
         key: const ValueKey('city-picker-sheet'),
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Row(children: [
           for (final city in ordered)
-            Padding(padding: const EdgeInsets.only(right: 6),
+            Padding(padding: const EdgeInsets.only(right: 8),
               child: Semantics(selected: city.id == current,
                 child: ChoiceChip(
                   key: ValueKey('city-compact-${city.id}'),
-                  label: Text(city.name),
+                  label: Text(city.name, style: TextStyle(fontSize: 15,
+                    color: city.id == current ? selectedLabel : label)),
                   selected: city.id == current, showCheckmark: true,
+                  checkmarkColor: selectedLabel,
+                  selectedColor: selected, backgroundColor: fill,
+                  side: BorderSide.none, shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   materialTapTargetSize: MaterialTapTargetSize.padded,
+                  visualDensity: VisualDensity.standard,
                   onSelected: (_) => onChoose(city),
                 ),
               ),
@@ -672,77 +695,105 @@ class CitySheetContent extends StatelessWidget {
     }
     final hasAccuracy = cubit.cities.any((city) => city.buildingResearchEnabled == true);
     final full = detent == SteriaSheetDetent.full;
-    final background = theme.colorScheme.surfaceContainerHighest.withValues(alpha: .65);
+    final background = full ? card : fill;
     return ListView(
       key: const ValueKey('city-picker-sheet'),
       controller: scroll,
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 12 + (full ? MediaQuery.paddingOf(context).bottom : 0)),
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + (full ? MediaQuery.paddingOf(context).bottom : 0)),
       children: [
         Semantics(header: true, child: const Text('Город', textAlign: TextAlign.center,
           style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17))),
         if (hasAccuracy) ...[
-          const SizedBox(height: 12),
-          const Text('Точность поиска сведений', style: TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
+          const Text('Точность поиска сведений', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+          const SizedBox(height: 6),
           LayoutBuilder(builder: (context, c) {
             if (cityAccuracyNeedsRows(context, c.maxWidth)) {
-              return Column(children: [
-                for (final mode in ResearchAccuracy.values)
-                  ListTile(
-                    key: ValueKey('city-accuracy-${mode.name}'),
-                    title: Text(mode.title), minTileHeight: 48,
-                    selected: cubit.accuracy == mode,
-                    trailing: cubit.accuracy == mode ? const Icon(Icons.check) : null,
-                    onTap: () => cubit.setResearchAccuracy(mode),
-                  ),
-              ]);
+              return Material(color: background, borderRadius: BorderRadius.circular(22), clipBehavior: Clip.antiAlias,
+                child: Column(children: [
+                  for (final mode in ResearchAccuracy.values) ...[
+                    if (mode != ResearchAccuracy.values.first) Divider(height: 1, thickness: 1, color: separator),
+                    ListTile(
+                      key: ValueKey('city-accuracy-${mode.name}'),
+                      title: Text(mode.title), minTileHeight: 48,
+                      visualDensity: VisualDensity.standard,
+                      textColor: label, selectedColor: label,
+                      selected: cubit.accuracy == mode,
+                      trailing: cubit.accuracy == mode ? Icon(Icons.check, color: selected) : null,
+                      onTap: () => cubit.setResearchAccuracy(mode),
+                    ),
+                  ],
+                ]));
             }
-            if (glass == null) return SegmentedButton<ResearchAccuracy>(
-              showSelectedIcon: false,
-              style: const ButtonStyle(padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6))),
-              segments: [for (final mode in ResearchAccuracy.values)
-                ButtonSegment(value: mode, label: Text(mode.title, style: const TextStyle(fontSize: 12)))],
-              selected: {cubit.accuracy},
-              onSelectionChanged: (value) => cubit.setResearchAccuracy(value.single),
+            final widths = cityAccuracyWidths(context);
+            return DecoratedBox(
+              key: const ValueKey('city-accuracy-segments'),
+              decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(25)),
+              child: Padding(padding: const EdgeInsets.all(2), child: Row(children: [
+                for (final (index, mode) in ResearchAccuracy.values.indexed)
+                  Expanded(flex: widths[index].ceil(), child: Semantics(selected: cubit.accuracy == mode,
+                    child: SteriaPressable(
+                      label: mode.title,
+                      key: ValueKey('city-segment-${mode.name}'),
+                      onTap: () => cubit.setResearchAccuracy(mode),
+                      scale: 1,
+                      child: AnimatedContainer(
+                        duration: SteriaMotion.movement(context, SteriaMotion.tapSettle),
+                        curve: SteriaMotion.curve,
+                        alignment: Alignment.center,
+                        constraints: const BoxConstraints(minHeight: 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                        decoration: BoxDecoration(color: cubit.accuracy == mode
+                          ? (glass?.glass ?? palette.surface) : Colors.transparent,
+                          borderRadius: BorderRadius.circular(23)),
+                        child: ExcludeSemantics(child: Text(mode.title, textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 12, color: label))),
+                      ),
+                    ),
+                  )),
+              ])),
             );
-            return SizedBox(width: double.infinity, child: CupertinoSlidingSegmentedControl<ResearchAccuracy>(
-              groupValue: cubit.accuracy,
-              children: {for (final mode in ResearchAccuracy.values)
-                mode: Padding(padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Text(mode.title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12)))},
-              onValueChanged: (mode) { if (mode != null) cubit.setResearchAccuracy(mode); },
-            ));
           }),
           const SizedBox(height: 6),
-          Text(cityAccuracyExplanation(cubit.accuracy), style: theme.textTheme.bodySmall),
+          Text(cityAccuracyExplanation(cubit.accuracy), style: theme.textTheme.bodySmall?.copyWith(color: label)),
         ],
-        const SizedBox(height: 12),
-        Material(color: background, borderRadius: BorderRadius.circular(20), clipBehavior: Clip.antiAlias,
+        const SizedBox(height: 10),
+        Material(key: const ValueKey('city-list-card'), color: background, borderRadius: BorderRadius.circular(20), clipBehavior: Clip.antiAlias,
           child: Column(children: [
-            for (final city in cities)
+            for (final (index, city) in cities.indexed) ...[
+              if (index > 0) Divider(height: 1, thickness: 1, color: separator),
               ListTile(
                 key: ValueKey('city-row-${city.id}'), minTileHeight: 48,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 15),
                 title: Text(city.name), selected: city.id == current,
-                trailing: city.id == current ? const Icon(Icons.check) : null,
+                visualDensity: VisualDensity.standard,
+                textColor: label, selectedColor: label,
+                trailing: city.id == current ? Icon(Icons.check, color: selected, size: 20) : null,
                 onTap: () => onChoose(city),
               ),
+            ],
           ]),
         ),
         if (full) ...[
-          const SizedBox(height: 12),
-          Material(color: background, borderRadius: BorderRadius.circular(20), clipBehavior: Clip.antiAlias,
-            child: Padding(padding: const EdgeInsets.all(12), child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (hasAccuracy) ...[
+          if (hasAccuracy) ...[
+            const SizedBox(height: 10),
+            Material(key: const ValueKey('city-accuracy-explanation-card'), color: card,
+              borderRadius: BorderRadius.circular(20), clipBehavior: Clip.antiAlias,
+              child: Padding(padding: const EdgeInsets.all(14), child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   const Text('Что значит точность', style: TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 4),
                   for (final mode in ResearchAccuracy.values)
-                    Text('${mode.title}: ${cityAccuracyExplanation(mode)}'),
-                  const SizedBox(height: 8),
+                    Text('${mode.title}: ${cityAccuracyExplanation(mode)}', style: theme.textTheme.bodySmall?.copyWith(color: label)),
                 ],
-                CityAdditionalInformation(cities: cities),
-              ],
-            )),
+              )),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Material(key: const ValueKey('city-coverage-card'), color: card,
+            borderRadius: BorderRadius.circular(22), clipBehavior: Clip.antiAlias,
+            child: CityAdditionalInformation(cities: cities),
           ),
         ],
       ],

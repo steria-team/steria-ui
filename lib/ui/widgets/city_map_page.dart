@@ -6,7 +6,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/glass/adaptive_sheet.dart';
-import 'package:steriaf/ui/widgets/house_map.dart' show darkMapFilter;
+import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/glass/glass_widgets.dart';
 import 'package:steriaf/ui/glass/glass_tab_bar.dart';
@@ -22,7 +22,9 @@ import 'package:steriaf/bloc/city/city_identity.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 
-import 'osm_tiles.dart';
+import 'map_basemap.dart';
+import 'map_style_visuals.dart';
+import 'rounded_map_geometry.dart';
 import 'map_hit_target.dart';
 import 'steria_motion.dart';
 import 'steria_sheet.dart';
@@ -69,19 +71,13 @@ String _infoLabel(CityFeature feature) => switch (feature.hasMeaningfulInfo) {
   null => 'Наличие сведений неизвестно',
 };
 
-({Color color, double fill, double stroke, IconData icon}) _mapStyle(
-  bool? info, bool dark,
-) => switch (info) {
-  true => (color: dark ? const Color(0xff5ee5c4) : const Color(0xff00796b),
-      fill: .55, stroke: 2.6, icon: Icons.location_on),
-  false => (color: dark ? const Color(0xffb4bfcc) : const Color(0xff536373),
-      fill: .18, stroke: 1.4, icon: Icons.location_on_outlined),
-  null => (color: dark ? const Color(0xffd8b883) : const Color(0xff806342),
-      fill: .10, stroke: 1.2, icon: Icons.help_outline),
-};
-
 class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStateMixin {
   final _controller = MapController();
+  final _roundedGeometry = RoundedMapGeometry();
+  BasemapSnapshot? _basemapSnapshot;
+  void _onBasemapSnapshot(BasemapSnapshot value) {
+    if (mounted && _basemapSnapshot != value) setState(() => _basemapSnapshot = value);
+  }
   final _repository = CityFeatureRepository();
   final _cache = <String, FeaturePage>{};
   late final CityCubit _cities;
@@ -100,6 +96,16 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   CitySheetCoordinator? _citySheet;
   final _mapLayoutKey = GlobalKey();
   final _statusPaneKey = GlobalKey();
+  final _creditsPaneKey = GlobalKey();
+  double _creditsHeight = 0;
+
+  void _measureCredits() {
+    if (!mounted) return;
+    final pane = _creditsPaneKey.currentContext?.findRenderObject();
+    if (pane is RenderBox && pane.hasSize && pane.size.height != _creditsHeight) {
+      setState(() => _creditsHeight = pane.size.height);
+    }
+  }
   CityFeature? _selected;
   List<CityFeature> _ambiguous = const [];
   int _selectionGeneration = 0;
@@ -672,6 +678,10 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     final left = insets.left;
     final right = insets.right;
     final dark = theme.brightness == Brightness.dark;
+    final mapStyle = context.watch<AppearanceCubit?>()?.state.mapStyle ?? SteriaMapStyle.osm;
+    final vectorReady = basemapReady(_basemapSnapshot, mapStyle, dark);
+    final mapFailed = basemapFailed(_basemapSnapshot, mapStyle, dark);
+    final effectiveMapStyle = vectorReady ? mapStyle : SteriaMapStyle.osm;
     // At narrow widths keep the map canvas usable with enlarged text.
     final compactControls = size.width < 380;
     final visibleFeatures = _features;
@@ -747,6 +757,11 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
           }
           _viewport = nextViewport;
           _sheetBottom = bottom;
+          // A vector credit Wrap can occupy several rows in NYC, on a
+          // narrow screen or at larger text sizes. Reserve its measured
+          // height, preserving legacy OSM offsets and sheet movement.
+          if (vectorReady) WidgetsBinding.instance.addPostFrameCallback((_) => _measureCredits());
+          final creditClearance = vectorReady ? _creditsHeight + 14 : 0.0;
           return Stack(
           children: [
             Listener(
@@ -794,13 +809,10 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 },
               ),
               children: [
-                if (glassColors != null && dark)
-                  const ColorFiltered(
-                    colorFilter: darkMapFilter,
-                    child: OsmTiles(),
-                  )
-                else
-                  const OsmTiles(),
+                MapBasemap(
+                  style: mapStyle, dark: dark, legacyDark: glassColors != null && dark,
+                  onSnapshot: _onBasemapSnapshot,
+                ),
                 // One pointer-aware recognizer for the contour canvas.
                 // Exclude the full-canvas semantic button: a semantic tap has
                 // no trustworthy screen coordinate. Accessible named markers
@@ -814,16 +826,16 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                     child: PolygonLayer<String>(
                       polygons: [
                         for (final feature in renderedFeatures)
-                          for (final part in feature.rings)
+                          for (final part in vectorReady ? _roundedGeometry.forDisplay(feature.rings) : feature.rings)
                             Polygon<String>(
                               points: part.first,
                               holePointsList: part.skip(1).toList(),
-                              color: _mapStyle(feature.hasMeaningfulInfo, dark).color
+                              color: mapCategoryStyle(effectiveMapStyle, feature.hasMeaningfulInfo, dark).color
                                   .withValues(alpha: feature.id == selected?.id
-                                      ? math.min(.85, _mapStyle(feature.hasMeaningfulInfo, dark).fill + .33)
-                                      : _mapStyle(feature.hasMeaningfulInfo, dark).fill),
-                              borderColor: _mapStyle(feature.hasMeaningfulInfo, dark).color,
-                              borderStrokeWidth: _mapStyle(feature.hasMeaningfulInfo, dark).stroke + (feature.id == selected?.id ? 2.8 : 0),
+                                      ? math.min(.85, mapCategoryStyle(effectiveMapStyle, feature.hasMeaningfulInfo, dark).fill + .33)
+                                      : mapCategoryStyle(effectiveMapStyle, feature.hasMeaningfulInfo, dark).fill),
+                              borderColor: mapCategoryStyle(effectiveMapStyle, feature.hasMeaningfulInfo, dark).color,
+                              borderStrokeWidth: mapCategoryStyle(effectiveMapStyle, feature.hasMeaningfulInfo, dark).stroke + (feature.id == selected?.id ? 2.8 : 0),
                               hitValue: feature.id,
                             ),
                       ],
@@ -844,12 +856,12 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                             constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                             style: IconButton.styleFrom(
                               minimumSize: const Size(44,44),
-                              backgroundColor: feature.id == selected?.id ? _mapStyle(feature.hasMeaningfulInfo,dark).color.withValues(alpha:.28) : null,
-                              side: feature.id == selected?.id ? BorderSide(color:_mapStyle(feature.hasMeaningfulInfo,dark).color,width:2) : null,
+                              backgroundColor: feature.id == selected?.id ? mapCategoryStyle(effectiveMapStyle, feature.hasMeaningfulInfo, dark).color.withValues(alpha:.28) : null,
+                              side: feature.id == selected?.id ? BorderSide(color:mapCategoryStyle(effectiveMapStyle, feature.hasMeaningfulInfo, dark).color,width:2) : null,
                             ),
                             icon: Icon(
-                              _mapStyle(feature.hasMeaningfulInfo, dark).icon,
-                              color: _mapStyle(feature.hasMeaningfulInfo, dark).color,
+                              mapCategoryStyle(effectiveMapStyle, feature.hasMeaningfulInfo, dark).icon,
+                              color: mapCategoryStyle(effectiveMapStyle, feature.hasMeaningfulInfo, dark).color,
                             ),
                             onPressed: () => _markerTap(feature),
                           ),
@@ -902,11 +914,10 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
               right: compactWide ? null : right + 12,
               bottom:
                   bottom + bottomOffset() +
-                  (compactWide
-                      ? 8
-                      : city.id == 'samui'
-                      ? 130
-                      : 66),
+                  math.max(
+                    compactWide ? 8.0 : city.id == 'samui' ? 130.0 : 66.0,
+                    creditClearance + (vectorReady && city.id == 'samui' ? 72 : 0),
+                  ),
               child: controls!,
             ), child: _MapPane(
                 child: Flex(
@@ -933,18 +944,26 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
               AnimatedBuilder(animation: sheetExtent, builder: (context, controls) => Positioned(
                 left: left + 12,
                 right: right + 68,
-                bottom: bottom + bottomOffset() + (city.id == 'nyc' ? 56 : 48),
+                bottom: bottom + bottomOffset() + math.max(city.id == 'nyc' ? 56.0 : 48.0, creditClearance),
                 child: controls!,
               ), child: Align(
                   alignment: Alignment.centerLeft,
                   child: _MapPane(
                     child: TextButton(
                       key: const ValueKey('map-city-coverage'),
+                      style: vectorReady ? TextButton.styleFrom(
+                        minimumSize: const Size(44, 44),
+                        visualDensity: VisualDensity.standard,
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                      ) : null,
                       onPressed: () => showSteriaSheet<void>(
                         context: context,
-                        builder: (_) => CityAdditionalInformation(
-                          cities: [city],
-                          initiallyExpanded: true,
+                        builder: (_) => SingleChildScrollView(
+                          key: const ValueKey('map-city-coverage-scroll'),
+                          child: CityAdditionalInformation(
+                            cities: [city],
+                            initiallyExpanded: true,
+                          ),
                         ),
                       ),
                       child: const Text('Доп. информация'),
@@ -954,7 +973,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
               ),
             if (city.id == 'samui')
               AnimatedBuilder(animation: sheetExtent, builder: (context, controls) => Positioned(
-                bottom: bottom + bottomOffset() + 58,
+                bottom: bottom + bottomOffset() + math.max(58.0, creditClearance),
                 left: left + 10,
                 right: right + 10,
                 child: controls!,
@@ -1032,11 +1051,13 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                               ),
                           ],
                         ),
+                        if (mapFailed) const Padding(padding: EdgeInsets.only(bottom: 6), child: Text(mapStyleUnavailable)),
                         _MapInformationControls(
                           city: city.id,
                           selection: _filter,
                           onChanged: _changeFilter,
                           dark: dark,
+                          style: effectiveMapStyle,
                           hasUnknown: hasUnknownInfo,
                           listAction: status == _MapLoadStatus.ready && visibleFeatures.isNotEmpty
                             ? SteriaPressable(
@@ -1116,8 +1137,12 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 right: right + 8,
                 child: credits!,
               ),
-              child: _MapPane(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: math.max(0.0, constraints.maxWidth - left - right - 16)),
+                child: _MapPane(
+                  key: _creditsPaneKey,
                 child: Wrap(
+                  alignment: WrapAlignment.end,
                   children: [
                     if (_allFeatures.any(
                       (feature) =>
@@ -1128,7 +1153,11 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                         onPressed: () => launchUrl(
                           Uri.parse('https://how-old-is-this.house/'),
                         ),
-                        style: TextButton.styleFrom(minimumSize: const Size(44,44)),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(44,44),
+                          visualDensity: vectorReady ? VisualDensity.standard : null,
+                          tapTargetSize: vectorReady ? MaterialTapTargetSize.padded : null,
+                        ),
                         child: const Text('© how-old-is-this.house · ODbL'),
                       ),
                     if (city.id == 'nyc')
@@ -1137,19 +1166,51 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                         onPressed: () => launchUrl(NycSources.footprints),
                         style: TextButton.styleFrom(
                           minimumSize: const Size(44, 44),
+                          visualDensity: vectorReady ? VisualDensity.standard : null,
+                          tapTargetSize: vectorReady ? MaterialTapTargetSize.padded : null,
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                           textStyle: const TextStyle(fontSize: 11),
                         ),
                         child: const Text('NYC Open Data · OTI / LPC'),
                       ),
-                    TextButton(
+                    if (vectorReady) ...[
+                      TextButton(
+                        key: const ValueKey('map-credit-openfreemap'),
+                        onPressed: () => launchUrl(Uri.parse('https://openfreemap.org/')),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(44, 44),
+                          visualDensity: VisualDensity.standard,
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          textStyle: const TextStyle(fontSize: 11),
+                        ),
+                        child: const Text('OpenFreeMap'),
+                      ),
+                      TextButton(
+                        key: const ValueKey('map-credit-openmaptiles'),
+                        onPressed: () => launchUrl(Uri.parse('https://www.openmaptiles.org/')),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(44, 44),
+                          visualDensity: VisualDensity.standard,
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          textStyle: const TextStyle(fontSize: 11),
+                        ),
+                        child: const Text('© OpenMapTiles'),
+                      ),
+                    ],
+                    KeyedSubtree(
+                      key: ValueKey('map-credit-osm-mode-${city.id == 'nyc' || vectorReady}'),
+                      child: TextButton(
                       key: const ValueKey('map-credit-osm'),
                       onPressed: () => launchUrl(
                         Uri.parse('https://www.openstreetmap.org/copyright'),
                       ),
-                      style: city.id == 'nyc'
+                      style: city.id == 'nyc' || vectorReady
                           ? TextButton.styleFrom(
                               minimumSize: const Size(44, 44),
+                              visualDensity: vectorReady ? VisualDensity.standard : null,
+                              tapTargetSize: vectorReady ? MaterialTapTargetSize.padded : null,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
                               ),
@@ -1157,10 +1218,10 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                             )
                           : TextButton.styleFrom(minimumSize: const Size(44,44)),
                       child: const Text('© OpenStreetMap'),
-                    ),
+                    )),
                   ],
                 ),
-              ),
+              )),
             ),
           ],
         ); }),
@@ -1172,18 +1233,19 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
 class _MapInformationControls extends StatelessWidget {
   const _MapInformationControls({
     required this.city, required this.selection, required this.onChanged,
-    required this.dark, required this.hasUnknown, this.listAction,
+    required this.dark, required this.style, required this.hasUnknown, this.listAction,
   });
   final String city;
   final _MapInfoFilter selection;
   final ValueChanged<_MapInfoFilter> onChanged;
   final bool dark, hasUnknown;
+  final SteriaMapStyle style;
   final Widget? listAction;
 
   @override
   Widget build(BuildContext context) {
     Widget symbol(bool? info, String label) {
-      final style = _mapStyle(info, dark);
+      final style = mapCategoryStyle(this.style, info, dark);
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [

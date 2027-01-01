@@ -1,6 +1,6 @@
 # ТЗ 2. Шторки города и здания — поэтапная приёмка
 
-Source: ТЗ «Шторки города и здания», 12 pages, owner 01.01.2027, base UI 7.9.1 (10da5fc). All pages read; mockups 2–4 inspected. Latest initial development base 7.10.0 (9b60525). No server changes or live paid requests. Draft checkpoint after cloud reset: integration source and tests are restored to this draft; verification remains pending. **Do not merge/release this incomplete draft.** Search summary and map styles are prerequisites.
+Source: ТЗ «Шторки города и здания», 12 pages, owner 01.01.2027, base UI 7.9.1 (10da5fc). All pages read; mockups 2–4 inspected. Latest initial development base 7.10.0 (9b60525). No server changes or live paid requests. Search summary (7.11.2) and map styles (7.12.0) merged. Release A integration includes exact fresh style master 3cfc075, with separate A draft; never include B or filter work. Release remains blocked until exact CI, comparative performance, visual and production checks.
 
 ## Release A — detent infrastructure and city sheet
 1. Three content-sized positions: compact 64–84 pt by content (grow at large type), medium ≤56% of available height, full under safe-area top; ≥480 pt threshold, wide max640.
@@ -28,4 +28,4 @@ Source: ТЗ «Шторки города и здания», 12 pages, owner 01.0
 19. Fix found defects and re-run affected browser and automated suites. Keep release blocked until verification and prerequisites. Document actual status for each criterion; unverified must never be called pass.
 
 ## Current verification status
-Draft Release A integration restored; CI and focused LCOV runs requested. Browser verification and measured coverage remain pending. Production unchanged.
+Pre-integration A e141bda, against 7.11.1: normal CI all green, focused measured 391/393 changed lines (99.49%), pure detent 56/56. Real Chrome fixture (run 53122002239, artifact 18395255400) passed both designs: ten physical taps one medium sheet, accuracy persisted, all detents, Escape and reopen, selected exact Moscow, pan changed bbox, bare map tap closes, 460pt short and 900pt wide. 0 mutations/JS errors. Visual inspection found clipped Russian label and slightly short list in an earlier run; fixed full-row fallback and medium height, then inspected both 390 and 900 screenshots. This is pre-integration evidence, not final live/physical-device acceptance. Fresh integrated CI and ABBA now required. Old 7.9.1 city picker was modal, so pan comparator is its established nonmodal map-feature half-preview vs A medium city sheet on the same OSM fixture. Physical iPhone/VoiceOver/thermal remain separate.

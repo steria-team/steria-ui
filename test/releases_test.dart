@@ -501,7 +501,9 @@ void main() {
       await tester.scrollUntilVisible(
         find.byKey(ValueKey('release-history-artwork-${older.app}')),
         400,
-        maxScrolls: 150,
+        // History grows with every release; still insist on reaching the
+        // exact historical art, rather than a fixed viewport travel cap.
+        maxScrolls: 250,
         scrollable: find
             .descendant(of: page, matching: find.byType(Scrollable))
             .first,

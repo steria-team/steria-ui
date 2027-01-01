@@ -69,6 +69,7 @@ class BuildingResearchAnswer {
     this.globalRemaining,
     this.owner = false,
     this.resetAt,
+    this.searchedAt,
     this.entryAvailable = false,
     this.freeStatus,
     this.autoStatus,
@@ -87,7 +88,7 @@ class BuildingResearchAnswer {
   final String? accuracy;
   final int? remaining, globalRemaining;
   final bool owner;
-  final DateTime? resetAt;
+  final DateTime? resetAt, searchedAt;
   final bool entryAvailable;
   final String? freeStatus, autoStatus, autoImageStatus, entryReason, entryStage, factsRevision;
   bool get imageActive => const {'waiting_facts', 'photo_searching', 'reserved', 'running'}.contains(autoImageStatus);
@@ -163,6 +164,9 @@ class BuildingResearchAnswer {
       factsRevision: raw['facts_revision'] is String &&
           RegExp(r'^[A-Za-z0-9:_-]{1,128}$').hasMatch(raw['facts_revision'] as String)
           ? raw['facts_revision'] as String : null,
+      searchedAt: raw['searched_at'] is String
+          ? DateTime.tryParse(raw['searched_at'] as String)
+          : null,
       resetAt: quota['reset_at'] is String
           ? DateTime.tryParse(quota['reset_at'] as String)
           : null,

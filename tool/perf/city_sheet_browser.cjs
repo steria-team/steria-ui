@@ -8,6 +8,7 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const root = path.resolve(process.argv[2] || 'build/web');
 const out = path.resolve(process.argv[3] || 'city-sheet-browser');
+const prior = process.env.PRIOR_VISUAL_ONLY==='1';
 fs.mkdirSync(out, {recursive:true});
 const types = {'.html':'text/html','.js':'text/javascript','.json':'application/json',
   '.wasm':'application/wasm','.png':'image/png','.svg':'image/svg','.ttf':'font/ttf','.woff2':'font/woff2'};
@@ -19,9 +20,12 @@ const server = http.createServer((req,res)=>{
   fs.createReadStream(file).pipe(res);
 });
 const city=(id,name,lat,lon)=>({id,name,lat,lon,zoom:13,footprints:true,
-  bounds:[lon-.5,lat-.5,lon+.5,lat+.5],building_count:10,building_research_enabled:true,
+  bounds:[lon-.5,lat-.5,lon+.5,lat+.5],building_count:10,snapshot:'2026-12-31',building_research_enabled:true,
   research_enabled:false,photo_search_enabled:false,auto_photo_enabled:false,illustration_enabled:false});
-const cities={cities:[city('spb','Санкт-Петербург',59.9343,30.3351),city('samui','Самуи',9.512,100.005),city('msk','Москва',55.75,37.62)]};
+const cities={cities:[city('spb','Санкт-Петербург',59.9343,30.3351),city('samui','Самуи',9.512,100.005),city('msk','Москва',55.75,37.62),city('bangkok','Бангкок',13.75,100.5),city('nyc','Нью-Йорк',40.75,-73.98)]};
+// Original deterministic cartographic tile: no network tile fetch and no
+// private owner mock imagery. Identical visual density for baseline/candidate.
+const fixtureTile=fs.readFileSync(path.join(__dirname,'city-sheet-fixture-map.png'));
 const cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,HEAD,OPTIONS'};
 const wait = ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{
@@ -31,18 +35,18 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
   const browser=await chromium.launch({executablePath:process.env.CHROME,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const report=[];
   try {
-    for (const design of ['glass','classic']) {
-      const network=[], errors=[];
-      const context=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:1,
+    for (const [design,theme] of [['glass','light'],['glass','dark'],['classic','light'],['classic','dark']]) {
+      const network=[], errors=[],targets=[];
+      const context=await browser.newContext({viewport:{width:393,height:852},deviceScaleFactor:1,
         locale:'ru-RU',reducedMotion:'reduce',serviceWorkers:'block'});
       try {
-        await context.addInitScript(({design,cities})=>{
-          const prefs={'appearance.design':design,'appearance.themeMode':'dark','appearance.animations':false,
+        await context.addInitScript(({design,theme,cities})=>{
+          const prefs={'appearance.design':design,'appearance.themeMode':theme,'appearance.animations':false,'appearance.mapStyle':'osm',
             'account.session':'local-fixture-owner','account.provider':'yandex','onboarding.seen':true,
             'release.seenVersion':'99.99.99','location.city':'spb','location.cities':JSON.stringify(cities)};
           for(const [key,value] of Object.entries(prefs)) if(localStorage.getItem('flutter.'+key)===null)
             localStorage.setItem('flutter.'+key,JSON.stringify(value));
-        },{design,cities});
+        },{design,theme,cities});
         await context.route('**/*',async route=>{
           const req=route.request(), u=new URL(req.url()), method=req.method();
           if(u.origin===origin) {
@@ -61,7 +65,7 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
             case '/v1/city/houses':return route.fulfill({json:{houses:[],total:0},headers:cors});
             case '/v1/map/features':return route.fulfill({json:{type:'FeatureCollection',truncated:false,features:[{type:'Feature',id:'msk-osm-way-42',properties:{name:'Тестовый дом',source:'osm',has_info:true},geometry:{type:'Polygon',coordinates:[[[37.6197,55.7498],[37.6203,55.7498],[37.6203,55.7502],[37.6197,55.7502],[37.6197,55.7498]]]}}]},headers:cors});
           }
-          if(u.hostname==='tile.openstreetmap.org') return route.fulfill({path:path.join(root,'icons/Icon-192.png'),headers:cors});
+          if(u.hostname==='tile.openstreetmap.org') return route.fulfill({body:fixtureTile,contentType:'image/png',headers:cors});
           return route.fulfill({status:404,headers:cors});
         });
         const page=await context.newPage();
@@ -77,15 +81,24 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           }
           throw new Error('AX label not found: '+regex);
         };
-        const clickAX=async(node)=>{
+        const rectAX=async(node)=>{
           const {model}=await cdp.send('DOM.getBoxModel',{backendNodeId:node.backendDOMNodeId});
           const q=model.border;
+          return {q,height:Math.max(q[1],q[3],q[5],q[7])-Math.min(q[1],q[3],q[5],q[7]),width:Math.max(q[0],q[2],q[4],q[6])-Math.min(q[0],q[2],q[4],q[6])};
+        };
+        const target=async(node,minimum,label)=>{const box=await rectAX(node);targets.push({label,width:box.width,height:box.height,minimum});assert(box.height>=minimum-.5,label+' actual hit height '+box.height);};
+        const clickAX=async(node)=>{
+          const {q}=await rectAX(node);
           const point={x:(q[0]+q[2]+q[4]+q[6])/4,y:(q[1]+q[3]+q[5]+q[7])/4};
           await page.mouse.click(point.x,point.y);
           return point;
         };
         page.on('pageerror',e=>errors.push(e.message));
-        const shot=async(name)=>page.screenshot({path:path.join(out,design+'-'+name+'.png')});
+        const shot=async(name)=>{
+          // Remove transient pointer-hover shading before visual comparison.
+          await page.mouse.move(1,1); await wait(100);
+          return page.screenshot({path:path.join(out,design+'-'+theme+'-'+name+'.png')});
+        };
         try {
           await page.goto(url);
           // Flutter Web accessibility is enabled by the stock accessibility
@@ -109,6 +122,7 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           const searchClose=(await findAX(/^Закрыть поиск$/)).find(n=>n.role?.value==='button');
           if(searchClose){await clickAX(searchClose);await wait(450);}
           const opener=await waitAX(/Санкт-Петербург/);
+          if(!prior)await target(opener,44,'city opener search');
           const point=await clickAX(opener);
           for(let i=0;i<9;i++) await page.mouse.click(point.x,point.y);
           await wait(650);
@@ -117,10 +131,21 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
             const handles=(await findAX(positions)).filter(n=>n.role?.value==='button');
             assert.equal(handles.length,1,'exactly one actionable sheet handle');
             assert.match(handles[0].name.value,expected);
+            await target(handles[0],44,'handle '+expected);
             return handles[0];
           };
           let handle=await uniqueHandle(/Среднее положение/);
           assert((await findAX(/Москва/)).some(n=>n.role?.value==='button'),'city list actionable in medium');
+          await target(await waitAX(/^Москва$/),48,'medium city row');
+          await target(await waitAX(/^Строгая$/),44,'medium accuracy control');
+          if(!prior){
+            for(const label of ['Санкт-Петербург','Самуи','Москва','Бангкок','Нью-Йорк']) {
+              const node=await waitAX(new RegExp('^'+label+'$'));
+              await target(node,48,'reference medium '+label);
+              const box=await rectAX(node);
+              assert(Math.max(...box.q.filter((_,i)=>i%2))<=844.5,'all five rows visible at 393×852');
+            }
+          }
           await clickAX(await waitAX(/^Строгая$/)); await wait(400);
           assert((await findAX(/Видны только независимо проверенные сведения/)).length>0,'strict explanation updates without search');
           assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('flutter.location.research_accuracy'))),'strict');
@@ -133,6 +158,7 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           handle=await uniqueHandle(/Короткое положение/);
           assert.equal((await findAX(/Точность поиска сведений/)).length,0,'compact has no accuracy or long content');
           assert((await findAX(/Санкт-Петербург/)).length>0,'active city visible in compact');
+          await target(await waitAX(/^Санкт-Петербург$/),44,'compact city chip');
           await shot('compact');
           await clickAX(handle); await wait(500);
           await uniqueHandle(/Среднее положение/);
@@ -142,6 +168,16 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           await uniqueHandle(/Среднее положение/);
           await page.keyboard.press('Escape'); await wait(500);
           assert.equal((await findAX(positions)).length,0);
+          // Reference selected Petersburg exactly as in the owner's mockup.
+          await clickAX(await waitAX(/^Карта(?: Tab.*)?$/)); await wait(1000);
+          await clickAX(await waitAX(/^Санкт-Петербург$/)); await wait(500);
+          let refHandle=await uniqueHandle(/Среднее положение/); await shot('reference-medium');
+          await clickAX(refHandle); await wait(500);
+          refHandle=await uniqueHandle(/Полное положение/); await shot('reference-full');
+          await clickAX(refHandle); await wait(500);
+          refHandle=await uniqueHandle(/Короткое положение/); await shot('reference-compact');
+          await page.keyboard.press('Escape'); await wait(500);
+          await clickAX(await waitAX(/^Поиск(?: Tab.*)?$/)); await wait(500);
           // Select Moscow, not Petersburg's legacy map. Verify the exact
           // persisted city and actual imported CityMapPage geometry request.
           await clickAX(await waitAX(/Санкт-Петербург/)); await wait(500);
@@ -154,7 +190,16 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           assert(network.some(x=>x.startsWith('GET /v1/map/features?')&&new URLSearchParams(x.split('?')[1]).get('city')==='msk'),'actual Moscow geometry request');
           // Shared imported map entry: real drag outside the partial sheet
           // must leave the one sheet open. Deliberate map tap dismisses it.
-          await clickAX(await waitAX(/^Москва$/)); await wait(500);
+          const mapOpener=await waitAX(/^Москва$/);
+          if(!prior)await target(mapOpener,44,'city opener map');
+          await clickAX(mapOpener); await wait(500);
+          let mapHandle=await uniqueHandle(/Среднее положение/);
+          await shot('map-medium');
+          await clickAX(mapHandle); await wait(500);
+          mapHandle=await uniqueHandle(/Полное положение/); await shot('map-full');
+          await clickAX(mapHandle); await wait(500);
+          mapHandle=await uniqueHandle(/Короткое положение/); await shot('map-compact');
+          await clickAX(mapHandle); await wait(500);
           await uniqueHandle(/Среднее положение/);
           const mapReads=()=>network.filter(x=>x.startsWith('GET /v1/map/features?'));
           const beforePan=mapReads().length;
@@ -164,11 +209,15 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           await page.mouse.move(260,310,{steps:12}); await page.mouse.up(); await wait(850);
           assert(mapReads().length>beforePan,'actual map camera pan requested a new viewport');
           await uniqueHandle(/Среднее положение/);
-          await shot('map-medium');
+          await shot('map-medium-panned');
           await page.mouse.click(195,275); await wait(500);
           assert.equal((await findAX(positions)).length,0,'map tap closes city sheet');
           // Short viewport: medium is omitted, full opens and toggles to compact.
           await clickAX(await waitAX(/^Поиск(?: Tab.*)?$/)); await wait(500);
+          await page.setViewportSize({width:320,height:852}); await wait(500);
+          await clickAX(await waitAX(/^Москва$/)); await wait(500);
+          await uniqueHandle(/Среднее положение/); await shot('narrow-medium');
+          await page.keyboard.press('Escape'); await wait(500);
           await page.setViewportSize({width:390,height:460}); await wait(500);
           await clickAX(await waitAX(/^Москва$/)); await wait(500);
           handle=await uniqueHandle(/Полное положение/);
@@ -184,15 +233,16 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           await clickAX(await waitAX(/^Москва$/)); await wait(500);
           await uniqueHandle(/Среднее положение/);
           assert((await findAX(/^Сбалансированная$/)).length>0);
+          for(const name of ['Строгая','Сбалансированная','Расширенная'])await target(await waitAX(new RegExp('^'+name+'$')),44,'wide '+name);
           await shot('wide-medium');
           await page.keyboard.press('Escape'); await wait(500);
           assert.equal((await findAX(positions)).length,0);
           assert.equal(network.filter(x=>/^POST |^PUT |^PATCH |^DELETE /.test(x)).length,0,'zero paid or mutation requests');
           assert.equal(errors.length,0,'browser uncaught errors');
-          report.push({design,pass:true,requests:network,errors});
+          report.push({design,theme,pass:true,requests:network,errors,targets});
         } catch(error) {
           await shot('failure');
-          report.push({design,pass:false,error:String(error),requests:network,errors,
+          report.push({design,theme,pass:false,error:String(error),requests:network,errors,targets,
             ax:(await ax()).map(n=>({role:n.role?.value,name:n.name.value})),
             sample:await page.locator('flt-semantics').evaluateAll(els=>els.slice(0,8).map(e=>e.outerHTML.slice(0,2000))),
             placeholder:await page.locator('flt-semantics-placeholder').evaluateAll(els=>els.map(e=>({html:e.outerHTML,rect:e.getBoundingClientRect().toJSON()}))),
@@ -205,5 +255,5 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
     fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2));
     console.log(JSON.stringify(report,null,2));
   }
-  assert(report.length===2&&report.every(r=>r.pass),'city sheet Chromium checks failed');
+  assert(report.length===4&&report.every(r=>r.pass),'city sheet Chromium checks failed');
 })().catch(error=>{console.error(error);process.exit(1)});

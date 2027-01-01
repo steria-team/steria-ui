@@ -305,26 +305,42 @@ void main() {
           final toggle = find.text('Новый режим городов и карты');
           await tester.scrollUntilVisible(
             toggle,
-            250,
-            scrollable: find.byType(Scrollable).last,
+            120,
+            scrollable: find.byType(Scrollable).hitTestable().first,
           );
-          await tester.pumpAndSettle();
-          await tester.tap(toggle);
-          await tester.pumpAndSettle();
+          if (toggle.hitTestable().evaluate().isEmpty) {
+            await tester.scrollUntilVisible(toggle.hitTestable(),120,scrollable:find.byType(Scrollable).hitTestable().first);
+          }
+          expect(toggle.hitTestable(), findsOneWidget);
+          final cities = tester.element(toggle.hitTestable()).read<CityCubit>();
+          await tester.tap(toggle.hitTestable());
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(cities.enabled, false);
           await tester.tap(find.text('Поиск').last);
           await tester.pumpAndSettle();
           expect(find.byKey(const ValueKey('city-selector')), findsNothing);
           expect(find.text('Здания Петербурга'), findsOneWidget);
           await tester.tap(find.text('Настройки').last);
-          await tester.pumpAndSettle();
+          // Settings can contain an independent loading indicator while the
+          // saved scroll position is restored. Wait for the transition, then
+          // assert the actual switch is visible and operable.
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
           await tester.scrollUntilVisible(
             toggle,
-            250,
-            scrollable: find.byType(Scrollable).last,
+            120,
+            scrollable: find.byType(Scrollable).hitTestable().first,
           );
-          await tester.pumpAndSettle();
-          await tester.tap(toggle);
-          await tester.pumpAndSettle();
+          if (toggle.hitTestable().evaluate().isEmpty) {
+            await tester.scrollUntilVisible(toggle.hitTestable(),120,scrollable:find.byType(Scrollable).hitTestable().first);
+          }
+          expect(toggle.hitTestable(), findsOneWidget);
+          final citiesAgain = tester.element(toggle.hitTestable()).read<CityCubit>();
+          await tester.tap(toggle.hitTestable());
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(citiesAgain.enabled, true);
           await tester.tap(find.text('Поиск').last);
           await tester.pumpAndSettle();
           expect(find.text('Самуи'), findsOneWidget);

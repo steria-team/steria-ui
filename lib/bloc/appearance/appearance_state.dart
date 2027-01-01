@@ -4,15 +4,20 @@ import 'package:flutter/material.dart' show ThemeMode;
 /// [glass] is the iOS 27 style interface, [classic] is the one before 2.0.
 enum AppDesign { glass, classic }
 
+/// Keep the existing map as the default until the owner selects a new one.
+enum SteriaMapStyle { paper, calm, plan, osm }
+
 class AppearanceState extends Equatable {
   const AppearanceState({
     this.design = AppDesign.glass,
     this.themeMode = ThemeMode.system,
     this.glassTint = 0.5,
     this.animations = true,
+    this.mapStyle = SteriaMapStyle.osm,
   });
 
   final AppDesign design;
+  final SteriaMapStyle mapStyle;
 
   /// Shared across Glass and Classic; system follows the platform theme.
   final ThemeMode themeMode;
@@ -28,15 +33,17 @@ class AppearanceState extends Equatable {
     ThemeMode? themeMode,
     double? glassTint,
     bool? animations,
+    SteriaMapStyle? mapStyle,
   }) {
     return AppearanceState(
       design: design ?? this.design,
       themeMode: themeMode ?? this.themeMode,
       glassTint: glassTint ?? this.glassTint,
       animations: animations ?? this.animations,
+      mapStyle: mapStyle ?? this.mapStyle,
     );
   }
 
   @override
-  List<Object?> get props => [design, themeMode, glassTint, animations];
+  List<Object?> get props => [design, themeMode, glassTint, animations, mapStyle];
 }

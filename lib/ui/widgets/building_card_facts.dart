@@ -218,7 +218,12 @@ List<ReliabilityField> buildingReliabilityFields(
     ),
 ];
 
-/// The known fields first. The rest are named in one line that opens.
+/// Uses the exact facts currently displayed (including stabilized late facts).
+typedef CardSearchResultBuilder = Widget Function(
+  HouseData house, List<CardFact> facts, Set<String> filtered,
+);
+
+/// Unified research uses one always-expanded result; legacy stays unchanged.
 class BuildingCardFacts extends StatefulWidget {
   const BuildingCardFacts({
     super.key,
@@ -234,6 +239,7 @@ class BuildingCardFacts extends StatefulWidget {
     this.activeContact,
     this.beforePrimary,
     this.externalAnchor,
+    this.searchResult,
     this.centeredSheetYear=false,
   });
 
@@ -254,6 +260,7 @@ class BuildingCardFacts extends StatefulWidget {
   /// The name's actual evidence follows the same projection as other facts.
   final Widget? Function(HouseData shown)? beforePrimary;
   final GlobalKey? externalAnchor;
+  final CardSearchResultBuilder? searchResult;
   final bool centeredSheetYear;
 
 
@@ -673,7 +680,9 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
               style: TextStyle(color: muted, fontSize: 13),
             ),
           ),
-        if (unknown.isNotEmpty)
+        if (widget.searchResult case final result?)
+          result(house, facts, filteredFields)
+        else if (unknown.isNotEmpty)
           ExpansionTile(
             key: const ValueKey('unknown-building-disclosure'),
             title: Text(
