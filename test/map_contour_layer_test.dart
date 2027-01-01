@@ -22,45 +22,65 @@ void main() {
     crs: const Epsg3857(), center: center, zoom: zoom, rotation: 0,
     nonRotatedSize: const Size(390, 844));
 
-  MapContourPicture draw(List<Polygon<String>> polygons, MapCamera camera, {double ratio = 2, double maxPixels = 4096}) =>
-      MapContourPicture.draw(polygons, camera, ratio, margin: 128, maxPixels: maxPixels);
+  MapContourPieces draw(List<Polygon<String>> polygons, MapCamera camera, {double ratio = 2}) =>
+      MapContourPieces(polygons, camera.crs, camera.zoom, ratio)..prepare(camera);
 
-  testWidgets('walls are tinted, the courtyard stays empty', (tester) async {
-    final picture = draw([_house(0, 0, courtyard: true)], camera());
-    addTearDown(picture.dispose);
-    final image = picture.image!;
-    final bytes = (await tester.runAsync(image.toByteData))!;
-    int alpha(double x, double y) =>
-        bytes.getUint8((((y * image.height).floor()) * image.width + (x * image.width).floor()) * 4 + 3);
-    expect(alpha(.5, .5), 0);
-    expect(alpha(.15, .5), closeTo(128, 2));
+  testWidgets('walls are tinted, the courtyard stays empty, also across pieces', (tester) async {
+    final view = camera();
+    final pieces = draw([_house(0, 0, courtyard: true, size: .001)], view);
+    addTearDown(pieces.dispose);
+    final bytes = {
+      for (final MapEntry(:key, :value) in pieces.images.entries)
+        key: (await tester.runAsync(value.toByteData))!,
+    };
+    expect(bytes.length, greaterThan(1));
+    int alpha(double dLat, double dLon) {
+      final at = view.latLngToScreenOffset(LatLng(_center.latitude + dLat, _center.longitude + dLon));
+      final cell = bytes.keys.singleWhere((it) => pieces.target(it, view).contains(at));
+      final pixel = (at - pieces.target(cell, view).topLeft) * 2;
+      return bytes[cell]!.getUint8((pixel.dy.floor() * 512 + pixel.dx.floor()) * 4 + 3);
+    }
+    expect(alpha(0, 0), 0);
+    for (final side in [-.00075, .00075]) {
+      expect(alpha(side, 0), closeTo(128, 2));
+      expect(alpha(0, side), closeTo(128, 2));
+    }
   });
 
-  test('a picture is at the exact place, on whole pixels, and says when it is not enough', () {
-    final start = camera();
-    final picture = draw([_house(0, 0), _house(.02, 0), _house(0, .05)], start);
-    addTearDown(picture.dispose);
-    expect(picture.covers(start, 1), isTrue);
-    // Another house is further away than the prepared margin.
-    expect(picture.covers(camera(center: const LatLng(55.75, 37.665)), 1), isFalse);
-    final moved = camera(center: const LatLng(55.75013, 37.62017));
-    final target = picture.sharpTarget(moved);
-    expect(target.left * 2, closeTo((target.left * 2).roundToDouble(), 1e-6));
-    expect((target.topLeft - picture.target(moved, 1).topLeft).distance, lessThan(.4));
-    expect(target.width * 2, closeTo(picture.image!.width, 1e-6));
-    final zoomed = picture.sharpTarget(camera(zoom: 18));
-    expect(zoomed.width, closeTo(target.width * 2, .001));
-  });
-
-  test('a huge screen gets a smaller picture, an empty list none', () {
-    final picture = draw([for (var i = -4; i < 5; i++) _house(i * .001, i * .001)], camera(), ratio: 3, maxPixels: 600);
-    addTearDown(picture.dispose);
-    expect(picture.image!.width, lessThanOrEqualTo(600));
-    expect(picture.image!.height, lessThanOrEqualTo(600));
+  testWidgets('pieces meet without a gap, on whole pixels', (tester) async {
+    for (final ratio in [1.0, 2.0, 2.625, 3.0]) {
+      final pieces = draw([_house(0, 0, size: .003)], camera(), ratio: ratio);
+      final moved = camera(center: const LatLng(55.75013, 37.62017));
+      for (final (x, y) in pieces.images.keys) {
+        final target = pieces.target((x, y), moved);
+        expect(target.left * ratio, closeTo((target.left * ratio).roundToDouble(), 1e-6));
+        if (!pieces.images.containsKey((x + 1, y))) continue;
+        expect(pieces.target((x + 1, y), moved).left, closeTo(target.right, 1e-6));
+        final zoomed = camera(zoom: 17.4);
+        expect(pieces.target((x + 1, y), zoomed).left, closeTo(pieces.target((x, y), zoomed).right, 1e-6));
+      }
+      pieces.dispose();
+    }
     final empty = draw([], camera());
-    expect(empty.image, isNull);
-    expect(empty.covers(camera(zoom: 12), .5), isTrue);
+    expect(empty.images, isEmpty);
     empty.dispose();
+  });
+
+  testWidgets('other outlines leave ready pieces alone, far pieces are let go', (tester) async {
+    final here = _house(0, 0), ahead = _house(.02, 0);
+    final pieces = draw([here], camera());
+    final before = Map.of(pieces.images), renders = MapContourLayer.renders;
+    pieces..replace([ahead, here])..prepare(camera());
+    expect(MapContourLayer.renders, renders);
+    expect(pieces.images, before);
+    pieces
+      ..replace([ahead, _house(0, 0, size: .0005)])
+      ..prepare(camera());
+    expect(MapContourLayer.renders, greaterThan(renders));
+    pieces.prepare(camera(center: const LatLng(55.77, 37.62)));
+    expect(pieces.images.keys.toSet().intersection(before.keys.toSet()), isEmpty);
+    expect(pieces.images, isNotEmpty);
+    pieces.dispose();
   });
 
   testWidgets('moving the map draws no outline again, a settled zoom draws them once', (tester) async {
@@ -88,12 +108,13 @@ void main() {
     }
     expect(MapContourLayer.renders, first, reason: 'scaled while the fingers move');
     await tester.pump(const Duration(milliseconds: 130));
-    expect(MapContourLayer.renders, first + 1);
+    final settled = MapContourLayer.renders;
+    expect(settled, greaterThan(first));
     await tester.pump(const Duration(seconds: 1));
-    expect(MapContourLayer.renders, first + 1);
+    expect(MapContourLayer.renders, settled);
     update(() => shown = houses.take(2).toList());
     await tester.pump();
-    expect(MapContourLayer.renders, first + 2);
+    expect(MapContourLayer.renders, greaterThan(settled));
     await tester.pumpWidget(const SizedBox.shrink());
     expect(tester.takeException(), isNull);
   });

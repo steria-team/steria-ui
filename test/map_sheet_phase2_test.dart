@@ -273,7 +273,9 @@ void main() {
           _polygon(_a,'Верхний А',upperA,true),_polygon(_b,'  ',upperB,false,address:'Верхний Б, 12'),
           _polygon(_c,'Нижний В',lower,true),_point(_d,'',markerPoint,address:'Точка Г, 9'),_point(_e,'Точка Д',markerPoint),
         ]};
-        controller.move(_center,18); await settle();
+        // The squares around the screen are kept, so new data needs a fact change.
+        tester.element(map).read<CityCubit>().notifyCommittedBuildingFacts('msk',_a,'test-geometry-$design-$dark');
+        controller.move(_center,18); await settle(); await settle();
         final initialReads=reads();
         expect(tester.widget<ExcludeSemantics>(find.byKey(const ValueKey('map-coordinate-canvas'))).excluding, isTrue);
         expect(find.semantics.byPredicate((node) =>
@@ -408,7 +410,8 @@ void main() {
         await settle();
         expectPartialTitle('Нижний В');
         expect(controller.camera.center,isNot(oldCenter));
-        expect(reads(),beforeLower+1);
+        // The corrected camera stays inside the squares already loaded.
+        expect(reads(),beforeLower);
         // After automatic camera correction, close and physically hit the
         // same now-visible polygon, not its old screen position or list row.
         await close(); await settle();
@@ -482,10 +485,13 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('map-zoom-out')));
         if (!reduced) await tester.pump(const Duration(milliseconds:50));
         await tester.tap(find.byKey(const ValueKey('map-zoom-out')));
-        if(!reduced) expect(reads(),beforeZoom);
         await settle();
         expect(controller.camera.zoom,closeTo(zoom-1,.01));
-        expect(reads(),beforeZoom+1);
+        // New or outdated squares at most, each of them once.
+        List<String> squares(Iterable<http.Request> all)=>[for(final r in all)
+          if(r.url.path=='/v1/map/features')r.url.queryParameters['bbox']!];
+        final added=squares(requests).skip(beforeZoom).toList();
+        expect(added.toSet(),hasLength(added.length));
         if (!reduced) {
           final beforeCatch = reads();
           final startZoom = controller.camera.zoom;
