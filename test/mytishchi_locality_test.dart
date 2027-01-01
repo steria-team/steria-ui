@@ -95,56 +95,79 @@ void main() {
   });
 
   for (final (design, width) in [('glass', 320.0), ('classic', 390.0)]) {
-    testWidgets('$design: exact building card keeps known fields and explicit locality limits, GET only', (tester) async {
-      SharedPreferences.setMockInitialValues({
-        'appearance.design': design,
-        'appearance.animations': false,
-        'appearance.themeMode': design == 'glass' ? 'dark' : 'light',
-        'location.city': _city,
-        'location.cities': json.encode(unified.catalog()),
-        'account.session': 'owner',
+    for (final (reason, entryReason, locality) in [
+      ('unsupported_locality', 'unsupported_locality', true),
+      ('unsupported_locality', 'storage_unavailable', true),
+      ('disabled', 'storage_unavailable', true),
+      ('unsupported_locality', 'unsupported_locality', false),
+    ]) {
+      testWidgets('$design $reason/$entryReason locality=$locality: exact card is GET only', (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'appearance.design': design,
+          'appearance.animations': false,
+          'appearance.themeMode': design == 'glass' ? 'dark' : 'light',
+          'location.city': _city,
+          'location.cities': json.encode(unified.catalog()),
+          'account.session': 'owner',
+        });
+        tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+        final calls = <http.Request>[];
+        final raw = locality ? _raw() : _raw(address: 'Тверская улица, 1', district: null);
+        final explicitlyBlocked = locality && reason == 'unsupported_locality' && entryReason == 'unsupported_locality';
+        await http.runWithClient(() async {
+          await launch(tester, width: width, loadCities: true);
+          await tester.tap(find.text(_title).first);
+          await tester.pumpAndSettle();
+          expect(find.text(locality ? _draw : _unknown), findsOneWidget);
+          expect(find.text(locality ? _unknown : _draw), findsNothing);
+          expect(find.textContaining('2016'), findsWidgets);
+          expect(find.byKey(const ValueKey('draw-building')), findsNothing);
+          final message = find.text(locality ? _search : 'Новый поиск пока недоступен.');
+          if (message.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(message, 120, scrollable: find.byType(Scrollable).first);
+          }
+          expect(message, findsOneWidget);
+          expect(find.text(locality ? 'Новый поиск пока недоступен.' : _search), findsNothing);
+          expect(find.text('Бесплатная проверка сейчас недоступна.'), explicitlyBlocked ? findsNothing : findsOneWidget);
+          expect(find.byKey(const ValueKey('unified-research-start')), findsNothing);
+          final site = find.text('2ГИС');
+          if (site.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(site, 120, scrollable: find.byType(Scrollable).first);
+          }
+          expect(site, findsOneWidget);
+          expect(calls.where((r) => r.url.path == '/v1/building-research/$_id'), isNotEmpty);
+          expect(calls.where((r) => r.method != 'GET'), isEmpty);
+          expect(tester.takeException(), isNull);
+        }, () => MockClient((r) async {
+          calls.add(r);
+          if (r.url.path == '/v1/cities') return fixture.jsonResponse(unified.catalog());
+          if (r.url.path == '/v1/city/houses') return fixture.jsonResponse({'houses': [raw], 'total': 1});
+          if (r.url.path == '/v1/feature/$_id') return fixture.jsonResponse({
+            ...fixture.detail(_city),
+            'house': raw, 'info': const <String, dynamic>{},
+            'building_facts': raw['building_facts'],
+          });
+          if (r.url.path == '/v1/building-research/$_id') return fixture.jsonResponse({
+            // Actual 0.36.0 GET contract: viewLocked returns target.reason;
+            // decorateEntry sets free_status and entry_reason from that target.
+            ...unified.answer(_city, _id, 'not_tried', reason: reason),
+            'building_facts': raw['building_facts'],
+            'entry_available': false,
+            'entry_reason': entryReason,
+            'free_status': 'unavailable',
+            'free_search_available': false,
+            'auto_status': 'not_tried',
+            'auto_image_status': 'ineligible',
+            'accuracy': 'balanced',
+            'found_fields': [],
+            'missing_fields': ['architect', 'style', 'purpose', 'original_purpose'],
+            'filtered_fields': [],
+            'quota': {'owner': true, 'remaining': 3, 'global_remaining': 10},
+          });
+          return http.Response('', 404);
+        }));
       });
-      tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
-      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
-      final calls = <http.Request>[];
-      await http.runWithClient(() async {
-        await launch(tester, width: width, loadCities: true);
-        await tester.tap(find.text(_title).first);
-        await tester.pumpAndSettle();
-        expect(find.text(_draw), findsOneWidget);
-        expect(find.text(_unknown), findsNothing);
-        expect(find.textContaining('2016'), findsWidgets);
-        expect(find.byKey(const ValueKey('draw-building')), findsNothing);
-        final message = find.text(_search);
-        if (message.evaluate().isEmpty) {
-          await tester.scrollUntilVisible(message, 120, scrollable: find.byType(Scrollable).first);
-        }
-        expect(message, findsOneWidget);
-        expect(find.text('Новый поиск пока недоступен. Сохранённые сведения видны.'), findsNothing);
-        expect(find.byKey(const ValueKey('unified-research-start')), findsNothing);
-        final site = find.text('2ГИС');
-        if (site.evaluate().isEmpty) {
-          await tester.scrollUntilVisible(site, 120, scrollable: find.byType(Scrollable).first);
-        }
-        expect(site, findsOneWidget);
-        expect(calls.where((r) => r.url.path == '/v1/building-research/$_id'), isNotEmpty);
-        expect(calls.where((r) => r.method != 'GET'), isEmpty);
-        expect(tester.takeException(), isNull);
-      }, () => MockClient((r) async {
-        calls.add(r);
-        if (r.url.path == '/v1/cities') return fixture.jsonResponse(unified.catalog());
-        if (r.url.path == '/v1/city/houses') return fixture.jsonResponse({'houses': [_raw()], 'total': 1});
-        if (r.url.path == '/v1/feature/$_id') return fixture.jsonResponse({
-          ...fixture.detail(_city),
-          'house': _raw(), 'info': const <String, dynamic>{},
-          'building_facts': _raw()['building_facts'],
-        });
-        if (r.url.path == '/v1/building-research/$_id') return fixture.jsonResponse({
-          ...unified.answer(_city, _id, 'not_tried', reason: 'disabled'),
-          'entry_available': false,
-        });
-        return http.Response('', 404);
-      }));
-    });
+    }
   }
 }
