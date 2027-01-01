@@ -18,7 +18,7 @@ jobs:
         with:
           version: 3.50.4
       - name: Focused tests and measured line coverage
-        run: flutter test --no-pub --coverage test/steria_sheet_layout_test.dart test/steria_sheet_test.dart test/city_picker_responsiveness_test.dart test/map_sheet_phase2_test.dart test/cities_test.dart test/map_tab_test.dart
+        run: flutter test --no-pub --coverage test/steria_sheet_layout_test.dart test/city_sheet_detents_test.dart test/steria_sheet_test.dart test/city_picker_responsiveness_test.dart test/map_sheet_phase2_test.dart test/cities_test.dart test/map_tab_test.dart
       - name: Report measured coverage
         if: always()
         shell: python
