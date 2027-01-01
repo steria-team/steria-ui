@@ -49,7 +49,7 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
             if(!['GET','HEAD'].includes(method)){network.push(method+' '+u.pathname);return route.abort();}
             return route.continue();
           }
-          network.push(method+' '+u.pathname);
+          network.push(method+' '+u.pathname+(u.pathname==='/v1/map/features'?u.search:''));
           if(method==='OPTIONS')return route.fulfill({status:204,headers:cors});
           if(!['GET','HEAD'].includes(method))return route.abort();
           if (['www.gstatic.com','fonts.gstatic.com','fonts.googleapis.com'].includes(u.hostname) &&
@@ -59,7 +59,7 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
             case '/v1/auth/owner':return route.fulfill({json:{owner:true},headers:cors});
             case '/v1/cities':return route.fulfill({json:cities,headers:cors});
             case '/v1/city/houses':return route.fulfill({json:{houses:[],total:0},headers:cors});
-            case '/v1/map/features':return route.fulfill({json:{type:'FeatureCollection',truncated:false,features:[]},headers:cors});
+            case '/v1/map/features':return route.fulfill({json:{type:'FeatureCollection',truncated:false,features:[{type:'Feature',id:'msk-osm-way-42',properties:{name:'Тестовый дом',source:'osm',has_info:true},geometry:{type:'Polygon',coordinates:[[[37.6197,55.7498],[37.6203,55.7498],[37.6203,55.7502],[37.6197,55.7502],[37.6197,55.7498]]]}}]},headers:cors});
           }
           if(u.hostname==='tile.openstreetmap.org') return route.fulfill({path:path.join(root,'icons/Icon-192.png'),headers:cors});
           return route.fulfill({status:404,headers:cors});
@@ -142,10 +142,19 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           await uniqueHandle(/Среднее положение/);
           await page.keyboard.press('Escape'); await wait(500);
           assert.equal((await findAX(positions)).length,0);
-          // Shared map entry: real drag outside the partial sheet must leave
-          // the one sheet open. A deliberate map tap dismisses it.
-          await clickAX(await waitAX(/^Карта(?: Tab.*)?$/)); await wait(900);
+          // Select Moscow, not Petersburg's legacy map. Verify the exact
+          // persisted city and actual imported CityMapPage geometry request.
           await clickAX(await waitAX(/Санкт-Петербург/)); await wait(500);
+          handle=await uniqueHandle(/Среднее положение/);
+          await clickAX(handle); await wait(500);
+          await uniqueHandle(/Полное положение/);
+          await clickAX(await waitAX(/^Москва$/)); await wait(800);
+          assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('flutter.location.city'))),'msk');
+          await clickAX(await waitAX(/^Карта(?: Tab.*)?$/)); await wait(1300);
+          assert(network.some(x=>x.startsWith('GET /v1/map/features?')&&new URLSearchParams(x.split('?')[1]).get('city')==='msk'),'actual Moscow geometry request');
+          // Shared imported map entry: real drag outside the partial sheet
+          // must leave the one sheet open. Deliberate map tap dismisses it.
+          await clickAX(await waitAX(/^Москва$/)); await wait(500);
           await uniqueHandle(/Среднее положение/);
           await page.mouse.move(165,230); await page.mouse.down();
           await page.mouse.move(250,275,{steps:12}); await page.mouse.up(); await wait(400);
@@ -156,7 +165,7 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           // Short viewport: medium is omitted, full opens and toggles to compact.
           await clickAX(await waitAX(/^Поиск(?: Tab.*)?$/)); await wait(500);
           await page.setViewportSize({width:390,height:460}); await wait(500);
-          await clickAX(await waitAX(/Санкт-Петербург/)); await wait(500);
+          await clickAX(await waitAX(/^Москва$/)); await wait(500);
           handle=await uniqueHandle(/Полное положение/);
           await shot('short-full');
           await clickAX(handle); await wait(500);
