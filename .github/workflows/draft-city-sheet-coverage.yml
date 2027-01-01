@@ -26,7 +26,7 @@ jobs:
         if: always()
         shell: python
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           from pathlib import Path
           import subprocess, re, os
@@ -50,7 +50,10 @@ jobs:
           # Compare its actual target base, never stale 7.10 master, so
           # separately released search-summary or map-style lines are not
           # wrongly attributed to this PR.
-          base=os.environ.get('BASE_SHA') or subprocess.check_output(['git','merge-base','origin/master','HEAD'],text=True).strip()
+          # The event payload may retain the opening base SHA; HEAD^1 of
+          # the checked-out PR merge is the actual first-parent master tree.
+          args=['git','rev-parse','HEAD^1'] if os.environ.get('EVENT_NAME')=='pull_request' else ['git','merge-base','origin/master','HEAD']
+          base=subprocess.check_output(args,text=True).strip()
           print('Coverage base:',base)
           diff=subprocess.check_output(['git','diff','--unified=0',base,'HEAD','--','lib/'],text=True)
           file=None
