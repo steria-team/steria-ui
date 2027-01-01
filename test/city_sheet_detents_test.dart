@@ -50,6 +50,8 @@ void main() {
             const Text('Content'),for(var i=0;i<4;i++)Text('Row $i')
           ]),
         ));
+      await tester.pumpAndSettle();
+      settled.clear();
       controller.showMedium();
       await tester.pumpAndSettle();
       expect(controller.detent,SteriaSheetDetent.medium);
