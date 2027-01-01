@@ -74,7 +74,12 @@ void main() {
       expect(controller.heightFraction,closeTo(geometry.fraction(SteriaSheetDetent.medium),.001));
       fixture.expectNoCross();
       final handle=find.byKey(fixture.detentKey);
-      await tester.tap(handle); await tester.pumpAndSettle();
+      if (reduced) {
+        await tester.drag(find.text('Content'), const Offset(0,-360));
+      } else {
+        await tester.tap(handle);
+      }
+      await tester.pumpAndSettle();
       expect(controller.detent,SteriaSheetDetent.full);
       await tester.tap(handle); await tester.pumpAndSettle();
       expect(controller.detent,SteriaSheetDetent.compact);
@@ -104,6 +109,7 @@ void main() {
         tester.platformDispatcher.textScaleFactorTestValue=1.5;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       }
+      tester.view.padding = const FakeViewPadding(top: 28);
       final requests=<http.Request>[];
       await http.runWithClient(() async {
         await launch(tester,width:width);
@@ -130,6 +136,11 @@ void main() {
         await tester.tap(handle); await tester.pumpAndSettle();
         expect(inside(find.text('Что значит точность')),findsOneWidget);
         expect(inside(find.text('Дополнительная информация')),findsOneWidget);
+        // Full sheet still permits explicit dismissal in the top safe area.
+        await tester.tapAt(const Offset(5, 5)); await tester.pumpAndSettle();
+        expect(sheet,findsNothing);
+        await tester.tap(opener); await tester.pumpAndSettle();
+        await tester.tap(handle); await tester.pumpAndSettle();
         await tester.tap(handle); await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('city-compact-spb')),findsOneWidget);
         expect(find.byKey(const ValueKey('city-compact-samui')),findsOneWidget);
