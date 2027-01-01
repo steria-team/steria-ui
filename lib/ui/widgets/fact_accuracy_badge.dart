@@ -236,6 +236,7 @@ class _FactSheet extends StatelessWidget {
   String? _match(String? match) => switch (match) {
     'exact_building' || 'exact' => 'Точное здание',
     'yandex_search_snippet' => 'В выдаче Яндекса, источник не проверен',
+    'exact_address' => 'Полный адрес',
     'exact_address_geometry' => 'Адрес и контур',
     'bin_bbl_geometry' => 'Идентификаторы BIN, BBL и контур',
     'exact_address_bbl_geometry' => 'Адрес, BBL и контур',
@@ -318,6 +319,8 @@ class _FactSheet extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(status == BuildingFactConfidence.aiFound && fact.freeSourceLiteral
                     ? 'Получено из открытого источника без генерации ИИ; независимо не проверено.'
+                    : status == BuildingFactConfidence.verified && fact.trustedRegister
+                    ? 'Сведения есть в реестре многоквартирных домов Москвы («Реформа ЖКХ»). Мы считаем его проверенным источником.'
                     : status.explanation),
                 if (fact.searchSnippet)
                   const Text(

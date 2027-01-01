@@ -124,6 +124,11 @@ class BuildingFact {
     return confidence == BuildingFactConfidence.aiFound &&
         matching.isNotEmpty && matching.every((source) => source.freeSourceLiteral);
   }
+  /// Taken from, or confirmed by, the register of Moscow apartment houses,
+  /// which the owner trusts.
+  bool get trustedRegister =>
+      confidence == BuildingFactConfidence.verified &&
+      sources.any((source) => source.value == value && source.evidence == 'trusted_house_register');
   BuildingFactConfidence get displayConfidence => conflict
       ? BuildingFactConfidence.conflict
       : value == null
