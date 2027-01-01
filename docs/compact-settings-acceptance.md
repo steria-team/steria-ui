@@ -1,6 +1,6 @@
 # Compact settings acceptance
 
-The owner chose «Компактные разделы» on 1 January 2027. This change implements that choice in Liquid Glass. Classic keeps its previous settings page. This is implementation review, not a release or a production acceptance claim.
+The owner chose «Компактные разделы» on 1 January 2027 and subsequently authorized production publication after green CI. This record covers implementation and prerelease acceptance for 7.18.0 in Liquid Glass. Classic keeps its previous settings page. Deployment and production verification are recorded in the release PR.
 
 ## Composition and behavior
 
@@ -28,6 +28,7 @@ Local screenshots are in `steria-settings-preview/evidence` in the conversation 
 ## Verification
 
 - `flutter test --branch-coverage`: **1003/1003 passed**, after the final spacing/accessibility fixes.
+- After merging the concurrent 7.16.1/7.17.0 updates from master, `flutter test --no-pub`: **1019/1019 passed** on `7ab4e52`; analysis and release build also passed again. The coverage measurement below is the redesign commit `e56d2f8` before that merge.
 - `node --test test/update_bootstrap_test.js`: **5/5 passed**.
 - `flutter analyze --no-fatal-infos --no-fatal-warnings`: completed with **0 errors, 12 pre-existing warnings and 311 info notices** (predominantly SDK deprecations). Changed test files separately have no errors or warnings.
 - `flutter build web --release --no-wasm-dry-run --no-web-resources-cdn`: passed using a local fixture API origin for browser QA.
@@ -43,4 +44,4 @@ Measured coverage intersects LCOV records with added lines from `git diff -U0` a
 
 The branch target is not met across every touched shared widget. Remaining records cover the old segmented callback, expense retry/date callbacks, a photo-review session-update path and the optional prefix in a sliver-based page. Two of the three uncovered lines belong to the retained old segmented callback; the third is expense retry. These gaps are reported without excluding them or claiming an unmeasured 99% branch result.
 
-Physical iPhone/Safari/PWA behavior, device heating and production verification are not claimed by local browser/widget checks. No release version bump, deployment or production data changes are included.
+Physical iPhone/Safari/PWA behavior and device heating are not claimed by local browser/widget checks. Release 7.18.0 adds the version, user-facing highlights/full notes and a unique illustration; no production data changes or paid QA are authorized by this release.
