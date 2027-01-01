@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/bloc/city/city.dart';
@@ -50,11 +51,13 @@ class BuildingCardLoader extends StatelessWidget {
     required this.builder,
     this.deferInitialLoad = false,
     this.allowEntry = true,
+    this.settledEntry,
   });
 
   final HouseData house;
   final BuildingCardBuilder builder;
   final bool deferInitialLoad, allowEntry;
+  final ValueListenable<bool>? settledEntry;
 
   @override
   Widget build(BuildContext context) {
@@ -88,6 +91,7 @@ class BuildingCardLoader extends StatelessWidget {
       identity: identity,
       allowEntry: allowEntry && !house.openedFromShare,
       deferEntry: deferInitialLoad,
+      settledEntry: settledEntry,
       builder: _content,
     );
   }
