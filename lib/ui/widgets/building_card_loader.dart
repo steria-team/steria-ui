@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/house/building_research.dart';
+import 'package:steriaf/bloc/map/city_features.dart' show FeatureDetail;
 
 import 'building_card_facts.dart';
 import 'card_completion.dart';
@@ -52,12 +53,14 @@ class BuildingCardLoader extends StatelessWidget {
     this.deferInitialLoad = false,
     this.allowEntry = true,
     this.settledEntry,
+    this.initialFeatureDetail,
   });
 
   final HouseData house;
   final BuildingCardBuilder builder;
   final bool deferInitialLoad, allowEntry;
   final ValueListenable<bool>? settledEntry;
+  final FeatureDetail? initialFeatureDetail;
 
   @override
   Widget build(BuildContext context) {
@@ -168,6 +171,7 @@ class BuildingCardLoader extends StatelessWidget {
       return MetropolisHouseLoader(
         seed: house,
         deferInitialLoad: deferInitialLoad,
+        initialDetail: initialFeatureDetail,
         builder: city,
       );
     if (house.cityId == 'samui' && house.featureId != null)
