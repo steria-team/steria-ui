@@ -233,6 +233,7 @@ These are requirements, not claims that every feature is already implemented. Wh
 ### Links to other sites on the card (owner, 1 January 2027)
 - «Посмотреть на других сайтах» under the card facts opens a search of this exact address: MoscowMap, 2ГИС and Дзен in Moscow, 2ГИС and Дзен in Petersburg. These sites do not allow automatic reading, so the app only opens them on a tap and sends nothing but the address.
 - The owner allowed the server to take a missing Moscow year from the title or description of a MoscowMap result in Yandex. It is an unverified finding (`search_title`), never shown as verified.
+- **Protected year search (owner, 1 January 2027).** The server's search for a construction year must not be changed without the owner's explicit consent: see «Protected year search» in AGENTS.md of steria and its `year_search_regression_test.go`. In the app, do not remove or hide the year among the requested fields, the «Найти сведения» repeat offered by the server, or «Где искали год» in the journal.
 
 - **Map titles (owner, 1 January 2027).** When a map feature has no real name, use its exact available address as the display title in both designs (preview, overlap, marker, viewport list and detail seed), with an explicit unknown fallback if both are missing. This is presentation, never a sourced name fact or a different feature ID. No duplicate address sentence in the preview and no new search or paid request.
 
