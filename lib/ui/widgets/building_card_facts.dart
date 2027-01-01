@@ -115,6 +115,14 @@ List<CardFact> buildingCardFacts(HouseData house, HousePurpose? purpose) {
         purpose: purpose?.ai == true ? purpose : null,
       ),
     plain('address', 'Адрес', house.fullAddress),
+    if (house.fact('site_address') case final site?)
+      CardFact(
+        field: 'site_address',
+        title: 'Адрес места (не здания)',
+        value: site.value ?? '',
+        note: 'Вероятное соответствие публичного места, не адрес отдельного здания.',
+        accuracy: reliabilityFact(site.value, null, site),
+      ),
     plain(
       'architect',
       house.architectOrBuilder ? 'Архитекторы или строители' : 'Архитекторы',
@@ -133,7 +141,7 @@ List<CardFact> buildingCardFacts(HouseData house, HousePurpose? purpose) {
           fact.value ?? {for (final source in fact.sources) ?source.value}.join(' или ')),
   ];
   // Construction year is the foremost architectural fact in every city.
-  const order = ['years', 'opened', 'floors', 'series', 'style', 'purpose', 'original_purpose', 'address', 'architect'];
+  const order = ['years', 'opened', 'floors', 'series', 'style', 'purpose', 'original_purpose', 'address', 'site_address', 'architect'];
   result.sort((a, b) => order.indexOf(a.field).compareTo(order.indexOf(b.field)));
   return result;
 }
@@ -182,6 +190,8 @@ BuildingFact reliabilityFact(
           value: legacy.value ?? text,
           url: legacy.source,
           title: legacy.sourceTitle,
+          sourceId: legacy.sourceId,
+          evidence: legacy.precision == 'associated_site_address' ? 'source_dataset' : null,
           confidence: confidence,
           precision: legacy.precision,
           match: legacy.sourceMatch,
@@ -222,7 +232,7 @@ List<ReliabilityField> buildingReliabilityFields(
       filtered: filteredFields.contains(fact.field),
       note: fact.note,
     ),
-  for (final (field,title) in const [('opened','Торговый центр открыт'),('floors','Этажей'),('series','Серия дома')])
+  for (final (field,title) in const [('opened','Торговый центр открыт'),('floors','Этажей'),('series','Серия дома'),('site_address','Адрес места (не здания)')])
     if (filteredFields.contains(field) && !facts.any((fact)=>fact.field==field))
       ReliabilityField(field:field,title:title,fact:const BuildingFact(),filtered:true),
 ];
@@ -592,6 +602,7 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
     'purpose' => 'назначение',
     'original_purpose' => 'первоначальное назначение',
     'address' => 'адрес',
+    'site_address' => 'адрес места',
     'architect' => 'архитектор',
     'years' => 'год',
     'style' => 'стиль',
@@ -628,7 +639,7 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
       if (missing.isNotEmpty)
         widget.stabilizeLateFacts && _shownLoading
             ? 'Уточняются сведения о здании'
-            : !facts.any((fact) => fact.known) && hidden.isEmpty
+            : !facts.any((fact) => fact.known && fact.field != 'site_address') && hidden.isEmpty
             ? 'О здании · пока нет сведений'
             : 'Пока не знаем: ${missing.map((f) => _short(f.field)).join(', ')}',
       if (hidden.isNotEmpty)

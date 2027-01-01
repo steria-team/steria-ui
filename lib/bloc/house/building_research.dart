@@ -435,6 +435,8 @@ Set<String> filteredResearchFields(
   HousePurpose? legacyPurpose,
 }) => {
   ...serverFiltered,
+  if ((strict || balanced) && house.fact('site_address') != null)
+    'site_address',
   for (final entry in [...house.buildingFacts.entries, ...incoming.entries])
     if (_precisionField(entry.key, strict) &&
         (_hidePrimary(entry.value, strict: strict, balanced: balanced) ||
@@ -626,9 +628,11 @@ HouseData applyBuildingResearch(
     purposeUrl: house.purposeUrl,
     lat: house.lat,
     lon: house.lon,
-    researchFacts: strict ? {
+    researchFacts: strict || balanced ? {
       for (final entry in house.researchFacts.entries)
-        if (!historicalPrecisionFields.contains(entry.key)) entry.key: entry.value,
+        if (entry.key != 'site_address' &&
+            (!strict || !historicalPrecisionFields.contains(entry.key)))
+          entry.key: entry.value,
     } : house.researchFacts,
     buildingFacts: Map.unmodifiable(facts),
     hasCanonicalFacts: true,
