@@ -1,0 +1,117 @@
+// Real Chromium against the stock release build. All backend responses here
+// are fixtures, no production credentials or network traffic (including POST).
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const root = path.resolve(process.argv[2] || 'build/web');
+const out = path.resolve(process.argv[3] || 'city-sheet-browser');
+fs.mkdirSync(out, {recursive:true});
+const types = {'.html':'text/html','.js':'text/javascript','.json':'application/json',
+  '.wasm':'application/wasm','.png':'image/png','.svg':'image/svg','.ttf':'font/ttf','.woff2':'font/woff2'};
+const server = http.createServer((req,res)=>{
+  const name=decodeURIComponent(new URL(req.url,'http://x').pathname);
+  const file=path.resolve(root,'.'+(name==='/'?'/index.html':name));
+  if (!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()) return res.writeHead(404).end();
+  res.writeHead(200,{'content-type':types[path.extname(file)]||'application/octet-stream'});
+  fs.createReadStream(file).pipe(res);
+});
+const city=(id,name,lat,lon)=>({id,name,lat,lon,zoom:13,footprints:true,
+  bounds:[lon-.5,lat-.5,lon+.5,lat+.5],building_count:10,building_research_enabled:true,
+  research_enabled:false,photo_search_enabled:false,auto_photo_enabled:false,illustration_enabled:false});
+const cities={cities:[city('spb','Санкт-Петербург',59.9343,30.3351),city('samui','Самуи',9.512,100.005),city('msk','Москва',55.75,37.62)]};
+const cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,HEAD,OPTIONS'};
+const wait = ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const url='http://127.0.0.1:'+server.address().port+'/';
+  const origin=new URL(url).origin;
+  const browser=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  const report=[];
+  try {
+    for (const design of ['glass','classic']) {
+      const network=[], errors=[];
+      const context=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:1,
+        locale:'ru-RU',reducedMotion:'reduce',serviceWorkers:'block'});
+      try {
+        await context.addInitScript(({design,cities})=>{
+          const prefs={'appearance.design':design,'appearance.themeMode':'dark','appearance.animations':false,
+            'account.session':'local-fixture-owner','account.provider':'yandex','onboarding.seen':true,
+            'release.seenVersion':'99.99.99','location.city':'spb','location.cities':JSON.stringify(cities)};
+          for(const [key,value] of Object.entries(prefs)) if(localStorage.getItem('flutter.'+key)===null)
+            localStorage.setItem('flutter.'+key,JSON.stringify(value));
+        },{design,cities});
+        await context.route('**/*',async route=>{
+          const req=route.request(), u=new URL(req.url()), method=req.method();
+          if(u.origin===origin) {
+            if(!['GET','HEAD'].includes(method)){network.push(method+' '+u.pathname);return route.abort();}
+            return route.continue();
+          }
+          network.push(method+' '+u.pathname);
+          if(method==='OPTIONS')return route.fulfill({status:204,headers:cors});
+          if(!['GET','HEAD'].includes(method))return route.abort();
+          switch(u.pathname){
+            case '/v1/auth':return route.fulfill({json:{providers:['yandex']},headers:cors});
+            case '/v1/auth/owner':return route.fulfill({json:{owner:true},headers:cors});
+            case '/v1/cities':return route.fulfill({json:cities,headers:cors});
+            case '/v1/city/houses':return route.fulfill({json:{houses:[],total:0},headers:cors});
+            case '/v1/map/features':return route.fulfill({json:{type:'FeatureCollection',truncated:false,features:[]},headers:cors});
+          }
+          if(/tile\\.openstreetmap\\.org$/.test(u.hostname)) return route.fulfill({path:path.join(root,'icons/Icon-192.png'),headers:cors});
+          return route.fulfill({status:404,headers:cors});
+        });
+        const page=await context.newPage();
+        page.on('pageerror',e=>errors.push(e.message));
+        const shot=async(name)=>page.screenshot({path:path.join(out,design+'-'+name+'.png')});
+        try {
+          await page.goto(url);
+          // Flutter Web accessibility is enabled by the stock accessibility
+          // placeholder; not by injecting widget-level test hooks.
+          const placeholder=page.locator('flt-semantics-placeholder');
+          await placeholder.waitFor({state:'attached',timeout:60000}).catch(()=>{});
+          if(await placeholder.count()) await placeholder.evaluate(e=>e.click());
+          const byLabel=(value)=>page.locator('flt-semantics[aria-label="'+value+'"]');
+          const handle=page.locator('flt-semantics[aria-label*="положение."]');
+          const opener=byLabel('Санкт-Петербург').first();
+          await opener.waitFor({state:'attached', timeout:60000});
+          const box=await opener.boundingBox();
+          assert(box && box.width>0 && box.height>0,'city opener must be actionable');
+          await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+          for(let i=0;i<9;i++) await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+          await wait(650);
+          assert.equal(await handle.count(),1,'one city sheet after rapid taps');
+          await shot('medium');
+          assert.match(await handle.getAttribute('aria-label'),/Среднее положение/);
+          await handle.click({force:true});
+          await wait(500);
+          assert.match(await handle.getAttribute('aria-label'),/Полное положение/);
+          await shot('full');
+          await handle.click({force:true}); await wait(500);
+          assert.match(await handle.getAttribute('aria-label'),/Короткое положение/);
+          await shot('compact');
+          await handle.click({force:true}); await wait(500);
+          assert.match(await handle.getAttribute('aria-label'),/Среднее положение/);
+          await page.keyboard.press('Escape'); await wait(500);
+          assert.equal(await handle.count(),0,'Escape closes one sheet');
+          await opener.click({force:true}); await wait(500);
+          assert.equal(await handle.count(),1,'reopen after close');
+          await page.keyboard.press('Escape'); await wait(500);
+          assert.equal(await handle.count(),0);
+          assert.equal(network.filter(x=>/^POST |^PUT |^PATCH |^DELETE /.test(x)).length,0,'zero paid or mutation requests');
+          assert.equal(errors.length,0,'browser uncaught errors');
+          report.push({design,pass:true,requests:network,errors});
+        } catch(error) {
+          await shot('failure');
+          report.push({design,pass:false,error:String(error),requests:network,errors,
+            semantics:await page.locator('flt-semantics[aria-label]').evaluateAll(els=>els.map(e=>e.getAttribute('aria-label')))});
+        }
+      } finally { await context.close(); }
+    }
+  } finally {
+    await browser.close(); server.close();
+    fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2));
+    console.log(JSON.stringify(report,null,2));
+  }
+  assert(report.length===2&&report.every(r=>r.pass),'city sheet Chromium checks failed');
+})().catch(error=>{console.error(error);process.exit(1)});
