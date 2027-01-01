@@ -83,9 +83,12 @@ jobs:
       - uses: ./.github/actions/flutter
         with:
           version: 3.50.4
-      - run: flutter build web --release --no-web-resources-cdn --dart-define=STERIA_API_URL=https://steria-fixture.invalid
-      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
-      - run: node tool/perf/city_sheet_browser.cjs build/web city-sheet-browser
+      - run: flutter build web --release --no-wasm-dry-run --dart-define=STERIA_API_URL=https://steria-fixture.invalid
+      - run: npm install --no-save playwright@1.51.1
+      - run: |
+          export CHROME="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME"
+          node tool/perf/city_sheet_browser.cjs build/web city-sheet-browser
       - uses: actions/upload-artifact@v7
         if: always()
         with:
