@@ -26,6 +26,7 @@ import 'osm_tiles.dart';
 import 'map_hit_target.dart';
 import 'steria_motion.dart';
 import 'steria_sheet.dart';
+import 'city_sheet_shell.dart';
 import 'press_feedback.dart';
 
 class CityMapPage extends StatefulWidget {
@@ -96,6 +97,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   final _status = ValueNotifier(_MapLoadStatus.ready);
   bool _showing = false;
   final _sheet = SteriaSheetController();
+  CitySheetCoordinator? _citySheet;
   final _mapLayoutKey = GlobalKey();
   final _statusPaneKey = GlobalKey();
   CityFeature? _selected;
@@ -173,6 +175,17 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final scope = CitySheetScope.maybeOf(context);
+    if (_citySheet != scope?.coordinator) {
+      _citySheet?.unregisterMapPreview(_dismissSelection);
+      _citySheet = scope?.coordinator;
+      _citySheet?.registerMapPreview(_dismissSelection);
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant CityMapPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.city.id != widget.city.id) {
@@ -192,6 +205,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
 
   @override
   void dispose() {
+    _citySheet?.unregisterMapPreview(_dismissSelection);
     _debounce?.cancel();
     _factDebounce?.cancel();
     _factChanges?.cancel();
@@ -298,6 +312,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _schedule();
   }
   void _markerTap(CityFeature marker) {
+    if (_citySheet?.active == true) { _citySheet!.dismiss(); return; }
     final tap = _pointerOffset;
     if (tap == null) { _select(marker.id); return; } // keyboard/accessibility
     if (!_mapTapEligible || _mapPointers.length > 1) return;
@@ -481,6 +496,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   }
 
   Future<void> _openLoadedObjects() async {
+    if (_citySheet?.active == true) { _citySheet!.dismiss(); return; }
     if (_showing ||
         !mounted ||
         _status.value != _MapLoadStatus.ready ||
@@ -584,6 +600,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
 
   /// Prefer the smallest containing outline, excluding holes.
   void _tapMap(LatLng point) {
+    if (_citySheet?.active == true) { _citySheet!.dismiss(); return; }
     if (_showing) return;
     final best = <CityFeature>[];
     double smallest = double.infinity;
@@ -633,6 +650,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   @override
   Widget build(BuildContext context) {
     final city = widget.city;
+    final citySheet = CitySheetScope.maybeOf(context);
     final saved = _cities.mapPosition(city.id);
     final initial =
         (saved == null ? null : (LatLng(saved.lat, saved.lon), saved.zoom)) ??
@@ -673,6 +691,21 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
               GlassTabBar.height +
               8
         : MediaQuery.paddingOf(context).bottom;
+    final sheetExtent = Listenable.merge([
+      _sheet.height,
+      if (citySheet != null) citySheet.coordinator.sheet.height,
+    ]);
+    double cityOffset() {
+      if (citySheet?.active != true) return 0;
+      final scope = citySheet!;
+      final occupied = scope.coordinator.sheet.heightFraction * scope.layout.available;
+      final reserved = widget.embedded && glassColors == null ? 100.0 : bottom;
+      return math.max(0.0, occupied - reserved);
+    }
+    double bottomOffset() => math.max(
+      _sheetHeight * math.min(.5, _sheet.heightFraction),
+      cityOffset(),
+    );
     return BlocListener<CityCubit, City>(
       listener: (context, value) {
         if (!widget.embedded &&
@@ -864,11 +897,11 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                   ],
                 ),
               ),
-            ValueListenableBuilder<double>(valueListenable: _sheet.height, builder: (context, fraction, controls) => Positioned(
+            AnimatedBuilder(animation: sheetExtent, builder: (context, controls) => Positioned(
               left: compactWide ? left + 12 : null,
               right: compactWide ? null : right + 12,
               bottom:
-                  bottom + _sheetHeight * math.min(.5, fraction) +
+                  bottom + bottomOffset() +
                   (compactWide
                       ? 8
                       : city.id == 'samui'
@@ -897,10 +930,10 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
               ),
             ),
             if (city.metropolis)
-              ValueListenableBuilder<double>(valueListenable: _sheet.height, builder: (context, fraction, controls) => Positioned(
+              AnimatedBuilder(animation: sheetExtent, builder: (context, controls) => Positioned(
                 left: left + 12,
                 right: right + 68,
-                bottom: bottom + _sheetHeight * math.min(.5, fraction) + (city.id == 'nyc' ? 56 : 48),
+                bottom: bottom + bottomOffset() + (city.id == 'nyc' ? 56 : 48),
                 child: controls!,
               ), child: Align(
                   alignment: Alignment.centerLeft,
@@ -920,8 +953,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 ),
               ),
             if (city.id == 'samui')
-              ValueListenableBuilder<double>(valueListenable: _sheet.height, builder: (context, fraction, controls) => Positioned(
-                bottom: bottom + _sheetHeight * math.min(.5, fraction) + 58,
+              AnimatedBuilder(animation: sheetExtent, builder: (context, controls) => Positioned(
+                bottom: bottom + bottomOffset() + 58,
                 left: left + 10,
                 right: right + 10,
                 child: controls!,
@@ -1038,7 +1071,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 ),
               ))),
             ),
-            Positioned.fill(child: Align(alignment: Alignment.bottomCenter,
+            Positioned.fill(child: Offstage(offstage: citySheet?.active == true, child: Align(alignment: Alignment.bottomCenter,
               child: SizedBox(width: _sheetWidth, height: _viewport.height,
                 child: SteriaSheetHost(
                   key: const ValueKey('map-feature-preview'),
@@ -1075,10 +1108,14 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                   ),
                 ),
               ),
-            )),
-            Positioned(
-              bottom: bottom + 8,
-              right: right + 8,
+            ))),
+            AnimatedBuilder(
+              animation: sheetExtent,
+              builder: (context, credits) => Positioned(
+                bottom: bottom + 8 + cityOffset(),
+                right: right + 8,
+                child: credits!,
+              ),
               child: _MapPane(
                 child: Wrap(
                   children: [
