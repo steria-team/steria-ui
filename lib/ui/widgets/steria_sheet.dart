@@ -275,7 +275,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
   }
 
   void _startDrag() {
-    _beforeDrag = _lastSettled ?? _target;
+    _beforeDrag = widget.layout == null ? widget.controller.detent : _lastSettled ?? _target;
     _stop();
     _raw = _motion.value;
     _dragging = true;
