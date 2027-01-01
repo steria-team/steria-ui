@@ -1,5 +1,6 @@
 // Real Chromium against the stock release build. All backend responses here
-// are fixtures, no production credentials or network traffic (including POST).
+// are fixtures, no production credentials or paid traffic (including POST).
+// Only public Flutter renderer/font resources may leave the fixture.
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
@@ -27,7 +28,7 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const url='http://127.0.0.1:'+server.address().port+'/';
   const origin=new URL(url).origin;
-  const browser=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  const browser=await chromium.launch({executablePath:process.env.CHROME,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const report=[];
   try {
     for (const design of ['glass','classic']) {
@@ -51,6 +52,8 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           network.push(method+' '+u.pathname);
           if(method==='OPTIONS')return route.fulfill({status:204,headers:cors});
           if(!['GET','HEAD'].includes(method))return route.abort();
+          if (['www.gstatic.com','fonts.gstatic.com','fonts.googleapis.com'].includes(u.hostname) &&
+              !req.headers()['authorization']) return route.continue();
           switch(u.pathname){
             case '/v1/auth':return route.fulfill({json:{providers:['yandex']},headers:cors});
             case '/v1/auth/owner':return route.fulfill({json:{owner:true},headers:cors});
