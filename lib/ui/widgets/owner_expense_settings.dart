@@ -15,17 +15,30 @@ import 'package:steriaf/bloc/account/msk_photo_experiment.dart';
 import 'package:steriaf/ui/widgets/owner_research_job_diagnostics.dart';
 import 'package:steriaf/ui/widgets/owner_card_auto_budget.dart';
 
+enum OwnerSettingsContent { all, expenses, automatic, experiments }
+
 /// The same authenticated, read-only section in both settings designs.
 /// An owner is determined only by an authenticated backend response, never
 /// a local session name or a visitor's settings.
 class OwnerExpenseSettings extends StatefulWidget {
-  const OwnerExpenseSettings({super.key});
+  const OwnerExpenseSettings({
+    super.key,
+    this.content = OwnerSettingsContent.all,
+    this.initiallyExpandHistory = false,
+  });
+
+  final OwnerSettingsContent content;
+  final bool initiallyExpandHistory;
 
   @override
   State<OwnerExpenseSettings> createState() => _OwnerExpenseSettingsState();
 }
 
 class _OwnerExpenseSettingsState extends State<OwnerExpenseSettings> {
+  bool get _standalone => widget.content != OwnerSettingsContent.all;
+  bool _includes(OwnerSettingsContent content) =>
+      widget.content == OwnerSettingsContent.all || widget.content == content;
+
   String _day = expenseDay(DateTime.now()), _selectedDay = expenseDay(DateTime.now());
   String? _checkedSession;
   AiExpenses? _page;
@@ -154,6 +167,7 @@ class _OwnerExpenseSettingsState extends State<OwnerExpenseSettings> {
         ),
       ExpansionTile(
         key: const PageStorageKey('owner-expense-history'),
+        initiallyExpanded: widget.initiallyExpandHistory,
         tilePadding: EdgeInsets.zero,
         title: const Text('История обращений'),
         children: [
@@ -210,57 +224,103 @@ class _OwnerExpenseSettingsState extends State<OwnerExpenseSettings> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: const Text('Расходы ИИ', style: TextStyle(
-                    fontSize: 20, fontWeight: FontWeight.w700)),
+          if (_includes(OwnerSettingsContent.expenses)) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: const Text('Расходы ИИ', style: TextStyle(
+                      fontSize: 20, fontWeight: FontWeight.w700)),
+                  ),
                 ),
-              ),
-              IconButton(
-                tooltip: 'Обновить расходы',
-                onPressed: _loading ? null : () => _load(),
-                icon: const Icon(Icons.refresh),
-              ),
-            ],
-          ),
-          Wrap(
-            spacing: 4,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              IconButton(
-                tooltip: 'Предыдущий день',
-                onPressed: _loading || _day == 'all' ? null : () => _shift(-1),
-                icon: const Icon(Icons.chevron_left),
-              ),
-              Text(_day == 'all' ? 'Весь журнал' : '$_day (UTC)'),
-              IconButton(
-                tooltip: 'Следующий день',
-                onPressed: _loading || _day == 'all' || _day == today ? null : () => _shift(1),
-                icon: const Icon(Icons.chevron_right),
-              ),
-              TextButton(
-                onPressed: _loading || _day == today ? null : () => _load(day: today),
-                child: const Text('Сегодня'),
-              ),
-              TextButton(
-                onPressed: _loading || _day == 'all' ? null : () => _load(day: 'all'),
-                child: const Text('Всё учтённое'),
-              ),
-            ],
-          ),
-          if (_loading) const LinearProgressIndicator(semanticsLabel: 'Читаю расходы'),
-          if (_failed) const Text('Журнал расходов временно недоступен. Попробуйте обновить.'),
-          if (_page case final page?) _summary(page),
+                IconButton(
+                  tooltip: 'Обновить расходы',
+                  onPressed: _loading ? null : () => _load(),
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
+            ),
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                IconButton(
+                  tooltip: 'Предыдущий день',
+                  onPressed: _loading || _day == 'all' ? null : () => _shift(-1),
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Text(_day == 'all' ? 'Весь журнал' : '$_day (UTC)'),
+                IconButton(
+                  tooltip: 'Следующий день',
+                  onPressed: _loading || _day == 'all' || _day == today ? null : () => _shift(1),
+                  icon: const Icon(Icons.chevron_right),
+                ),
+                TextButton(
+                  onPressed: _loading || _day == today ? null : () => _load(day: today),
+                  child: const Text('Сегодня'),
+                ),
+                TextButton(
+                  onPressed: _loading || _day == 'all' ? null : () => _load(day: 'all'),
+                  child: const Text('Всё учтённое'),
+                ),
+              ],
+            ),
+          ],
+          if (_loading) LinearProgressIndicator(semanticsLabel:
+              _includes(OwnerSettingsContent.expenses) ? 'Читаю расходы' : 'Проверяю доступ к разделу'),
+          if (_failed) Text(_includes(OwnerSettingsContent.expenses)
+              ? 'Журнал расходов временно недоступен. Попробуйте обновить.'
+              : 'Раздел временно недоступен. Попробуйте обновить.'),
+          if (_failed && !_includes(OwnerSettingsContent.expenses))
+            TextButton.icon(
+              onPressed: _loading ? null : () => _load(),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Проверить доступ'),
+            ),
+          if (_includes(OwnerSettingsContent.expenses) && _page != null)
+            _summary(_page!),
           if (visible && _page != null && account.session != null) ...[
-            OwnerCardAutoBudget(key: const ValueKey('owner-card-auto-budget'), session: account.session!),
-            OwnerMskPhotoExperiment(key: const ValueKey('owner-msk-photo-v1'), session: account.session!),
-            OwnerMskPhotoExperiment(key: const ValueKey('owner-msk-photo-v2'), session: account.session!, stage: MskPhotoStage.second),
-            OwnerMskSmartExperiment(key: const ValueKey('owner-msk-smart'), session: account.session!),
-            OwnerPhotoReviewEntry(key: const ValueKey('owner-photo-review'), session: account.session!),
+            if (_includes(OwnerSettingsContent.automatic))
+              OwnerCardAutoBudget(
+                key: const ValueKey('owner-card-auto-budget'),
+                session: account.session!,
+                unavailable: _standalone
+                    ? const Text('Автоматическое дополнение сейчас недоступно.')
+                    : null,
+              ),
+            if (_includes(OwnerSettingsContent.experiments)) ...[
+              OwnerMskPhotoExperiment(
+                key: const ValueKey('owner-msk-photo-v1'),
+                session: account.session!,
+                unavailable: _standalone
+                    ? const Text('Первый этап поиска фото сейчас недоступен.')
+                    : null,
+              ),
+              OwnerMskPhotoExperiment(
+                key: const ValueKey('owner-msk-photo-v2'),
+                session: account.session!,
+                stage: MskPhotoStage.second,
+                unavailable: _standalone
+                    ? const Text('Второй этап поиска фото сейчас недоступен.')
+                    : null,
+              ),
+              OwnerMskSmartExperiment(
+                key: const ValueKey('owner-msk-smart'),
+                session: account.session!,
+                unavailable: _standalone
+                    ? const Text('SMART-поиск сейчас недоступен.')
+                    : null,
+              ),
+              OwnerPhotoReviewEntry(
+                key: const ValueKey('owner-photo-review'),
+                session: account.session!,
+                unavailable: _standalone
+                    ? const Text('Проверка фотографий сейчас недоступна.')
+                    : null,
+              ),
+            ],
           ],
         ],
       ),
@@ -280,7 +340,26 @@ class _OwnerExpenseSettingsState extends State<OwnerExpenseSettings> {
           },
         ),
       ],
-      child: !visible ? const SizedBox.shrink() : Padding(
+      child: !visible ? (_standalone
+          ? Padding(
+              key: const ValueKey('owner-settings-unavailable'),
+              padding: const EdgeInsets.all(16),
+              child: _loading
+                  ? const LinearProgressIndicator(semanticsLabel: 'Проверяю доступ к разделу')
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text('Раздел сейчас недоступен для этого аккаунта.'),
+                        if (account.session != null)
+                          TextButton.icon(
+                            onPressed: () => _load(),
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Проверить доступ'),
+                          ),
+                      ],
+                    ),
+            )
+          : const SizedBox.shrink()) : Padding(
         key: const ValueKey('owner-expense-summary'),
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Theme.of(context).extension<GlassColors>() != null

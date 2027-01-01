@@ -11,6 +11,7 @@ import 'package:steriaf/bloc/account/account.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'launch.dart';
+import 'settings_navigation.dart';
 
 Map<String, dynamic> ledger(String day, {int offset = 0}) => {
   'day': day,
@@ -85,10 +86,11 @@ void main() {
     await launch(tester, width: 320);
     await tester.tap(find.text('Настройки').last);
     await tester.pumpAndSettle();
+    if (session != null) await openCompactSettingsSection(tester, 'expenses');
   }
 
   Future<void> tapVisible(WidgetTester tester, Finder target) async {
-    await tester.ensureVisible(target);
+    await Scrollable.ensureVisible(tester.element(target), alignment: .5);
     await tester.pumpAndSettle();
     if (target.hitTestable().evaluate().isEmpty) {
       await tester.scrollUntilVisible(

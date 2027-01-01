@@ -10,6 +10,7 @@ import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/account/msk_photo_review.dart';
 
 import 'launch.dart';
+import 'settings_navigation.dart';
 import 'msk_photo_experiment_test.dart' as settings;
 import 'owner_expense_settings_test.dart' as expense;
 
@@ -50,6 +51,7 @@ Future<void> open(WidgetTester tester,String design,double width,bool dark,Strin
   SharedPreferences.setMockInitialValues({'appearance.design':design,'appearance.animations':false,'appearance.themeMode':dark?'dark':'light','account.session':?session});
   await launch(tester,width:width);
   await tester.tap(find.text('Настройки').last);await tester.pumpAndSettle();
+  if (session != null) await openCompactSettingsSection(tester, 'experiments');
 }
 
 /// Lets a real picture decode between the frames.
