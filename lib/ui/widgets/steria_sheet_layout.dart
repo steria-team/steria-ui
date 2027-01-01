@@ -2,7 +2,11 @@ import 'dart:math' as math;
 
 /// Position indexes describe the top edge's travel, not a fixed percentage
 /// of the viewport. Compact/medium follow content and safe-area geometry.
-enum SteriaSheetDetent { closed, compact, medium, full }
+enum SteriaSheetDetent {
+  closed, compact, medium, full;
+  // Compatibility while map card migration is a separate release.
+  static const half = medium;
+}
 
 class SteriaSheetLayout {
   const SteriaSheetLayout({
