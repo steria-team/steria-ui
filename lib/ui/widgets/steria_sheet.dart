@@ -125,6 +125,7 @@ class SteriaSheetHost extends StatefulWidget {
     this.layout,
     this.onSettled,
     this.footer,
+    this.cityMockup = false,
     this.closeLabel = 'Закрыть',
     this.expandLabel = 'Развернуть шторку',
     this.collapseLabel = 'Свернуть шторку',
@@ -139,6 +140,8 @@ class SteriaSheetHost extends StatefulWidget {
   final ValueChanged<SteriaSheetDetent>? onSettled;
   final SteriaSheetLayout? layout;
   final Widget? footer;
+  /// City mockup uses a visually small capsule with independent real targets.
+  final bool cityMockup;
   final Object? contentIdentity;
   final String closeLabel, expandLabel, collapseLabel;
 
@@ -312,49 +315,53 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
       onClose: widget.controller.dismiss,
       child: _SheetSurface(
         transparent: widget.layout != null,
-        child: LayoutBuilder(builder: (context, bounds) => Column(
-          children: [
-            _SheetHeader(
-              onClose: widget.controller.dismiss,
-              handleHeight: widget.layout == null ? 46 : 28,
-              closeLabel: widget.closeLabel,
-              onToggle: widget.layout == null ? widget.controller.toggle : () => widget.controller._request(widget.layout!.cycle(_target)),
-              toggleLabel: widget.layout == null ? (widget.controller.detent == SteriaSheetDetent.full
-                  ? widget.collapseLabel : widget.expandLabel) : switch (_target) {
-                    SteriaSheetDetent.compact => 'Короткое положение. ${widget.expandLabel}',
-                    SteriaSheetDetent.medium => 'Среднее положение. ${widget.expandLabel}',
-                    SteriaSheetDetent.full => 'Полное положение. ${widget.collapseLabel}',
-                    SteriaSheetDetent.closed => widget.expandLabel,
-                  },
-              onCatch: _catch, onResume: _resume,
-              onStart: _startDrag, onDelta: _moveDrag,
-              onEnd: _endDrag, onCancel: _cancelDrag,
-              child: widget.header == null ? null : ConstrainedBox(
-                // Keep the fixed header usable at both detents, even with
-                // large text, while retaining space for its scrollable body.
-                constraints: BoxConstraints(
-                  maxHeight: math.max(0, math.min(widget.maxHeight * .5 - 90, bounds.maxHeight * .4 - 28)),
-                ),
-                child: SingleChildScrollView(child: widget.header),
+        child: LayoutBuilder(builder: (context, bounds) {
+          final cityCompact = widget.cityMockup && _target == SteriaSheetDetent.compact;
+          final header = _SheetHeader(
+            onClose: widget.controller.dismiss,
+            handleHeight: widget.cityMockup ? 44 : widget.layout == null ? 46 : 28,
+            barAlignment: widget.cityMockup && !cityCompact ? const Alignment(0, -.6) : Alignment.center,
+            closeLabel: widget.closeLabel,
+            onToggle: widget.layout == null ? widget.controller.toggle : () => widget.controller._request(widget.layout!.cycle(_target)),
+            toggleLabel: widget.layout == null ? (widget.controller.detent == SteriaSheetDetent.full
+                ? widget.collapseLabel : widget.expandLabel) : switch (_target) {
+                  SteriaSheetDetent.compact => 'Короткое положение. ${widget.expandLabel}',
+                  SteriaSheetDetent.medium => 'Среднее положение. ${widget.expandLabel}',
+                  SteriaSheetDetent.full => 'Полное положение. ${widget.collapseLabel}',
+                  SteriaSheetDetent.closed => widget.expandLabel,
+                },
+            onCatch: _catch, onResume: _resume,
+            onStart: _startDrag, onDelta: _moveDrag,
+            onEnd: _endDrag, onCancel: _cancelDrag,
+            child: widget.header == null ? null : ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: math.max(0, math.min(widget.maxHeight * .5 - 90, bounds.maxHeight * .4 - 28)),
               ),
+              child: SingleChildScrollView(child: widget.header),
             ),
-            Expanded(
-              child: SteriaSheetBodyDrag(
-                expandOnUp: () => widget.layout != null && _target != SteriaSheetDetent.full,
-                atTop: () => !_scroll.hasClients || _scroll.offset <= .5,
-                onCatch: _catch, onResume: _resume,
-                onStart: _startDrag, onDelta: _moveDrag,
-                onEnd: _endDrag, onCancel: _cancelDrag,
-                child: widget.builder(context, _scroll),
-              ),
-            ),
+          );
+          final body = SteriaSheetBodyDrag(
+            expandOnUp: () => widget.layout != null && _target != SteriaSheetDetent.full,
+            atTop: () => !_scroll.hasClients || _scroll.offset <= .5,
+            onCatch: _catch, onResume: _resume,
+            onStart: _startDrag, onDelta: _moveDrag,
+            onEnd: _endDrag, onCancel: _cancelDrag,
+            child: widget.builder(context, _scroll),
+          );
+          if (widget.cityMockup) return Stack(children: [
+            // Medium/full title is noninteractive; the 44pt grip can cover
+            // its upper blank area without overlapping a row/button.
+            Positioned.fill(top: cityCompact ? 44 : 26, child: body),
+            Align(alignment: Alignment.topCenter, child: SizedBox(width: 176, child: header)),
+          ]);
+          return Column(children: [
+            header,
+            Expanded(child: body),
             if (widget.footer != null && bounds.maxHeight >= 120)
-              ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: bounds.maxHeight * .3),
-                child: SingleChildScrollView(child: widget.footer!),
-              ),
-          ],
-        )),
+              ConstrainedBox(constraints: BoxConstraints(maxHeight: bounds.maxHeight * .3),
+                child: SingleChildScrollView(child: widget.footer!)),
+          ]);
+        }),
       ),
     ),
   );
@@ -377,9 +384,13 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
         final bottom = layout.bottom(extent);
         final inset = layout.horizontalInset(extent);
         final full = layout.fullProgress(extent);
+        final compactness = widget.cityMockup ? layout.tabVisibility(extent) : 0.0;
+        // The first 12pt are invisible hit slop above the capsule. It is
+        // only actionable at the central grip, and never covers a chip.
+        final materialTop = compactness * 12;
         final radius = BorderRadius.vertical(
-          top: Radius.circular(math.min(38.0, height / 2)),
-          bottom: Radius.circular(38 * (1 - full)),
+          top: Radius.circular(math.min(38 + compactness * 12, math.max(0, height - materialTop) / 2)),
+          bottom: Radius.circular(math.min(38 + compactness * 12, math.max(0, height - materialTop) / 2) * (1 - full)),
         );
         return Align(alignment: Alignment.bottomCenter, child: Padding(
           padding: EdgeInsets.fromLTRB(inset, 0, inset, bottom),
@@ -388,7 +399,12 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
               child: ClipRect(child: OverflowBox(alignment: Alignment.topCenter,
                 minHeight: math.max(height, layout.compactHeight),
                 maxHeight: math.max(height, layout.compactHeight),
-                child: _AdaptiveSheetMaterial(radius: radius, progress: full, child: panel!),
+                child: widget.cityMockup ? Stack(fit: StackFit.expand, children: [
+                  Positioned.fill(top: materialTop, child: _AdaptiveSheetMaterial(
+                    radius: radius, progress: full, compactness: compactness, cityMockup: true,
+                    child: const SizedBox.expand())),
+                  panel!,
+                ]) : _AdaptiveSheetMaterial(radius: radius, progress: full, child: panel!),
               )),
             ),
           ),
@@ -470,20 +486,22 @@ class _SheetSurface extends StatelessWidget {
 }
 
 class _AdaptiveSheetMaterial extends StatelessWidget {
-  const _AdaptiveSheetMaterial({required this.radius, required this.progress, required this.child});
+  const _AdaptiveSheetMaterial({required this.radius, required this.progress, required this.child,
+    this.compactness = 0, this.cityMockup = false});
   final BorderRadius radius;
-  final double progress;
+  final double progress, compactness;
+  final bool cityMockup;
   final Widget child;
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final glass = theme.extension<GlassColors>();
-    final solid = theme.colorScheme.surface;
+    final solid = cityMockup ? glass?.background ?? theme.colorScheme.surface : theme.colorScheme.surface;
     if (glass == null) return ClipRRect(borderRadius: radius,
       child: ColoredBox(color: solid, child: child));
     final preference = context.select((AppearanceCubit c)=>c.state.glassTint);
     final highContrast = MediaQuery.highContrastOf(context);
-    final tint = highContrast ? 1.0 : math.max(.78, preference);
+    final tint = highContrast ? 1.0 : math.max(cityMockup ? .83 - compactness*.05 : .78, preference);
     final base = glass.glass.withValues(alpha: tint);
     final color = Color.lerp(base, solid, progress)!;
     Widget surface = ColoredBox(color: color, child: child);
@@ -570,12 +588,14 @@ class _SheetHeader extends StatelessWidget {
     required this.onCatch, required this.onResume,
     required this.onStart, required this.onDelta, required this.onEnd,
     required this.onCancel, this.onToggle, this.toggleLabel, this.child, this.handleHeight = 46,
+    this.barAlignment = Alignment.center,
   });
   final VoidCallback onClose, onResume, onStart, onCancel;
   final bool Function() onCatch;
   final ValueChanged<double> onDelta, onEnd;
   final String closeLabel;
   final double handleHeight;
+  final Alignment barAlignment;
   final VoidCallback? onToggle;
   final String? toggleLabel;
   final Widget? child;
@@ -584,7 +604,7 @@ class _SheetHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<GlassColors>();
     final bar = (colors?.secondaryLabel ?? Theme.of(context).colorScheme.onSurfaceVariant);
-    final handle = Center(child: Container(
+    final handle = Align(alignment: barAlignment, child: Container(
       width: 36, height: 5,
       decoration: BoxDecoration(color: bar.withValues(alpha: .55), borderRadius: BorderRadius.circular(3)),
     ));
