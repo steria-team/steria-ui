@@ -72,12 +72,23 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           // Flutter Web accessibility is enabled by the stock accessibility
           // placeholder; not by injecting widget-level test hooks.
           const placeholder=page.locator('flt-semantics-placeholder');
-          await placeholder.waitFor({state:'attached',timeout:60000}).catch(()=>{});
-          if(await placeholder.count()) await placeholder.evaluate(e=>e.click());
+          await placeholder.waitFor({state:'attached',timeout:15000}).catch(()=>{});
+          if(await placeholder.count()) {
+            // A plain HTMLElement.click has clientX/Y=0. Flutter's mobile
+            // semantics gate requires the exact center of its placeholder,
+            // like a screen-reader activation, even on some narrow desktop views.
+            await placeholder.evaluate(e => {
+              const rect=e.getBoundingClientRect();
+              e.dispatchEvent(new MouseEvent('click',{bubbles:true,composed:true,cancelable:true,
+                clientX:rect.left+rect.width/2,clientY:rect.top+rect.height/2}));
+            });
+            await wait(400);
+          }
+          await page.locator('flt-semantics').first().waitFor({state:'attached',timeout:15000});
           const byLabel=(value)=>page.locator('flt-semantics[aria-label="'+value+'"]');
           const handle=page.locator('flt-semantics[aria-label*="положение."]');
-          const opener=byLabel('Санкт-Петербург').first();
-          await opener.waitFor({state:'attached', timeout:60000});
+          const opener=page.locator('flt-semantics[role="button"][aria-label*="Санкт-Петербург"]').first();
+          await opener.waitFor({state:'attached', timeout:15000});
           const box=await opener.boundingBox();
           assert(box && box.width>0 && box.height>0,'city opener must be actionable');
           await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
@@ -107,7 +118,8 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
         } catch(error) {
           await shot('failure');
           report.push({design,pass:false,error:String(error),requests:network,errors,
-            semantics:await page.locator('flt-semantics[aria-label]').evaluateAll(els=>els.map(e=>e.getAttribute('aria-label')))});
+            placeholder:await page.locator('flt-semantics-placeholder').evaluateAll(els=>els.map(e=>({html:e.outerHTML,rect:e.getBoundingClientRect().toJSON()}))),
+            semantics:await page.locator('flt-semantics[aria-label]').evaluateAll(els=>els.map(e=>({label:e.getAttribute('aria-label'),role:e.getAttribute('role')})))});
         }
       } finally { await context.close(); }
     }
