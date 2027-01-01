@@ -91,7 +91,7 @@ void main(){
   testWidgets('reference sheet keeps verified source in one reliability detail, uncertainty adjacent', (tester)async{
     const verified=BuildingFactConfidence.verified;
     const house=HouseData(name:'Точный дом',address:'Новая улица, 1',year:'1912',
-      style:'Модерн',hasCanonicalFacts:true,buildingFacts:{
+      style:'Модерн',hasCanonicalFacts:true,researchFacts:{'address':ResearchFact(aiFound:true,value:'Новая улица, 1')},buildingFacts:{
         'name':BuildingFact(value:'Точный дом',confidence:verified),
         'address':BuildingFact(value:'Новая улица, 1',confidence:verified),
         'years':BuildingFact(value:'1912',confidence:verified),
@@ -101,7 +101,7 @@ void main(){
       child:BuildingCardFacts(house:house,facts:buildingCardFacts(house,null),
         centeredSheetYear:true,row:(_,fact)=>SheetFactRow(fact:fact))))));
     expect(find.text('1912'),findsOneWidget);expect(find.text('Проверено'),findsNothing);
-    expect(find.textContaining('Найдено ИИ'),findsWidgets);
+    expect(find.textContaining('Найдено ИИ'),findsOneWidget,reason:'Canonical verified address wins over stale legacy provenance');
     expect(find.byKey(const ValueKey('building-reliability-summary')),findsOneWidget);
     expect(find.textContaining('Пока не знаем'),findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('building-reliability-summary')));await tester.pumpAndSettle();
@@ -109,7 +109,7 @@ void main(){
   });
 
   testWidgets('sheet media selector exposes exactly one accessible action per visible item', (tester)async{
-    final semantics=tester.ensureSemantics();addTearDown(semantics.dispose);
+    final semantics=tester.ensureSemantics();
     var photo=0,more=0;
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:HousePictureSwitch(
       choices:const [PictureChoice.photo],selected:PictureChoice.photo,horizontalScroll:true,
@@ -121,7 +121,7 @@ void main(){
     final photoTarget=find.byKey(const ValueKey('picture-choice-photo')),moreTarget=find.byKey(const ValueKey('picture-choice-more'));
     expect(tester.getSize(photoTarget).height,greaterThanOrEqualTo(44));expect(tester.getSize(moreTarget).height,greaterThanOrEqualTo(44));
     await tester.tap(photoTarget);await tester.tap(moreTarget);expect(photo,1);expect(more,1);
-    expect(tester.takeException(),isNull);
+    expect(tester.takeException(),isNull);semantics.dispose();
   });
 
 }

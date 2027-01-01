@@ -129,4 +129,29 @@ void main(){
     },()=>MockClient((r)async{requests.add(r);return http.Response('',500);}));
     gate.dispose();await account.close();await cities.close();
   });
+  testWidgets('owner canary hidden HTTP failure schedules no request until full resumes', (tester)async{
+    SharedPreferences.setMockInitialValues({'account.session':'owner'});
+    final account=await AccountCubit.load(),full=ValueNotifier<bool>(true);
+    final pending=Completer<http.Response>();var statuses=0,images=0;
+    final calls=<http.Request>[];
+    final house=HouseData.fromJson(canary.house(),cityId:canary.city);
+    await http.runWithClient(()async{
+      await tester.pumpWidget(BlocProvider.value(value:account,child:MaterialApp(home:Scaffold(
+        body:_offstage(full,GeometryCanaryPanel(house:house,blocked:false,settledEntry:full))))));
+      await _turn(tester);expect(statuses,1);
+      full.value=false;pending.complete(http.Response('',500));await _turn(tester);
+      await tester.pump(const Duration(seconds:7));await _turn(tester);
+      expect(statuses,1);expect(images,0);
+      full.value=true;await tester.pumpAndSettle();expect(statuses,2);expect(images,1);
+      expect(find.byKey(const ValueKey('geometry-canary-image')),findsOneWidget);
+      expect(calls.every((r)=>r.method=='GET'),isTrue);expect(tester.takeException(),isNull);
+      await tester.pumpWidget(const SizedBox());await _turn(tester);
+    },()=>MockClient((r)async{calls.add(r);
+      if(r.url.path=='${canary.route}/status'){statuses++;return statuses==1?pending.future:fixture.jsonResponse(canary.status('ready'));}
+      if(r.url.path==canary.route){images++;return http.Response.bytes(canary.png,200);}
+      return http.Response('',404);
+    }));
+    full.dispose();await account.close();
+  });
+
 }

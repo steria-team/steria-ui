@@ -163,6 +163,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
   SteriaSheetDetent _beforeDrag = SteriaSheetDetent.closed;
   int _settleGeneration = 0;
   SteriaSheetDetent? _lastSettled;
+  bool _buildingNeedsSettle=false;
   SteriaSheetDetent get _target => widget.layout?.resolve(widget.controller.detent) ?? widget.controller.detent;
   double _position(SteriaSheetDetent detent) => widget.layout?.fraction(detent) ?? _fraction(detent);
 
@@ -225,15 +226,17 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
     if (!mounted || _dragging || _target != target) return;
     _stop();
     _motion.value = _position(target);
-    if (_lastSettled != target) {
+    if (_lastSettled != target || widget.buildingMockup && _buildingNeedsSettle) {
       final generation = _settleGeneration;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && generation == _settleGeneration && !_dragging && _target == target &&
             (_motion.value - _position(target)).abs() < .001) {
           _lastSettled = target;
+          _buildingNeedsSettle=false;
           widget.onSettled?.call(target);
         }
       });
+      if(widget.buildingMockup)WidgetsBinding.instance.ensureVisualUpdate();
     }
     if (target == SteriaSheetDetent.closed && _wasOpen) {
       _wasOpen = false;
@@ -243,6 +246,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
         if (mounted && widget.controller.detent == SteriaSheetDetent.closed &&
             _motion.value <= .001) widget.onDismissed?.call();
       });
+      if(widget.buildingMockup)WidgetsBinding.instance.ensureVisualUpdate();
     }
   }
 
@@ -251,6 +255,10 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
     _stop();
     _dragging = false;
     final target = _target;
+    // The previous physical position remains the drag origin, but its
+    // admission is invalid as soon as a building requests another detent.
+    // Reopening an exact cached building can skip the intermediate settle.
+    if(widget.buildingMockup && _lastSettled!=target)_buildingNeedsSettle=true;
     final end = _position(target);
     if (target != SteriaSheetDetent.closed) _wasOpen = true;
     if (SteriaMotion.reduced(context) || (_motion.value - end).abs() < .001) {
@@ -274,6 +282,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
   bool _catch() {
     if (!_motion.isAnimating) return false;
     _stop();
+    if(widget.buildingMockup)_buildingNeedsSettle=true;
     widget.onMoving?.call();
     return true;
   }
@@ -284,7 +293,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
 
   void _startDrag() {
     _beforeDrag = widget.layout == null ? widget.controller.detent : _lastSettled ?? _target;
-    if(widget.buildingMockup){_lastSettled=null;widget.onMoving?.call();}
+    if(widget.buildingMockup){_buildingNeedsSettle=true;widget.onMoving?.call();}
     _stop();
     _raw = _motion.value;
     _dragging = true;

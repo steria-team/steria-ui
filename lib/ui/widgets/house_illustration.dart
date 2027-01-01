@@ -281,6 +281,7 @@ class _HousePictureState extends State<HousePicture> {
   void didUpdateWidget(HousePicture old) {
     super.didUpdateWidget(old);
     if(old.sheetDrawRequest!=widget.sheetDrawRequest){
+      _handledSheetDraw=0;
       old.sheetDrawRequest?.removeListener(_queueSheetDraw);
       widget.sheetDrawRequest?.addListener(_queueSheetDraw);
     }

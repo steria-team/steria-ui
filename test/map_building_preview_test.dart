@@ -77,6 +77,19 @@ void main(){
       researchFacts:{'style':ResearchFact(aiFound:true,value:'Модерн')}),MapBuildingReadStatus.ready);
     await tester.pumpAndSettle();
     expect(find.textContaining('Найдено ИИ'),findsWidgets);
+    snapshot.value=snap(const HouseData(name:'Точный дом',address:'Улица',year:'1972',
+      hasCanonicalFacts:true,buildingFacts:{
+        'name':BuildingFact(value:'Точный дом',confidence:BuildingFactConfidence.aiFound),
+        'years':BuildingFact(value:'1972',confidence:BuildingFactConfidence.aiFound),
+      }),MapBuildingReadStatus.ready);
+    await tester.pumpAndSettle();
+    expect(find.text('Найдено ИИ · не проверено'),findsNWidgets(2));
+    compact.value=true;await tester.pumpAndSettle();
+    expect(find.text('1972'),findsOneWidget);expect(find.text('Найдено ИИ · не проверено'),findsNothing);
+    compact.value=false;await tester.pumpAndSettle();
+    snapshot.value=snap(const HouseData(name:'Точный дом',address:'Улица',year:'1972',
+      researchFacts:{'name':ResearchFact(aiFound:true,value:'Точный дом'),'years':ResearchFact(aiFound:true,value:'1972')}),MapBuildingReadStatus.ready);
+    await tester.pumpAndSettle();expect(find.textContaining('Найдено ИИ'),findsNWidgets(2));
     snapshot.value=snap(const HouseData(name:'Точный дом',address:'Улица'),MapBuildingReadStatus.failed);
     await tester.pumpAndSettle();
     expect(find.text('Год не загрузился'),findsOneWidget);

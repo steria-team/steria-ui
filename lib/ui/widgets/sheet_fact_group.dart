@@ -36,8 +36,9 @@ class SheetFactRow extends StatelessWidget{
           if(!contentIncludesLabel)Text(fact.title,style:TextStyle(fontSize:12,height:1.18,color:theme.colorScheme.onSurfaceVariant)),
           content??CardFactText(fact:fact,style:text.copyWith(color:tone,height:1.22),noteStyle:theme.textTheme.bodySmall??const TextStyle(fontSize:12),
             accent:glass?.accent??theme.colorScheme.primary),
-          if(fact.accuracy case final evidence? when evidence.displayConfidence!=BuildingFactConfidence.verified)FactStatusText(fact:evidence)
-          else if(fact.provenance?.needsLabel==true)ResearchProvenance(fact:fact.provenance),
+          if(fact.accuracy case final evidence?)...[
+            if(evidence.displayConfidence!=BuildingFactConfidence.verified)FactStatusText(fact:evidence),
+          ]else if(fact.provenance?.needsLabel==true)ResearchProvenance(fact:fact.provenance),
         ],
       ),
     ));

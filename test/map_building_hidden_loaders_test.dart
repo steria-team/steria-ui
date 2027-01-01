@@ -12,6 +12,7 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 import 'package:steriaf/ui/widgets/feature_house_loader.dart';
 import 'package:steriaf/ui/widgets/metropolis_house_loader.dart';
+import 'package:steriaf/ui/widgets/moscow_research_panel.dart';
 import 'package:steriaf/ui/widgets/house_purpose.dart';
 import 'metropolises_test.dart' as fixture;
 
@@ -39,7 +40,8 @@ Widget _hiddenHolder(ValueNotifier<bool>? gate,Widget child)=>gate==null?child:V
 void main(){
   for(final city in ['samui','msk']){
     for(final cached in [true,false]){
-      testWidgets('$city ${cached?'cached running':'initial'} detail/quota freeze offstage, drop hidden reply and resume once', (tester)async{
+      for(final lateFailure in [false,if(cached)true]){
+      testWidgets('$city ${cached?'cached running':'initial'} detail/quota freeze offstage, drop hidden reply and resume once error=$lateFailure', (tester)async{
         SharedPreferences.setMockInitialValues({'location.city':city,'location.cities':json.encode(_catalog()),'account.session':'fixture-owner'});
         final cities=await CityCubit.load(),account=await AccountCubit.load();
         final first=ValueNotifier<bool>(false),second=ValueNotifier<bool>(false);
@@ -66,7 +68,7 @@ void main(){
           // Unlimited quota must NOT trigger the usually-following night-pilot
           // read when the card was collapsed during the quota GET.
           quotaReply.complete(_json(_quota(unlimited:true)));
-          details.first.complete(_json(_detail(city,_hidden)));
+          details.first.complete(lateFailure?http.Response('',500):_json(_detail(city,_hidden)));
           await _turn(tester);await tester.pump(const Duration(seconds:7));await _turn(tester);
           expect(calls,hasLength(hiddenBoundary),reason:'No detail/status/quota/media requests while gate is false');
           expect(latest,cached?_cached:_seedName);
@@ -93,6 +95,7 @@ void main(){
         }));
         first.dispose();second.dispose();await cities.close();await account.close();
       });
+      }
     }
     testWidgets('$city ordinary page without settled gate retains immediate GET and running poll', (tester)async{
       SharedPreferences.setMockInitialValues({'location.city':city,'location.cities':json.encode(_catalog())});
@@ -160,10 +163,31 @@ void main(){
     },()=>MockClient((r)async{
       if(r.url.path=='/v1/feature/${fixture.id(city)}'){
         expect(r.method,'GET');reads++;
-        return _json({'city':city,'id':fixture.id(city),'status':'researching','building_status':'researching','research_scope':'building'});
+        return _json({'city':city,'id':fixture.id(city),'status':'researching','building_status':'researching','research_scope':'building',if(reads.isEven)'info':{}});
       }
       return http.Response('',404);
     }));
+    full.dispose();await cities.close();await account.close();
+  });
+
+  testWidgets('Moscow stale explicit pilot and status callbacks cannot dispatch while full gate is closed', (tester) async{
+    const city='msk';
+    SharedPreferences.setMockInitialValues({'location.city':city,'location.cities':jsonEncode(_catalog()),'account.session':'fixture-owner'});
+    final cities=await CityCubit.load(),account=await AccountCubit.load(),full=ValueNotifier<bool>(true);
+    final calls=<http.Request>[];
+    final seed=HouseData(name:_seedName,address:'Точный адрес',cityId:city,featureId:fixture.id(city));
+    await http.runWithClient(()async{
+      await tester.pumpWidget(_app(cities,account,_hiddenHolder(full,MetropolisHouseLoader(
+        seed:seed,settledEntry:full,initialDetail:FeatureDetail(_detail(city,_cached,running:true)),
+        builder:(_,house,panel,loading,history)=>SingleChildScrollView(child:panel)))));
+      await _turn(tester);
+      final stale=tester.widget<MoscowResearchPanel>(find.byType(MoscowResearchPanel));
+      full.value=false;await _turn(tester);final boundary=calls.length;
+      stale.onStart();stale.onCheck();stale.onQuota();await _turn(tester);
+      await tester.pump(const Duration(seconds:7));await _turn(tester);
+      expect(calls,hasLength(boundary));expect(calls.every((r)=>r.method=='GET'),isTrue);
+      await tester.pumpWidget(const SizedBox());await _turn(tester);expect(tester.takeException(),isNull);
+    },()=>MockClient((r)async{calls.add(r);return r.url.path=='/v1/research/quota'?_json(_quota()):http.Response('',404);}));
     full.dispose();await cities.close();await account.close();
   });
 

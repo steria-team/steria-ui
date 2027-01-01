@@ -1152,4 +1152,25 @@ void main() {
     },()=>MockClient((r)async{reads.add(r);return r.url.path=='/v1/illustration/0a1b'?first.future:http.Response('',404);}));
   });
 
+  testWidgets('detached draw-intent notifier cannot open selector; new explicit intent remains read-only until kind chosen', (tester) async {
+    final gate=ValueNotifier<bool>(true),first=ValueNotifier<int>(0),second=ValueNotifier<int>(0);
+    final intents=ValueNotifier<ValueNotifier<int>>(first);
+    addTearDown(gate.dispose);addTearDown(first.dispose);addTearDown(second.dispose);addTearDown(intents.dispose);
+    final calls=<http.Request>[];
+    await http.runWithClient(()async{
+      await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
+        home:Scaffold(body:ValueListenableBuilder<ValueNotifier<int>>(valueListenable:intents,
+          builder:(_,signal,child)=>BuildingSheetNavigator(rootTitle:'Дом',fullSettled:gate,
+            root:(_)=>HousePicture(house:_house(photo:true),height:260,sheetMode:true,
+              sheetDrawRequest:signal,sheetFullSettled:gate)))))));
+      await tester.pumpAndSettle();
+      intents.value=second;await tester.pumpAndSettle();
+      first.value=1;await tester.pumpAndSettle();expect(find.byKey(const ValueKey('draw-classic')),findsNothing);
+      second.value=1;await tester.pumpAndSettle();expect(find.byKey(const ValueKey('draw-classic')),findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('building-sheet-step-back')));await tester.pumpAndSettle();
+      expect(calls.every((r)=>r.method=='GET'),isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());expect(tester.takeException(),isNull);
+    },()=>MockClient((r)async{calls.add(r);return r.url.path=='/v1/illustration/0a1b'?http.Response('',204):http.Response('',404);}));
+  });
+
 }

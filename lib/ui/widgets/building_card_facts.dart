@@ -12,6 +12,7 @@ import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'fact_accuracy_badge.dart';
 import 'building_reliability.dart';
 import 'sheet_fact_group.dart';
+import 'research_provenance.dart';
 
 /// One field of the building card. Every city and both designs show the same
 /// list, made by [buildingCardFacts].
@@ -639,7 +640,9 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
         if(year!=null)KeyedSubtree(key:const ValueKey('building-primary-year'),child:_anchored('years',Column(children:[
           Semantics(container:true,child:Text(buildingSheetYearText(year,filteredFields),textAlign:TextAlign.center,
             style:const TextStyle(fontSize:19,height:1.16,fontWeight:FontWeight.w600))),
-          if(year.accuracy case final evidence? when evidence.displayConfidence!=BuildingFactConfidence.verified)FactStatusText(fact:evidence),
+          if(year.accuracy case final evidence?)...[
+            if(evidence.displayConfidence!=BuildingFactConfidence.verified)FactStatusText(fact:evidence),
+          ]else if(year.provenance?.needsLabel==true)ResearchProvenance(fact:year.provenance),
         ]))),
         if(afterPrimary!=null)...[const SizedBox(height:6),afterPrimary],
         if(sheetFacts.isNotEmpty)SheetFactGroup(children:[

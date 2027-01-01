@@ -12,18 +12,21 @@ import 'building_card_header.dart';
 import 'building_card_loader.dart';
 import 'catalogue_loading.dart';
 import 'copy_address.dart';
+import 'fact_accuracy_badge.dart';
+import 'research_provenance.dart';
 import 'map_building_read.dart';
 
 /// The very same evidence projection/field labels used by the full card.
 /// This model never mounts photos, drawing state or neighbouring requests.
 class MapBuildingPreviewData {
-  MapBuildingPreviewData._(this.house, this.title, this.yearText, this.rows,
+  MapBuildingPreviewData._(this.house, this.title, this.yearText,this.yearFact, this.rows,
     this.status);
   final HouseData house;
   final String title;
   /// Null while a read is pending: reserve the year line, and reveal only a
   /// static placeholder after the existing 200ms loading delay.
   final String? yearText;
+  final CardFact yearFact;
   final List<CardFact> rows;
   final MapBuildingReadStatus status;
 
@@ -44,7 +47,7 @@ class MapBuildingPreviewData {
       _ => shownYear,
     };
     return MapBuildingPreviewData._(house,mapBuildingTitle(house.name,house.fullAddress),
-      yearText,[
+      yearText,year,[
         for (final field in ['address','style','architect','purpose','original_purpose'])
           for (final fact in facts)
             if (fact.field==field && fact.known &&
@@ -80,6 +83,11 @@ class MapBuildingPreview extends StatelessWidget {
       Semantics(container:true,header:true,child:Text(value.title,key:const ValueKey('map-building-title'),
         textAlign:TextAlign.center,maxLines:compact?1:2,overflow:TextOverflow.ellipsis,
         style:TextStyle(fontSize:compact?17:24,height:1.16,fontWeight:FontWeight.w700))),
+      if(!compact)...[
+        if(house.accuracy('name') case final evidence?)...[
+          if(evidence.displayConfidence!=BuildingFactConfidence.verified)FactStatusText(fact:evidence),
+        ]else if(house.fact('name')?.needsLabel==true)ResearchProvenance(fact:house.fact('name')),
+      ],
       const SizedBox(height:2),
       if(value.yearText case final text?)
         Text(text,key:const ValueKey('map-building-year'),textAlign:TextAlign.center,
@@ -91,6 +99,11 @@ class MapBuildingPreview extends StatelessWidget {
             child:Container(width:88,height:MediaQuery.textScalerOf(context).scale(17),
               decoration:BoxDecoration(color:color.withValues(alpha:.14),
                 borderRadius:BorderRadius.circular(6))))),
+      if(!compact)...[
+        if(value.yearFact.accuracy case final evidence?)...[
+          if(evidence.displayConfidence!=BuildingFactConfidence.verified)FactStatusText(fact:evidence),
+        ]else if(value.yearFact.provenance?.needsLabel==true)ResearchProvenance(fact:value.yearFact.provenance),
+      ],
     ]);
     if(compact) return Semantics(container:true,explicitChildNodes:true,child:Padding(
       padding:const EdgeInsets.symmetric(horizontal:16),
