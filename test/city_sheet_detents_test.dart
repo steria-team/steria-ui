@@ -1,9 +1,18 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:steriaf/bloc/city/city.dart';
+import 'package:steriaf/ui/widgets/city_controls.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:steriaf/ui/widgets/steria_sheet.dart';
 import 'package:steriaf/ui/widgets/city_sheet_shell.dart';
 import 'steria_sheet_test.dart' as fixture;
+import 'metropolises_test.dart' as data;
+import 'launch.dart';
 
 const geometry = SteriaSheetLayout(available: 760, compactHeight: 80,
   mediumHeight: 400, compactBottom: 90);
@@ -75,6 +84,59 @@ void main() {
         SteriaSheetDetent.compact,SteriaSheetDetent.medium,SteriaSheetDetent.closed]);
       await tester.pumpWidget(const SizedBox.shrink());
       expect(tester.takeException(),isNull);
+    });
+  }
+
+  for (final (design,width,large) in [('glass',390.0,false),('classic',390.0,false),('glass',320.0,true),('classic',320.0,true)]) {
+    testWidgets('city content and shared accuracy $design $width', (tester) async {
+      final listed = {'cities': [
+        for (final raw in data.catalog(metro:false)['cities'] as List)
+          {...Map<String,dynamic>.from(raw as Map), 'building_research_enabled':true},
+      ]};
+      SharedPreferences.setMockInitialValues({
+        'appearance.design':design, 'appearance.animations':false,
+        'location.cities':jsonEncode(listed), 'location.city':'spb',
+      });
+      if (large) {
+        tester.platformDispatcher.textScaleFactorTestValue=1.5;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      }
+      final requests=<http.Request>[];
+      await http.runWithClient(() async {
+        await launch(tester,width:width);
+        final opener=find.byKey(const ValueKey('city-selector'));
+        final cubit=tester.element(opener).read<CityCubit>();
+        await tester.tap(opener); await tester.pumpAndSettle();
+        final sheet=find.byKey(const ValueKey('city-picker-sheet'));
+        Finder inside(Finder f)=>find.descendant(of:sheet,matching:f);
+        expect(find.byKey(const ValueKey('city-sheet-host')),findsOneWidget);
+        expect(inside(find.text('Город')),findsOneWidget);
+        final strict=inside(find.text('Строгая'));
+        expect(strict,findsOneWidget);
+        await tester.tap(strict); await tester.pumpAndSettle();
+        expect(cubit.accuracy,ResearchAccuracy.strict);
+        expect(inside(find.text(cityAccuracyExplanation(ResearchAccuracy.strict))),findsOneWidget);
+        final handle=find.byKey(fixture.detentKey);
+        await tester.tap(handle); await tester.pumpAndSettle();
+        expect(inside(find.text('Что значит точность')),findsOneWidget);
+        expect(inside(find.text('Дополнительная информация')),findsOneWidget);
+        await tester.tap(handle); await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('city-compact-spb')),findsOneWidget);
+        expect(find.byKey(const ValueKey('city-compact-samui')),findsOneWidget);
+        expect(inside(find.text('Город')),findsNothing);
+        expect(inside(find.text('Точность поиска сведений')),findsNothing);
+        await tester.tap(find.byKey(const ValueKey('city-compact-spb')));
+        await tester.pumpAndSettle();
+        expect(sheet,findsNothing);
+        expect(cubit.state.id,'spb');
+        expect(requests.every((r)=>r.method=='GET'),isTrue);
+        expect(tester.takeException(),isNull);
+      },()=>MockClient((r)async{
+        requests.add(r);
+        if(r.url.path=='/v1/cities')return data.jsonResponse(listed);
+        if(r.url.path=='/v1/city/houses')return data.jsonResponse({'houses':[],'total':0});
+        return http.Response('',404);
+      }));
     });
   }
 }
