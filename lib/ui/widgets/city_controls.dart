@@ -636,9 +636,16 @@ String cityAccuracyExplanation(ResearchAccuracy value) => switch(value) {
   ResearchAccuracy.expanded => 'Все допустимые находки о точном здании, с пометками ИИ и разночтениями.',
 };
 
+/// The same rules in a line of the list of all modes.
+String cityAccuracyMeaning(ResearchAccuracy value) => switch(value) {
+  ResearchAccuracy.strict => 'только независимо проверенное.',
+  ResearchAccuracy.balanced => 'ещё и находки поиска с пометкой.',
+  ResearchAccuracy.expanded => 'все находки о точном здании, с пометками ИИ и разночтениями.',
+};
+
 /// One CityCubit preference, shared with Settings. No research is invoked by
 /// choosing a mode. The owner shell owns city choice and dismissal.
-class CitySheetContent extends StatelessWidget {
+class CitySheetContent extends StatefulWidget {
   const CitySheetContent({super.key, required this.controller, required this.layout,
     required this.cities, required this.cubit, required this.scroll, required this.onChoose});
   final SteriaSheetController controller;
@@ -649,9 +656,81 @@ class CitySheetContent extends StatelessWidget {
   final ValueChanged<City> onChoose;
 
   @override
+  State<CitySheetContent> createState() => _CitySheetContentState();
+}
+
+class _CitySheetContentState extends State<CitySheetContent> {
+  // Between the short and the middle position the two contents replace each
+  // other under the finger. Each of them is built only while it is visible.
+  late bool _short, _long, _details;
+  // On its way up from the bottom edge the sheet already shows the list, the
+  // short row does not flash by.
+  bool _opened = false;
+  late final _shortOpacity = _follow((extent) => 1 - _opening(extent) / .35);
+  late final _longOpacity = _follow((extent) => _opened ? (_opening(extent) - .2) / .4 : 1);
+  late final _fullness = _follow((extent) => widget.layout.fullProgress(extent));
+
+  // Opacity is read from the real height, so it also follows a finger.
+  Animation<double> _follow(double Function(double extent) value) => Animation.fromValueListenable(
+    widget.controller.height, transformer: (extent) => value(extent).clamp(0.0, 1.0).toDouble());
+
+  double _opening(double extent) => 1 - widget.layout.tabVisibility(extent);
+
+  @override
+  void initState() {
+    super.initState();
+    _measure();
+    widget.controller.height.addListener(_moved);
+  }
+
+  @override
+  void didUpdateWidget(CitySheetContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _measure();
+  }
+
+  @override
+  void dispose() {
+    widget.controller.height.removeListener(_moved);
+    super.dispose();
+  }
+
+  void _measure() {
+    final detent = widget.layout.resolve(widget.controller.detent);
+    final extent = widget.controller.height.value;
+    final opening = _opening(extent);
+    if (opening >= 1 || detent == SteriaSheetDetent.compact) _opened = true;
+    _short = _opened && opening < .35;
+    _long = detent == SteriaSheetDetent.medium || detent == SteriaSheetDetent.full || opening > .2;
+    _details = detent == SteriaSheetDetent.full || widget.layout.fullProgress(extent) > 0;
+  }
+
+  void _moved() {
+    final before = (_short, _long, _details);
+    _measure();
+    if (before != (_short, _long, _details) && mounted) setState(() {});
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final detent = layout.resolve(controller.detent);
-    final current = cubit.state.id;
+    final compact = widget.layout.resolve(widget.controller.detent) == SteriaSheetDetent.compact;
+    Widget layer(Widget child, Animation<double> opacity, bool active) => Positioned.fill(
+      child: IgnorePointer(ignoring: !active, child: ExcludeSemantics(excluding: !active,
+        child: ExcludeFocus(excluding: !active, child: FadeTransition(opacity: opacity, child: child)))));
+    return Stack(
+      key: const ValueKey('city-picker-sheet'),
+      children: [
+        if (_long) layer(_list(context), _longOpacity, !compact),
+        if (_short) layer(Align(alignment: Alignment.topCenter, child: Padding(
+          // Below the whole 44pt grip.
+          padding: const EdgeInsets.only(top: 44 - citySheetBodyTop), child: _capsules(context))), _shortOpacity, compact),
+      ],
+    );
+  }
+
+  Widget _capsules(BuildContext context) {
+    final cities = widget.cities;
+    final current = widget.cubit.state.id;
     final theme = Theme.of(context);
     final glass = theme.extension<GlassColors>();
     final palette = theme.colorScheme;
@@ -660,62 +739,87 @@ class CitySheetContent extends StatelessWidget {
     final selectedLabel = glass == null ? palette.onPrimary :
       theme.brightness == Brightness.dark ? Colors.black : Colors.white;
     final fill = glass?.fill ?? palette.surfaceContainerHighest;
+    return SingleChildScrollView(
+      key: const ValueKey('city-compact-row'),
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 13),
+      child: Row(children: [
+        for (final (index, city) in [
+          ...cities.where((city) => city.id == current),
+          ...cities.where((city) => city.id != current),
+        ].indexed) ...[
+          if (index > 0) const SizedBox(width: 8),
+          Semantics(selected: city.id == current, child: SteriaPressable(
+            key: ValueKey('city-compact-${city.id}'),
+            label: city.name,
+            onTap: () => widget.onChoose(city),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
+              decoration: ShapeDecoration(shape: const StadiumBorder(),
+                color: city.id == current ? selected : fill),
+              child: ExcludeSemantics(child: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (city.id == current) Padding(padding: const EdgeInsets.only(right: 5),
+                  child: Icon(Icons.check, size: 17, color: selectedLabel)),
+                Text(city.name, style: TextStyle(fontSize: 15, letterSpacing: 0,
+                  color: city.id == current ? selectedLabel : label)),
+              ])),
+            ),
+          )),
+        ],
+      ]),
+    );
+  }
+
+  Widget _list(BuildContext context) {
+    final cubit = widget.cubit;
+    final cities = widget.cities;
+    final current = cubit.state.id;
+    final theme = Theme.of(context);
+    final glass = theme.extension<GlassColors>();
+    final palette = theme.colorScheme;
+    final label = glass?.label ?? palette.onSurface;
+    // Secondary text still has to reach 4.5:1 on glass over a busy map.
+    final quiet = theme.textTheme.bodySmall?.copyWith(
+      color: label.withValues(alpha: .72), fontSize: 13, letterSpacing: 0);
+    final selected = glass?.accent ?? palette.primary;
+    final fill = glass?.fill ?? palette.surfaceContainerHighest;
     final separator = glass?.separator ?? palette.outlineVariant;
     final card = glass?.glass ?? palette.surfaceContainerLow;
-    if (detent == SteriaSheetDetent.compact) {
-      final ordered = [
-        ...cities.where((city) => city.id == current),
-        ...cities.where((city) => city.id != current),
-      ];
-      return SingleChildScrollView(
-        key: const ValueKey('city-picker-sheet'),
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Row(children: [
-          for (final city in ordered)
-            Padding(padding: const EdgeInsets.only(right: 8),
-              child: Semantics(selected: city.id == current,
-                child: ChoiceChip(
-                  key: ValueKey('city-compact-${city.id}'),
-                  label: Text(city.name, style: TextStyle(fontSize: 15,
-                    color: city.id == current ? selectedLabel : label)),
-                  selected: city.id == current, showCheckmark: true,
-                  checkmarkColor: selectedLabel,
-                  selectedColor: selected, backgroundColor: fill,
-                  side: BorderSide.none, shape: const StadiumBorder(),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  materialTapTargetSize: MaterialTapTargetSize.padded,
-                  visualDensity: VisualDensity.standard,
-                  onSelected: (_) => onChoose(city),
-                ),
-              ),
-            ),
-        ]),
-      );
-    }
     final hasAccuracy = cubit.cities.any((city) => city.buildingResearchEnabled == true);
-    final full = detent == SteriaSheetDetent.full;
-    final background = full ? card : fill;
+    // Blocks are tinted glass in the middle position and turn into plain
+    // cards as the sheet becomes a page.
+    Widget block(Widget child, {Key? key, double radius = 20}) => AnimatedBuilder(
+      key: key, animation: _fullness, child: child,
+      builder: (context, child) => Material(
+        // Not Color.lerp: halfway from faint black to solid white is grey.
+        color: Color.alphaBlend(card.withValues(alpha: card.a * _fullness.value),
+          fill.withValues(alpha: fill.a * (1 - _fullness.value))),
+        borderRadius: BorderRadius.circular(radius), clipBehavior: Clip.antiAlias, child: child),
+    );
     return ListView(
-      key: const ValueKey('city-picker-sheet'),
-      controller: scroll,
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + (full ? MediaQuery.paddingOf(context).bottom : 0)),
+      key: const ValueKey('city-picker-list'),
+      controller: widget.scroll,
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + (_details ? MediaQuery.paddingOf(context).bottom : 0)),
       children: [
         Semantics(header: true, child: const Text('Город', textAlign: TextAlign.center,
-          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17))),
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17, letterSpacing: 0))),
         if (hasAccuracy) ...[
           const SizedBox(height: 8),
-          const Text('Точность поиска сведений', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+          const Padding(padding: EdgeInsets.symmetric(horizontal: 4), child: Text('Точность поиска сведений',
+            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, letterSpacing: 0))),
           const SizedBox(height: 6),
           LayoutBuilder(builder: (context, c) {
-            if (cityAccuracyNeedsRows(context, c.maxWidth)) {
-              return Material(color: background, borderRadius: BorderRadius.circular(22), clipBehavior: Clip.antiAlias,
-                child: Column(children: [
+            // Judged by the narrower middle position in both, so that the
+            // control does not change its form while the sheet is pulled up.
+            final middle = math.min(640.0, MediaQuery.sizeOf(context).width) - 48;
+            if (cityAccuracyNeedsRows(context, math.min(middle, c.maxWidth))) {
+              return block(radius: 22, Column(children: [
                   for (final mode in ResearchAccuracy.values) ...[
                     if (mode != ResearchAccuracy.values.first) Divider(height: 1, thickness: 1, color: separator),
                     ListTile(
                       key: ValueKey('city-accuracy-${mode.name}'),
-                      title: Text(mode.title), minTileHeight: 48,
+                      title: Text(mode.title, style: const TextStyle(letterSpacing: 0)), minTileHeight: 48,
                       visualDensity: VisualDensity.standard,
                       textColor: label, selectedColor: label,
                       selected: cubit.accuracy == mode,
@@ -755,47 +859,51 @@ class CitySheetContent extends StatelessWidget {
             );
           }),
           const SizedBox(height: 6),
-          Text(cityAccuracyExplanation(cubit.accuracy), style: theme.textTheme.bodySmall?.copyWith(color: label)),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(cityAccuracyExplanation(cubit.accuracy), style: quiet)),
         ],
         const SizedBox(height: 10),
-        Material(key: const ValueKey('city-list-card'), color: background, borderRadius: BorderRadius.circular(20), clipBehavior: Clip.antiAlias,
-          child: Column(children: [
+        block(key: const ValueKey('city-list-card'),
+          Column(children: [
             for (final (index, city) in cities.indexed) ...[
               if (index > 0) Divider(height: 1, thickness: 1, color: separator),
               ListTile(
                 key: ValueKey('city-row-${city.id}'), minTileHeight: 48,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 15),
-                title: Text(city.name), selected: city.id == current,
+                title: Text(city.name, style: const TextStyle(letterSpacing: 0)), selected: city.id == current,
                 visualDensity: VisualDensity.standard,
                 textColor: label, selectedColor: label,
                 trailing: city.id == current ? Icon(Icons.check, color: selected, size: 20) : null,
-                onTap: () => onChoose(city),
+                onTap: () => widget.onChoose(city),
               ),
             ],
           ]),
         ),
-        if (full) ...[
-          if (hasAccuracy) ...[
+        if (_details) FadeTransition(opacity: _fullness, child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (hasAccuracy) ...[
+              const SizedBox(height: 10),
+              Material(key: const ValueKey('city-accuracy-explanation-card'), color: card,
+                borderRadius: BorderRadius.circular(20), clipBehavior: Clip.antiAlias,
+                child: Padding(padding: const EdgeInsets.all(15), child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Что значит точность', style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: 0)),
+                    for (final mode in ResearchAccuracy.values)
+                      Padding(padding: const EdgeInsets.only(top: 4),
+                        child: Text('${mode.title}: ${cityAccuracyMeaning(mode)}', style: quiet)),
+                  ],
+                )),
+              ),
+            ],
             const SizedBox(height: 10),
-            Material(key: const ValueKey('city-accuracy-explanation-card'), color: card,
-              borderRadius: BorderRadius.circular(20), clipBehavior: Clip.antiAlias,
-              child: Padding(padding: const EdgeInsets.all(14), child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Что значит точность', style: TextStyle(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 4),
-                  for (final mode in ResearchAccuracy.values)
-                    Text('${mode.title}: ${cityAccuracyExplanation(mode)}', style: theme.textTheme.bodySmall?.copyWith(color: label)),
-                ],
-              )),
+            Material(key: const ValueKey('city-coverage-card'), color: card,
+              borderRadius: BorderRadius.circular(22), clipBehavior: Clip.antiAlias,
+              child: CityAdditionalInformation(cities: cities),
             ),
           ],
-          const SizedBox(height: 10),
-          Material(key: const ValueKey('city-coverage-card'), color: card,
-            borderRadius: BorderRadius.circular(22), clipBehavior: Clip.antiAlias,
-            child: CityAdditionalInformation(cities: cities),
-          ),
-        ],
+        )),
       ],
     );
   }

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -178,7 +179,7 @@ void main() {
               );
               final attribution = tester.getRect(find.text('© OpenStreetMap'));
               expect(zoomIn.center.dy, closeTo(zoomOut.center.dy, 1));
-              expect(zoomOut.right, lessThan(attribution.left));
+              expect(attribution.right, lessThan(math.min(zoomIn.left, zoomOut.left)));
               expect(attribution.bottom, lessThan(tester.getTopLeft(bar()).dy));
               tester.view.physicalSize = const Size(390, 844);
               await tester.pump(const Duration(milliseconds: 350));

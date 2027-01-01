@@ -24,6 +24,7 @@ import 'package:steriaf/bloc/house/building_share_target.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 
 import 'map_basemap.dart';
+import 'map_contour_layer.dart';
 import 'map_style_visuals.dart';
 import 'rounded_map_geometry.dart';
 import 'map_hit_target.dart';
@@ -145,6 +146,18 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     if (pane is RenderBox && pane.hasSize && pane.size.height != _creditsHeight) {
       setState(() => _creditsHeight = pane.size.height);
     }
+  }
+  /// On a low screen the risen sheet leaves no room between the attribution and
+  /// the panel above: a secondary control hides there instead of overlapping.
+  Widget _whereRoom(double fromBottom, Widget child) {
+    final pane = _statusPaneKey.currentContext?.findRenderObject();
+    final map = _mapLayoutKey.currentContext?.findRenderObject();
+    final shown = _citySheet == null || !_citySheet!.active && !_building.active || pane is! RenderBox || !pane.hasSize ||
+        map is! RenderBox || !map.hasSize ||
+        map.size.height - fromBottom - SteriaMotion.minimumTarget - 4 >=
+            pane.localToGlobal(Offset(0, pane.size.height), ancestor: map).dy;
+    return Visibility(visible: shown, maintainState: true, maintainAnimation: true,
+      maintainSize: true, child: child);
   }
   CityFeature? _selected;
   List<CityFeature> _ambiguous = const [];
@@ -766,6 +779,67 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     else _dismissSelection();
   }
 
+  Object? _drawingKey;
+  ({List<Polygon<String>> polygons, List<Marker> markers}) _drawing = (polygons: const [], markers: const []);
+
+  /// Outlines and markers, rebuilt only when what they show has changed. The
+  /// page itself is built anew also for a sheet, a credit line or a status.
+  ({List<Polygon<String>> polygons, List<Marker> markers}) _drawingFor(
+    CityFeature? selected, SteriaMapStyle style, bool dark, bool rounded,
+  ) {
+    final key = (_page, _filter, selected, style, dark, rounded);
+    if (key == _drawingKey) return _drawing;
+    _drawingKey = key;
+    MapCategoryPaint look(CityFeature feature) =>
+        mapCategoryStyle(style, feature.hasMeaningfulInfo, dark);
+    // The selected exact object draws last, over its neighbours.
+    final features = [
+      for (final feature in _features) if (feature.id != selected?.id) feature,
+      if (selected != null && _filter.includes(selected)) selected,
+    ];
+    return _drawing = (
+      polygons: [
+      for (final feature in features)
+        for (final part in rounded ? _roundedGeometry.forDisplay(feature.rings) : feature.rings)
+          Polygon<String>(
+            points: part.first,
+            holePointsList: part.skip(1).toList(),
+            color: look(feature).color
+                .withValues(alpha: feature.id == selected?.id
+                    ? math.min(.85, look(feature).fill + .33)
+                    : look(feature).fill),
+            borderColor: look(feature).color,
+            borderStrokeWidth: look(feature).stroke + (feature.id == selected?.id ? 2.8 : 0),
+            hitValue: feature.id,
+          ),
+    ],
+      markers: [
+      for (final feature in features)
+        if (feature.point case final point?)
+          Marker(
+            point: point,
+            width: 44,
+            height: 44,
+            child: IconButton(
+              key: ValueKey('feature-${feature.id}'),
+              tooltip: '${feature.displayTitle} · ${_infoLabel(feature)}${feature.id == selected?.id ? ' · Выбрано' : ''}',
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              style: IconButton.styleFrom(
+                minimumSize: const Size(44,44),
+                backgroundColor: feature.id == selected?.id ? look(feature).color.withValues(alpha:.28) : null,
+                side: feature.id == selected?.id ? BorderSide(color:look(feature).color,width:2) : null,
+              ),
+              icon: Icon(
+                look(feature).icon,
+                color: look(feature).color,
+              ),
+              onPressed: () => _markerTap(feature),
+            ),
+          ),
+    ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final city = widget.city;
@@ -799,12 +873,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     final compactControls = size.width < 380;
     final visibleFeatures = _features;
     final selected = _selected;
-    // One polygon layer; selected exact physical object draws last, while all
-    // other category colors/hole geometry and viewport catalogue remain intact.
-    final renderedFeatures = [
-      for (final feature in visibleFeatures) if (feature.id != selected?.id) feature,
-      if (selected != null && _filter.includes(selected)) selected,
-    ];
+    final drawing = _drawingFor(selected, effectiveMapStyle, dark, vectorReady);
     final hasUnknownInfo = _allFeatures.any((it) => it.hasMeaningfulInfo == null);
     final bottom = widget.embedded && glassColors != null
         ? math.max(
@@ -821,7 +890,13 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     double cityOffset() {
       if (citySheet?.active != true) return 0;
       final scope = citySheet!;
-      final occupied = scope.coordinator.sheet.heightFraction * scope.layout.available;
+      final layout = scope.layout;
+      // The controls rise with the sheet up to its middle position. A full
+      // sheet covers the map, they must not run up into the panel above.
+      final extent = math.min(scope.coordinator.sheet.heightFraction,
+          layout.fraction(SteriaSheetDetent.medium));
+      final occupied = extent * layout.available -
+          layout.tabVisibility(extent) * steriaCapsuleGripSlop / 2;
       final reserved = widget.embedded && glassColors == null ? 100.0 : bottom;
       return math.max(0.0, occupied - reserved);
     }
@@ -922,6 +997,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
               options: MapOptions(
                 initialCenter: initial.$1,
                 initialZoom: initial.$2,
+                // No grey flash before the first tiles of a style arrive.
+                backgroundColor: mapSwatch(mapStyle, dark && (glassColors != null || mapStyle != SteriaMapStyle.osm)).land,
                 minZoom: 10,
                 maxZoom: 19,
                 cameraConstraint: CameraConstraint.containCenter(
@@ -957,50 +1034,13 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                   behavior: HitTestBehavior.opaque,
                   onTapUp: _tapContour,
                   child: IgnorePointer(
-                    child: PolygonLayer<String>(
-                      polygons: [
-                        for (final feature in renderedFeatures)
-                          for (final part in vectorReady ? _roundedGeometry.forDisplay(feature.rings) : feature.rings)
-                            Polygon<String>(
-                              points: part.first,
-                              holePointsList: part.skip(1).toList(),
-                              color: mapCategoryStyle(effectiveMapStyle, feature.hasMeaningfulInfo, dark).color
-                                  .withValues(alpha: feature.id == selected?.id
-                                      ? math.min(.85, mapCategoryStyle(effectiveMapStyle, feature.hasMeaningfulInfo, dark).fill + .33)
-                                      : mapCategoryStyle(effectiveMapStyle, feature.hasMeaningfulInfo, dark).fill),
-                              borderColor: mapCategoryStyle(effectiveMapStyle, feature.hasMeaningfulInfo, dark).color,
-                              borderStrokeWidth: mapCategoryStyle(effectiveMapStyle, feature.hasMeaningfulInfo, dark).stroke + (feature.id == selected?.id ? 2.8 : 0),
-                              hitValue: feature.id,
-                            ),
-                      ],
+                    child: MapContourLayer(
+                      polygons: drawing.polygons,
                     ),
                   ),
                 ),
                 MarkerLayer(
-                  markers: [
-                    for (final feature in renderedFeatures)
-                      if (feature.point case final point?)
-                        Marker(
-                          point: point,
-                          width: 44,
-                          height: 44,
-                          child: IconButton(
-                            key: ValueKey('feature-${feature.id}'),
-                            tooltip: '${feature.displayTitle} · ${_infoLabel(feature)}${feature.id == selected?.id ? ' · Выбрано' : ''}',
-                            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                            style: IconButton.styleFrom(
-                              minimumSize: const Size(44,44),
-                              backgroundColor: feature.id == selected?.id ? mapCategoryStyle(effectiveMapStyle, feature.hasMeaningfulInfo, dark).color.withValues(alpha:.28) : null,
-                              side: feature.id == selected?.id ? BorderSide(color:mapCategoryStyle(effectiveMapStyle, feature.hasMeaningfulInfo, dark).color,width:2) : null,
-                            ),
-                            icon: Icon(
-                              mapCategoryStyle(effectiveMapStyle, feature.hasMeaningfulInfo, dark).icon,
-                              color: mapCategoryStyle(effectiveMapStyle, feature.hasMeaningfulInfo, dark).color,
-                            ),
-                            onPressed: () => _markerTap(feature),
-                          ),
-                        ),
-                  ],
+                  markers: drawing.markers,
                 ),
               ],
             ),)),
@@ -1044,18 +1084,17 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 ),
               ),
             AnimatedBuilder(animation: sheetExtent, builder: (context, _) => Positioned(
-              left: compactWide ? left + 12 : null,
-              right: compactWide ? null : right + 12,
-              bottom: bottom + bottomOffset() + math.max(
-                compactWide ? 8.0 : city.id == 'samui' ? 130.0 : 66.0,
-                creditClearance + (vectorReady && city.id == 'samui' ? 72 : 0)),
+              right: right + 12,
+              // Beside the attribution; on Samui above the row of districts.
+              bottom: bottom + bottomOffset() + (compactWide || city.id != 'samui' ? 8.0
+                  : math.max(130.0, creditClearance + (vectorReady ? 72 : 0))),
               child: compactWide || narrowBuildingZoom() ? horizontalZoom : verticalZoom)),
             if (city.metropolis)
               AnimatedBuilder(animation: sheetExtent, builder: (context, controls) => Positioned(
                 left: left + 12,
                 right: right + (narrowBuildingZoom()?112:68),
                 bottom: bottom + bottomOffset() + math.max(city.id == 'nyc' ? 56.0 : 48.0, creditClearance),
-                child: controls!,
+                child: _whereRoom(bottom + bottomOffset() + math.max(city.id == 'nyc' ? 56.0 : 48.0, creditClearance), controls!),
               ), child: Align(
                   alignment: Alignment.centerLeft,
                   child: _MapPane(
@@ -1086,7 +1125,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 bottom: bottom + bottomOffset() + math.max(58.0, creditClearance),
                 left: left + 10,
                 right: right + 10,
-                child: controls!,
+                child: _whereRoom(bottom + bottomOffset() + math.max(58.0, creditClearance), controls!),
               ), child: _MapPane(
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
@@ -1244,15 +1283,16 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
               animation: sheetExtent,
               builder: (context, credits) => Positioned(
                 bottom: bottom + 8 + bottomOffset(),
-                right: right + 8,
-                child: credits!,
+                left: left + 12,
+                child: ConstrainedBox(
+                  // Room for the zoom beside it, standing or lying.
+                  constraints: BoxConstraints(maxWidth: math.max(0.0, constraints.maxWidth - left - right -
+                      (compactWide || narrowBuildingZoom() ? 128 : 80))),
+                  child: credits!),
               ),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: math.max(0.0, constraints.maxWidth - left - right - 16)),
-                child: _MapPane(
+              child: _MapPane(
                   key: _creditsPaneKey,
                 child: Wrap(
-                  alignment: WrapAlignment.end,
                   children: [
                     if (_allFeatures.any(
                       (feature) =>
@@ -1331,7 +1371,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                     )),
                   ],
                 ),
-              )),
+              ),
             ),
           ],
         ); }),

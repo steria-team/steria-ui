@@ -7,6 +7,7 @@ import 'package:steriaf/bloc/city/city.dart';
 import 'dart:convert';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
+import 'package:steriaf/ui/widgets/map_contour_layer.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
@@ -71,7 +72,7 @@ List<Rect> _mapControlRects(WidgetTester tester,Rect map) => [
         if(rect(key) case final r?)r.translate(0,-shift-(horizontalZoom&&key=='map-city-coverage'?40:0)),
     if(horizontalZoom&&zoomIn!=null&&zoomOut!=null)
       Rect.fromLTWH(zoomOut.right-zoomIn.width-zoomOut.width-4,
-        zoomOut.top-shift-24,zoomIn.width+zoomOut.width+4,math.max(zoomOut.height,zoomIn.height)),
+        zoomOut.top-shift,zoomIn.width+zoomOut.width+4,math.max(zoomOut.height,zoomIn.height)),
     // The narrower coverage label may wrap by another line when the two
     // 44px horizontal zoom targets claim a larger right inset.
     if(horizontalZoom)if(rect('map-city-coverage') case final r?)
@@ -218,7 +219,7 @@ void main() {
         await tester.tap(find.descendant(of:bar,matching:find.text('Карта'))); await tester.pumpAndSettle();
         final map=find.descendant(of:find.byType(CityMapPage),matching:find.byType(FlutterMap));
         final controller=tester.widget<FlutterMap>(map).mapController!;
-        List<Polygon<String>> polygons()=>tester.widget<PolygonLayer<String>>(find.byType(PolygonLayer<String>)).polygons;
+        List<Polygon<String>> polygons()=>tester.widget<MapContourLayer>(find.byType(MapContourLayer)).polygons;
         Polygon<String> poly(String id)=>polygons().singleWhere((p)=>p.hitValue==id);
         int reads()=>requests.where((r)=>r.url.path=='/v1/map/features').length;
         Future<void> settle() async { await tester.pumpAndSettle(); await tester.pump(const Duration(milliseconds:350)); await tester.pumpAndSettle(); }
@@ -278,7 +279,6 @@ void main() {
         ).evaluate(), isEmpty, reason:'No anonymous action covers the coordinate canvas');
         // Polygon paint is not a second gesture owner. An absent layer-hit
         // result must not consume the canonical map pointer tap.
-        expect(tester.widget<PolygonLayer<String>>(find.byType(PolygonLayer<String>)).hitNotifier, isNull);
         final contourTap = tester.widget<GestureDetector>(find.byKey(const ValueKey('map-contour-tap')));
         expect(contourTap.excludeFromSemantics, isTrue);
         expect(contourTap.onTapUp, isNotNull);

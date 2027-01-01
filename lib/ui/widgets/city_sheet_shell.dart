@@ -133,9 +133,11 @@ class _CitySheetShellState extends State<CitySheetShell> {
     final safe = MediaQuery.paddingOf(context);
     final font = MediaQuery.textScalerOf(context);
     return LayoutBuilder(builder: (context, constraints) {
-      final available = math.max(0.0, constraints.maxHeight - safe.top);
+      // A browser tab has no status bar: keep a strip of the page visible
+      // above the full sheet, it shows the sheet's edge and closes it.
+      final available = math.max(0.0, constraints.maxHeight - math.max(safe.top, 16.0));
       // The handle and every city chip retain their actual 44pt hit target.
-      final compact = 44.0 + math.max(48.0, font.scale(18) + 24);
+      final compact = 44.0 + math.max(44.0, font.scale(15) * 1.4 + 20) + 10;
       final rowHeight = math.max(48.0, font.scale(16) * 1.4 + 20);
       final hasAccuracy = cubit.cities.any((city) => city.buildingResearchEnabled == true);
       final narrow = cityAccuracyNeedsRows(context, math.min(640.0, constraints.maxWidth) - 48);

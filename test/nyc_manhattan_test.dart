@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:steriaf/ui/widgets/map_contour_layer.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -532,7 +533,7 @@ void main() {
               await tester.pump(const Duration(milliseconds: 400));
               await tester.pumpAndSettle();
               final map = find.byType(FlutterMap).first;
-              final layer = find.byType(PolygonLayer<String>);
+              final layer = find.byType(MapContourLayer);
               final point = LatLng(
                 house(unmatched)['lat'] as double,
                 house(unmatched)['lon'] as double,
@@ -543,7 +544,7 @@ void main() {
               final camera = MapCamera.of(tester.element(layer.first));
               expect(
                 tester
-                    .widget<PolygonLayer<String>>(layer.first)
+                    .widget<MapContourLayer>(layer.first)
                     .polygons
                     .any((p) => p.hitValue == unmatched),
                 isTrue,

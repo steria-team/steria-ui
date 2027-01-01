@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:steriaf/ui/widgets/map_contour_layer.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -619,7 +620,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(
             tester
-                .widget<PolygonLayer<String>>(find.byType(PolygonLayer<String>))
+                .widget<MapContourLayer>(find.byType(MapContourLayer))
                 .polygons,
             isNotEmpty,
           );
