@@ -1,6 +1,8 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWasm, kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/bloc/appearance/appearance.dart';
@@ -31,21 +33,75 @@ class FrostedPhoto extends StatefulWidget {
   @visibleForTesting
   static int renders = 0;
 
+  // CanvasKit and Impeller release the source after rasterization. On native
+  // Skia and skwasm, toImageSync can retain the entire source display list.
+  @visibleForTesting
+  static bool reuseAssetBlurs =
+      kIsWeb ? !kIsWasm : ui.ImageFilter.isShaderFilterSupported;
+
   @override
   State<FrostedPhoto> createState() => _FrostedPhotoState();
 }
 
+/// One Petersburg feed, at most 20 x 320 x 160 pixels (<4 MiB at RGBA8).
+/// Only the finished images are shared. Each mounted card owns its own handle.
+class _AssetBlurs with WidgetsBindingObserver {
+  final _images = <(String, double, Size, double), ui.Image>{};
+  int _users = 0;
+
+  void attach() {
+    if (++_users == 1) WidgetsBinding.instance.addObserver(this);
+  }
+
+  void detach() {
+    if (--_users == 0) {
+      WidgetsBinding.instance.removeObserver(this);
+      _clear();
+    }
+  }
+
+  @override
+  void didHaveMemoryPressure() => _clear();
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.detached) _clear();
+  }
+
+  void _clear() {
+    for (final image in _images.values) {
+      image.dispose();
+    }
+    _images.clear();
+  }
+
+  ui.Image obtain((String, double, Size, double) key, ui.Image Function() render) {
+    final cached = _images.remove(key);
+    if (cached != null) {
+      _images[key] = cached;
+      return cached.clone();
+    }
+    final image = render();
+    if (image.width * image.height <= 320 * 160) {
+      if (_images.length >= 20) _images.remove(_images.keys.first)!.dispose();
+      _images[key] = image.clone();
+    }
+    return image;
+  }
+}
+
 class _FrostedPhotoState extends State<FrostedPhoto> {
+  static final _blurs = _AssetBlurs();
   ImageStream? _stream;
-  late final _listener = ImageStreamListener(
-    (info, _) => setState(() {
-      _photo?.dispose();
-      _photo = info;
-    }),
-    // The photo itself reports the error.
-    onError: (_, _) {},
-  );
+  late ImageStreamListener _listener;
   ImageInfo? _photo;
+  String? _asset;
+
+  @override
+  void initState() {
+    super.initState();
+    _blurs.attach();
+  }
 
   @override
   void didChangeDependencies() {
@@ -60,10 +116,30 @@ class _FrostedPhotoState extends State<FrostedPhoto> {
   }
 
   void _resolve() {
-    final stream =
-        widget.image.resolve(createLocalImageConfiguration(context));
+    final configuration = createLocalImageConfiguration(context);
+    final image = widget.image;
+    final stream = image.resolve(configuration);
     if (stream.key == _stream?.key) return;
     _stream?.removeListener(_listener);
+    // A custom bundle can return arbitrary bytes for the same path.
+    final asset = FrostedPhoto.reuseAssetBlurs &&
+            image is AssetImage &&
+            image.runtimeType == AssetImage &&
+            identical(image.bundle ?? configuration.bundle, rootBundle) &&
+            image.keyName.startsWith('lib/data/photos/') &&
+            image.keyName.endsWith('.jpg')
+        ? image.keyName
+        : null;
+    _listener = ImageStreamListener(
+      (info, _) => setState(() {
+        _photo?.dispose();
+        _photo = info;
+        // While a replacement loads, the previous frame still has its own key.
+        _asset = asset;
+      }),
+      // The photo itself reports the error.
+      onError: (_, _) {},
+    );
     _stream = stream..addListener(_listener);
   }
 
@@ -72,6 +148,7 @@ class _FrostedPhotoState extends State<FrostedPhoto> {
     _stream?.removeListener(_listener);
     _photo?.dispose();
     _frosted?.dispose();
+    _blurs.detach();
     super.dispose();
   }
 
@@ -86,6 +163,19 @@ class _FrostedPhotoState extends State<FrostedPhoto> {
     final key = (photo, size, sigma);
     final ready = _frosted;
     if (ready != null && _frostedKey == key) return ready;
+    final asset = _asset;
+    final frosted = asset == null
+        ? _render(photo, size, sigma)
+        : _blurs.obtain(
+            (asset, _photo!.scale, size, sigma),
+            () => _render(photo, size, sigma),
+          );
+    ready?.dispose();
+    _frostedKey = key;
+    return _frosted = frosted;
+  }
+
+  static ui.Image _render(ui.Image photo, Size size, double sigma) {
     FrostedPhoto.renders++;
     final small = Offset.zero & (size * _scale);
     final recorder = ui.PictureRecorder();
@@ -101,12 +191,11 @@ class _FrostedPhotoState extends State<FrostedPhoto> {
     );
     canvas.restore();
     final picture = recorder.endRecording();
-    ready?.dispose();
-    _frostedKey = key;
-    final frosted = _frosted =
-        picture.toImageSync(small.width.ceil(), small.height.ceil());
-    picture.dispose();
-    return frosted;
+    try {
+      return picture.toImageSync(small.width.ceil(), small.height.ceil());
+    } finally {
+      picture.dispose();
+    }
   }
 
   @override

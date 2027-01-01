@@ -12,6 +12,7 @@ import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/ui/widgets/city_controls.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
+import 'package:steriaf/ui/widgets/featured_houses_sliver.dart';
 import 'package:steriaf/ui/widgets/samui_feed.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/pages/pages.dart';
@@ -83,15 +84,12 @@ class HomePage extends StatelessWidget {
                   ),
                 )
               else
-                SliverList.builder(
-                  itemCount: featuredHouses.length,
-                  itemBuilder: (context, index) {
-                    final house = featuredHouses[index];
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      child: HouseCard(houseData: house, photo: house.photo!),
-                    );
-                  },
+                FeaturedHousesSliver(
+                  houses: featuredHouses,
+                  card: (_, house) => Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: HouseCard(houseData: house, photo: house.photo!),
+                  ),
                 ),
               const SliverToBoxAdapter(child: SizedBox(height: 20)),
             ],
