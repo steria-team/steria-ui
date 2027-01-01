@@ -1082,6 +1082,10 @@ void main() {
         'account.session':'owner-fixture',
       });
       final gate=ValueNotifier<bool>(collapseBeforeReply);
+      final replacement=ValueNotifier<bool>(false);
+      final gates=ValueNotifier<ValueNotifier<bool>>(gate);
+      addTearDown(gates.dispose);
+      addTearDown(replacement.dispose);
       addTearDown(gate.dispose);
       final read=Completer<http.Response>();
       final calls=<http.Request>[];
@@ -1094,21 +1098,26 @@ void main() {
         await launch(tester,loadCities:true);
         final ctx=tester.element(find.byType(Scaffold).first);
         Navigator.of(ctx).push(MaterialPageRoute(builder:(_)=>Scaffold(
-          body:UnifiedBuildingResearch(house:_spb,
-            identity:const BuildingResearchIdentity('spb',_spbId),
-            settledEntry:gate,
-            builder:(_,answer,controls)=>Text(answer==null?'Жду':'Прочитано')),
+          body:ValueListenableBuilder<ValueNotifier<bool>>(valueListenable:gates,
+            builder:(_,active,child)=>UnifiedBuildingResearch(house:_spb,
+              identity:const BuildingResearchIdentity('spb',_spbId),
+              settledEntry:active,
+              builder:(_,answer,controls)=>Text(answer==null?'Жду':'Прочитано'))),
         )));
         await tester.pump(); await tester.pump(const Duration(milliseconds:350));
-        if(collapseBeforeReply) gate.value=false;
+        if(collapseBeforeReply) {
+          gate.value=false;
+          gates.value=replacement; await tester.pump();
+          gate.value=true; // detached previous signal must not authorize entry
+        }
         expect(calls.where((r)=>r.method!='GET'),isEmpty);
         read.complete(fixture.jsonResponse(eligible)); await tester.pump();
         expect(find.text('Прочитано'),findsOneWidget);
         expect(calls.where((r)=>r.method!='GET'),isEmpty);
-        gate.value=true; await tester.pumpAndSettle();
+        gates.value.value=true; await tester.pumpAndSettle();
         expect(calls.where((r)=>r.method=='POST').map((r)=>r.url.path),['$path/entry']);
-        gate.value=false; await tester.pump();
-        gate.value=true; await tester.pumpAndSettle();
+        gates.value.value=false; await tester.pump();
+        gates.value.value=true; await tester.pumpAndSettle();
         expect(calls.where((r)=>r.method=='POST'),hasLength(1));
         Navigator.of(tester.element(find.byType(UnifiedBuildingResearch))).pop();
         await tester.pumpAndSettle();
