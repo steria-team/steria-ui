@@ -1,4 +1,5 @@
 import 'package:steriaf/ui/widgets/press_feedback.dart';
+import 'package:steriaf/ui/widgets/steria_motion.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -1184,9 +1185,9 @@ void main() {
     await http.runWithClient(()async{
       await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
         home:Scaffold(body:BuildingSheetNavigator(rootTitle:'Дом',fullSettled:gate,
-          root:(_)=>HousePicture(house:_house(),height:303,emptyHeight:194,sheetMode:true,
-            sheetDrawRequest:request,sheetFullSettled:gate))))));
-      await tester.pump();await tester.pump(const Duration(milliseconds:350));
+          root:(_)=>SingleChildScrollView(child:HousePicture(house:_house(),height:303,emptyHeight:194,sheetMode:true,
+            sheetDrawRequest:request,sheetFullSettled:gate)))))));
+      await tester.pump();await tester.pump();await tester.pump(SteriaMotion.transition);await tester.pump(SteriaMotion.transition);
       expect(find.byType(HousePictureSwitch),findsNothing);
       expect(tester.getSize(find.byType(HousePicture)).height,closeTo(224,1));
       ready=true;await tester.pump(const Duration(seconds:3));await tester.pumpAndSettle();
@@ -1196,6 +1197,47 @@ void main() {
     },()=>MockClient((r)async{
       expect(r.method,'GET');
       if(r.url.path=='/v1/illustration/0a1b')return ready?http.Response.bytes(_png,200):http.Response('{"status":"drawing","stage":"painting"}',202);
+      return http.Response('',404);
+    }));
+  });
+
+  testWidgets('retained exact known-absent drawing status is not requested again on full reentry', (tester)async{
+    final full=ValueNotifier<bool>(true);addTearDown(full.dispose);
+    var reads=0;
+    await http.runWithClient(()async{
+      await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
+        home:Scaffold(body:BuildingSheetNavigator(rootTitle:'Дом',fullSettled:full,
+          root:(_)=>SingleChildScrollView(child:HousePicture(house:_house(photo:true),height:260,sheetMode:true,sheetFullSettled:full)))))));
+      await tester.pumpAndSettle();
+      expect(reads,1);expect(find.byKey(const ValueKey('picture-choice-more')),findsOneWidget);
+      for(var i=0;i<3;i++){full.value=false;await tester.pump();full.value=true;await tester.pumpAndSettle();}
+      expect(reads,1,reason:'Unchanged available/absent status stays cached until an actual revision');
+      expect(find.byKey(const ValueKey('picture-choice-more')),findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());expect(tester.takeException(),isNull);
+    },()=>MockClient((r)async{
+      expect(r.method,'GET');
+      if(r.url.path=='/v1/illustration/0a1b'){reads++;return http.Response('',204);}
+      return http.Response('',404);
+    }));
+  });
+
+  testWidgets('sheet media cache survives lazy full-card scroll away and back', (tester)async{
+    final full=ValueNotifier<bool>(true),scroll=ScrollController();
+    addTearDown(full.dispose);addTearDown(scroll.dispose);var reads=0;
+    await http.runWithClient(()async{
+      await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
+        home:Scaffold(body:BuildingSheetNavigator(rootTitle:'Дом',fullSettled:full,
+          root:(_)=>ListView(controller:scroll,cacheExtent:0,children:[
+            HousePicture(house:_house(photo:true),height:260,sheetMode:true,sheetFullSettled:full),
+            const SizedBox(height:1200,child:Text('Сведения')),
+          ]))))));
+      await tester.pumpAndSettle();expect(reads,1);
+      scroll.jumpTo(800);await tester.pumpAndSettle();
+      scroll.jumpTo(0);await tester.pumpAndSettle();expect(reads,1);
+      expect(find.byKey(const ValueKey('picture-choice-more')).hitTestable(),findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());expect(tester.takeException(),isNull);
+    },()=>MockClient((r)async{
+      expect(r.method,'GET');if(r.url.path=='/v1/illustration/0a1b'){reads++;return http.Response('',204);}
       return http.Response('',404);
     }));
   });

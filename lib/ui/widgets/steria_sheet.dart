@@ -334,12 +334,13 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
         transparent: widget.layout != null,
         child: LayoutBuilder(builder: (context, bounds) {
           final cityCompact = widget.cityMockup && _target == SteriaSheetDetent.compact;
+          final buildingCompact=widget.buildingMockup&&_target==SteriaSheetDetent.compact;
           final mock = widget.cityMockup || widget.buildingMockup;
           final buildingFull = widget.buildingMockup && _target == SteriaSheetDetent.full;
           final header = _SheetHeader(
             onClose: _back,
             handleHeight: mock ? 44 : widget.layout == null ? 46 : 28,
-            barAlignment: mock && !cityCompact ? const Alignment(0, -.6) : Alignment.center,
+            barAlignment: mock && !cityCompact && !buildingCompact ? const Alignment(0, -.6) : Alignment.center,
             overPhoto: buildingFull,
             closeLabel: widget.closeLabel,
             onToggle: widget.layout == null ? widget.controller.toggle : () => widget.controller._request(widget.layout!.cycle(_target)),
@@ -644,7 +645,7 @@ class _SheetHeader extends StatelessWidget {
     final colors = Theme.of(context).extension<GlassColors>();
     final bar = (colors?.secondaryLabel ?? Theme.of(context).colorScheme.onSurfaceVariant);
     final handle = Align(alignment: barAlignment, child: Container(
-      width: 36, height: 5,
+      key:const ValueKey('steria-sheet-grip-visual'),width: 36, height: 5,
       decoration: BoxDecoration(color: overPhoto?Colors.white:bar.withValues(alpha: .55), borderRadius: BorderRadius.circular(3),
         boxShadow:overPhoto?const [BoxShadow(color:Colors.black54,blurRadius:2)]:null),
     ));

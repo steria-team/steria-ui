@@ -89,7 +89,8 @@ class HousePicture extends StatefulWidget {
   State<HousePicture> createState() => _HousePictureState();
 }
 
-class _HousePictureState extends State<HousePicture> {
+class _HousePictureState extends State<HousePicture> with AutomaticKeepAliveClientMixin<HousePicture> {
+  @override bool get wantKeepAlive=>widget.sheetMode;
   late String? _betaPath = widget.house.illustrationBeta;
   bool get _hasApproximate =>
       widget.allowApproximate && widget.house.illustrationApproximate != null;
@@ -281,6 +282,7 @@ class _HousePictureState extends State<HousePicture> {
   @override
   void didUpdateWidget(HousePicture old) {
     super.didUpdateWidget(old);
+    if(old.sheetMode!=widget.sheetMode)updateKeepAlive();
     if(old.sheetDrawRequest!=widget.sheetDrawRequest){
       _handledSheetDraw=0;
       old.sheetDrawRequest?.removeListener(_queueSheetDraw);
@@ -399,7 +401,9 @@ class _HousePictureState extends State<HousePicture> {
   }
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
+  Widget build(BuildContext context) {
+    super.build(context);
+    return LayoutBuilder(
     builder: (context, constraints) {
       if(widget.sheetMode){
         final selectedProgress=_progress[_choice]??DrawingProgress.loading;
@@ -407,7 +411,8 @@ class _HousePictureState extends State<HousePicture> {
         final height=running&&widget.house.photo==null?math.max(widget.emptyHeight??widget.height,224.0):
           _showDrawing||widget.house.photo!=null?widget.height:widget.emptyHeight??widget.height;
         final ready=_showDrawing&&_progress[_choice]==DrawingProgress.ready;
-        return Column(mainAxisSize:MainAxisSize.min,children:[
+        return AnimatedSize(duration:SteriaMotion.reduced(context)?Duration.zero:SteriaMotion.transition,
+          alignment:Alignment.topCenter,curve:SteriaMotion.curve,child:Column(mainAxisSize:MainAxisSize.min,children:[
           SizedBox(height:height,child:_picture(context,height)),
           if(ready)Padding(padding:const EdgeInsets.fromLTRB(12,8,12,0),child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
             Flexible(child:Text(_choice==PictureChoice.approximate?widget.house.approximateDrawingLabel:
@@ -416,7 +421,7 @@ class _HousePictureState extends State<HousePicture> {
             if(_path(_choice) case final path?)TextButton(onPressed:()=>showIllustrationStory(context,path),
               style:TextButton.styleFrom(minimumSize:const Size(44,44),visualDensity:VisualDensity.standard),child:const Text('Промпт')),
           ])),
-        ]);
+        ]));
       }
       // The whole square, unless the screen is too low for it.
       final whole = math.min(
@@ -451,6 +456,7 @@ class _HousePictureState extends State<HousePicture> {
       );
     },
   );
+  }
 
   Widget _picture(BuildContext context, double height) {
     final photo = widget.house.photo;
@@ -943,6 +949,7 @@ class _IllustrationState extends State<_Illustration> {
 
   Timer? _timer;
   ({IllustrationAnswer answer,bool submitted,int? revision})? _deferredAnswer;
+  bool _resumeRead=false;
   int _asked = 0;
 
   /// Null until the backend says that it is drawing.
@@ -1021,13 +1028,15 @@ class _IllustrationState extends State<_Illustration> {
   // Hidden map detents retain the view state but never read media.
   void _gateChanged(){
     _timer?.cancel();
-    if(widget.readGate?.value==false)return;
+    if(!mounted||widget.readGate?.value==false)return;
+    final requested=_resumeRead;_resumeRead=false;
     if(_deferredAnswer case final pending?){
       _deferredAnswer=null;
       _apply(pending.answer,submitted:pending.submitted,readRevision:pending.revision);
+      if(requested&&_picture==null&&_stage==null)_ask();
       return;
     }
-    if(_picture==null)_ask();
+    if(requested||_asked==0||_stage!=null||_waiting||_needsFreshRead)_ask();
   }
 
   /// Only a GET, and only if the last answer may have become outdated.
@@ -1045,7 +1054,9 @@ class _IllustrationState extends State<_Illustration> {
 
   /// Every lifecycle read, mode switch and polling tick is a GET.
   Future<void> _ask() async {
-    if (_reading || _submitting || !mounted || widget.readGate?.value == false) return;
+    if(!mounted)return;
+    if(widget.readGate?.value==false){_resumeRead=true;return;}
+    if (_reading || _submitting) return;
     _reading = true;
     _asked++;
     final revision = _slot.revision;

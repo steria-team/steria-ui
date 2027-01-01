@@ -337,6 +337,11 @@ void main() {
       expect(controller.heightFraction,closeTo(1,.001));
       expect(settled,[SteriaSheetDetent.full]);expect(admitted,isTrue,
         reason:'The new physical full settle must be delivered despite last previous settled detent also being full');
+      controller.showCompact();await tester.pumpAndSettle();
+      final hit=tester.getRect(find.byKey(detentKey));
+      final grip=tester.getRect(find.byKey(const ValueKey('steria-sheet-grip-visual')));
+      expect(hit.height,greaterThanOrEqualTo(44));
+      expect(grip.top-hit.top,greaterThanOrEqualTo(12),reason:'Compact visual bar starts inside capsule, not in invisible slop');
       await tester.pumpWidget(const SizedBox.shrink());controller.dispose();
     });
   }

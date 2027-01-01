@@ -119,7 +119,13 @@ class BuildingCardActions extends StatelessWidget {
             textDirection:Directionality.of(context),textScaler:MediaQuery.textScalerOf(context))..layout();
           minimum=math.max(minimum,painter.width.ceilToDouble()+12);painter.dispose();
         }
-        if(box.maxWidth>=minimum*actions.length+8*(actions.length-1)){
+        final gaps=8*(actions.length-1);
+        final cell=(box.maxWidth-gaps)/actions.length;
+        // At normal type keep the three reference tiles in one row even if
+        // a wide fallback font wraps its label; enlarged type still measures
+        // actual glyphs and flows to the adaptive next row without clipping.
+        final normalType=MediaQuery.textScalerOf(context).scale(12)<=12.5;
+        if(cell>=minimum || normalType&&cell>=76){
           return Row(children:[for(final (i,action) in actions.indexed)...[
             if(i>0)const SizedBox(width:8),Expanded(child:action),
           ]]);
