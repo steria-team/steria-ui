@@ -934,6 +934,10 @@ class _ResearchTracePageState extends State<ResearchTracePage>
               _line(context, 'Причина', _retrievalReason(result.reason)),
               if (result.durationMs != null)
                 _line(context, 'Длительность', _duration(result.durationMs)),
+              if (result.searched.isNotEmpty) ...[
+                Text('Где искали год', style: _secondary(context)),
+                for (final text in result.searched) SelectableText(text),
+              ],
               if (result.urlRedacted)
                 Text(
                   result.sourceOriginHost == null
@@ -972,8 +976,8 @@ class _ResearchTracePageState extends State<ResearchTracePage>
     'timeout' => 'Истекло время ожидания',
     'cancelled' => 'Запрос отменён',
     'invalid_response' => 'Некорректный ответ сервиса',
-    'evidence_value_missing' => 'В заголовке нет года постройки',
-    'invalid_value' => 'Год в заголовке не подходит',
+    'evidence_value_missing' => 'В заголовке и описании нет года постройки',
+    'invalid_value' => 'Указанный год не подходит',
     'no_exact_evidence' =>
       'Открыта, но точных сведений именно об этом доме нет',
     'title_conflict' => 'В заголовке другой адрес, страницу не открывали',

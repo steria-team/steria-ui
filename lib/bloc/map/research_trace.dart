@@ -356,12 +356,17 @@ class ResearchTraceRetrievalResult {
       reason = _text(json['reason']),
       title = _text(json['title']),
       fields = _strings(json['fields']),
+      searched = _strings(json['searched']),
       durationMs = _integer(json['duration_ms']);
 
   final String? title;
 
   /// What this page gave, empty if nothing was accepted.
   final List<String> fields;
+
+  /// The search text in which the year was looked for, when the site does not
+  /// let the page be opened.
+  final List<String> searched;
 
   /// A page that was not requested has no reading time.
   bool get opened => durationMs != null || decision == 'selected';
