@@ -1,4 +1,5 @@
 import 'package:steriaf/ui/widgets/press_feedback.dart';
+
 import 'dart:convert';
 
 import 'package:flutter/cupertino.dart';
@@ -47,15 +48,22 @@ Future<void> _withBackend(
   );
 }
 
-Future<void> _openWorks(WidgetTester tester) async {
+Future<void> _openWorks(
+  WidgetTester tester, {
+  VoidCallback? beforeArchitect,
+}) async {
   await tester.tap(find.text('Исаакиевский собор'));
   await tester.pumpAndSettle();
   final name = find.text('Монферран О.');
-  await tester.ensureVisible(name);
+  await Scrollable.ensureVisible(tester.element(name), alignment: .25);
   await tester.pumpAndSettle();
-  final target = find.ancestor(of: name, matching: find.byType(SteriaPressable));
+  final target = find.ancestor(
+    of: name,
+    matching: find.byType(SteriaPressable),
+  );
   expect(tester.getSize(target).height, greaterThanOrEqualTo(44));
   expect(tester.getSize(target).width, greaterThanOrEqualTo(44));
+  beforeArchitect?.call();
   await tester.tap(name);
   await tester.pumpAndSettle();
 }
@@ -66,7 +74,15 @@ void main() {
   testWidgets('A tap on the architect opens the works', (tester) async {
     await _withBackend((requests) async {
       await launch(tester);
-      await _openWorks(tester);
+      var initialDrawingReads = 0;
+      await _openWorks(
+        tester,
+        beforeArchitect: () {
+          initialDrawingReads = requests
+              .where((r) => r.url.path.contains('illustration'))
+              .length;
+        },
+      );
       expect(find.byType(GlassArchitectPage), findsOneWidget);
       expect(
         requests
@@ -81,21 +97,30 @@ void main() {
       expect(find.text('Улица, 2'), findsOneWidget);
       expect(find.text('1802'), findsOneWidget);
       // Only what is in sight is built, and nothing is drawn by the AI.
-      expect(tester.widgetList(find.byType(HouseThumbnail)).length,
-          lessThan(20));
-      expect(requests.where((it) => it.url.path.contains('illustration')),
-          isEmpty);
+      expect(
+        tester.widgetList(find.byType(HouseThumbnail)).length,
+        lessThan(20),
+      );
+      expect(
+        requests.where((it) => it.url.path.contains('illustration')),
+        hasLength(initialDrawingReads),
+      );
+      expect(requests.where((it) => it.method == 'POST'), isEmpty);
       expect(tester.binding.hasScheduledFrame, isFalse);
 
       await tester.tap(find.text('Работа 1'));
       await tester.pumpAndSettle();
-      expect(tester.widget<GlassHousePage>(find.byType(GlassHousePage)).house.name,
-          'Работа 1');
+      expect(
+        tester.widget<GlassHousePage>(find.byType(GlassHousePage)).house.name,
+        'Работа 1',
+      );
       // A standard design is not an architect.
       await tester.ensureVisible(find.text('ТП серия 137'));
       expect(
         find.ancestor(
-            of: find.text('ТП серия 137'), matching: find.byType(SteriaPressable)),
+          of: find.text('ТП серия 137'),
+          matching: find.byType(SteriaPressable),
+        ),
         findsNothing,
       );
 
@@ -116,13 +141,16 @@ void main() {
       expect(find.byType(ArchitectPage), findsOneWidget);
       await tester.tap(find.text('Работа 1'));
       await tester.pumpAndSettle();
-      expect(tester.widget<HousePage>(find.byType(HousePage)).houseData.name,
-          'Работа 1');
+      expect(
+        tester.widget<HousePage>(find.byType(HousePage)).houseData.name,
+        'Работа 1',
+      );
     });
   });
 
-  testWidgets('Loading can be repeated, and there may be no works',
-      (tester) async {
+  testWidgets('Loading can be repeated, and there may be no works', (
+    tester,
+  ) async {
     var status = 500;
     await _withBackend(status: () => status, (requests) async {
       await launch(tester);
@@ -137,8 +165,11 @@ void main() {
   });
 
   test('Names of architects', () {
-    expect(architectNames('Гоген А. И. фон, Миллер Ф. Л.; Оль А. А.,'),
-        ['Гоген А. И. фон', 'Миллер Ф. Л.', 'Оль А. А.']);
+    expect(architectNames('Гоген А. И. фон, Миллер Ф. Л.; Оль А. А.,'), [
+      'Гоген А. И. фон',
+      'Миллер Ф. Л.',
+      'Оль А. А.',
+    ]);
     for (final name in ['ТП', 'ТП серия 137', 'не установлен', 'Неизвестен']) {
       expect(hasWorks(name), isFalse, reason: name);
     }

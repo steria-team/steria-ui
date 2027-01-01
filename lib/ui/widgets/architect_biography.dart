@@ -1,8 +1,12 @@
-import 'package:steriaf/api/owner_http.dart' show publicGuest, ownerActionsAllowed, accessEpoch, accessEpochIsCurrent;
+import 'package:steriaf/api/owner_http.dart'
+    show publicGuest, ownerActionsAllowed, accessEpoch, accessEpochIsCurrent;
+
 import 'press_feedback.dart';
+
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -11,6 +15,7 @@ import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/house/biography.dart';
 
 import 'research_desk.dart';
+import 'building_sheet_navigation.dart';
 
 /// Cached architect biography, or an explicit authenticated request. Merely
 /// opening or returning to a page never asks an AI to write it.
@@ -23,6 +28,9 @@ class ArchitectBiography extends StatefulWidget {
     required this.color,
     required this.secondary,
     required this.accent,
+    this.detailPresentation = false,
+    this.eyebrow = '',
+    this.readGate,
   });
 
   final String architect;
@@ -35,6 +43,9 @@ class ArchitectBiography extends StatefulWidget {
   final Color color;
   final Color secondary;
   final Color accent;
+  final bool detailPresentation;
+  final String eyebrow;
+  final ValueListenable<bool>? readGate;
 
   @override
   State<ArchitectBiography> createState() => _ArchitectBiographyState();
@@ -50,6 +61,7 @@ class _ArchitectBiographyState extends State<ArchitectBiography>
   BiographyStatus? _status;
   Biography? _biography;
   bool _requesting = false, _submitting = false, _pollPaused = false;
+  bool _routeCurrent = true, _readable = false;
   String get _attemptKey => 'biography:${widget.architect.trim()}';
 
   @override
@@ -57,12 +69,36 @@ class _ArchitectBiographyState extends State<ArchitectBiography>
   @override
   void initState() {
     super.initState();
-    _ask();
+    widget.readGate?.addListener(_syncRead);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _routeCurrent = ModalRoute.isCurrentOf(context) != false;
+    _syncRead();
+  }
+
+  void _syncRead() {
+    final readable = _routeCurrent && widget.readGate?.value != false;
+    if (readable == _readable) return;
+    _readable = readable;
+    _timer?.cancel();
+    if (readable &&
+        (_status == null ||
+            _status == BiographyStatus.writing && !_pollPaused)) {
+      _ask();
+    }
   }
 
   @override
   void didUpdateWidget(ArchitectBiography old) {
     super.didUpdateWidget(old);
+    if (old.readGate != widget.readGate) {
+      old.readGate?.removeListener(_syncRead);
+      widget.readGate?.addListener(_syncRead);
+      _syncRead();
+    }
     if (old.architect == widget.architect) return;
     _generation++;
     _timer?.cancel();
@@ -78,13 +114,18 @@ class _ArchitectBiographyState extends State<ArchitectBiography>
   void dispose() {
     _generation++;
     _timer?.cancel();
+    widget.readGate?.removeListener(_syncRead);
     super.dispose();
   }
 
   Future<void> _ask({String? explicitSession}) async {
-    if (_requesting || !mounted || explicitSession != null && !ownerActionsAllowed) return;
+    if (!_readable ||
+        _requesting ||
+        !mounted ||
+        explicitSession != null && !ownerActionsAllowed)
+      return;
     final generation = _generation;
-    final epoch=accessEpoch;
+    final epoch = accessEpoch;
     final account = context.read<AccountCubit>();
     final readRevision = account.legacySearchRevision(_attemptKey);
     _requesting = true;
@@ -112,8 +153,10 @@ class _ArchitectBiographyState extends State<ArchitectBiography>
       // Unknown outcomes are read-only recoverable, never resubmitted.
       answer = (BiographyStatus.failed, null);
     }
-    if (!mounted || !accessEpochIsCurrent(epoch) || generation != _generation) return;
-    if (publicGuest && answer.$1 != BiographyStatus.ready) answer=(BiographyStatus.absent,null);
+    if (!mounted || !accessEpochIsCurrent(epoch) || generation != _generation)
+      return;
+    if (publicGuest && answer.$1 != BiographyStatus.ready)
+      answer = (BiographyStatus.absent, null);
     final (status, biography) = answer;
     if (status == BiographyStatus.writing)
       account.rememberLegacySearch(_attemptKey);
@@ -125,7 +168,7 @@ class _ArchitectBiographyState extends State<ArchitectBiography>
       _pollPaused = status == BiographyStatus.writing && _asked >= _attempts;
     });
     _timer?.cancel();
-    if (status == BiographyStatus.writing && !_pollPaused)
+    if (_readable && status == BiographyStatus.writing && !_pollPaused)
       _timer = Timer(_pause, _ask);
   }
 
@@ -162,7 +205,29 @@ class _ArchitectBiographyState extends State<ArchitectBiography>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final content = _content(context);
+    final body = _content(context);
+    final content = widget.detailPresentation
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ArchitectDetailHeading(
+                name: _biography?.fullName.trim().isNotEmpty == true
+                    ? _biography!.fullName
+                    : widget.architect,
+                city: widget.eyebrow,
+                years: _biography?.years ?? '',
+                color: widget.color,
+                secondary: widget.secondary,
+              ),
+              const SizedBox(height: 27),
+              body ??
+                  Text(
+                    'Биографии пока нет.',
+                    style: TextStyle(color: widget.secondary, fontSize: 14),
+                  ),
+            ],
+          )
+        : body;
     final child = content == null
         ? const SizedBox(width: double.infinity)
         : widget.frame(content);
@@ -203,9 +268,10 @@ class _ArchitectBiographyState extends State<ArchitectBiography>
         if (!_requesting) button('Проверить состояние', _check),
       ],
     );
-    if (publicGuest) return _biography != null && _status == BiographyStatus.ready
-        ? _Text(_biography!, widget)
-        : Text('Биографии пока нет.', style: note);
+    if (publicGuest)
+      return _biography != null && _status == BiographyStatus.ready
+          ? _Text(_biography!, widget)
+          : Text('Биографии пока нет.', style: note);
     if (_submitting || _status == BiographyStatus.writing)
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -312,6 +378,8 @@ class _Text extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (look.detailPresentation)
+      return _DetailBiographyText(biography: biography, look: look);
     final small = TextStyle(color: look.secondary, fontSize: 13);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -338,23 +406,199 @@ class _Text extends StatelessWidget {
           children: [
             for (final source in biography.sources)
               SteriaPressable(
-                link: true, scale: 1, highlight: true,
-                  onTap: () => launchUrl(source),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Text(
-                      source.host.replaceFirst('www.', ''),
-                      style: small.copyWith(
-                        color: look.accent,
-                        decoration: TextDecoration.underline,
-                        decorationColor: look.accent,
-                      ),
+                link: true,
+                scale: 1,
+                highlight: true,
+                onTap: () => launchUrl(source),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Text(
+                    source.host.replaceFirst('www.', ''),
+                    style: small.copyWith(
+                      color: look.accent,
+                      decoration: TextDecoration.underline,
+                      decorationColor: look.accent,
                     ),
                   ),
+                ),
               ),
           ],
         ),
       ],
+    );
+  }
+}
+
+/// The name is a single heading, including while the biography is loading.
+class ArchitectDetailHeading extends StatelessWidget {
+  const ArchitectDetailHeading({
+    super.key,
+    required this.name,
+    required this.city,
+    required this.color,
+    required this.secondary,
+    this.years = '',
+  });
+  final String name, city, years;
+  final Color color, secondary;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      if (city.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 9),
+          child: Text(city, style: TextStyle(color: secondary, fontSize: 13)),
+        ),
+      Semantics(
+        header: true,
+        child: Text(
+          name,
+          style: TextStyle(
+            color: color,
+            fontSize: 28,
+            height: 1.12,
+            letterSpacing: -.6,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+      if (years.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 9),
+          child: Text(years, style: TextStyle(color: secondary, fontSize: 16)),
+        ),
+    ],
+  );
+}
+
+class _DetailBiographyText extends StatefulWidget {
+  const _DetailBiographyText({required this.biography, required this.look});
+  final Biography biography;
+  final ArchitectBiography look;
+  @override
+  State<_DetailBiographyText> createState() => _DetailBiographyTextState();
+}
+
+class _DetailBiographyTextState extends State<_DetailBiographyText> {
+  bool _expanded = false;
+
+  void _sources() {
+    Widget content(BuildContext context) => ListView(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        12,
+        20,
+        MediaQuery.paddingOf(context).bottom + 24,
+      ),
+      children: [
+        for (final source in widget.biography.sources)
+          SteriaPressable(
+            link: true,
+            scale: 1,
+            highlight: true,
+            onTap: () => launchUrl(source),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Text(
+                source.host.replaceFirst('www.', ''),
+                style: TextStyle(
+                  fontSize: 16,
+                  color: widget.look.accent,
+                  decoration: TextDecoration.underline,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+    final scope = BuildingSheetNavigationScope.maybeOf(context);
+    if (scope != null) {
+      scope.step<void>(context, content, title: 'Источники биографии');
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => Scaffold(
+          appBar: AppBar(title: const Text('Источники биографии')),
+          body: content(context),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = widget.look;
+    final style = TextStyle(color: look.color, fontSize: 16, height: 1.52);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = TextPainter(
+          text: TextSpan(text: widget.biography.text, style: style),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 5,
+        )..layout(maxWidth: constraints.maxWidth);
+        final long = painter.didExceedMaxLines;
+        painter.dispose();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              widget.biography.text,
+              style: style,
+              maxLines: _expanded ? null : 5,
+              overflow: _expanded ? null : TextOverflow.ellipsis,
+            ),
+            if (long)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => setState(() => _expanded = !_expanded),
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    foregroundColor: look.accent,
+                    minimumSize: const Size(44, 44),
+                    alignment: Alignment.centerLeft,
+                  ),
+                  label: Text(_expanded ? 'Свернуть' : 'Читать полностью'),
+                  icon: Icon(
+                    _expanded ? Icons.expand_less : Icons.chevron_right,
+                    size: 18,
+                  ),
+                  iconAlignment: IconAlignment.end,
+                ),
+              ),
+            const SizedBox(height: 5),
+            Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Собрано ИИ, возможны ошибки.',
+                  style: TextStyle(
+                    color: look.secondary,
+                    fontSize: 12,
+                    height: 1.4,
+                  ),
+                ),
+                if (widget.biography.sources.isNotEmpty)
+                  TextButton(
+                    onPressed: _sources,
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      foregroundColor: look.accent,
+                      minimumSize: const Size(44, 44),
+                      textStyle: const TextStyle(fontSize: 12),
+                    ),
+                    child: const Text('Источники'),
+                  ),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 }

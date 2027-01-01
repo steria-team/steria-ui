@@ -6,14 +6,15 @@ import 'house_picture_switch.dart' show PictureChoice;
 
 typedef SheetArchitectOpen = void Function(BuildContext context,String architect,HouseData house);
 
-/// The same card contents may be presented by a page or the root full map
-/// sheet. A page never supplies this object, so its morph, external routes and
-/// legacy automatic-admission behavior stay unchanged.
+/// Host navigation and read gates for the one full building presentation.
+/// Map sheets and ordinary routes share content, while retaining their own
+/// entry lifecycle, history and scroll controller.
 class BuildingSheetCardPresentation {
   const BuildingSheetCardPresentation({
     required this.scroll,required this.fullSettled,
     required this.openBuilding,required this.openArchitect,
     this.initialDetail,this.drawRequest,this.requestDrawing,this.previousTitle,this.back,
+    this.backLabel,this.supplementVisibility,
     this.readyDrawings=const {},
   });
   final ScrollController scroll;
@@ -26,5 +27,7 @@ class BuildingSheetCardPresentation {
   final ValueListenable<int>? drawRequest;
   final VoidCallback? requestDrawing;
   final String? previousTitle;
+  final String? backLabel;
+  final ValueChanged<bool>? supplementVisibility;
   final bool Function()? back;
 }

@@ -7,10 +7,11 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/house/geometry_canary.dart';
-import 'package:steriaf/ui/widgets/geometry_canary_panel.dart';
+import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/construction_site.dart';
 import 'package:steriaf/ui/widgets/picture_viewer.dart';
 
+import 'building_detail_navigation.dart';
 import 'launch.dart';
 import 'metropolises_test.dart' as fixture;
 import 'city_photo_parity_test.dart' as photo;
@@ -51,6 +52,7 @@ Future<void> openCard(
   required String design,
   required double width,
   String? session = 'owner',
+  bool supplement = true,
 }) async {
   SharedPreferences.setMockInitialValues({
     'appearance.design': design,
@@ -62,6 +64,7 @@ Future<void> openCard(
   await launch(tester, width: width, loadCities: true);
   await tester.tap(find.text('Parity bangkok').first);
   await tester.pumpAndSettle();
+  if (supplement) await openBuildingSupplement(tester);
 }
 
 Future<void> reveal(WidgetTester tester, Finder target) async {
@@ -69,7 +72,7 @@ Future<void> reveal(WidgetTester tester, Finder target) async {
     await tester.scrollUntilVisible(
       target,
       180,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: buildingDetailScrollable(),
     );
   await tester.ensureVisible(target.first);
   await tester.pumpAndSettle();
@@ -166,15 +169,14 @@ void main() {
         var started = false, ready = false;
         await http.runWithClient(
           () async {
-            await openCard(tester, design: design, width: width);
-            expect(
-              find.byKey(const ValueKey('picture-choice-photo')),
-              findsOneWidget,
-            );
-            expect(
-              find.byKey(const ValueKey('picture-choice-beta')),
-              findsOneWidget,
-            );
+            await openCard(tester, design: design, width: width, supplement: false);
+            final picture = tester.widget<HousePicture>(find.byType(HousePicture));
+            expect(picture.sheetMode, isTrue);
+            expect(picture.house.featureId, target);
+            expect(picture.house.photo, isNotNull);
+            // Only ready variants have selectors on the canonical full card.
+            expect(find.byKey(const ValueKey('picture-choice-beta')), findsNothing);
+            await openBuildingSupplement(tester);
             final action = find.text('Создать Контрольную Бету · резерв 110 ₽');
             await reveal(tester, action);
             expect(requests.where((r) => r.method == 'POST'), isEmpty);
@@ -223,6 +225,7 @@ void main() {
             expect(
               requests.where(
                 (r) =>
+                    r.method != 'GET' &&
                     r.url.path.startsWith('/v1/illustration/') &&
                     !r.url.path.contains('/geometry-canary'),
               ),
@@ -279,16 +282,6 @@ void main() {
       await http.runWithClient(
         () async {
           await openCard(tester, design: 'glass', width: 320, session: session);
-          final panel = find.byType(GeometryCanaryPanel);
-          // Force the ordinary long card's supplemental panel into view.
-          if (panel.evaluate().isEmpty) {
-            await tester.scrollUntilVisible(
-              find.text('Об источниках и данных'),
-              180,
-              scrollable: find.byType(Scrollable).first,
-            );
-          }
-          await tester.pumpAndSettle();
           expect(
             find.byKey(const ValueKey('geometry-canary-panel')),
             findsNothing,

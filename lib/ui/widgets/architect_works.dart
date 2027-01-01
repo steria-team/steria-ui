@@ -1,11 +1,14 @@
 import 'press_feedback.dart';
+
 import 'package:steriaf/api/owner_backend_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/city/city.dart';
+
 import 'discovery_metadata.dart';
+
 import 'package:steriaf/data/featured_houses.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 
@@ -36,24 +39,21 @@ class ArchitectNames extends StatelessWidget {
           in exactCredit ? [architects.trim()] : architectNames(architects))
         if (interactive && hasWorks(name))
           SteriaPressable(
-              onTap: () => onOpen(name),
-              scale: 1, highlight: true,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 44),
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(name, style: style.copyWith(color: accent)),
-                    ),
-                    const SizedBox(width: 6),
-                    Icon(
-                      CupertinoIcons.chevron_forward,
-                      size: 15,
-                      color: accent,
-                    ),
-                  ],
-                ),
+            onTap: () => onOpen(name),
+            scale: 1,
+            highlight: true,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(name, style: style.copyWith(color: accent)),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(CupertinoIcons.chevron_forward, size: 15, color: accent),
+                ],
               ),
+            ),
           )
         else
           Padding(
@@ -113,19 +113,29 @@ String workTitle(HouseData house) =>
     house.name == house.address ? house.shortAddress : house.name;
 
 /// «Невский проспект, 28 · 1902-1904», without what the title already says.
-String workSubtitle(HouseData house,{ResearchAccuracy? accuracy}) => [
+String workSubtitle(HouseData house, {ResearchAccuracy? accuracy}) => [
   if (house.name != house.address) house.shortAddress,
-  if (discoveryYear(house,accuracy:accuracy) case final year when year.isNotEmpty) year,
+  if (discoveryYear(house, accuracy: accuracy) case final year
+      when year.isNotEmpty)
+    year,
 ].join(' · ');
 
 /// A small photo of a building, or an icon. A drawing is shown only if it is
 /// known to be ready, since a list must not start new ones.
 class HouseThumbnail extends StatelessWidget {
-  const HouseThumbnail({super.key, required this.photo, this.drawing});
+  const HouseThumbnail({
+    super.key,
+    required this.photo,
+    this.drawing,
+    this.width = size,
+    this.height = size,
+    this.radius = 16,
+  });
 
   static const size = 68.0;
 
   final HousePhoto? photo;
+  final double width, height, radius;
 
   /// The path of a finished drawing, shown instead of the photo.
   final String? drawing;
@@ -141,10 +151,10 @@ class HouseThumbnail extends StatelessWidget {
       _ => null,
     };
     return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(radius),
       child: Container(
-        width: size,
-        height: size,
+        width: width,
+        height: height,
         color: const Color(0xFF8E9AA8),
         child: image == null
             ? icon
@@ -152,7 +162,7 @@ class HouseThumbnail extends StatelessWidget {
                 // A long list of photos in full size would fill the memory.
                 image: ResizeImage(
                   image,
-                  width: (size * 1.5 * MediaQuery.devicePixelRatioOf(context))
+                  width: (width * 1.5 * MediaQuery.devicePixelRatioOf(context))
                       .round(),
                 ),
                 fit: BoxFit.cover,

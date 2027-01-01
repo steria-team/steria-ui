@@ -10,6 +10,7 @@ import 'package:steriaf/ui/pages/home_page.dart';
 import 'package:steriaf/ui/pages/settings_page.dart';
 
 import 'launch.dart';
+import 'building_detail_navigation.dart';
 
 void main() {
   for (final width in [320.0, 390.0]) {
@@ -82,15 +83,9 @@ void main() {
       final house = find.byType(HousePage);
       expect(Theme.of(tester.element(house)).brightness, Brightness.dark);
       final license = find.textContaining('CC BY-SA');
-      await tester.scrollUntilVisible(
-        license,
-        160,
-        scrollable: find
-            .descendant(of: house, matching: find.byType(Scrollable))
-            .first,
-      );
+      await revealBuildingFact(tester, license);
       expect(license, findsOneWidget);
-      await tester.tap(find.byType(BackButton));
+      await tester.tap(find.byKey(const ValueKey('building-sheet-back')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Настройки'));

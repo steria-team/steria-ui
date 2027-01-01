@@ -15,6 +15,7 @@ import 'package:steriaf/ui/widgets/night_pilot_panel.dart';
 import 'package:steriaf/ui/widgets/night_batch_sheet.dart';
 import 'package:steriaf/ui/widgets/research_desk.dart';
 
+import 'building_detail_navigation.dart';
 import 'launch.dart';
 import 'metropolises_test.dart' as fixture;
 import 'city_photo_parity_test.dart' as photo;
@@ -227,11 +228,12 @@ void main() {
             await launch(tester, width: width, loadCities: true);
             await tester.tap(find.text('Parity $city').first);
             await tester.pumpAndSettle();
+            await openBuildingSupplement(tester);
             final panel = find.byType(NightPilotPanel);
             await tester.scrollUntilVisible(
               panel,
               180,
-              scrollable: find.byType(Scrollable).first,
+              scrollable: buildingDetailScrollable(),
             );
             await tester.pumpAndSettle();
             expect(panel, findsOneWidget);

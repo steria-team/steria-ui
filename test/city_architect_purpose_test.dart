@@ -14,6 +14,7 @@ import 'package:steriaf/ui/widgets/metropolis_house_loader.dart';
 import 'package:steriaf/ui/widgets/research_desk.dart';
 
 import 'launch.dart';
+import 'building_detail_navigation.dart';
 import 'metropolises_test.dart' as fixture;
 import 'city_photo_parity_test.dart' as photo;
 
@@ -135,7 +136,10 @@ void main() {
                 maxScrolls: 60,
               );
             }
-            await tester.ensureVisible(target.first);
+            await Scrollable.ensureVisible(
+              tester.element(target.first),
+              alignment: .25,
+            );
             await tester.pumpAndSettle();
           }
 
@@ -186,14 +190,17 @@ void main() {
               await tester.pumpAndSettle();
               Navigator.of(tester.element(architect)).pop();
               await tester.pumpAndSettle();
+              await openBuildingSupplement(tester);
               final button = find.text('Найти назначение');
               await reveal(button);
               expect(posts, 0);
               await tester.tap(button);
               await tester.pump(const Duration(milliseconds: 100));
+              await tester.pumpAndSettle();
               expect(posts, 1);
               expect(find.byType(ResearchDesk), findsOneWidget);
               expect(find.text('Сверяю источники'), findsOneWidget);
+              await closeBuildingSupplement(tester);
               Navigator.of(tester.element(loader)).pop();
               await tester.pumpAndSettle();
               await tester.tap(find.text('Parity $city').first);

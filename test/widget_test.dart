@@ -14,6 +14,7 @@ import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 
 import 'launch.dart';
+import 'building_detail_navigation.dart';
 import 'settings_navigation.dart';
 
 void main() {
@@ -128,13 +129,10 @@ void main() {
       await tester.tap(find.text('Исаакиевский собор'));
       await tester.pumpAndSettle();
       expect(find.byType(HousePage), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.textContaining('CC BY-SA'), 120,
-        scrollable: find.byType(Scrollable).last,
-      );
+      await revealBuildingFact(tester, find.textContaining('CC BY-SA'));
       await tester.pumpAndSettle();
       expect(find.textContaining('CC BY-SA'), findsOneWidget);
-      await tester.tap(find.byType(BackButton));
+      await tester.tap(find.byKey(const ValueKey('building-sheet-back')));
       await tester.pumpAndSettle();
       expect(find.byType(HousePage), findsNothing);
     }

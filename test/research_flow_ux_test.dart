@@ -11,8 +11,10 @@ import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/widgets/feature_house_loader.dart';
+import 'package:steriaf/ui/widgets/building_card_facts.dart';
 import 'package:steriaf/ui/widgets/research_desk.dart';
 
+import 'building_detail_navigation.dart';
 import 'launch.dart';
 
 import 'purpose_view.dart';
@@ -166,6 +168,16 @@ void main() {
             } else {
               await tester.pumpAndSettle();
             }
+            if (running) {
+              final supplement = find.byKey(const ValueKey('building-sheet-completion'));
+              await revealBuildingFact(tester, supplement);
+              await tester.tap(supplement);
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 480));
+              await tester.pump();
+            } else {
+              await openBuildingSupplement(tester);
+            }
           }
 
           final desk = find.byType(ResearchDesk);
@@ -175,7 +187,7 @@ void main() {
           await tester.scrollUntilVisible(
             action,
             150,
-            scrollable: find.byType(Scrollable).last,
+            scrollable: buildingDetailScrollable(),
           );
           await Scrollable.ensureVisible(tester.element(action), alignment: .4);
           await tester.pumpAndSettle();
@@ -184,6 +196,7 @@ void main() {
             findsNothing,
           );
           await tester.tap(action);
+          await tester.pump();
           await tester.pump();
           expect(find.text('Отправляю запрос…').hitTestable(), findsOneWidget);
           expect(action, findsNothing);
@@ -194,7 +207,7 @@ void main() {
           start.complete(_detail('researching', {'stage': 'research'}));
           await tester.pumpAndSettle();
           expect(find.text('Ищу сведения'), findsOneWidget);
-          expect(find.text('1891'), findsOneWidget);
+          expect(find.descendant(of: find.byType(BuildingCardFacts), matching: find.text('1891')), findsOneWidget);
           expect(find.text('Архив'), findsNothing);
           final disclosure = find.byKey(
             const ValueKey('building-data-disclosure'),
@@ -203,7 +216,7 @@ void main() {
             await tester.scrollUntilVisible(
               disclosure,
               150,
-              scrollable: find.byType(Scrollable).last,
+              scrollable: buildingDetailScrollable(),
             );
           }
           await tester.ensureVisible(disclosure);
@@ -224,6 +237,7 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(retry);
           await tester.pump();
+          await tester.pump();
           expect(reads, 3);
           expect(find.text('Проверяю состояние…'), findsOneWidget);
           expect(tester.widget<ResearchDesk>(desk).active, isFalse);
@@ -235,6 +249,7 @@ void main() {
           expect(find.text('Сверяю источники'), findsOneWidget);
           expect(tester.state(desk), same(firstDesk));
 
+          await closeBuildingSupplement(tester);
           Navigator.of(tester.element(find.byType(FeatureHouseLoader))).pop();
           await tester.pumpAndSettle();
           await tester.pump(const Duration(seconds: 12));
@@ -246,6 +261,9 @@ void main() {
           await tester.pumpAndSettle();
           await openCard(running: true);
           final stage = find.text('Сохраняю сведения');
+          await Scrollable.ensureVisible(tester.element(stage), alignment: .4);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 480));
           expect(stage.hitTestable(), findsOneWidget);
           final scroll = Scrollable.of(tester.element(stage)).position;
           scroll.jumpTo(scroll.minScrollExtent);
@@ -263,7 +281,7 @@ void main() {
           await tester.scrollUntilVisible(
             retry,
             150,
-            scrollable: find.byType(Scrollable).last,
+            scrollable: buildingDetailScrollable(),
           );
           expect(find.text('Последний известный этап'), findsOneWidget);
           expect(find.text('Проверить состояние фото'), findsNothing);
@@ -274,21 +292,23 @@ void main() {
           await tester.tap(retry);
           await tester.pumpAndSettle();
           expect(desk, findsNothing);
+          await closeBuildingSupplement(tester);
           await tester.scrollUntilVisible(
             find.text('Музей'),
             -150,
-            scrollable: find.byType(Scrollable).last,
+            scrollable: buildingDetailScrollable(),
           );
           expect(find.text('Музей'), findsOneWidget);
-          expect(find.text('1892'), findsOneWidget);
+          expect(find.descendant(of: find.byType(BuildingCardFacts), matching: find.text('1892')), findsOneWidget);
           expect(find.text('Школа'), findsNothing);
           expect(writes, ['$_feature/research']);
           expect(reads, pausedAt + 1);
+          await openBuildingSupplement(tester);
           final purpose = find.text('Найти назначение');
           await tester.scrollUntilVisible(
             purpose,
             150,
-            scrollable: find.byType(Scrollable).last,
+            scrollable: buildingDetailScrollable(),
           );
           await Scrollable.ensureVisible(
             tester.element(purpose),
@@ -302,7 +322,7 @@ void main() {
             await tester.scrollUntilVisible(
               disclosure,
               150,
-              scrollable: find.byType(Scrollable).last,
+              scrollable: buildingDetailScrollable(),
             );
           }
           await tester.ensureVisible(disclosure);

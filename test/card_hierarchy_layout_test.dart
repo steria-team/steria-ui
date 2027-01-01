@@ -9,8 +9,7 @@ import 'package:steriaf/bloc/house/building_fact.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/widgets/building_card_facts.dart';
 import 'package:steriaf/ui/widgets/fact_accuracy_badge.dart';
-import 'package:steriaf/ui/glass/glass_house_detail_row.dart';
-import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
+import 'package:steriaf/ui/widgets/sheet_fact_group.dart';
 
 import 'building_share_test.dart' as fixture;
 import 'launch.dart';
@@ -83,9 +82,8 @@ void main() {
         await http.runWithClient(() async {
           await launch(tester, width: width, address:
               BuildingShareTarget.exact('spb', fixture.exactLegacy)!.link(fixture.base));
-          final year = find.byWidgetPredicate((w) =>
-              w is GlassHouseDetailRow && w.title == 'Год постройки' ||
-              w is ClassicHouseDetailRow && w.title == 'Год постройки:');
+          final year = find.byKey(const ValueKey('building-primary-year'));
+          final address = find.byWidgetPredicate((w) => w is SheetFactRow && w.fact.field == 'address');
           expect(year, findsOneWidget);
           final rect = tester.getRect(year);
           final valueCopies = tester.widgetList<Text>(find.byType(Text))
@@ -103,8 +101,8 @@ void main() {
           expect(rect.top, lessThan(baselineTop - 60),
               reason: 'At least 60px earlier than measured 6.2.0 baseline');
           expect(find.byKey(const ValueKey('building-primary-year')), findsOneWidget);
-          expect(find.byKey(const ValueKey('building-primary-address')), findsOneWidget);
-          expect(tester.getTopLeft(find.byKey(const ValueKey('building-primary-address'))).dy,
+          expect(address, findsOneWidget);
+          expect(tester.getTopLeft(address).dy,
               greaterThanOrEqualTo(rect.bottom));
           expect(tester.getTopLeft(find.byKey(const ValueKey('building-reliability-summary'))).dy,
               greaterThan(rect.bottom));

@@ -126,6 +126,48 @@ void main() {
     });
   }
 
+  for (final centered in [false, true]) {
+    testWidgets('held late facts retain loading space, centered=$centered', (tester) async {
+      final facts = ValueNotifier<List<CardFact>>(_initial);
+      final contact = ValueNotifier(false);
+      final scroll = ScrollController();
+      await tester.pumpWidget(MaterialApp(home: Scaffold(
+        body: SingleChildScrollView(controller: scroll, child: Column(children: [
+          const SizedBox(height: 250),
+          ValueListenableBuilder<List<CardFact>>(valueListenable: facts,
+            builder: (context, current, _) => BuildingCardFacts(
+              house: _house, facts: current, mode: ResearchAccuracy.balanced,
+              stabilizeLateFacts: true, centeredSheetYear: centered,
+              activeContact: contact, scrollController: scroll,
+              loading: identical(current, _initial),
+              afterPrimary: identical(current, _initial)
+                  ? const SizedBox(height: 52) : const SizedBox.shrink(),
+              row: (_, fact) => SizedBox(height: 80,
+                child: Text(fact.value, key: ValueKey('held-${fact.field}'))),
+            )),
+          const SizedBox(height: 800),
+        ])),
+      )));
+      await tester.pumpAndSettle();
+      scroll.jumpTo(300);
+      await tester.pumpAndSettle();
+      final target = find.byKey(const ValueKey('held-purpose'));
+      final before = tester.getTopLeft(target).dy;
+      contact.value = true;
+      facts.value = _enriched;
+      await tester.pump();
+      expect(find.text('Новый источник стиля'), findsNothing);
+      expect(tester.getTopLeft(target).dy, closeTo(before, 1));
+      contact.value = false;
+      await tester.pumpAndSettle();
+      expect(find.text('Новый источник стиля'), findsOneWidget);
+      expect(tester.getTopLeft(target).dy, closeTo(before, 1));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      scroll.dispose(); contact.dispose(); facts.dispose();
+    });
+  }
+
   testWidgets('accuracy change immediately removes a withheld value during a held addition', (tester) async {
     final scroll = ScrollController();
     var projection = (facts: _initial, mode: ResearchAccuracy.balanced, filtered: const <String>{});
@@ -214,9 +256,16 @@ void main() {
         // Keep the existing architect row in the reading viewport, then
         // physically hold a finger while the exact read finishes.
         final above = tester.getTopLeft(architect).dy;
+        // Leave room for the real gesture: the canonical card is shorter
+        // than the old page, and dragging at its end animates the platform's
+        // overscroll stretch independently from late-fact stabilization.
+        final gestureLimit = (controller.position.maxScrollExtent - 100)
+            .clamp(0.0, controller.position.maxScrollExtent).toDouble();
         controller.jumpTo((controller.offset + above - 180)
-            .clamp(0.0, controller.position.maxScrollExtent).toDouble());
+            .clamp(0.0, gestureLimit).toDouble());
         await tester.pump();
+        expect(controller.position.maxScrollExtent - controller.offset,
+            greaterThanOrEqualTo(100));
         final gesture = await tester.startGesture(const Offset(195, 600));
         await gesture.moveBy(const Offset(0, -24));
         await tester.pump(const Duration(milliseconds: 40));
@@ -227,9 +276,8 @@ void main() {
         // remains down, the raw contact must preserve the projection.
         (controller.position as ScrollPositionWithSingleContext).goIdle();
         await tester.pump();
-        // Align the architect row as the first readable unchanged row.
-        // The preceding style is above the sticky header, so the test must
-        // compensate the inserted purpose above the architect.
+        // Move the unchanged architect row as high as the content permits.
+        // The purpose inserted above it must preserve this reading position.
         controller.jumpTo((controller.offset + tester.getTopLeft(architect).dy - 85)
             .clamp(0.0, controller.position.maxScrollExtent).toDouble());
         await tester.pump();
@@ -311,7 +359,7 @@ void main() {
         final media = find.byType(CardMediaStretch);
         expect(media, findsOneWidget);
         final scale = tester.widget<CardMediaStretch>(media).scale;
-        final title = find.byKey(const ValueKey('glass-house-sticky-title'));
+        final title = find.byKey(const ValueKey('building-sheet-scrolled-header'));
         expect(title, findsNothing);
         final pull = await tester.startGesture(const Offset(150, 160));
         await pull.moveBy(const Offset(0, 60));
