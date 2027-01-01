@@ -54,10 +54,10 @@ class Release {
 /// A release of the server alone has an entry without `app`.
 const List<Release> releases = [
   Release(
-    app: '7.18.0',
+    app: '7.19.0',
     date: '2027-01-01',
     headline: 'Живой штрих',
-    artwork: 'lib/data/release_art/7.18.0.webp',
+    artwork: 'lib/data/release_art/7.19.0.webp',
     highlights: [
       'Переключайтесь между «Поиском», «Картой» и «Настройками»: значок оживает коротким движением, а страницы плавно сдвигаются.',
       'В Glass потяните ползунок нижней панели: страницы следуют за пальцем вместе с ним.',
