@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -55,6 +56,7 @@ void main() {
         child: SteriaSheetHost(
           controller:controller, maxHeight:geometry.available,layout:geometry,
           onSettled:settled.add,onDismissed:()=>dismissed++,
+          footer: const Text('Pinned footer'),
           builder:(context,scroll)=>ListView(controller:scroll, children:[
             const Text('Content'),for(var i=0;i<4;i++)Text('Row $i')
           ]),
@@ -87,7 +89,7 @@ void main() {
     });
   }
 
-  for (final (design,width,large) in [('glass',390.0,false),('classic',390.0,false),('glass',320.0,true),('classic',320.0,true)]) {
+  for (final (design,width,large) in [('glass',640.0,false),('classic',640.0,false),('glass',390.0,false),('classic',390.0,false),('glass',320.0,true),('classic',320.0,true)]) {
     testWidgets('city content and shared accuracy $design $width', (tester) async {
       final listed = {'cities': [
         for (final raw in data.catalog(metro:false)['cities'] as List)
@@ -115,7 +117,14 @@ void main() {
         expect(strict,findsOneWidget);
         await tester.tap(strict); await tester.pumpAndSettle();
         expect(cubit.accuracy,ResearchAccuracy.strict);
+        if (inside(find.text(cityAccuracyExplanation(ResearchAccuracy.strict))).evaluate().isEmpty) {
+          await tester.sendEventToBinding(PointerScrollEvent(
+            position: tester.getCenter(sheet), scrollDelta: const Offset(0, 240)));
+          await tester.pumpAndSettle();
+        }
         expect(inside(find.text(cityAccuracyExplanation(ResearchAccuracy.strict))),findsOneWidget);
+        expect(tester.widget<SteriaSheetHost>(find.byKey(const ValueKey('city-sheet-host'))).controller.detent,
+          SteriaSheetDetent.medium);
         final handle=find.byKey(fixture.detentKey);
         await tester.tap(handle); await tester.pumpAndSettle();
         expect(inside(find.text('Что значит точность')),findsOneWidget);
@@ -129,6 +138,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(sheet,findsNothing);
         expect(cubit.state.id,'spb');
+        if (!large) {
+          await tester.tap(opener); await tester.pumpAndSettle();
+          await tester.binding.handlePopRoute(); await tester.pumpAndSettle();
+          expect(sheet,findsNothing);
+          await tester.tap(opener); await tester.pumpAndSettle();
+          await cubit.setEnabled(false); await tester.pumpAndSettle();
+          expect(sheet,findsNothing);
+        }
         expect(requests.every((r)=>r.method=='GET'),isTrue);
         expect(tester.takeException(),isNull);
       },()=>MockClient((r)async{
