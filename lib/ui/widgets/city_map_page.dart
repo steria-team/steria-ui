@@ -920,9 +920,12 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                       key: const ValueKey('map-city-coverage'),
                       onPressed: () => showSteriaSheet<void>(
                         context: context,
-                        builder: (_) => CityAdditionalInformation(
-                          cities: [city],
-                          initiallyExpanded: true,
+                        builder: (_) => SingleChildScrollView(
+                          key: const ValueKey('map-city-coverage-scroll'),
+                          child: CityAdditionalInformation(
+                            cities: [city],
+                            initiallyExpanded: true,
+                          ),
                         ),
                       ),
                       child: const Text('Доп. информация'),

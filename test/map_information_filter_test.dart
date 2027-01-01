@@ -100,6 +100,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(CityAdditionalInformation), findsOneWidget);
         expect(tester.takeException(), isNull);
+        await tester.drag(find.byKey(const ValueKey('map-city-coverage-scroll')), const Offset(0, -500));
+        await tester.pumpAndSettle();
+        expect(find.text('Условия использования').hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
       }, () => MockClient((r) async {
         if (r.url.path == '/v1/cities') return fixture.jsonResponse(catalog);
         if (r.url.path == '/v1/city/houses') return fixture.jsonResponse({'houses':[], 'total':0});
