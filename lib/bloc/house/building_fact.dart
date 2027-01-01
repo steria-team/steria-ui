@@ -23,6 +23,7 @@ class BuildingFactSource {
     this.value,
     this.url,
     this.title,
+    this.sourceId,
     this.license,
     this.licenseUrl,
     this.match,
@@ -40,6 +41,7 @@ class BuildingFactSource {
       value: _text(raw['value']),
       url: _safeUri(source['url']),
       title: _text(source['title']),
+      sourceId: _text(source['source_id']),
       license: _text(source['license']),
       licenseUrl: _safeUri(source['license_url']),
       match: _text(source['match']),
@@ -54,7 +56,7 @@ class BuildingFactSource {
     );
   }
 
-  final String? value, title, license, match, evidence, precision;
+  final String? value, title, sourceId, license, match, evidence, precision;
   final BuildingFactConfidence confidence;
   final bool? verifiedClaim;
   final Uri? url, licenseUrl;
@@ -147,6 +149,8 @@ class BuildingFact {
     'architect',
     'style',
     'opened',
+    'heritage_status',
+    'condominium_registered',
     'floors',
     'series',
   };
