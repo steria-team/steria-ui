@@ -65,6 +65,25 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           return route.fulfill({status:404,headers:cors});
         });
         const page=await context.newPage();
+        const cdp=await context.newCDPSession(page);
+        await cdp.send('Accessibility.enable');
+        const ax=async()=> (await cdp.send('Accessibility.getFullAXTree')).nodes.filter(n=>!n.ignored&&n.name?.value);
+        const findAX=async(regex)=>(await ax()).filter(n=>regex.test(n.name.value));
+        const waitAX=async(regex)=>{
+          for(let i=0;i<60;i++) {
+            const found=await findAX(regex);
+            if(found.length)return found.find(n=>n.role?.value==='button')||found[0];
+            await wait(250);
+          }
+          throw new Error('AX label not found: '+regex);
+        };
+        const clickAX=async(node)=>{
+          const {model}=await cdp.send('DOM.getBoxModel',{backendNodeId:node.backendDOMNodeId});
+          const q=model.border;
+          const point={x:(q[0]+q[2]+q[4]+q[6])/4,y:(q[1]+q[3]+q[5]+q[7])/4};
+          await page.mouse.click(point.x,point.y);
+          return point;
+        };
         page.on('pageerror',e=>errors.push(e.message));
         const shot=async(name)=>page.screenshot({path:path.join(out,design+'-'+name+'.png')});
         try {
@@ -85,39 +104,41 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
             await wait(400);
           }
           await page.locator('flt-semantics').first().waitFor({state:'attached',timeout:15000});
-          const byLabel=(value)=>page.locator('flt-semantics[aria-label="'+value+'"]');
-          const handle=page.locator('flt-semantics[aria-label*="положение."]');
-          const opener=page.locator('flt-semantics[role="button"][aria-label*="Санкт-Петербург"]').first();
-          await opener.waitFor({state:'attached', timeout:15000});
-          const box=await opener.boundingBox();
-          assert(box && box.width>0 && box.height>0,'city opener must be actionable');
-          await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
-          for(let i=0;i<9;i++) await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+          const opener=await waitAX(/Санкт-Петербург/);
+          const point=await clickAX(opener);
+          for(let i=0;i<9;i++) await page.mouse.click(point.x,point.y);
           await wait(650);
-          assert.equal(await handle.count(),1,'one city sheet after rapid taps');
+          const positions=/положение\\./;
+          const uniqueHandle=async(expected)=>{
+            const handles=(await findAX(positions)).filter(n=>n.role?.value==='button');
+            assert.equal(handles.length,1,'exactly one actionable sheet handle');
+            assert.match(handles[0].name.value,expected);
+            return handles[0];
+          };
+          let handle=await uniqueHandle(/Среднее положение/);
           await shot('medium');
-          assert.match(await handle.getAttribute('aria-label'),/Среднее положение/);
-          await handle.click({force:true});
-          await wait(500);
-          assert.match(await handle.getAttribute('aria-label'),/Полное положение/);
+          await clickAX(handle); await wait(500);
+          handle=await uniqueHandle(/Полное положение/);
           await shot('full');
-          await handle.click({force:true}); await wait(500);
-          assert.match(await handle.getAttribute('aria-label'),/Короткое положение/);
+          await clickAX(handle); await wait(500);
+          handle=await uniqueHandle(/Короткое положение/);
           await shot('compact');
-          await handle.click({force:true}); await wait(500);
-          assert.match(await handle.getAttribute('aria-label'),/Среднее положение/);
+          await clickAX(handle); await wait(500);
+          await uniqueHandle(/Среднее положение/);
           await page.keyboard.press('Escape'); await wait(500);
-          assert.equal(await handle.count(),0,'Escape closes one sheet');
-          await opener.click({force:true}); await wait(500);
-          assert.equal(await handle.count(),1,'reopen after close');
+          assert.equal((await findAX(positions)).length,0,'Escape closes one sheet');
+          await clickAX(await waitAX(/Санкт-Петербург/)); await wait(500);
+          await uniqueHandle(/Среднее положение/);
           await page.keyboard.press('Escape'); await wait(500);
-          assert.equal(await handle.count(),0);
+          assert.equal((await findAX(positions)).length,0);
           assert.equal(network.filter(x=>/^POST |^PUT |^PATCH |^DELETE /.test(x)).length,0,'zero paid or mutation requests');
           assert.equal(errors.length,0,'browser uncaught errors');
           report.push({design,pass:true,requests:network,errors});
         } catch(error) {
           await shot('failure');
           report.push({design,pass:false,error:String(error),requests:network,errors,
+            ax:(await ax()).map(n=>({role:n.role?.value,name:n.name.value})),
+            sample:await page.locator('flt-semantics').evaluateAll(els=>els.slice(0,8).map(e=>e.outerHTML.slice(0,2000))),
             placeholder:await page.locator('flt-semantics-placeholder').evaluateAll(els=>els.map(e=>({html:e.outerHTML,rect:e.getBoundingClientRect().toJSON()}))),
             semantics:await page.locator('flt-semantics[aria-label]').evaluateAll(els=>els.map(e=>({label:e.getAttribute('aria-label'),role:e.getAttribute('role')})))});
         }
