@@ -47,6 +47,11 @@ Uri? _retrievalLink(Object? value) {
       uri.path == '/dom.php' &&
       !uri.hasFragment &&
       RegExp(r'^hm=[A-Za-z0-9_.%-]+$').hasMatch(uri.query)) return uri;
+  // A MoscowMap house outside Moscow has no other address either.
+  if (uri.host == 'www.moscowmap.ru' &&
+      uri.path == '/adress_all.asp' &&
+      !uri.hasFragment &&
+      RegExp(r'^dom=[1-9][0-9]{0,8}$').hasMatch(uri.query)) return uri;
   // Never show session/query parameters or fragments in the managed trace.
   return Uri(scheme: uri.scheme, host: uri.host, path: uri.path);
 }
