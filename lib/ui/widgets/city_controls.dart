@@ -30,7 +30,11 @@ class CityControls extends StatelessWidget {
     }
     final scope = CitySheetScope.maybeOf(context);
     if (scope != null) {
-      if (scope.coordinator.open()) unawaited(cubit.refresh());
+      final render = context.findRenderObject();
+      final bounds = render is RenderBox && render.hasSize
+          ? render.localToGlobal(Offset.zero) & render.size
+          : null;
+      if (scope.coordinator.open(openerBounds: bounds)) unawaited(cubit.refresh());
       return;
     }
     _openPickers[cubit] = true;
@@ -157,12 +161,12 @@ class CityControls extends StatelessWidget {
         alignment: WrapAlignment.center,
         spacing: 8,
         children: [
-          _CityButton(
+          Builder(builder: (buttonContext) => _CityButton(
             key: const ValueKey('city-selector'),
             icon: glass ? CupertinoIcons.building_2_fill : Icons.location_city,
             label: Text(city.name),
-            onPressed: () => _open(context, cubit, glass),
-          ),
+            onPressed: () => _open(buttonContext, cubit, glass),
+          )),
         ],
       ),
     );
@@ -670,7 +674,7 @@ class CitySheetContent extends StatelessWidget {
     return ListView(
       key: const ValueKey('city-picker-sheet'),
       controller: scroll,
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 12 + (full ? MediaQuery.paddingOf(context).bottom : 0)),
       children: [
         Semantics(header: true, child: const Text('Город', textAlign: TextAlign.center,
           style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17))),
