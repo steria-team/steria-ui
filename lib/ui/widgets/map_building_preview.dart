@@ -37,14 +37,11 @@ class MapBuildingPreviewData {
       strict:strict, balanced:balanced);
     final facts = buildingCardFacts(house, house.purpose);
     final year = facts.firstWhere((fact)=>fact.field=='years');
-    final visibleYear = primaryYearText(year);
+    final shownYear = buildingSheetYearText(year,filtered);
     final yearText = switch(snapshot.status) {
       MapBuildingReadStatus.failed => 'Год не загрузился',
-      _ when year.accuracy?.conflict == true => 'Год: разночтения',
-      _ when visibleYear.isNotEmpty => visibleYear,
-      _ when filtered.contains('years') => 'Год скрыт точностью',
-      _ when snapshot.waiting => null,
-      _ => 'Год неизвестен',
+      _ when snapshot.waiting && shownYear=='Год неизвестен' => null,
+      _ => shownYear,
     };
     return MapBuildingPreviewData._(house,mapBuildingTitle(house.name,house.fullAddress),
       yearText,[
