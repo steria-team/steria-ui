@@ -33,7 +33,6 @@ void main(){
 
   testWidgets('compact shows only title/year; static wait delayed; medium only known rows and one explicit draw chooser', (tester) async {
     final semantics=tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     final city=CityCubit();
     final scroll=ScrollController();
     addTearDown(city.close); addTearDown(scroll.dispose);
@@ -70,6 +69,14 @@ void main(){
     await tester.tap(find.byKey(const ValueKey('map-preview-details')));
     expect(draws,1);expect(expanded,1);
     expect(find.byType(HousePicture),findsNothing);
+    snapshot.value=snap(const HouseData(name:'Точный дом',address:'Улица',style:'Модерн',
+      hasCanonicalFacts:true,buildingFacts:{'style':BuildingFact(value:'Модерн',confidence:BuildingFactConfidence.aiFound)}),MapBuildingReadStatus.ready);
+    await tester.pumpAndSettle();
+    expect(find.text('Найдено ИИ · не проверено'),findsOneWidget);
+    snapshot.value=snap(const HouseData(name:'Точный дом',address:'Улица',style:'Модерн',
+      researchFacts:{'style':ResearchFact(aiFound:true,value:'Модерн')}),MapBuildingReadStatus.ready);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Найдено ИИ'),findsWidgets);
     snapshot.value=snap(const HouseData(name:'Точный дом',address:'Улица'),MapBuildingReadStatus.failed);
     await tester.pumpAndSettle();
     expect(find.text('Год не загрузился'),findsOneWidget);
@@ -77,5 +84,6 @@ void main(){
     await tester.tap(find.text('Повторить'));expect(retries,1);
     expect(tester.takeException(),isNull);
     await tester.pumpWidget(const SizedBox.shrink());
+    semantics.dispose();
   });
 }
