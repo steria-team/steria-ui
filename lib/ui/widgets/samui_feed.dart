@@ -26,6 +26,16 @@ class SamuiFeed extends StatefulWidget {
   final String cityId;
   final double? maxWidth;
   final Widget Function(BuildContext, HouseData) card;
+
+  Widget _bounded(Widget child) => maxWidth == null
+      ? child
+      : Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxWidth!),
+            child: SizedBox(width: double.infinity, child: child),
+          ),
+        );
+
   @override
   State<SamuiFeed> createState() => _SamuiFeedState();
 }
@@ -59,6 +69,25 @@ bool _hasDetails(HouseData house) {
   ].any((it) => it?.trim().isNotEmpty == true);
 }
 
+ValueKey<String> _rowKey(HouseData house) =>
+    ValueKey('feed-house-${house.cityId}-${house.featureId}');
+
+/// One index serves both first-wins deduplication and sliver key lookup.
+/// Pages only append. A refresh replaces the whole window, even at equal size.
+class _FeedRows {
+  final items = <HouseData>[];
+  final indices = <Key, int>{};
+
+  void addAll(Iterable<HouseData> houses) {
+    for (final house in houses) {
+      final key = _rowKey(house);
+      if (indices.containsKey(key)) continue;
+      indices[key] = items.length;
+      items.add(house);
+    }
+  }
+}
+
 class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMixin {
   // Metadata only; the rows remain in the existing owner-scoped CityCubit.
   // A new owner scope has a new cubit and cannot access this view state.
@@ -73,7 +102,10 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
   int _loadedPages = 0;
   int _loadingOffset = 0;
   late final AnimationController _filterFade;
-  List<HouseData>? _houses;
+  _FeedRows? _catalogue;
+  _FeedRows? _filtered;
+  (_FeedRows, int, SamuiFeed)? _listInputs;
+  late SliverList _list;
   Set<String> _featuredIds = const {};
   bool _showCatalogue = false;
   int? _next, _total;
@@ -90,10 +122,11 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
       duration: SteriaMotion.reducedFade,
     );
     final city = context.read<CityCubit>();
-    _houses = city.feedCache(widget.cityId);
+    final cached = city.feedCache(widget.cityId);
+    if (cached != null) _catalogue = _FeedRows()..addAll(cached);
     _featuredIds = city.featuredFeedCache(widget.cityId);
     final saved = _viewState[city]?[widget.cityId];
-    if (_houses != null && saved != null) {
+    if (cached != null && saved != null) {
       _loadedPages = saved.pages;
       _next = saved.next;
       _total = saved.total;
@@ -145,19 +178,11 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
     });
   }
 
-  Widget _bounded(Widget child) => widget.maxWidth == null
-      ? child
-      : Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: widget.maxWidth!),
-            child: SizedBox(width: double.infinity, child: child),
-          ),
-        );
-
   void _chooseFilter(_FeedFilter value) {
     if (_filter == value) return;
     setState(() {
       _filter = value;
+      _filtered = null;
       _rememberView();
     });
     // Retain only the new local projection, never keep stale actionable rows.
@@ -206,17 +231,16 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
             _filter = _FeedFilter.all;
           }
           _featuredIds = first.featured.map((house) => house.featureId!).toSet();
+          _catalogue = _FeedRows()..addAll(first.featured);
+          _filtered = null;
         }
-        // Keep each published curated card first and exactly once.
-        final items = <String?, HouseData>{};
-        for (final house in [
-          if (offset == 0) ...first.featured else ...?_houses,
-          ...ordinary,
-        ]) {
-          items.putIfAbsent(house.featureId, () => house);
-        }
-        _houses = items.values.toList();
-        city.storeFeed(widget.cityId, _houses!, featuredIds: _featuredIds);
+        final catalogue = _catalogue!;
+        final start = catalogue.items.length;
+        catalogue.addAll(ordinary);
+        // Only filter genuinely new rows. A duplicate must never replace a
+        // curated photo or introduce a previously excluded card.
+        _filtered?.addAll(catalogue.items.skip(start).where(_matches));
+        city.storeFeed(widget.cityId, catalogue.items, featuredIds: _featuredIds);
         _loadedPages = offset == 0 ? loaded : _loadedPages + 1;
         _next = page.nextOffset;
         _total = first.total;
@@ -241,27 +265,51 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
     }
   }
 
+  bool get _curatedOnly => _featuredIds.isNotEmpty && !_showCatalogue;
+
+  bool _matches(HouseData house) {
+    if (_curatedOnly && !_featuredIds.contains(house.featureId)) return false;
+    return switch (_filter) {
+      _FeedFilter.all => true,
+      _FeedFilter.photo => house.photo != null,
+      _FeedFilter.facts => _hasDetails(house),
+    };
+  }
+
+  // Replacing a delegate for a footer update rebuilds every mounted row.
+  // A new parent can supply a different card, width or captured state.
+  SliverList _cards(_FeedRows rows) {
+    final inputs = (rows, rows.items.length, widget);
+    if (_listInputs != inputs) {
+      _listInputs = inputs;
+      _list = SliverList.builder(
+        itemCount: rows.items.length,
+        findChildIndexCallback: (key) => rows.indices[key],
+        itemBuilder: (context, index) {
+          final house = rows.items[index];
+          return _FeedRow(
+            key: _rowKey(house),
+            feed: widget,
+            house: house,
+            fade: _filterFade,
+          );
+        },
+      );
+    }
+    return _list;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final houses = _houses;
+    final houses = _catalogue?.items;
     final failedOffset = _failedOffset;
-    final curatedOnly = _featuredIds.isNotEmpty && !_showCatalogue;
-    final displayed = curatedOnly
-        ? houses?.where((house) => _featuredIds.contains(house.featureId)).toList()
-        : houses;
-    final visible =
-        displayed
-            ?.where(
-              (house) => switch (_filter) {
-                _FeedFilter.all => true,
-                _FeedFilter.photo => house.photo != null,
-                _FeedFilter.facts => _hasDetails(house),
-              },
-            )
-            .toList() ??
-        const <HouseData>[];
+    final curatedOnly = _curatedOnly;
     final city = context.watch<CityCubit>().state;
     if (city.id != widget.cityId) return const SliverToBoxAdapter();
+    final rows = !curatedOnly && _filter == _FeedFilter.all
+        ? _catalogue ?? _FeedRows()
+        : _filtered ??= (_FeedRows()..addAll(houses!.where(_matches)));
+    final visible = rows.items;
     final metro = city.metropolis;
     final heading = switch (widget.cityId) {
       'msk' => 'Здания Москвы',
@@ -304,12 +352,12 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
           // card visible on compact screens; reveal filters once they help,
           // or retain them when a selected filter is active.
           if (!curatedOnly &&
-              (displayed!.length > 1 || _filter != _FeedFilter.all))
+              (houses!.length > 1 || _filter != _FeedFilter.all))
             _FeedFilters(
               selected: _filter,
               onChanged: _chooseFilter,
               shown: visible.length,
-              loaded: displayed!.length,
+              loaded: houses.length,
             ),
           if (visible.isEmpty)
             const Padding(
@@ -352,6 +400,7 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
               if (curatedOnly) {
                 setState(() {
                   _showCatalogue = true;
+                  _filtered = null;
                   _filter = _FeedFilter.all;
                   _rememberView();
                 });
@@ -377,35 +426,60 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
           ),
       ],
     );
-    final indices = {
-      for (final (index, house) in visible.indexed)
-        ValueKey('feed-house-${house.cityId}-${house.featureId}'): index,
-    };
     return SliverMainAxisGroup(
       slivers: [
-        SliverToBoxAdapter(child: _bounded(header)),
-        SliverList.builder(
-          itemCount: visible.length,
-          findChildIndexCallback: (key) => indices[key],
-          itemBuilder: (context, index) {
-            final house = visible[index];
-            return KeyedSubtree(
-              key: ValueKey('feed-house-${house.cityId}-${house.featureId}'),
-              child: AnimatedBuilder(
-                animation: _filterFade,
-                child: _bounded(widget.card(context, house)),
-                builder: (context, child) =>
-                    _filterFade.value == 1 || MediaQuery.disableAnimationsOf(context)
-                        ? child!
-                        : Opacity(opacity: .72 + .28 * _filterFade.value, child: child),
-              ),
-            );
-          },
-        ),
-        SliverToBoxAdapter(child: _bounded(footer)),
+        SliverToBoxAdapter(child: widget._bounded(header)),
+        _cards(rows),
+        SliverToBoxAdapter(child: widget._bounded(footer)),
       ],
     );
   }
+}
+
+/// Keep the built child only for the lifetime of this mounted sliver row.
+/// An append revisits the existing indices, but their card inputs are intact.
+class _FeedRow extends StatefulWidget {
+  const _FeedRow({
+    required super.key,
+    required this.feed,
+    required this.house,
+    required this.fade,
+  });
+
+  final SamuiFeed feed;
+  final HouseData house;
+  final Animation<double> fade;
+
+  @override
+  State<_FeedRow> createState() => _FeedRowState();
+}
+
+class _FeedRowState extends State<_FeedRow> {
+  Widget? _child;
+
+  @override
+  void didUpdateWidget(_FeedRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.feed != oldWidget.feed || widget.house != oldWidget.house) {
+      _child = null;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _child = null;
+  }
+
+  @override
+  Widget build(BuildContext context) => _child ??= AnimatedBuilder(
+    animation: widget.fade,
+    child: widget.feed._bounded(widget.feed.card(context, widget.house)),
+    builder: (context, child) =>
+        widget.fade.value == 1 || MediaQuery.disableAnimationsOf(context)
+            ? child!
+            : Opacity(opacity: .72 + .28 * widget.fade.value, child: child),
+  );
 }
 
 class _MapLink extends StatelessWidget {
