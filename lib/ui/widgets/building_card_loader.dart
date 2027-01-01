@@ -178,6 +178,7 @@ class BuildingCardLoader extends StatelessWidget {
       return FeatureHouseLoader(
         seed: house,
         deferInitialLoad: deferInitialLoad,
+        initialDetail: initialFeatureDetail,
         builder: city,
       );
     return HousePurposeLoader(
