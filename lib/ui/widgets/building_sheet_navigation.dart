@@ -53,7 +53,7 @@ class BuildingSheetNavigatorState extends State<BuildingSheetNavigator> {
     final navigator=_navigator.currentState;
     // No hidden partial sheet can launch an internal action. The root
     // building remains mounted while a step is presented or collapsed.
-    if(!mounted||navigator==null||!widget.fullSettled.value)return Future.value();
+    if(!mounted||navigator==null||!widget.fullSettled.value)return Future<T?>.value(null);
     return navigator.push<T>(PageRouteBuilder<T>(
       settings:RouteSettings(name:title),
       transitionDuration:SteriaMotion.fade(context),
@@ -106,8 +106,8 @@ class _BuildingSheetStep extends StatelessWidget{
         onPressed:()=>Navigator.of(context).pop(),
         style:TextButton.styleFrom(minimumSize:const Size(44,44)),
         icon:const Icon(Icons.chevron_left),
-        label:Flexible(child:Text('Назад · $previousTitle',maxLines:1,
-          overflow:TextOverflow.ellipsis)))),
+        label:Text('Назад · $previousTitle',maxLines:1,
+          overflow:TextOverflow.ellipsis))),
       Semantics(header:true,child:Padding(
         padding:const EdgeInsets.symmetric(horizontal:16,vertical:4),
         child:Text(title,style:Theme.of(context).textTheme.titleLarge,
