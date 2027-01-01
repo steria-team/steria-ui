@@ -72,3 +72,21 @@ jobs:
           name: draft-city-sheet-lcov
           path: coverage/lcov.info
           if-no-files-found: warn
+  chromium:
+    if: github.head_ref == 'draft/sheets-city-20270101' || github.ref_name == 'draft/sheets-city-20270101'
+    timeout-minutes: 25
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/flutter
+        with:
+          version: 3.50.4
+      - run: flutter build web --release --no-web-resources-cdn
+      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      - run: node tool/perf/city_sheet_browser.cjs build/web city-sheet-browser
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: city-sheet-real-chromium-fixture
+          path: city-sheet-browser/
+          if-no-files-found: warn
