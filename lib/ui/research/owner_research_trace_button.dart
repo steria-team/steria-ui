@@ -100,6 +100,10 @@ class _OwnerResearchTraceButtonState extends State<OwnerResearchTraceButton> {
                 onPressed: open,
                 style: TextButton.styleFrom(
                   minimumSize: const Size(44, 44),
+                  // Desktop adaptive compact density would otherwise shrink
+                  // the actual semantic/hit target to 36 logical pixels.
+                  visualDensity: VisualDensity.standard,
+                  tapTargetSize: MaterialTapTargetSize.padded,
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 ),
                 child: const Row(children: [

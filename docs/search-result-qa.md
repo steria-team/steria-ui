@@ -16,3 +16,5 @@ mocked, not actual provider outcomes.
 - [ ] New logic LCOV line+branch actual counts, full tests, analyze, build; report excluded/unmeasured branches. Fix observed bugs and re-run exact tests/browser scenario.
 
 - [ ] 7.11.1 follow-up: the exact production example's live-region label uses natural sentence boundaries (no repeated punctuation), remains one live region and preserves all terminal, quota and titleless photo text. Confirm again in live Chrome; no physical VoiceOver claim.
+
+- [ ] 7.11.2 follow-up: actual production «Ход поиска» had a 36 px hit-box at desktop adaptive compact density despite minimumSize 44. Re-measure the real semantic button in both designs (≥44 px), and fixture-test actual compact app palettes, Find/Check/provider and re-sign-in buttons, their effective semantics and near-edge hit areas. The exact card and GET-only history are unchanged.
