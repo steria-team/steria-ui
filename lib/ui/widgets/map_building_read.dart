@@ -30,7 +30,10 @@ class MapBuildingReadSnapshot {
     final original = seed;
     final result = detail;
     if (original == null || result == null) return original;
-    if (original.cityId == 'spb' && result.house != null) return result.house;
+    if (original.cityId == 'spb') {
+      final legacy = result.house;
+      if (legacy != null) return legacy;
+    }
     return result.displayHouse(original);
   }
 
@@ -99,7 +102,7 @@ class MapBuildingReadController extends ChangeNotifier {
     final revision = _revisions[selected] ?? '';
     final requestKey = (selected, revision);
     _emit(MapBuildingReadSnapshot(seed: seed, status: MapBuildingReadStatus.loading));
-    late final Future<FeatureDetail> request;
+    Future<FeatureDetail>? request;
     try {
       request = _inflight.putIfAbsent(requestKey, () async {
         final result = await _read(seed.cityId, seed.featureId!);
@@ -122,7 +125,7 @@ class MapBuildingReadController extends ChangeNotifier {
       if (_disposed || generation != _generation) return;
       _emit(MapBuildingReadSnapshot(seed: seed, status: MapBuildingReadStatus.failed));
     } finally {
-      if (identical(_inflight[requestKey], request)) _inflight.remove(requestKey);
+      if (request != null && identical(_inflight[requestKey], request)) _inflight.remove(requestKey);
     }
   }
 
