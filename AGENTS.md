@@ -229,4 +229,4 @@ These are requirements, not claims that every feature is already implemented. Wh
 
 ### Links to other sites on the card (owner, 1 January 2027)
 - «Посмотреть на других сайтах» under the card facts opens a search of this exact address: MoscowMap, 2ГИС and Дзен in Moscow, 2ГИС and Дзен in Petersburg. These sites do not allow automatic reading, so the app only opens them on a tap and sends nothing but the address.
-- The owner allowed the server to take a missing Moscow year from the title of a MoscowMap result in Yandex. It is an unverified finding (`search_title`), never shown as verified.
+- The owner allowed the server to take a missing Moscow year from the title or description of a MoscowMap result in Yandex. It is an unverified finding (`search_title`), never shown as verified.
