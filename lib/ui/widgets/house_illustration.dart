@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 
 
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -47,6 +48,9 @@ class HousePicture extends StatefulWidget {
     this.allowDrawings = true,
     this.allowApproximate = true,
     this.approximateFirst = false,
+    this.sheetMode = false,
+    this.sheetDrawRequest,
+    this.sheetFullSettled,
   });
 
   final HouseData house;
@@ -74,6 +78,11 @@ class HousePicture extends StatefulWidget {
   /// Starts with the drawing even if there is a photo.
   final bool drawingFirst;
   final bool allowDrawings, allowApproximate, approximateFirst;
+  /// Supplied only after the map sheet's first full settle; short and middle
+  /// never mount a HousePicture or ask its media statuses.
+  final bool sheetMode;
+  final ValueListenable<int>? sheetDrawRequest;
+  final ValueListenable<bool>? sheetFullSettled;
 
   @override
   State<HousePicture> createState() => _HousePictureState();
@@ -114,7 +123,7 @@ class _HousePictureState extends State<HousePicture> {
     _choice,
     // Without a photo every variant is read, free of charge, to show what
     // has already been drawn.
-    if (widget.house.photo == null) ..._offered,
+    if (widget.house.photo == null || widget.sheetMode) ..._offered,
   };
   bool _checkedBeta = false;
 
@@ -142,6 +151,7 @@ class _HousePictureState extends State<HousePicture> {
         _choice = choice;
       }
     });
+    _queueSheetDraw();
     if (!news || choice == PictureChoice.approximate) return;
     // ИИ and ИИ Бета are drawn by one request: read how the other one is.
     for (final other in const [PictureChoice.classic, PictureChoice.beta]) {
@@ -184,6 +194,7 @@ class _HousePictureState extends State<HousePicture> {
     if (choices.isEmpty) return;
     final choice = await showSteriaSheet<PictureChoice>(
       context: context,
+      stepTitle: 'Как нарисовать?',
       builder: (_) => _DrawingKinds(choices: choices),
     );
     if (choice == null || !mounted || !_offered.contains(choice)) return;
@@ -221,15 +232,60 @@ class _HousePictureState extends State<HousePicture> {
     }
   }
 
+  int _handledSheetDraw = 0;
+  bool _sheetDrawQueued = false;
+  void _queueSheetDraw() {
+    if (!widget.sheetMode || _sheetDrawQueued ||
+        (widget.sheetDrawRequest?.value ?? 0) <= _handledSheetDraw) return;
+    _sheetDrawQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _sheetDrawQueued = false;
+      if (!mounted || widget.sheetFullSettled?.value != true) return;
+      final request = widget.sheetDrawRequest?.value ?? 0;
+      if (request <= _handledSheetDraw) return;
+      final active = _offered.where((choice)=>_progress[choice]?.visible==true);
+      if (active.isNotEmpty) {
+        _handledSheetDraw = request;
+        // A ready or running drawing is a read-only selection, never a new POST.
+        _choose(active.first,discover:false);
+        return;
+      }
+      if (UnifiedResearchScope.of(context)?.automaticImageActive == true ||
+          _offered.any((choice)=>(_progress[choice]??DrawingProgress.loading)==DrawingProgress.loading)) return;
+      _handledSheetDraw = request;
+      if (_startable.isNotEmpty) unawaited(_offerDrawing());
+    });
+  }
+
   @override
   void initState() {
     super.initState();
     if (_choice == PictureChoice.classic) _discoverBeta();
+    widget.sheetDrawRequest?.addListener(_queueSheetDraw);
+    widget.sheetFullSettled?.addListener(_queueSheetDraw);
+    _queueSheetDraw();
+  }
+
+  @override
+  void dispose() {
+    widget.sheetDrawRequest?.removeListener(_queueSheetDraw);
+    widget.sheetFullSettled?.removeListener(_queueSheetDraw);
+    super.dispose();
   }
 
   @override
   void didUpdateWidget(HousePicture old) {
     super.didUpdateWidget(old);
+    if(old.sheetDrawRequest!=widget.sheetDrawRequest){
+      old.sheetDrawRequest?.removeListener(_queueSheetDraw);
+      widget.sheetDrawRequest?.addListener(_queueSheetDraw);
+    }
+    if(old.sheetFullSettled!=widget.sheetFullSettled){
+      old.sheetFullSettled?.removeListener(_queueSheetDraw);
+      widget.sheetFullSettled?.addListener(_queueSheetDraw);
+    }
+    if(widget.sheetMode) _wanted.addAll(_offered);
+    _queueSheetDraw();
     if(old.house.photo?.asset!=widget.house.photo?.asset || old.house.photo?.url!=widget.house.photo?.url) _photoReady=false;
     if (old.house.illustrationApproximate !=
             widget.house.illustrationApproximate ||
@@ -265,7 +321,7 @@ class _HousePictureState extends State<HousePicture> {
       _choice = PictureChoice.photo;
       _wanted.add(_choice);
     }
-    if (widget.house.photo == null) _wanted.addAll(_offered);
+    if (widget.house.photo == null || widget.sheetMode) _wanted.addAll(_offered);
     if (widget.house.cityId == 'spb') return;
     if (!widget.allowDrawings && _choice != PictureChoice.approximate) {
       _wanted.clear();
@@ -388,9 +444,9 @@ class _HousePictureState extends State<HousePicture> {
     final startable = _startable;
     final choices = [
       if (photo != null) PictureChoice.photo,
-      if (photo != null)
+      if (photo != null && !widget.sheetMode)
         ...paths.keys
-      else if (!inviting)
+      else if (!inviting || photo != null)
         // Without a photo only what there is to see. The rest is behind «Ещё».
         for (final choice in paths.keys)
           if (choice == _choice ||
@@ -398,9 +454,7 @@ class _HousePictureState extends State<HousePicture> {
               _progress[choice]?.visible == true)
             choice,
     ];
-    final more =
-        photo == null &&
-        !inviting &&
+    final more = (photo == null && !inviting || widget.sheetMode && photo != null) &&
         startable.any((choice) => !choices.contains(choice));
     final image = ClipRRect(
       borderRadius: widget.radius,
@@ -524,8 +578,9 @@ class _HousePictureState extends State<HousePicture> {
               )),
         if (choices.length > 1 || more)
           Positioned(
-            top: widget.topInset,
-            left: 64 + MediaQuery.paddingOf(context).left,
+            top: widget.sheetMode ? null : widget.topInset,
+            bottom: widget.sheetMode ? widget.bottomInset : null,
+            left: (widget.sheetMode ? 16 : 64) + MediaQuery.paddingOf(context).left,
             right: 16 + MediaQuery.paddingOf(context).right,
             child: Align(
               alignment: Alignment.centerRight,
@@ -539,6 +594,9 @@ class _HousePictureState extends State<HousePicture> {
                       selected: _choice,
                       onChanged: _choose,
                       onMore: more ? _offerDrawing : null,
+                      horizontalScroll: widget.sheetMode,
+                      moreLabel: widget.sheetMode && _drawn.isEmpty ? 'Нарисовать' : 'Ещё',
+                      moreIcon: widget.sheetMode ? Icons.brush_outlined : null,
                     ),
                   );
                   // New full-size accessible controls wrap on narrow screens
