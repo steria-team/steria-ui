@@ -7,6 +7,8 @@ import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
+import 'package:steriaf/ui/widgets/city_sheet_shell.dart';
+import 'dart:math' as math;
 import 'package:steriaf/ui/widgets/initial_city_catalogue_loading.dart';
 import 'package:steriaf/ui/widgets/shared_building_page.dart';
 
@@ -134,7 +136,9 @@ class _GlassShellState extends State<_GlassShell> {
             child: Scaffold(
               backgroundColor: Colors.transparent,
               resizeToAvoidBottomInset: false,
-              body: Stack(
+              body: CitySheetShell(
+                tabBottom: math.max(MediaQuery.paddingOf(context).bottom, GlassTabBar.margin.bottom) + GlassTabBar.height,
+                body: Stack(
                 children: [
                   Positioned.fill(
                     child: Offstage(
@@ -171,9 +175,9 @@ class _GlassShellState extends State<_GlassShell> {
                         ),
                       ),
                     ),
-                  Align(
-                    alignment: Alignment.bottomCenter,
-                    child: SafeArea(
+                ],
+                ),
+                tabBar: SafeArea(
                       minimum: GlassTabBar.margin,
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 380),
@@ -193,8 +197,6 @@ class _GlassShellState extends State<_GlassShell> {
                       ),
                     ),
                   ),
-                ],
-              ),
             ),
           );
         },

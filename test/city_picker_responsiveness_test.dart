@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -38,14 +39,22 @@ void main() {
         }
 
         // Simulate rapid taps before another frame; hold the HTTP response.
+        final openerPosition = tester.getCenter(selector);
         await tester.tap(selector);
         await tester.tap(selector, warnIfMissed: false);
         await tester.tap(selector, warnIfMissed: false);
         await frames();
+        // Subsequent pointer taps after the backdrop is installed must be
+        // ignored at their original opener, not toggle the sheet repeatedly.
+        for (var i = 0; i < 7; i++) {
+          await tester.tapAt(openerPosition);
+          await tester.pump(const Duration(milliseconds: 15));
+        }
+        await frames();
         expect(reads, hasLength(1));
         expect(reads.single.isCompleted, isFalse);
         expect(sheet, findsOneWidget);
-        expect(find.byType(BottomSheet, skipOffstage: false), findsOneWidget);
+        expect(find.byKey(const ValueKey('city-sheet-host'), skipOffstage: false), findsOneWidget);
         expect(row('Самуи'), findsOneWidget);
         expect(row('Москва'), findsNothing);
 
@@ -54,7 +63,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(cubit.state.id, 'spb');
         expect(sheet, findsNothing);
-        expect(find.byType(BottomSheet, skipOffstage: false), findsNothing);
+        expect(find.byKey(const ValueKey('city-sheet-host'), skipOffstage: false), findsNothing);
 
         // Reopening during the same unresolved refresh reuses its one GET.
         await tester.tap(selector);
@@ -74,7 +83,7 @@ void main() {
         await tester.tap(selector);
         await frames();
         expect(reads, hasLength(2));
-        Navigator.of(tester.element(sheet)).pop();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
         reads.last.complete(http.Response('', 503));
         await tester.pumpAndSettle();

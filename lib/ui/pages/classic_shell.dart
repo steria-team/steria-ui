@@ -6,6 +6,7 @@ import 'package:steriaf/ui/pages/home_page.dart';
 import 'package:steriaf/ui/pages/settings_page.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
+import 'package:steriaf/ui/widgets/city_sheet_shell.dart';
 import 'package:steriaf/ui/widgets/initial_city_catalogue_loading.dart';
 import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
 
@@ -52,7 +53,9 @@ class _ClassicShellState extends State<ClassicShell> {
         }
       },
       child: Scaffold(
-        body: IndexedStack(
+        body: CitySheetShell(
+          tabBottom: 100,
+          body: Padding(padding: const EdgeInsets.only(bottom: 100), child: IndexedStack(
           index: destination,
           children: [
             ExcludeFocus(
@@ -81,11 +84,12 @@ class _ClassicShellState extends State<ClassicShell> {
             else
               const SizedBox.shrink(),
           ],
-        ),
-        bottomNavigationBar: const SteriaBottomAppBar(
+        )),
+        tabBar: const SteriaBottomAppBar(
           fabLocation: FloatingActionButtonLocation.miniCenterFloat,
           shape: CircularNotchedRectangle(),
           inShell: true,
+        ),
         ),
       ),
     );

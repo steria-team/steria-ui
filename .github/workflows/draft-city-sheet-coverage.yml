@@ -1,0 +1,139 @@
+name: draft-city-sheet-coverage
+on:
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+concurrency:
+  group: draft-city-sheet-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.head_ref == 'draft/sheets-city-20270101' || github.ref_name == 'draft/sheets-city-20270101'
+    timeout-minutes: 25
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/flutter
+        with:
+          version: 3.50.4
+      - name: Focused tests and measured line coverage
+        run: flutter test --no-pub --coverage test/steria_sheet_layout_test.dart test/city_sheet_detents_test.dart test/steria_sheet_test.dart test/city_picker_responsiveness_test.dart test/map_sheet_phase2_test.dart test/cities_test.dart test/map_tab_test.dart
+      - name: Report measured coverage
+        if: always()
+        shell: python
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          from pathlib import Path
+          import subprocess, re, os
+          p=Path('coverage/lcov.info')
+          if not p.exists():
+              print('No LCOV coverage produced; do not report as covered.')
+              raise SystemExit(1)
+          rows={}
+          file=None
+          for line in p.read_text().splitlines():
+              if line.startswith('SF:'):
+                  file=line[3:]
+                  rows[file]={}
+              elif line.startswith('DA:') and file:
+                  number,hits,*_=line[3:].split(',')
+                  rows[file][int(number)]=int(hits)
+          pure=next((v for k,v in rows.items() if k.endswith('steria_sheet_layout.dart')), {})
+          ratio=lambda v: 100*sum(n>0 for n in v.values())/len(v) if v else 0
+          print('Pure detent layout line coverage', f'{ratio(pure):.2f}%', 'uncovered:',[i for i,n in pure.items() if n==0])
+          # PR checkout is GitHub's synthetic merge with current master.
+          # Compare its actual target base, never stale 7.10 master, so
+          # separately released search-summary or map-style lines are not
+          # wrongly attributed to this PR.
+          # The event payload may retain the opening base SHA; HEAD^1 of
+          # the checked-out PR merge is the actual first-parent master tree.
+          args=['git','rev-parse','HEAD^1'] if os.environ.get('EVENT_NAME')=='pull_request' else ['git','merge-base','origin/master','HEAD']
+          base=subprocess.check_output(args,text=True).strip()
+          print('Coverage base:',base)
+          diff=subprocess.check_output(['git','diff','--unified=0',base,'HEAD','--','lib/'],text=True)
+          file=None
+          changed={}
+          for line in diff.splitlines():
+              if line.startswith('+++ b/'):
+                  file=line[6:]
+                  changed.setdefault(file,set())
+              elif line.startswith('@@') and file:
+                  m=re.search(r'\+(\d+)(?:,(\d+))? @@',line)
+                  if m:
+                      start=int(m[1]); size=int(m[2] or 1)
+                      changed[file].update(range(start,start+size))
+          allchanged={}
+          for file,lines in changed.items():
+              matched=next((v for k,v in rows.items() if k.endswith(file)), {})
+              measured={k:v for k,v in matched.items() if k in lines}
+              print(file,f'{ratio(measured):.2f}% ({sum(n>0 for n in measured.values())}/{len(measured)})','uncovered',[k for k,v in measured.items() if v==0])
+              allchanged.update({(file,k):v for k,v in measured.items()})
+          print('Changed executable lines measured by focused tests:',f'{ratio(allchanged):.2f}%','(',len(allchanged),')')
+          print('Not branch coverage, not whole repository coverage; unmeasured cannot be called covered.')
+          if ratio(pure)<99:
+              raise SystemExit('Pure logic coverage <99%')
+          if ratio(allchanged)<99:
+              raise SystemExit('Changed measured executable line coverage <99%')
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: draft-city-sheet-lcov
+          path: coverage/lcov.info
+          if-no-files-found: warn
+  chromium:
+    if: github.head_ref == 'draft/sheets-city-20270101' || github.ref_name == 'draft/sheets-city-20270101'
+    timeout-minutes: 25
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/flutter
+        with:
+          version: 3.50.4
+      - run: flutter build web --release --no-wasm-dry-run --dart-define=STERIA_API_URL=https://steria-fixture.invalid
+      - run: npm install --no-save playwright@1.51.1
+      - run: |
+          export CHROME="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME"
+          node tool/perf/city_sheet_browser.cjs build/web city-sheet-browser
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: city-sheet-real-chromium-fixture
+          path: city-sheet-browser/
+          if-no-files-found: warn
+  sheet_pan_abba:
+    if: github.head_ref == 'draft/sheets-city-20270101' || github.ref_name == 'draft/sheets-city-20270101'
+    timeout-minutes: 25
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/flutter
+        with:
+          version: 3.50.4
+      - name: Build candidate and exact 7.9.1 comparator with same toolchain and invalid fixture backend
+        run: |
+          flutter build web --release --no-wasm-dry-run --dart-define=STERIA_API_URL=https://steria-fixture.invalid
+          mv build/web "$RUNNER_TEMP/sheet-candidate-web"
+          git worktree add --detach "$RUNNER_TEMP/sheet-baseline" 10da5fc44eb4952b76a931fc27eb7f5c7094739b
+          cd "$RUNNER_TEMP/sheet-baseline"
+          flutter pub get
+          flutter build web --release --no-wasm-dry-run --dart-define=STERIA_API_URL=https://steria-fixture.invalid
+      - run: npm install --no-save playwright@1.51.1
+      - name: Same-machine original half preview vs city medium ABBA
+        run: |
+          export CHROME="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME"
+          node tool/perf/sheet_pan_abba.cjs "$RUNNER_TEMP/sheet-baseline/build/web" "$RUNNER_TEMP/sheet-candidate-web" sheet-pan-abba
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: city-sheet-pan-abba-7.9.1
+          path: sheet-pan-abba/
+          if-no-files-found: warn
