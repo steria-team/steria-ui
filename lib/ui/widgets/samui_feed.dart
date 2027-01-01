@@ -517,6 +517,8 @@ class _FeedFilters extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SingleChildScrollView(
+            // Not the slot of the page's own vertical offset.
+            key: const PageStorageKey('feed-filters-offset'),
             scrollDirection: Axis.horizontal,
             child: Row(
               mainAxisSize: MainAxisSize.min,
