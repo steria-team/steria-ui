@@ -385,7 +385,8 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
     'budget_exhausted' => 'Общий денежный лимит поиска исчерпан.',
     'busy' => 'Сейчас выполняется другой поиск.',
     'unknown_outcome' => 'Запуск не подтверждён. Можно проверить состояние.',
-    'disabled' when (_refreshedLegacy ?? widget.house).isMytishchi =>
+    'disabled' || 'unsupported_locality'
+        when (_refreshedLegacy ?? widget.house).isMytishchi =>
       'Поиск сведений для Мытищ пока недоступен. Сохранённые сведения видны.',
     'disabled' => 'Новый поиск пока недоступен. Сохранённые сведения видны.',
     'storage_unavailable' => 'Сервис поиска временно недоступен.',
@@ -487,6 +488,11 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
     final freeText = switch (answer?.freeStatus) {
       'not_found' => 'Открытые источники не дали новых сведений.',
       'failed' => 'Не удалось завершить бесплатную проверку.',
+      // Both server fields describe the same locality block, not a second
+      // failed free check. Preserve genuine storage/transport failures.
+      'unavailable' when answer?.reason == 'unsupported_locality' &&
+          answer?.entryReason == 'unsupported_locality' &&
+          (_refreshedLegacy ?? widget.house).isMytishchi => null,
       'unavailable' => 'Бесплатная проверка сейчас недоступна.',
       'unsupported' => 'Для этого здания пока нет поддерживаемого открытого источника.',
       _ => null,
