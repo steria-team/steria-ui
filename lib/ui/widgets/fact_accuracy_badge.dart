@@ -243,6 +243,11 @@ class _FactSheet extends StatelessWidget {
     'unique_bin_and_containment' => 'Уникальный BIN и попадание в контур',
     'building_footprint' => 'Контур здания',
     'exact_name_geometry' => 'Название и контур',
+    'thai_register_osm_id' => 'Название и идентификатор контура OSM; независимо не подтверждено',
+    'thai_register_point_name' => 'Координата реестра и название контура OSM; независимо не подтверждено',
+    'thai_register_probable_id' => 'Возможное соответствие: идентификатор OSM, название или территория требуют проверки',
+    'thai_register_probable_point' => 'Возможное соответствие: точка внутри контура, тождество здания не подтверждено',
+    'thai_register_condo_name' => 'Название, район и один зарегистрированный корпус; независимо не подтверждено',
     'unique_public_poi_inside' => 'Публичный объект внутри контура',
     'building' => 'Здание',
     'site' => 'Объект или территория',
@@ -254,6 +259,8 @@ class _FactSheet extends StatelessWidget {
     'approximate_or_sentinel' => 'Приблизительная или условная дата',
     'source_text' => 'Как указано источником',
     'source_qualified_period' => 'Период в формулировке источника',
+    'heritage_register_notice' => 'Статус и дата публикации записи, не год постройки',
+    'condominium_registration_notice' => 'Дата или номер регистрации, не год постройки',
     'source_expanded_literal' => 'Как указано источником (расширенный режим)',
     'free_source_literal' => 'Как указано в открытом источнике',
     'construction_year_range' => 'Диапазон лет постройки по источнику',
@@ -269,6 +276,7 @@ class _FactSheet extends StatelessWidget {
   };
   String? _evidence(String? evidence) => switch (evidence) {
     'source_dataset' => 'Из набора данных источника',
+    'thai_reviewed_register' => 'Сведения реестра; источник и привязка проверены, исторический факт не подтверждён независимо',
     'exact_excerpt' => 'Подтверждающий фрагмент источника',
     'free_source_literal' => 'Получено из открытого источника без генерации ИИ',
     final value? when !RegExp(r'^[a-z0-9_]+$').hasMatch(value) => value,
@@ -327,7 +335,9 @@ class _FactSheet extends StatelessWidget {
                     'Найдено в выдаче Яндекса, страница источника не проверена.',
                   ),
                 Text(
-                  'Область: здание, не организация внутри него.',
+                  fact.sources.any((source) => const {'thai_register_probable_id', 'thai_register_probable_point'}.contains(source.match))
+                      ? 'Область: возможная связь здания с записью реестра, не подтверждённое тождество.'
+                      : 'Область: здание, не организация внутри него.',
                   style: TextStyle(fontSize: 13, color: muted),
                 ),
                 if (fact.conflict && fact.value != null)

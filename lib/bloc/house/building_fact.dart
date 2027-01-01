@@ -147,6 +147,8 @@ class BuildingFact {
     'architect',
     'style',
     'opened',
+    'heritage_status',
+    'condominium_registered',
     'floors',
     'series',
   };
