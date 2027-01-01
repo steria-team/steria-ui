@@ -61,7 +61,7 @@ Future<void> main() async {
       'account.provider': 'yandex',
       'onboarding.seen': true,
       'release.seenVersion': const bool.fromEnvironment('STERIA_QA_RELEASE')
-          ? '7.17.0'
+          ? '7.18.0'
           : appVersion,
       'location.city': 'spb',
       'location.cities': jsonEncode({

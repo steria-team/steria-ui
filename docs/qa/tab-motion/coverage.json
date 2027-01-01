@@ -1,14 +1,12 @@
 {
-  "base": "4a1a1ac",
-  "method": "Union execution hits for matching instrumented line sets; intersect added/modified lines of git diff base --unified=0; all instrumented lines of new untracked Dart source files. Deleted lines excluded.",
+  "base": "9678211",
+  "method": "Single fresh 68-test LCOV run; intersect instrumented DA lines with added/modified lines of git diff 9678211 --unified=0 -- lib/. All navigation source files are tracked. Deleted lines excluded. No historical reports are unioned.",
   "inputs": [
-    "coverage/tab-icons.lcov.info",
-    "coverage/tab-motion.info",
-    "coverage/map-tab-races.lcov.info"
+    "coverage/tab-navigation-7.19.lcov.info"
   ],
+  "scope": "Eight navigation implementation files listed in files. Release metadata (app_version.dart, releases.dart) and release artwork are outside navigation logic scope.",
   "stale_exclusions": [
-    "coverage/lcov.info: pre-final icon source",
-    "GlassTabBar records from map-tab-races.lcov.info: before Escape routing fix"
+    "All historical reports excluded; source is the fresh single 68-test run after merging 7.18.0."
   ],
   "BRDA_entries": 0,
   "branch_coverage": "not recorded by Dart tooling",
@@ -18,7 +16,7 @@
   "scoped_logic_hit": 527,
   "scoped_logic_total": 527,
   "scoped_logic_percent": 100.0,
-  "scoped_exclusion_reason": "Seven relocated unchanged map-open callback lines and one reformatted unchanged dark palette line; raw metric retains them.",
+  "scoped_exclusion_reason": "Seven relocated unchanged map-open callback lines and one reformatted unchanged dark palette line; raw metric retains them. Line identities rechecked against diff from 9678211.",
   "files": [
     {
       "file": "lib/ui/glass/glass_app.dart",
@@ -35,7 +33,7 @@
       ],
       "scoped_hit": 36,
       "scoped_total": 36,
-      "all_file_hit": 80,
+      "all_file_hit": 81,
       "all_file_total": 90
     },
     {
