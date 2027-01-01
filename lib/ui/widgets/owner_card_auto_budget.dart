@@ -10,8 +10,9 @@ import 'package:steriaf/bloc/house/house_repository.dart';
 /// Current Moscow-day guard for automatic owner card jobs. The existing
 /// expense history remains authoritative for per-call tariff estimates.
 class OwnerCardAutoBudget extends StatefulWidget {
-  const OwnerCardAutoBudget({super.key, required this.session});
+  const OwnerCardAutoBudget({super.key, required this.session, this.unavailable});
   final String session;
+  final Widget? unavailable;
 
   @override
   State<OwnerCardAutoBudget> createState() => _OwnerCardAutoBudgetState();
@@ -148,7 +149,8 @@ class _OwnerCardAutoBudgetState extends State<OwnerCardAutoBudget> {
     if (context.watch<AccountCubit>().state.session != widget.session)
       return const SizedBox.shrink();
     final budget = _data;
-    if (budget == null && !_failed && !_loading) return const SizedBox.shrink();
+    if (budget == null && !_failed && !_loading)
+      return widget.unavailable ?? const SizedBox.shrink();
     return Column(
       key: const ValueKey('owner-card-auto-budget'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -187,7 +189,7 @@ class _OwnerCardAutoBudgetState extends State<OwnerCardAutoBudget> {
           Text('Резерв: ${formatExpenseRub(budget['reserved_milli_rub'] as int)}'),
           Text('Остаток: ${formatExpenseRub(budget['remaining_milli_rub'] as int)}'),
           Text('Неизвестный расход в пределах резерва: ${formatExpenseRub(budget['unknown_exposure_milli_rub'] as int)}'),
-          const Text('Резерв не является фактическим списанием. Оценки по тарифам отображаются выше в общем журнале; счёт поставщика может быть недоступен.'),
+          const Text('Резерв не является фактическим списанием. Оценки по тарифам отображаются в общем журнале расходов; счёт поставщика может быть недоступен.'),
           const Text('Настройка не запускает поиск или рисунок. Сначала используются сохранённые сведения и бесплатные источники.'),
         ],
       ],

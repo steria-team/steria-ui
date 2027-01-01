@@ -167,6 +167,8 @@ class GlassPage extends StatefulWidget {
     this.onBack,
     this.contentSlivers,
     this.tabDestination,
+    this.titlePrefix,
+    this.backLabel,
   });
 
   final String title;
@@ -175,6 +177,8 @@ class GlassPage extends StatefulWidget {
   /// Optional lazy collection after the ordinary bounded page header.
   final List<Widget>? contentSlivers;
   final int? tabDestination;
+  final Widget? titlePrefix;
+  final String? backLabel;
 
   /// Height of what floats above the tab bar.
   final double bottomSpace;
@@ -236,7 +240,7 @@ class _GlassPageState extends State<GlassPage> {
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: EdgeInsets.fromLTRB(
             16 + insets.left,
-            insets.top + (widget.onBack == null ? 28 : 78),
+            insets.top + (widget.onBack != null ? 78 : widget.titlePrefix != null ? 20 : 28),
             16 + insets.right,
             // Room for the floating tab bar, or for the keyboard.
             insets.bottom +
@@ -247,6 +251,10 @@ class _GlassPageState extends State<GlassPage> {
           // Separate items, so that a long page only builds what is in sight.
           children: [
             for (final child in [
+              if (widget.titlePrefix case final prefix?) ...[
+                prefix,
+                const SizedBox(height: 18),
+              ],
               Semantics(
                 header: true,
                 child: Text(
@@ -282,13 +290,17 @@ class _GlassPageState extends State<GlassPage> {
             SliverPadding(
               padding: EdgeInsets.fromLTRB(
                 16 + insets.left,
-                insets.top + (widget.onBack == null ? 28 : 78),
+                insets.top + (widget.onBack != null ? 78 : widget.titlePrefix != null ? 20 : 28),
                 16 + insets.right,
                 0,
               ),
               sliver: SliverMainAxisGroup(slivers: [
                 SliverList.list(children: [
                   for (final child in [
+                    if (widget.titlePrefix case final prefix?) ...[
+                      prefix,
+                      const SizedBox(height: 18),
+                    ],
                     Semantics(
                       header: true,
                       child: Text(
@@ -341,10 +353,22 @@ class _GlassPageState extends State<GlassPage> {
           Positioned(
             top: insets.top + 8,
             left: insets.left + 16,
-            child: GlassIconButton(
-              icon: CupertinoIcons.chevron_back,
-              label: 'Назад',
-              onTap: onBack,
+            child: ValueListenableBuilder<double>(
+              valueListenable: _headerProgress,
+              builder: (context, progress, _) =>
+                  // The compact header reserves room for an icon. Collapse the
+                  // descriptive back label as soon as that header appears.
+                  widget.backLabel != null && progress == 0
+                      ? TextButton.icon(
+                          onPressed: onBack,
+                          icon: const Icon(CupertinoIcons.chevron_back, size: 20),
+                          label: Text(widget.backLabel!),
+                        )
+                      : GlassIconButton(
+                          icon: CupertinoIcons.chevron_back,
+                          label: 'Назад',
+                          onTap: onBack,
+                        ),
             ),
           ),
       ],

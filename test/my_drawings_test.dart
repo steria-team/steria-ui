@@ -107,9 +107,12 @@ void main() {
     });
   });
 
-  testWidgets('Without a session there is no page', (tester) async {
-    await open(tester, 'glass', [[]], (_) async {
-      expect(find.text(myDrawingsTitle), findsNothing);
+  testWidgets('Without a session drawings lead to account without reading private data', (tester) async {
+    await open(tester, 'glass', [[]], (sessions) async {
+      expect(find.text(myDrawingsTitle), findsOneWidget);
+      await tapTitle(tester);
+      expect(find.text('Вход сейчас недоступен. Попробуйте позже.'), findsOneWidget);
+      expect(sessions, isEmpty);
     }, session: null);
   });
 }

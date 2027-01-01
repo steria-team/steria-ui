@@ -8,6 +8,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:steriaf/ui/widgets/map_contour_layer.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'settings_navigation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -303,6 +304,7 @@ void main() {
           );
           await tester.tap(find.text('Настройки').last);
           await tester.pumpAndSettle();
+          await openCompactSettingsSection(tester, 'map');
           final toggle = find.text('Новый режим городов и карты');
           await tester.scrollUntilVisible(
             toggle,
@@ -318,11 +320,14 @@ void main() {
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 400));
           expect(cities.enabled, false);
+          await returnToSettingsRoot(tester);
           await tester.tap(find.text('Поиск').last);
           await tester.pumpAndSettle();
           expect(find.byKey(const ValueKey('city-selector')), findsNothing);
           expect(find.text('Здания Петербурга'), findsOneWidget);
           await tester.tap(find.text('Настройки').last);
+          await tester.pumpAndSettle();
+          await openCompactSettingsSection(tester, 'map');
           // Settings can contain an independent loading indicator while the
           // saved scroll position is restored. Wait for the transition, then
           // assert the actual switch is visible and operable.
@@ -342,6 +347,7 @@ void main() {
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 400));
           expect(citiesAgain.enabled, true);
+          await returnToSettingsRoot(tester);
           await tester.tap(find.text('Поиск').last);
           await tester.pumpAndSettle();
           expect(find.text('Самуи'), findsOneWidget);

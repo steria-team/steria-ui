@@ -9,6 +9,7 @@ import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/account/msk_photo_experiment.dart';
 
 import 'launch.dart';
+import 'settings_navigation.dart';
 import 'owner_expense_settings_test.dart' as expenses;
 
 const path = '/v1/admin/msk-photo-experiment';
@@ -42,13 +43,14 @@ Future<void> open(WidgetTester tester, String design, String? session) async {
   await launch(tester, width: 320);
   await tester.tap(find.text('Настройки').last);
   await tester.pumpAndSettle();
+  if (session != null) await openCompactSettingsSection(tester, 'experiments');
 }
 
 Future<void> tapVisible(WidgetTester tester, Finder target) async {
   if (target.evaluate().isEmpty) {
     await tester.scrollUntilVisible(target, 120, scrollable: find.byType(Scrollable).hitTestable().first);
   }
-  await tester.ensureVisible(target);
+  await Scrollable.ensureVisible(tester.element(target), alignment: .5);
   await tester.pumpAndSettle();
   if (target.hitTestable().evaluate().isEmpty) {
     await tester.scrollUntilVisible(target.hitTestable(), 120, scrollable: find.byType(Scrollable).hitTestable().first);
@@ -232,10 +234,12 @@ void main() {
         await tapVisible(tester, find.byKey(const ValueKey('msk-photo-refresh')));
         expect(requests.where((r) => r.method == 'POST'), hasLength(1));
         expect((await SharedPreferences.getInstance()).getString(mskPhotoPendingKey), id);
+        await returnToSettingsRoot(tester);
         await tester.tap(find.text('Поиск').last);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Настройки').last);
         await tester.pumpAndSettle();
+        await openCompactSettingsSection(tester, 'experiments');
         if (start(id).evaluate().isEmpty) await tapVisible(tester, panel);
         expect(tester.widget<OutlinedButton>(start(id)).onPressed, isNull);
         expect(tester.widget<OutlinedButton>(start(other)).onPressed, isNull);

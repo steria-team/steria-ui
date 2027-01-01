@@ -14,6 +14,7 @@ import 'package:steriaf/ui/glass/glass_releases_page.dart';
 import 'package:steriaf/ui/pages/releases_page.dart';
 
 import 'launch.dart';
+import 'settings_navigation.dart';
 
 /// Whether [versions] go from the newest to the oldest without repeats.
 bool newestFirst(List<String> versions) {
@@ -478,6 +479,7 @@ void main() {
       await launch(tester, width: 600);
       await tester.tap(find.text('Настройки').last);
       await tester.pumpAndSettle();
+      await openCompactSettingsSection(tester, 'about');
       await tester.ensureVisible(find.text('Что нового?'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Что нового?'));

@@ -13,9 +13,10 @@ import 'package:url_launcher/url_launcher.dart';
 /// Child of the backend-authorized expense settings; the photo ledger itself
 /// must also return an authorized status before any action can be rendered.
 class OwnerMskPhotoExperiment extends StatefulWidget {
-  const OwnerMskPhotoExperiment({super.key, required this.session, this.stage = MskPhotoStage.first});
+  const OwnerMskPhotoExperiment({super.key, required this.session, this.stage = MskPhotoStage.first, this.unavailable});
   final String session;
   final MskPhotoStage stage;
+  final Widget? unavailable;
 
   @override
   State<OwnerMskPhotoExperiment> createState() => _OwnerMskPhotoExperimentState();
@@ -151,7 +152,8 @@ class _OwnerMskPhotoExperimentState extends State<OwnerMskPhotoExperiment> {
   Widget build(BuildContext context) {
     if (context.watch<AccountCubit>().state.session != widget.session) return const SizedBox.shrink();
     final status = _status;
-    if (status == null && !_failed) return const SizedBox.shrink();
+    if (status == null && !_failed)
+      return _loading ? const SizedBox.shrink() : widget.unavailable ?? const SizedBox.shrink();
     return ExpansionTile(
       key: PageStorageKey(_second ? 'owner-msk-photo-experiment-v2' : 'owner-msk-photo-experiment'),
       tilePadding: EdgeInsets.zero,

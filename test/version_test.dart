@@ -13,6 +13,7 @@ import 'package:steriaf/ui/version/update_banner.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/onboarding/onboarding_cubit.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'settings_navigation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -395,8 +396,10 @@ void main() {
       });
       await http.runWithClient(() async {
         Future<void> open(String tab) async {
+          await returnToSettingsRoot(tester);
           await tester.tap(find.text(tab).last);
           await tester.pumpAndSettle();
+          if (tab == 'Настройки') await openCompactSettingsSection(tester, 'about');
         }
 
         await launch(tester, width: 600);

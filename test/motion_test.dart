@@ -10,6 +10,7 @@ import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/widgets/motion_settings.dart';
 
 import 'launch.dart';
+import 'settings_navigation.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -63,6 +64,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Настройки').last);
       await tester.pumpAndSettle();
+      await openCompactSettingsSection(tester, 'appearance');
       final toggle = find.byKey(const ValueKey('motion-switch'));
       await tester.scrollUntilVisible(
         toggle,

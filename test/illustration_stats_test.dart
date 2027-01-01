@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'settings_navigation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -54,6 +55,7 @@ void main() {
     await launch(tester, width: 600);
     await tester.tap(find.text('Настройки').last);
     await tester.pumpAndSettle();
+    if (session != null) await openCompactSettingsSection(tester, 'drawing-stats');
   }
 
   for (final design in ['glass', 'classic']) {
@@ -82,6 +84,12 @@ void main() {
     testWidgets('$design: a visitor sees only the numbers', (tester) async {
       await http.runWithClient(() async {
         await open(tester, design, null);
+        if (design == 'glass') {
+          expect(find.byKey(const ValueKey('settings-open-management')), findsNothing);
+          expect(find.textContaining('41'), findsNothing);
+          expect(find.text(illustrationNotesTitle), findsNothing);
+          return;
+        }
         await tester.scrollUntilVisible(
           find.textContaining('41'),
           100,
@@ -99,5 +107,16 @@ void main() {
       expect(find.textContaining('Нарисовано'), findsNothing);
       expect(find.textContaining('Статистика'), findsNothing);
     }, () => _backend(status: 404));
+  });
+
+  testWidgets('Glass logs retain legacy drawing notes on an older backend', (tester) async {
+    await http.runWithClient(() async {
+      await open(tester, 'glass', 'owner');
+      await returnToSettingsRoot(tester);
+      await openCompactSettingsSection(tester, 'logs');
+      await tapSettingsItem(tester, find.text(illustrationNotesTitle));
+      expect(find.text('поиск фото: 403 Forbidden'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }, _backend);
   });
 }
