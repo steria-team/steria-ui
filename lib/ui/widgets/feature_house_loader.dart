@@ -41,6 +41,7 @@ class FeatureHouseLoader extends StatefulWidget {
     required this.seed,
     required this.builder,
     this.deferInitialLoad = false,
+    this.initialDetail,
   });
   final HouseData seed;
   final CityCardBuilder builder;
@@ -48,6 +49,9 @@ class FeatureHouseLoader extends StatefulWidget {
   /// For a verified photo flight, keep the synchronous feed seed unchanged
   /// until the entrance is complete. An ordinary/text route loads immediately.
   final bool deferInitialLoad;
+  /// The exact result already read by the short/medium map sheet. Reuse it
+  /// on first full mount; this never grants a new research/media request.
+  final FeatureDetail? initialDetail;
   @override
   State<FeatureHouseLoader> createState() => _FeatureHouseLoaderState();
 }
@@ -178,7 +182,14 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
       _initialLoadStarted = true;
     }
     // Ordinary cards never authorize photo lookup, even on stale servers.
-    _load();
+    final cached = widget.initialDetail;
+    final city = context.read<CityCubit>();
+    if (cached != null && city.enabled && city.state.id == widget.seed.cityId &&
+        cached.json['city'] == widget.seed.cityId && cached.json['id'] == widget.seed.featureId) {
+      _acceptDetail(cached);
+    } else {
+      _load();
+    }
     _refreshQuota();
   }
 
@@ -204,6 +215,63 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
     super.dispose();
   }
 
+
+  void _acceptDetail(FeatureDetail detail, {String? session}) {
+    final firstRead = _detail == null;
+    // Status-only responses contain no replacement for the visible card.
+    final facts = detail.json['info'];
+    final statusOnly =
+        detail.status == 'researching' &&
+        detail.json['house'] == null &&
+        (facts == null || facts is Map && facts.isEmpty) &&
+        detail.sources.isEmpty &&
+        detail.name.isEmpty &&
+        detail.address.isEmpty &&
+        detail.json['lat'] == null &&
+        detail.json['lon'] == null;
+    final completed = _researching || session != null;
+    final purposeCompleted =
+        (_detail?.purposeLookupRunning == true &&
+            detail.purposeStatus == 'ready');
+    setState(() {
+      _detail = detail;
+      if (!statusOnly) {
+        _house = detail.displayHouse(widget.seed);
+        _cardDetail = detail;
+      }
+      _purposeBusy = detail.purposeLookupRunning;
+      _busy = false;
+      _submitting = false;
+      _awaitingStatus = false;
+      _pollPaused = false;
+      _error = null;
+      _pilotLimitHit = false;
+    });
+    if (firstRead && _researching) _revealDesk(onOpen: true);
+    if (session != null || completed && !_researching) {
+      _refreshQuota(
+        supplied: context.read<AccountCubit>().state.session == session
+            ? detail.quota
+            : null,
+      );
+    }
+    if (completed &&
+        !_researching &&
+        detail.researchScope != 'site' &&
+        ['partial', 'known'].contains(detail.status)) {
+      context.read<CityCubit>().notifyFeedChanged();
+    }
+    if (purposeCompleted) context.read<CityCubit>().notifyFeedChanged();
+    if (_researching || detail.purposeLookupRunning) {
+      if (++_polls <= 100)
+        _timer = Timer(const Duration(seconds: 3), _load);
+      else
+        setState(() {
+          _pollPaused = true;
+          _error = 'Поиск ещё идёт. Проверьте состояние позже.';
+        });
+    }
+  }
   Future<void> _load({
     String? session,
     String? accuracy,
@@ -238,60 +306,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
       );
       if (!await _stableForUpdate() || !mounted || generation != _generation)
         return;
-      final firstRead = _detail == null;
-      // Status-only responses contain no replacement for the visible card.
-      final facts = detail.json['info'];
-      final statusOnly =
-          detail.status == 'researching' &&
-          detail.json['house'] == null &&
-          (facts == null || facts is Map && facts.isEmpty) &&
-          detail.sources.isEmpty &&
-          detail.name.isEmpty &&
-          detail.address.isEmpty &&
-          detail.json['lat'] == null &&
-          detail.json['lon'] == null;
-      final completed = _researching || session != null;
-      final purposeCompleted =
-          (_detail?.purposeLookupRunning == true &&
-              detail.purposeStatus == 'ready');
-      setState(() {
-        _detail = detail;
-        if (!statusOnly) {
-          _house = detail.displayHouse(widget.seed);
-          _cardDetail = detail;
-        }
-        _purposeBusy = detail.purposeLookupRunning;
-        _busy = false;
-        _submitting = false;
-        _awaitingStatus = false;
-        _pollPaused = false;
-        _error = null;
-        _pilotLimitHit = false;
-      });
-      if (firstRead && _researching) _revealDesk(onOpen: true);
-      if (session != null || completed && !_researching) {
-        _refreshQuota(
-          supplied: context.read<AccountCubit>().state.session == session
-              ? detail.quota
-              : null,
-        );
-      }
-      if (completed &&
-          !_researching &&
-          detail.researchScope != 'site' &&
-          ['partial', 'known'].contains(detail.status)) {
-        context.read<CityCubit>().notifyFeedChanged();
-      }
-      if (purposeCompleted) context.read<CityCubit>().notifyFeedChanged();
-      if (_researching || detail.purposeLookupRunning) {
-        if (++_polls <= 100)
-          _timer = Timer(const Duration(seconds: 3), _load);
-        else
-          setState(() {
-            _pollPaused = true;
-            _error = 'Поиск ещё идёт. Проверьте состояние позже.';
-          });
-      }
+      _acceptDetail(detail, session:session);
     } on FeatureRequestFailure catch (failure) {
       if (!await _stableForUpdate() || !mounted || generation != _generation)
         return;
