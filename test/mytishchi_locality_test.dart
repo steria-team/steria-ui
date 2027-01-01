@@ -1,0 +1,150 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/map/city_features.dart';
+import 'package:steriaf/ui/widgets/building_card_facts.dart';
+import 'package:steriaf/ui/widgets/external_sites.dart';
+
+import 'building_facts_test.dart' as facts;
+import 'launch.dart';
+import 'metropolises_test.dart' as fixture;
+import 'unified_building_research_test.dart' as unified;
+
+const _city = 'msk';
+const _id = 'msk-osm-way-42';
+const _address = 'Мытищи, улица Борисовка, 28';
+const _title = 'Тестовый жилой дом';
+const _draw = 'Рисунки для Мытищ пока недоступны.';
+const _search = 'Поиск сведений для Мытищ пока недоступен. Сохранённые сведения видны.';
+const _unknown = 'Для рисунка по описанию нужно однозначно определить здание.';
+
+Map<String, dynamic> _raw({String address = _address, String? district = 'mytishchi',
+    String name = _title, String city = _city, String id = _id,
+    String reason = 'unidentified_building'}) => {
+  'city_id': city,
+  'feature_id': id,
+  if (district != null) 'district_id': district,
+  'r_name': name,
+  'r_adress': address,
+  'r_years_string': '2016',
+  'lat': 55.91, 'lon': 37.72,
+  'illustration_approximate_reason': reason,
+  'building_facts': {
+    'name': facts.fact(name, 'source_reported'),
+    if (address.isNotEmpty) 'address': facts.fact(address, 'map_derived'),
+    'years': facts.fact('2016', 'source_reported'),
+    'floors': facts.fact('25', 'source_reported'),
+  },
+};
+
+void main() {
+  test('locality metadata is exact and independent of stored architectural facts', () {
+    final house = HouseData.fromJson(_raw(), cityId: _city);
+    expect(house.isMytishchi, isTrue);
+    expect(house.approximateAvailabilityNotice, _draw);
+    expect(house.illustrationApproximateAvailable, isFalse);
+    expect(house.featureId, _id);
+    expect(house.name, _title);
+    expect(house.year, '2016');
+    final floor = buildingCardFacts(house, house.purpose).singleWhere((f) => f.field == 'floors');
+    expect(floor.value, '25');
+    expect(floor.accuracy?.confidence, BuildingFactConfidence.sourceReported);
+    expect(house.accuracy('years')?.confidence, BuildingFactConfidence.sourceReported);
+    expect(HouseData.fromJson(_raw(address: ''), cityId: _city).isMytishchi, isTrue);
+    expect(HouseData.fromJson(_raw(district: null), cityId: _city).isMytishchi, isTrue);
+    expect(HouseData.fromJson(_raw(reason: 'mode_disabled'), cityId: _city).approximateAvailabilityNotice, _draw);
+    expect(HouseData.fromJson(_raw(reason: 'ambiguous_building'), cityId: _city).approximateAvailabilityNotice, _unknown);
+    for (final raw in [
+      _raw(address: '', name: 'Мытищи ТЦ', district: null),
+      _raw(address: 'Мытищинская улица, 1', district: null),
+      _raw(address: 'Тверская улица, 1', name: 'Мытищи', district: null),
+      _raw(district: 'other_district'),
+      _raw(city: 'bangkok', id: 'bangkok-osm-way-42'),
+      _raw(id: 'unknown'),
+    ]) {
+      final ordinary = HouseData.fromJson(raw, cityId: _city);
+      expect(ordinary.isMytishchi, isFalse);
+      expect(ordinary.approximateAvailabilityNotice, _unknown);
+    }
+    final seed = HouseData(name: 'Контур', address: '', cityId: _city, featureId: _id, districtId: 'mytishchi');
+    final detail = FeatureDetail({'city': _city, 'id': _id, 'house': _raw(address: '')});
+    expect(detail.displayHouse(seed).isMytishchi, isTrue);
+    expect(FeatureDetail({'city': _city, 'id': 'msk-osm-way-2', 'house': _raw(address: '')}).displayHouse(seed), same(seed));
+  });
+
+  test('external sites carry the actual Mytishchi address and no Moscow city prefix', () {
+    for (final (address, district) in [
+      (_address, 'mytishchi'),
+      (_address, null),
+      ('улица Борисовка, 28', 'mytishchi'),
+    ]) {
+      final sites = externalSites(HouseData.fromJson(_raw(address: address, district: district), cityId: _city));
+      expect(sites.map((s) => s.title), ['MoscowMap', '2ГИС', 'Дзен']);
+      expect(sites[0].url.queryParameters['text'], '$_address site:moscowmap.ru');
+      expect(sites[1].url.pathSegments, ['moscow', 'search', _address]);
+      expect(sites[2].url.queryParameters['text'], '$_address site:dzen.ru');
+    }
+    expect(externalSites(HouseData.fromJson(_raw(address: ''), cityId: _city)), isEmpty);
+    final regular = externalSites(HouseData.fromJson(_raw(address: 'Мытищинская улица, 1', district: null), cityId: _city));
+    expect(regular[0].url.queryParameters['text'], 'Москва, Мытищинская улица, 1 site:moscowmap.ru');
+  });
+
+  for (final (design, width) in [('glass', 320.0), ('classic', 390.0)]) {
+    testWidgets('$design: exact building card keeps known fields and explicit locality limits, GET only', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.design': design,
+        'appearance.animations': false,
+        'appearance.themeMode': design == 'glass' ? 'dark' : 'light',
+        'location.city': _city,
+        'location.cities': json.encode(unified.catalog()),
+        'account.session': 'owner',
+      });
+      tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      final calls = <http.Request>[];
+      await http.runWithClient(() async {
+        await launch(tester, width: width, loadCities: true);
+        await tester.tap(find.text(_title).first);
+        await tester.pumpAndSettle();
+        expect(find.text(_draw), findsOneWidget);
+        expect(find.text(_unknown), findsNothing);
+        expect(find.textContaining('2016'), findsWidgets);
+        expect(find.byKey(const ValueKey('draw-building')), findsNothing);
+        final message = find.text(_search);
+        if (message.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(message, 120, scrollable: find.byType(Scrollable).first);
+        }
+        expect(message, findsOneWidget);
+        expect(find.text('Новый поиск пока недоступен. Сохранённые сведения видны.'), findsNothing);
+        expect(find.byKey(const ValueKey('unified-research-start')), findsNothing);
+        final site = find.text('2ГИС');
+        if (site.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(site, 120, scrollable: find.byType(Scrollable).first);
+        }
+        expect(site, findsOneWidget);
+        expect(calls.where((r) => r.url.path == '/v1/building-research/$_id'), isNotEmpty);
+        expect(calls.where((r) => r.method != 'GET'), isEmpty);
+        expect(tester.takeException(), isNull);
+      }, () => MockClient((r) async {
+        calls.add(r);
+        if (r.url.path == '/v1/cities') return fixture.jsonResponse(unified.catalog());
+        if (r.url.path == '/v1/city/houses') return fixture.jsonResponse({'houses': [_raw()], 'total': 1});
+        if (r.url.path == '/v1/feature/$_id') return fixture.jsonResponse({
+          ...fixture.detail(_city),
+          'house': _raw(), 'info': const <String, dynamic>{},
+          'building_facts': _raw()['building_facts'],
+        });
+        if (r.url.path == '/v1/building-research/$_id') return fixture.jsonResponse({
+          ...unified.answer(_city, _id, 'not_tried', reason: 'disabled'),
+          'entry_available': false,
+        });
+        return http.Response('', 404);
+      }));
+    });
+  }
+}

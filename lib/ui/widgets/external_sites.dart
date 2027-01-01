@@ -13,9 +13,13 @@ List<({String title, Uri url})> externalSites(HouseData house) {
     _ => null,
   };
   if (city == null || !address.contains(RegExp('[0-9]'))) return const [];
+  // Mytishchi is in the Moscow catalogue, not Moscow itself. Keep the
+  // locality already present in the exact address; never prepend Moscow.
+  final query = house.hasMytishchiAddress ? address
+      : house.isMytishchi ? 'Мытищи, $address' : '${city.name}, $address';
   // A search by site in Yandex needs no knowledge of the site's own routes.
   Uri yandex(String site) => Uri.https('yandex.ru', '/search/', {
-    'text': '${city.name}, $address site:$site',
+    'text': '$query site:$site',
   });
   return [
     if (house.cityId == 'msk')
@@ -25,7 +29,8 @@ List<({String title, Uri url})> externalSites(HouseData house) {
       url: Uri(
         scheme: 'https',
         host: '2gis.ru',
-        pathSegments: [city.twoGis, 'search', address],
+        pathSegments: [city.twoGis, 'search',
+          if (house.hasMytishchiAddress || house.isMytishchi) query else address],
       ),
     ),
     (title: 'Дзен', url: yandex('dzen.ru')),
