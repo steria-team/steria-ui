@@ -37,9 +37,11 @@ class MetropolisHouseLoader extends StatefulWidget {
     required this.seed,
     required this.builder,
     this.deferInitialLoad = false,
+    this.initialDetail,
   });
   final HouseData seed;
   final bool deferInitialLoad;
+  final FeatureDetail? initialDetail;
   final CityCardBuilder builder;
 
   @override
@@ -225,9 +227,19 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
   void _initialRead() {
     if (_initialReadStarted || !mounted) return;
     _initialReadStarted = true;
-    // Ordinary cards never authorize photo lookup, even on stale servers.
-    _load();
-    _refreshMoscowQuota();
+    // Only the map host may supply the exact already-read feature. Ordinary
+    // page/share routes keep their former first read and authorization path.
+    final cached = widget.initialDetail;
+    final city = context.read<CityCubit>();
+    if (cached != null && city.enabled && city.metropolises &&
+        city.state.id == widget.seed.cityId && cached.json['city'] == widget.seed.cityId &&
+        cached.json['id'] == widget.seed.featureId) {
+      _applyDetail(cached);
+    } else {
+      // Ordinary cards never authorize photo lookup, even on stale servers.
+      _load();
+    }
+    if (!_quotaChecking) _refreshMoscowQuota();
   }
 
   @override
