@@ -5,6 +5,7 @@ import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/building_research.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/theme/theme_data.dart' as classic;
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/widgets/building_card_facts.dart';
 import 'package:steriaf/ui/widgets/building_search_result.dart';
@@ -163,6 +164,27 @@ void main() {
     expect(find.byKey(const ValueKey('building-search-result')),findsNothing);
     expect(find.text('Фото проверить не получилось.'),findsOneWidget);
     expect(find.text('Искали, карточку дополнили'),findsNothing);
+  });
+
+  test('result text contrast is at least 4.5:1 in both actual themes', () {
+    double ratio(Color foreground, Color background) {
+      final a = foreground.computeLuminance(), b = background.computeLuminance();
+      return a > b ? (a + .05) / (b + .05) : (b + .05) / (a + .05);
+    }
+    for (final theme in [classic.ThemeBlack().themeData, classic.classicDarkThemeData()]) {
+      expect(ratio(theme.colorScheme.onSurface, theme.colorScheme.surfaceContainer),
+        greaterThanOrEqualTo(4.5));
+    }
+    // The result pane has minTint .8; even the least opaque bottom of
+    // GlassSurface (0.10 + (0.88-0.10)*.8) over the worst possible backdrop
+    // retains sufficient contrast for its primary text color.
+    const minAlpha = .10 + (.88 - .10) * .8;
+    for (final (colors, backdrop) in [
+      (GlassColors.light, Colors.black), (GlassColors.dark, Colors.white),
+    ]) {
+      final bg = Color.alphaBlend(colors.glass.withValues(alpha: minAlpha), backdrop);
+      expect(ratio(colors.label, bg), greaterThanOrEqualTo(4.5));
+    }
   });
 
   testWidgets('shared-card screen-reader result has natural sentence boundaries', (tester) async {
