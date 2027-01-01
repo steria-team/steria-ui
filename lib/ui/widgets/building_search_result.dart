@@ -238,7 +238,8 @@ class BuildingSearchResult extends StatelessWidget {
     if (!missing.hasBlock) return Column(crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [if (scene != null) scene!, if (reading && scene == null)
         const LinearProgressIndicator(semanticsLabel: 'Читаю сведения…'),
-        if (scene == null && (action != null || outcome.title.isEmpty)) ?text
+        if (scene == null && (action != null || outcome.title.isEmpty ||
+            outcome.state == SearchResultState.unidentified)) ?text
         else if (scene == null)
           for (final line in outcome.extras) Text(line, style: TextStyle(fontSize: 14, color: color)),
         if (action != null) action!, ?history]);

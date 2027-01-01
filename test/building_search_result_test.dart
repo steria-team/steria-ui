@@ -145,6 +145,46 @@ void main() {
     expect(BuildingResearchAnswer.parse({...raw,'searched_at':'2027-01-01T06:00:00Z'},identity)?.searchedAt,DateTime.utc(2027,1,1,6));
   });
 
+  testWidgets('no missing facts: no block, original history and identity warning stay separate', (tester) async {
+    final complete = SearchMissingFacts([f('years','2020'),f('style','Модерн')],{});
+    final outcome = result(a(BuildingResearchStatus.notTried,reason:'unidentified_building'),facts:complete);
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:BuildingSearchResult(
+      missing:complete,outcome:outcome,history:const Text('Ход поиска')))));
+    expect(find.byKey(const ValueKey('building-search-result')),findsNothing);
+    expect(find.text('Не можем точно определить здание'),findsOneWidget);
+    expect(find.text('Ход поиска'),findsOneWidget);
+    // No active state or action required, but a distinct photo failure survives
+    // and the absent missing-fields block is not reintroduced.
+    final photo = result(a(BuildingResearchStatus.partial,owner:true,autoImageStatus:'photo_lookup_failed'),facts:complete);
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:BuildingSearchResult(
+      missing:complete,outcome:photo,history:const Text('Ход поиска')))));
+    expect(find.byKey(const ValueKey('building-search-result')),findsNothing);
+    expect(find.text('Фото проверить не получилось.'),findsOneWidget);
+    expect(find.text('Искали, карточку дополнили'),findsNothing);
+  });
+
+  testWidgets('cat-to-result transition has one live result, reduced motion immediate', (tester) async {
+    Widget show({required bool active, required bool reduced}) => MaterialApp(home:
+      MediaQuery(data:MediaQueryData(disableAnimations:reduced),child:Scaffold(
+        body:BuildingSearchResult(missing:missing,
+          outcome:result(a(active?BuildingResearchStatus.running:BuildingResearchStatus.notFound),active:active),
+          scene:active?const Text('Котик ищет'):null,
+        ),
+      )));
+    final handle=tester.ensureSemantics(); addTearDown(handle.dispose);
+    await tester.pumpWidget(show(active:true,reduced:false));
+    expect(find.text('Котик ищет'),findsOneWidget);
+    await tester.pumpWidget(show(active:false,reduced:false));
+    await tester.pumpAndSettle();
+    expect(find.text('Котик ищет'),findsNothing);
+    expect(find.text('Искали, но ничего не нашли'),findsOneWidget);
+    await tester.pumpWidget(show(active:true,reduced:true));
+    await tester.pumpWidget(show(active:false,reduced:true));
+    await tester.pump();
+    expect(find.text('Котик ищет'),findsNothing);
+    expect(find.text('Искали, но ничего не нашли'),findsOneWidget);
+  });
+
   for(final glass in [false,true]) {
     for(final brightness in Brightness.values) {
       for(final width in [320.0,390.0]) {

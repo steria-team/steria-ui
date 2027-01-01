@@ -77,7 +77,8 @@ jobs:
           COMPARE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           args=(--no-pub --coverage)
-          if flutter test --help | grep -q -- '--branch-coverage'; then
+          flutter test --help > /tmp/steria-test-help
+          if grep -q -- '--branch-coverage' /tmp/steria-test-help; then
             args+=(--branch-coverage)
           else
             echo 'Branch coverage is not supported by this Flutter test runner'
@@ -89,6 +90,8 @@ jobs:
           else
             python tool/search_result_coverage.py coverage/lcov.info | tee coverage/search-result-summary.txt
           fi
+      - name: Deterministic browser regression of result states
+        run: flutter test --no-pub --platform chrome test/building_search_result_test.dart
       - uses: actions/upload-artifact@v7
         if: always()
         with:
