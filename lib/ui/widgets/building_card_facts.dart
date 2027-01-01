@@ -142,6 +142,15 @@ String primaryYearText(CardFact fact) {
   return value;
 }
 
+/// One year label shared by the map sheet's compact, medium and full card.
+String buildingSheetYearText(CardFact fact,Set<String> filtered) {
+  if(fact.accuracy?.conflict==true)return 'Год: разночтения';
+  final value=primaryYearText(fact);
+  if(value.isNotEmpty)return value;
+  if(filtered.contains('years'))return 'Год скрыт точностью';
+  return 'Год неизвестен';
+}
+
 /// Preserve old catalogue values without inventing independent verification.
 BuildingFact reliabilityFact(
   String? value,
@@ -225,6 +234,7 @@ class BuildingCardFacts extends StatefulWidget {
     this.activeContact,
     this.beforePrimary,
     this.externalAnchor,
+    this.centeredSheetYear=false,
   });
 
   final HouseData house;
@@ -244,6 +254,7 @@ class BuildingCardFacts extends StatefulWidget {
   /// The name's actual evidence follows the same projection as other facts.
   final Widget? Function(HouseData shown)? beforePrimary;
   final GlobalKey? externalAnchor;
+  final bool centeredSheetYear;
 
 
   /// Draws a field in the current design.
@@ -617,7 +628,14 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
         if (year != null)
           KeyedSubtree(
             key: const ValueKey('building-primary-year'),
-            child: filteredFields.contains(year.field) && !year.known
+            child: widget.centeredSheetYear ? _anchored('years',Padding(
+                padding:const EdgeInsets.only(bottom:12),
+                child:Column(children:[
+                  Text(buildingSheetYearText(year,filteredFields),textAlign:TextAlign.center,
+                    style:Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w700)),
+                  if(year.accuracy case final evidence?)FactStatusText(fact:evidence),
+                ]),
+              )) : filteredFields.contains(year.field) && !year.known
                 ? Padding(
                     padding: const EdgeInsets.only(bottom: 12),
                     child: Text('Год постройки: скрыто настройкой точности', style: TextStyle(color: muted)),
