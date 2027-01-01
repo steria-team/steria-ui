@@ -972,6 +972,8 @@ class _ResearchTracePageState extends State<ResearchTracePage>
     'timeout' => 'Истекло время ожидания',
     'cancelled' => 'Запрос отменён',
     'invalid_response' => 'Некорректный ответ сервиса',
+    'evidence_value_missing' => 'В заголовке нет года постройки',
+    'invalid_value' => 'Год в заголовке не подходит',
     'no_exact_evidence' =>
       'Открыта, но точных сведений именно об этом доме нет',
     'title_conflict' => 'В заголовке другой адрес, страницу не открывали',
@@ -1199,6 +1201,8 @@ class _ResearchTracePageState extends State<ResearchTracePage>
     'source_expanded_literal' => 'текст страницы, дословно',
     'free_source_literal' || 'literal_public_page' =>
       'запись с точным адресом на странице',
+    'search_title' =>
+      'заголовок в поиске Яндекса с точным адресом, саму страницу не открывали',
     _ => null,
   };
 

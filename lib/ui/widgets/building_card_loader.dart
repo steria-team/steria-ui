@@ -7,6 +7,7 @@ import 'package:steriaf/bloc/house/building_research.dart';
 
 import 'building_card_facts.dart';
 import 'card_completion.dart';
+import 'external_sites.dart';
 import 'feature_house_loader.dart';
 import 'house_purpose.dart';
 import 'metropolis_house_loader.dart';
@@ -126,6 +127,7 @@ class BuildingCardLoader extends StatelessWidget {
       final purpose = identical(updated, house)
           ? legacyPurpose
           : updated.purpose;
+      final sites = externalSites(house);
       return builder(
         context,
         BuildingCard(
@@ -134,11 +136,15 @@ class BuildingCardLoader extends StatelessWidget {
           accuracy: accuracy,
           filteredFields: filtered,
           loading: loading,
-          completion: unifiedControls == null
+          completion: unifiedControls == null && sites.isEmpty
               ? completion
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [unifiedControls, ?completion],
+                  children: [
+                    ?unifiedControls,
+                    ?completion,
+                    if (sites.isNotEmpty) ExternalSitesPanel(sites: sites),
+                  ],
                 ),
         ),
       );
