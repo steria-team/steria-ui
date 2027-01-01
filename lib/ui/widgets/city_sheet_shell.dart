@@ -117,7 +117,7 @@ class _CitySheetShellState extends State<CitySheetShell> {
     return LayoutBuilder(builder: (context, constraints) {
       final available = math.max(0.0, constraints.maxHeight - safe.top);
       // The handle and every city chip retain their actual 44pt hit target.
-      final compact = 44 + math.max(48.0, font.scale(18) + 24) + 4;
+      final compact = 44.0 + math.max(48.0, font.scale(18) + 24) + 4;
       final rowHeight = math.max(48.0, font.scale(16) * 1.4 + 20);
       final hasAccuracy = cubit.cities.any((city) => city.buildingResearchEnabled == true);
       final narrow = cityAccuracyNeedsRows(context, math.min(640.0, constraints.maxWidth) - 48);
