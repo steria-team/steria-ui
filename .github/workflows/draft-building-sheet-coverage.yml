@@ -1,0 +1,65 @@
+name: draft-building-sheet-coverage
+on:
+  push:
+    branches: ['draft/sheets-building-20270101']
+  pull_request:
+    branches: ['draft/sheets-city-20270101']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: draft-building-sheet-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+jobs:
+  focused:
+    if: github.head_ref == 'draft/sheets-building-20270101' || github.ref_name == 'draft/sheets-building-20270101'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/flutter
+        with:
+          version: 3.50.4
+      - run: flutter test --no-pub --coverage test/map_building_read_test.dart test/unified_building_research_test.dart
+      - name: Report B measured executable lines (not branch coverage)
+        if: always()
+        shell: python
+        run: |
+          from pathlib import Path
+          import subprocess,re
+          p=Path('coverage/lcov.info')
+          if not p.exists(): raise SystemExit('No coverage')
+          rows={}; file=None
+          for line in p.read_text().splitlines():
+              if line.startswith('SF:'):
+                  file=line[3:]; rows[file]={}
+              elif line.startswith('DA:') and file:
+                  number,hits,*_=line[3:].split(',')
+                  rows[file][int(number)]=int(hits)
+          base='e141bdacd4f96c6a12f496fcad6bd09ec9b1b800'
+          diff=subprocess.check_output(['git','diff','--unified=0',base,'HEAD','--','lib/'],text=True)
+          file=None; changed={}
+          for line in diff.splitlines():
+              if line.startswith('+++ b/'):
+                  file=line[6:]; changed.setdefault(file,set())
+              elif line.startswith('@@') and file:
+                  m=re.search(r'\+(\d+)(?:,(\d+))? @@',line)
+                  if m:
+                      start=int(m[1]); size=int(m[2] or 1)
+                      changed[file].update(range(start,start+size))
+          total=hit=0
+          for file,lines in changed.items():
+              seen=next((v for k,v in rows.items() if k.endswith(file)),{})
+              measured={k:v for k,v in seen.items() if k in lines}
+              c=sum(n>0 for n in measured.values()); total+=len(measured); hit+=c
+              print(file, f'{c}/{len(measured)}', 'uncovered',[k for k,v in measured.items() if v==0])
+          if total: print('Measured B changed line coverage',f'{100*hit/total:.2f}%',f'({hit}/{total})')
+          else: raise SystemExit('No B changed executable coverage')
+          print('Draft gate incomplete: do not release or infer unmeasured/physical-device coverage.')
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: draft-building-sheet-lcov
+          path: coverage/lcov.info
