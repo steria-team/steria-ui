@@ -11,6 +11,7 @@ import 'package:steriaf/ui/widgets/building_card_facts.dart';
 import 'package:steriaf/ui/widgets/external_sites.dart';
 
 import 'building_facts_test.dart' as facts;
+import 'city_photo_parity_test.dart' as pictures;
 import 'launch.dart';
 import 'metropolises_test.dart' as fixture;
 import 'unified_building_research_test.dart' as unified;
@@ -19,7 +20,8 @@ const _city = 'msk';
 const _id = 'msk-osm-way-42';
 const _address = 'Мытищи, улица Борисовка, 28';
 const _title = 'Тестовый жилой дом';
-const _draw = 'Рисунки для Мытищ пока недоступны.';
+const _disabled = 'Рисунки по описанию пока недоступны.';
+const _oldLocalityBlock = 'Рисунки для Мытищ пока недоступны.';
 const _search = 'Поиск сведений для Мытищ пока недоступен. Сохранённые сведения видны.';
 const _unknown = 'Для рисунка по описанию нужно однозначно определить здание.';
 
@@ -46,7 +48,7 @@ void main() {
   test('locality metadata is exact and independent of stored architectural facts', () {
     final house = HouseData.fromJson(_raw(), cityId: _city);
     expect(house.isMytishchi, isTrue);
-    expect(house.approximateAvailabilityNotice, _draw);
+    expect(house.approximateAvailabilityNotice, _unknown);
     expect(house.illustrationApproximateAvailable, isFalse);
     expect(house.featureId, _id);
     expect(house.name, _title);
@@ -57,7 +59,7 @@ void main() {
     expect(house.accuracy('years')?.confidence, BuildingFactConfidence.sourceReported);
     expect(HouseData.fromJson(_raw(address: ''), cityId: _city).isMytishchi, isTrue);
     expect(HouseData.fromJson(_raw(district: null), cityId: _city).isMytishchi, isTrue);
-    expect(HouseData.fromJson(_raw(reason: 'mode_disabled'), cityId: _city).approximateAvailabilityNotice, _draw);
+    expect(HouseData.fromJson(_raw(reason: 'mode_disabled'), cityId: _city).approximateAvailabilityNotice, _disabled);
     expect(HouseData.fromJson(_raw(reason: 'ambiguous_building'), cityId: _city).approximateAvailabilityNotice, _unknown);
     for (final raw in [
       _raw(address: '', name: 'Мытищи ТЦ', district: null),
@@ -75,6 +77,82 @@ void main() {
     final detail = FeatureDetail({'city': _city, 'id': _id, 'house': _raw(address: '')});
     expect(detail.displayHouse(seed).isMytishchi, isTrue);
     expect(FeatureDetail({'city': _city, 'id': 'msk-osm-way-2', 'house': _raw(address: '')}).displayHouse(seed), same(seed));
+  });
+
+  test('Mytishchi advertises the same exact drawing paths as Moscow', () {
+    final image = pictures.imageId(_city, _id);
+    const place = 'city=$_city&feature_id=$_id';
+    final paths = {
+      'illustration': '/v1/illustration/$image?$place&v=2',
+      'illustration_beta': '/v1/illustration/$image/beta?$place&v=1',
+      'illustration_approximate': '/v1/illustration/$image/approximate?$place&v=1',
+    };
+    for (final available in [true, false]) {
+      final raw = {
+        ..._raw(),
+        ...paths,
+        'illustration_approximate_available': available,
+      };
+      final local = HouseData.fromJson(raw, cityId: _city);
+      final moscow = HouseData.fromJson({
+        ...raw,
+        'district_id': null,
+        'r_adress': 'Тверская улица, 1',
+        'building_facts': {
+          ...raw['building_facts'] as Map,
+          'address': facts.fact('Тверская улица, 1', 'map_derived'),
+        },
+      }, cityId: _city);
+      expect(local.isMytishchi, isTrue);
+      expect(moscow.isMytishchi, isFalse);
+      expect(local.cityId, _city);
+      expect(local.featureId, _id);
+      expect(local.districtId, 'mytishchi');
+      expect(local.address, _address);
+      expect(local.illustration, paths['illustration']);
+      expect(local.illustration, moscow.illustration);
+      expect(local.illustrationBeta, paths['illustration_beta']);
+      expect(local.illustrationBeta, moscow.illustrationBeta);
+      expect(local.illustrationApproximate, paths['illustration_approximate']);
+      expect(local.illustrationApproximate, moscow.illustrationApproximate);
+      expect(local.illustrationApproximateAvailable, available);
+      expect(local.illustrationApproximateAvailable, moscow.illustrationApproximateAvailable);
+      expect(local.approximateAvailabilityNotice, isNull);
+    }
+    for (final mismatch in [
+      {'city_id': 'samui'},
+      {'feature_id': 'msk-osm-way-999'},
+      {'feature_id': 'unknown'},
+    ]) {
+      final denied = HouseData.fromJson({
+        ..._raw(),
+        ...paths,
+        'illustration_approximate_available': true,
+        ...mismatch,
+      }, cityId: _city);
+      expect(denied.illustration, isNull);
+      expect(denied.illustrationBeta, isNull);
+      expect(denied.illustrationApproximate, isNull);
+      expect(denied.illustrationApproximateAvailable, isFalse);
+    }
+  });
+
+  test('Mytishchi drawing notices describe current server reasons like Moscow', () {
+    for (final (reason, notice) in [
+      ('unidentified_building', _unknown),
+      ('ambiguous_building', _unknown),
+      ('mode_disabled', _disabled),
+      ('description_required', 'Для рисунка по описанию нужны сведения об архитектуре или назначении здания.'),
+      ('', null),
+    ]) {
+      final local = HouseData.fromJson(_raw(reason: reason), cityId: _city);
+      final moscow = HouseData.fromJson(_raw(
+        address: 'Тверская улица, 1', district: null, reason: reason,
+      ), cityId: _city);
+      expect(local.approximateAvailabilityNotice, notice);
+      expect(local.approximateAvailabilityNotice, moscow.approximateAvailabilityNotice);
+      expect(local.illustrationApproximateAvailable, isFalse);
+    }
   });
 
   test('external sites carry the actual Mytishchi address and no Moscow city prefix', () {
@@ -120,8 +198,8 @@ void main() {
           await launch(tester, width: width, loadCities: true);
           await tester.tap(find.text(_title).first);
           await tester.pumpAndSettle();
-          expect(find.text(locality ? _draw : _unknown), findsOneWidget);
-          expect(find.text(locality ? _unknown : _draw), findsNothing);
+          expect(find.text(_unknown), findsOneWidget);
+          expect(find.text(_oldLocalityBlock), findsNothing);
           expect(find.textContaining('2016'), findsWidgets);
           expect(find.byKey(const ValueKey('draw-building')), findsNothing);
           if (reason.isEmpty) {
