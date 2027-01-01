@@ -121,7 +121,10 @@ class _CitySheetShellState extends State<CitySheetShell> {
       final rowHeight = math.max(48.0, font.scale(16) * 1.4 + 20);
       final hasAccuracy = cubit.cities.any((city) => city.buildingResearchEnabled == true);
       final narrow = cityAccuracyNeedsRows(context, math.min(640.0, constraints.maxWidth) - 48);
-      final medium = 58 + rowHeight * cubit.cities.length +
+      // Header's real hit area is 44pt, not its visual grabber height.
+      // Budget all list padding and title gaps as well as measured row size.
+      // The layout still caps this at 56%; a longer catalogue scrolls/expands.
+      final medium = 80 + rowHeight * cubit.cities.length +
           (hasAccuracy ? (narrow ? 3 * rowHeight + 84 : 116) : 0);
       final layout = SteriaSheetLayout(available: available,
         compactHeight: compact, mediumHeight: medium,
