@@ -66,6 +66,8 @@ jobs:
           print('Not branch coverage, not whole repository coverage; unmeasured cannot be called covered.')
           if ratio(pure)<99:
               raise SystemExit('Pure logic coverage <99%')
+          if ratio(allchanged)<99:
+              raise SystemExit('Changed measured executable line coverage <99%')
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -81,7 +83,7 @@ jobs:
       - uses: ./.github/actions/flutter
         with:
           version: 3.50.4
-      - run: flutter build web --release --no-web-resources-cdn
+      - run: flutter build web --release --no-web-resources-cdn --dart-define=STERIA_API_URL=https://steria-fixture.invalid
       - run: npm install --no-save playwright && npx playwright install --with-deps chromium
       - run: node tool/perf/city_sheet_browser.cjs build/web city-sheet-browser
       - uses: actions/upload-artifact@v7
