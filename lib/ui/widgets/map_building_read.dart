@@ -44,21 +44,40 @@ class MapBuildingReadSnapshot {
       status == MapBuildingReadStatus.loading;
 }
 
+/// Exact JSON records, never decoded media. Lives for the active
+/// city/account scope, including tab remounts. A committed facts revision
+/// invalidates only that building; an authority change clears the scope.
+class MapBuildingReadCache {
+  final _details=<String,FeatureDetail>{};
+  final _revisions=<String,String>{};
+  int _epoch=0;
+  void invalidate(String city,String id,String revision){
+    if(revision.isEmpty)return;
+    final key=MapBuildingReadController.key(city,id);
+    if(_revisions[key]==revision)return;
+    _revisions[key]=revision;_details.remove(key);
+  }
+  void reset(){_epoch++;_details.clear();_revisions.clear();}
+}
+
 /// One coordinator per owner map lifetime. The selected exact identity is
 /// immediately visible; only the last stable selection dispatches a read.
 /// A result for a stale identity or revision cannot change the current card.
 class MapBuildingReadController extends ChangeNotifier {
   MapBuildingReadController({required MapFeatureRead read,
-    this.debounce = const Duration(milliseconds: 150)})
-      : _read = read;
+    this.debounce = const Duration(milliseconds: 150),MapBuildingReadCache? cache})
+      : _read = read,_cacheState=cache??MapBuildingReadCache(),_ownsCache=cache==null;
 
   final MapFeatureRead _read;
   final Duration debounce;
-  final _cache = <String, FeatureDetail>{};
-  final _revisions = <String, String>{};
+  final MapBuildingReadCache _cacheState;
+  final bool _ownsCache;
+  Map<String,FeatureDetail> get _cache=>_cacheState._details;
+  Map<String,String> get _revisions=>_cacheState._revisions;
+  final _observedRevisions=<String,String>{};
   final _inflight = <(String, String), Future<FeatureDetail>>{};
   Timer? _timer;
-  int _generation = 0,_scopeGeneration=0;
+  int _generation = 0;
   bool _disposed = false;
   MapBuildingReadSnapshot _snapshot = const MapBuildingReadSnapshot();
   MapBuildingReadSnapshot get snapshot => _snapshot;
@@ -88,6 +107,7 @@ class MapBuildingReadController extends ChangeNotifier {
       _emit(MapBuildingReadSnapshot(seed: seed, status: MapBuildingReadStatus.failed));
       return;
     }
+    _observedRevisions[selected]=_revisions[selected]??'';
     final cached = _cache[selected];
     if (cached != null) {
       _emit(MapBuildingReadSnapshot(seed: seed, detail: cached,
@@ -110,7 +130,7 @@ class MapBuildingReadController extends ChangeNotifier {
   Future<void> _load(HouseData seed, String selected, int generation) async {
     if (_disposed || generation != _generation) return;
     final revision = _revisions[selected] ?? '';
-    final scope=_scopeGeneration;
+    final scope=_cacheState._epoch;
     final requestKey = (selected, revision);
     _emit(MapBuildingReadSnapshot(seed: seed, status: MapBuildingReadStatus.loading));
     Future<FeatureDetail>? request;
@@ -123,7 +143,7 @@ class MapBuildingReadController extends ChangeNotifier {
         return result;
       });
       final result = await request;
-      if (_disposed || scope!=_scopeGeneration ||
+      if (_disposed || scope!=_cacheState._epoch ||
           revision != (_revisions[selected] ?? '')) return;
       // Exact read remains cached for the current city/account scope even if
       // a newer selection is visible. No stored media bytes or speculative GETs.
@@ -149,9 +169,9 @@ class MapBuildingReadController extends ChangeNotifier {
   void invalidate(String city, String id, String revision) {
     if (_disposed || revision.isEmpty) return;
     final selected = key(city,id);
-    if (_revisions[selected] == revision) return;
-    _revisions[selected] = revision;
-    _cache.remove(selected);
+    if (_observedRevisions[selected] == revision) return;
+    _observedRevisions[selected]=revision;
+    _cacheState.invalidate(city,id,revision);
     final seed = _snapshot.seed;
     if (seed == null || identity(seed) != selected) return;
     clear();
@@ -169,7 +189,7 @@ class MapBuildingReadController extends ChangeNotifier {
   /// already-sent response that still has the previous authority.
   void resetScope(){
     if(_disposed)return;
-    _scopeGeneration++;_cache.clear();_revisions.clear();_inflight.clear();clear();
+    _cacheState.reset();_observedRevisions.clear();_inflight.clear();clear();
   }
 
   @override
@@ -177,9 +197,8 @@ class MapBuildingReadController extends ChangeNotifier {
     _disposed = true;
     _timer?.cancel();
     _generation++;
-    _cache.clear();
-    _revisions.clear();
-    _inflight.clear();
+    if(_ownsCache)_cacheState.reset();
+    _observedRevisions.clear();_inflight.clear();
     super.dispose();
   }
 }

@@ -473,6 +473,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
           const CardCompletionTitle(),
         if (purposeSearch)
           FeaturePurposePanel(
+            settledEntry:widget.settledEntry,
             key: const ValueKey('city-purpose-lookup'),
             house: _house,
             detail: detail,
@@ -482,6 +483,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
               if (_purposeBusy != value) setState(() => _purposeBusy = value);
             },
             onChanged: (value) {
+              if(!_sheetCanRead){_sheetRefreshPending=true;return;}
               _polls = 0;
               _applyDetail(value);
             },
@@ -490,7 +492,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
             !_loading &&
             GeometryCanaryRepository.isTarget(_house))
           GeometryCanaryPanel(
-            house: _house,
+            house: _house,settledEntry:widget.settledEntry,
             blocked:
                 _purposeBusy ||
                 _researchActive ||

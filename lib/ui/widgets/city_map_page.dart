@@ -31,7 +31,35 @@ import 'steria_motion.dart';
 import 'steria_sheet.dart';
 import 'city_sheet_shell.dart';
 import 'map_building_sheet.dart';
+import 'map_building_read.dart';
 import 'press_feedback.dart';
+
+// CityCubit outlives either map tab and the Classic/Glass presentation.
+// Listen even while the map is unmounted so a committed fact from Search
+// cannot resurrect a stale exact record on return.
+final _sessionReadCaches=Expando<_MapSessionReadCache>('map exact building JSON');
+class _MapSessionReadCache {
+  _MapSessionReadCache(CityCubit cities,this.account){
+    var city=cities.state.id;
+    var session=account?.state.session;
+    _city=cities.stream.listen((next){if(next.id!=city){city=next.id;cache.reset();}},onDone:dispose);
+    _facts=cities.committedBuildingFacts.listen((event)=>cache.invalidate(event.city,event.id,event.revision));
+    _account=account?.stream.listen((next){if(next.session!=session){session=next.session;cache.reset();}});
+  }
+  final AccountCubit? account;
+  final cache=MapBuildingReadCache();
+  late final StreamSubscription<City> _city;
+  late final StreamSubscription<({String city,String id,String revision})> _facts;
+  StreamSubscription<AccountState>? _account;
+  void dispose(){_city.cancel();_facts.cancel();_account?.cancel();cache.reset();}
+}
+MapBuildingReadCache _sessionCache(CityCubit cities,AccountCubit? account){
+  final existing=_sessionReadCaches[cities];
+  if(existing!=null&&identical(existing.account,account))return existing.cache;
+  existing?.dispose();
+  final created=_MapSessionReadCache(cities,account);
+  _sessionReadCaches[cities]=created;return created.cache;
+}
 
 class CityMapPage extends StatefulWidget {
   const CityMapPage({
@@ -97,8 +125,9 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   final _status = ValueNotifier(_MapLoadStatus.ready);
   bool _showing = false;
   final _legacySheet = SteriaSheetController();
+  late final MapBuildingReadCache _sharedReadCache;
   late final MapBuildingSheetSession _building=MapBuildingSheetSession(
-    read:_repository.detail,onClose:_clearSelection,onChoose:_chooseBuildingInside,onRestore:_restoreBuildingHighlight,
+    read:_repository.detail,cache:_sharedReadCache,onClose:_clearSelection,onChoose:_chooseBuildingInside,onRestore:_restoreBuildingHighlight,
     onPartialSettled:(){if(mounted&&_selected!=null)_revealSelection(_selected!,_selectionAnchor);});
   SteriaSheetController get _sheet=>_citySheet==null?_legacySheet:_building.sheet;
   LatLng? _selectionAnchor;
@@ -163,6 +192,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _filter = _MapInfoFilter.values.asNameMap()[_cities.mapFilter(widget.city.id)] ?? _MapInfoFilter.all;
     _factChanges = _cities.committedBuildingFacts.listen(_onCommittedFacts);
     final account=context.read<AccountCubit?>();_readSession=account?.state.session;
+    _sharedReadCache=_sessionCache(_cities,account);
     _accountChanges=account?.stream.listen((next){
       if(!mounted||next.session==_readSession)return;
       _readSession=next.session;

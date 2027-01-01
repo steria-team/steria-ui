@@ -1,13 +1,18 @@
 import 'dart:convert';
+import 'dart:ui' show SemanticsAction,SemanticsFlag;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/house/building_fact.dart';
 import 'package:steriaf/ui/glass/glass_house_page.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/widgets/building_card_loader.dart';
+import 'package:steriaf/ui/widgets/building_card_facts.dart';
+import 'package:steriaf/ui/widgets/sheet_fact_group.dart';
+import 'package:steriaf/ui/widgets/house_picture_switch.dart';
 import 'package:steriaf/ui/widgets/building_sheet_card_presentation.dart';
 import 'package:steriaf/ui/widgets/building_sheet_navigation.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
@@ -83,4 +88,40 @@ void main(){
       }));
     });
   }
+  testWidgets('reference sheet keeps verified source in one reliability detail, uncertainty adjacent', (tester)async{
+    const verified=BuildingFactConfidence.verified;
+    const house=HouseData(name:'Точный дом',address:'Новая улица, 1',year:'1912',
+      style:'Модерн',hasCanonicalFacts:true,buildingFacts:{
+        'name':BuildingFact(value:'Точный дом',confidence:verified),
+        'address':BuildingFact(value:'Новая улица, 1',confidence:verified),
+        'years':BuildingFact(value:'1912',confidence:verified),
+        'style':BuildingFact(value:'Модерн',confidence:BuildingFactConfidence.aiFound),
+      });
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(
+      child:BuildingCardFacts(house:house,facts:buildingCardFacts(house,null),
+        centeredSheetYear:true,row:(_,fact)=>SheetFactRow(fact:fact))))));
+    expect(find.text('1912'),findsOneWidget);expect(find.text('Проверено'),findsNothing);
+    expect(find.textContaining('Найдено ИИ'),findsWidgets);
+    expect(find.byKey(const ValueKey('building-reliability-summary')),findsOneWidget);
+    expect(find.textContaining('Пока не знаем'),findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('building-reliability-summary')));await tester.pumpAndSettle();
+    expect(find.text('Проверено'),findsWidgets);expect(tester.takeException(),isNull);
+  });
+
+  testWidgets('sheet media selector exposes exactly one accessible action per visible item', (tester)async{
+    final semantics=tester.ensureSemantics();addTearDown(semantics.dispose);
+    var photo=0,more=0;
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:HousePictureSwitch(
+      choices:const [PictureChoice.photo],selected:PictureChoice.photo,horizontalScroll:true,
+      onChanged:(_)=>photo++,onMore:()=>more++,moreLabel:'Нарисовать',moreIcon:Icons.brush_outlined))));
+    final photoNodes=find.semantics.byPredicate((node)=>node.label=='Фото'&&node.getSemanticsData().hasAction(SemanticsAction.tap));
+    final moreNodes=find.semantics.byPredicate((node)=>node.label=='Нарисовать'&&node.getSemanticsData().hasAction(SemanticsAction.tap));
+    expect(photoNodes.evaluate(),hasLength(1));expect(moreNodes.evaluate(),hasLength(1));
+    expect(photoNodes.evaluate().single.getSemanticsData().hasFlag(SemanticsFlag.isSelected),isTrue);
+    final photoTarget=find.byKey(const ValueKey('picture-choice-photo')),moreTarget=find.byKey(const ValueKey('picture-choice-more'));
+    expect(tester.getSize(photoTarget).height,greaterThanOrEqualTo(44));expect(tester.getSize(moreTarget).height,greaterThanOrEqualTo(44));
+    await tester.tap(photoTarget);await tester.tap(moreTarget);expect(photo,1);expect(more,1);
+    expect(tester.takeException(),isNull);
+  });
+
 }

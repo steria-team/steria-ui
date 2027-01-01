@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:steriaf/bloc/house/building_fact.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 import 'package:steriaf/ui/glass/adaptive_sheet.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
@@ -64,17 +65,20 @@ class _BuildingSheetFullBodyState extends State<BuildingSheetFullBody>{
             sheetMode:true,sheetDrawRequest:widget.presentation.drawRequest,sheetFullSettled:widget.presentation.fullSettled,
             sheetDrawingChanged:widget.presentation.drawingChanged),
           Padding(padding:const EdgeInsets.fromLTRB(16,12,16,0),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-            Semantics(key:_nameAnchor,header:true,child:Text(title,textAlign:TextAlign.center,
+            Semantics(key:_nameAnchor,container:true,header:true,child:Text(title,textAlign:TextAlign.center,
               style:TextStyle(fontSize:24,fontWeight:FontWeight.w700,color:label))),
             BuildingCardFacts(house:house,facts:card.facts,mode:card.accuracy,filteredFields:card.filteredFields,
               searchResult:card.searchResult,centeredSheetYear:true,
               sheetSupplement:()=>_openSupplement(context),stabilizeLateFacts:true,
               scrollController:widget.presentation.scroll,loading:card.loading,
-              beforePrimary:(shown)=>shown.accuracy('name')!=null?FactStatusText(fact:shown.accuracy('name')!):
-                shown.fact('name')?.needsLabel==true?ResearchProvenance(fact:shown.fact('name')):null,
+              beforePrimary:(shown){
+                final evidence=shown.accuracy('name');
+                if(evidence!=null)return evidence.displayConfidence==BuildingFactConfidence.verified?null:Center(child:FactStatusText(fact:evidence));
+                return shown.fact('name')?.needsLabel==true?Center(child:ResearchProvenance(fact:shown.fact('name'))):null;
+              },
               afterPrimary:BuildingCardActions(house:house,sheetMode:true),
-              row:(_,fact)=>SheetFactRow(fact:fact,content:switch(fact.field){
-                'address' when fact.value.isNotEmpty=>CopyAddressValue(address:fact.value,style:style,icon:Icons.copy,iconColor:theme.colorScheme.onSurfaceVariant),
+              row:(_,fact)=>SheetFactRow(fact:fact,contentIncludesLabel:fact.field=='address'&&fact.value.isNotEmpty,content:switch(fact.field){
+                'address' when fact.value.isNotEmpty=>CopyAddressValue(address:fact.value,style:style,heading:fact.title,icon:Icons.copy,iconColor:theme.colorScheme.onSurfaceVariant),
                 'architect' when fact.value.isNotEmpty=>ArchitectNames(architects:fact.value,style:style,accent:accent,
                   interactive:house.architectHasWorks,exactCredit:house.cityId!='spb',
                   onOpen:(name)=>widget.presentation.openArchitect(context,name,house)),

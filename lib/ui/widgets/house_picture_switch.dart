@@ -77,6 +77,8 @@ class HousePictureSwitch extends StatelessWidget {
         ),
       ),
     );
+    if(horizontalScroll)return SteriaPressable(key:key,label:title(value),semanticSelected:active,
+      onTap:()=>onChanged(value),scale:1,highlight:true,child:ExcludeSemantics(child:content));
     return Semantics(
       selected: active,
       button: true,
@@ -95,28 +97,21 @@ class HousePictureSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<GlassColors>();
-    final segments = [
-      for (final value in choices) _segment(context, value, colors),
-      if (onMore case final more?)
-        Semantics(
-          button: true,
-          child: TextButton(
-            key: const ValueKey('picture-choice-more'),
-            onPressed: more,
-            style: TextButton.styleFrom(
-              minimumSize: const Size(52, 44),
-              foregroundColor: colors?.label ?? Colors.white,
-              textStyle: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            child: Row(mainAxisSize:MainAxisSize.min,children:[
-              if(moreIcon case final icon?) ...[Icon(icon,size:18),const SizedBox(width:4)],
-              Text(moreLabel),
-            ]),
-          ),
-        ),
+    Widget moreButton(VoidCallback action)=>TextButton(
+      key:const ValueKey('picture-choice-more'),onPressed:action,
+      style:TextButton.styleFrom(minimumSize:const Size(52,44),
+        visualDensity:horizontalScroll?VisualDensity.standard:null,
+        tapTargetSize:horizontalScroll?MaterialTapTargetSize.padded:null,
+        foregroundColor:colors?.label??Colors.white,
+        textStyle:const TextStyle(fontSize:15,fontWeight:FontWeight.w600)),
+      child:Row(mainAxisSize:MainAxisSize.min,children:[
+        if(moreIcon case final icon?)...[Icon(icon,size:18),const SizedBox(width:4)],
+        Text(moreLabel),
+      ]));
+    final segments=[
+      for(final value in choices)_segment(context,value,colors),
+      if(onMore case final more?)
+        horizontalScroll?moreButton(more):Semantics(button:true,child:moreButton(more)),
     ];
     final Widget row = horizontalScroll
         ? SingleChildScrollView(scrollDirection:Axis.horizontal,

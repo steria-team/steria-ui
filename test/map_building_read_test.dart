@@ -158,4 +158,18 @@ void main(){
     expect(controller.snapshot.house?.year,'1903');
   });
 
+  testWidgets('exact session cache survives controller remount and invalidates while map is absent', (tester)async{
+    final cache=MapBuildingReadCache(),a=seed(1);var reads=0;
+    MapBuildingReadController open()=>MapBuildingReadController(cache:cache,read:(city,id)async{
+      reads++;return result(a,year:reads==1?'1903':'2001');});
+    final first=open();first.select(a);await tester.pump(const Duration(milliseconds:150));
+    expect(first.snapshot.house?.year,'1903');first.dispose();
+    final second=open();second.select(a);expect(second.snapshot.house?.year,'1903');expect(reads,1);second.dispose();
+    cache.invalidate('msk',a.featureId!,'new-facts');
+    final third=open();third.select(a);await tester.pump(const Duration(milliseconds:150));
+    expect(reads,2);expect(third.snapshot.house?.year,'2001');third.dispose();
+    cache.reset();final fourth=open();fourth.select(a);await tester.pump(const Duration(milliseconds:150));
+    expect(reads,3);fourth.dispose();
+  });
+
 }

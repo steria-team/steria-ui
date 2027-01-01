@@ -47,7 +47,9 @@ class _HousePurposeLoaderState extends State<HousePurposeLoader> {
   bool _sheetPending=false;
   bool get _sheetCanRead=>widget.settledEntry?.value!=false;
   void _gateChanged(){
+    final scheduled=_timer?.isActive==true;
     _timer?.cancel();
+    _sheetPending=_sheetPending||scheduled;
     if(!_sheetCanRead){_sheetPending=_sheetPending||_requesting||_status==PurposeStatus.searching;return;}
     if(mounted&&_sheetPending&&!_requesting&&widget.house.cityId=='spb'&&widget.house.purposeUrl!=null){
       _sheetPending=false;unawaited(_ask(widget.house.purposeUrl!));

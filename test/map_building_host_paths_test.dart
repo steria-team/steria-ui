@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
@@ -170,6 +171,38 @@ void main(){
     },()=>MockClient((r)async{
       if(r.url.path=='/v1/map/features')return _json({'features':[_point(_a,_nameA,point)]});
       if(r.url.path=='/v1/feature/$_a'){reads++;return pending.future;}
+      expect(r.method,'GET');return fixture.response(r);
+    }));
+  });
+
+  testWidgets('map tab remount reuses unchanged exact JSON; committed fact while Search active refreshes only that ID', (tester)async{
+    _initial();var point=_center;var reads=0;
+    await http.runWithClient(()async{
+      final controller=await _openMap(tester);point=_safePoint(tester,controller);await _reloadMap(tester,controller);
+      final cities=tester.element(find.byType(CityMapPage)).read<CityCubit>();
+      Future<void> pick()async{
+        final marker=find.byKey(const ValueKey('feature-$_a'));
+        expect(marker.hitTestable(),findsOneWidget);await tester.tap(marker);
+        await tester.pump(const Duration(milliseconds:151));await tester.pumpAndSettle();
+        expect(find.text(_nameA),findsOneWidget);
+      }
+      Future<void> leave()async{
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);await tester.pumpAndSettle();
+        await tester.tap(find.text('Поиск').last);await tester.pumpAndSettle();
+        expect(find.byType(CityMapPage),findsNothing);
+      }
+      Future<void> returnMap()async{
+        await tester.tap(find.text('Карта').last);await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds:350));await tester.pumpAndSettle();
+      }
+      await pick();expect(reads,1);await leave();await returnMap();
+      await pick();expect(reads,1);await leave();
+      cities.notifyCommittedBuildingFacts('spb',_a,'new-exact-year');
+      await tester.pump();await returnMap();await pick();expect(reads,2);
+      expect(tester.takeException(),isNull);
+    },()=>MockClient((r)async{
+      if(r.url.path=='/v1/map/features')return _json({'features':[_point(_a,_nameA,point)]});
+      if(r.url.path=='/v1/feature/$_a'){reads++;return _json({'city':'spb','id':_a,'status':'known','house':_house(_a,_nameA,point)});}
       expect(r.method,'GET');return fixture.response(r);
     }));
   });

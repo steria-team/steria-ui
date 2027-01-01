@@ -683,6 +683,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           ),
         if (purposeSearch)
           FeaturePurposePanel(
+            settledEntry:widget.settledEntry,
             key: const ValueKey('city-purpose-lookup'),
             house: _house,
             detail: detail,
@@ -697,6 +698,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
               if (_purposeBusy != value) setState(() => _purposeBusy = value);
             },
             onChanged: (value) {
+              if(!_sheetCanRead){_sheetRefreshPending=true;return;}
               _timer?.cancel();
               setState(() {
                 _detail = value;
@@ -849,7 +851,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
           }
         },
         child: OsmEvidenceScope(
-            feature: showOsm ? widget.seed.featureId : null,
+            settledEntry:widget.settledEntry,feature: showOsm ? widget.seed.featureId : null,
             child: Builder(
               builder: (context) {
                 final reading =

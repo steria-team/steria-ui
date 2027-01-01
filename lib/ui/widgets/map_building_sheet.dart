@@ -33,7 +33,7 @@ class MapBuildingSheetEntry{
 /// A fresh map tap replaces the previous building in the same partial sheet.
 class MapBuildingSheetSession extends ChangeNotifier {
   MapBuildingSheetSession({required MapFeatureRead read,required this.onClose,
-    required this.onChoose,required this.onRestore,required this.onPartialSettled}) : read=MapBuildingReadController(read:read) {
+    required this.onChoose,required this.onRestore,required this.onPartialSettled,MapBuildingReadCache? cache}) : read=MapBuildingReadController(read:read,cache:cache) {
     this.read.addListener(_readChanged);
     sheet.addListener(_requested);
   }

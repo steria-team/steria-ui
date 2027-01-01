@@ -122,11 +122,12 @@ class SteriaPressable extends StatefulWidget {
   const SteriaPressable({super.key, required this.onTap, required this.child,
     this.label, this.scale = .97, this.highlight = false, this.disabledReason,
     this.minimumTarget = true, this.link = false,
-    this.semanticValue, this.semanticLiveRegion = false});
+    this.semanticValue, this.semanticLiveRegion = false,this.semanticSelected});
   final VoidCallback? onTap;
   final Widget child;
   final String? label, disabledReason, semanticValue;
   final bool semanticLiveRegion;
+  final bool? semanticSelected;
   final double scale;
   final bool highlight, minimumTarget, link;
   @override
@@ -170,7 +171,7 @@ class _SteriaPressableState extends State<SteriaPressable> {
     return Semantics(
       button: !widget.link, link: widget.link, enabled: enabled, label: widget.label,
       hint: enabled ? null : widget.disabledReason,
-      value: widget.semanticValue, liveRegion: widget.semanticLiveRegion,
+      value: widget.semanticValue, liveRegion: widget.semanticLiveRegion,selected:widget.semanticSelected,
       onTap: enabled ? () => _activate(keyboard: true) : null,
       child: FocusableActionDetector(
         enabled: enabled,

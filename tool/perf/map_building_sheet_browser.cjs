@@ -50,7 +50,7 @@ const illustrationWrite=r=>r.method==='POST'&&/^\/v1\/illustration\//.test(r.pat
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const url=`http://127.0.0.1:${server.address().port}/`, origin=new URL(url).origin;
  const browser=await chromium.launch({executablePath:process.env.CHROME||undefined,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});const report=[];
  try {for(const [design,theme] of [['glass','light'],['glass','dark'],['classic','light'],['classic','dark']]){
- const network=[],errors=[],targets=[],checks=[],unauthorized=[],entered=new Set(),draws=new Map();let permittedEntry=null,permittedDraw=null,slowId=null,slowGate=null,releaseSlow=null,readyDrawing=false,currentStep='boot';
+ const network=[],errors=[],targets=[],checks=[],visualIssues=[],unauthorized=[],entered=new Set(),draws=new Map();let permittedEntry=null,permittedDraw=null,slowId=null,slowGate=null,releaseSlow=null,readyDrawing=false,currentStep='boot';
  const context=await browser.newContext({viewport:{width:393,height:852},deviceScaleFactor:1,locale:'ru-RU',reducedMotion:'no-preference',serviceWorkers:'block'});
  try {
  await context.addInitScript(({design,theme,cities})=>{const prefs={'appearance.design':design,'appearance.themeMode':theme,'appearance.animations':true,'appearance.mapStyle':'osm','account.session':'local-fixture-owner','account.provider':'yandex','onboarding.seen':true,'release.seenVersion':'99.99.99','location.city':'spb','location.cities':JSON.stringify(cities)};for(const [key,value] of Object.entries(prefs))if(localStorage.getItem('flutter.'+key)===null)localStorage.setItem('flutter.'+key,JSON.stringify(value));},{design,theme,cities});
@@ -81,7 +81,7 @@ const illustrationWrite=r=>r.method==='POST'&&/^\/v1\/illustration\//.test(r.pat
   if(/^\/v1\/photo\//.test(u.pathname)&&method==='GET')return route.fulfill({body:photo,contentType:'image/png',headers:cors});
   if(/^\/v1\/illustration\/[a-zA-Z0-9_-]+(?:\/(?:beta|approximate))?$/.test(u.pathname)){
    if(method==='POST')return json({stage:'studying'},202);
-   if(draws.has(u.pathname)){return readyDrawing?route.fulfill({body:drawing,contentType:'image/png',headers:cors}):json({stage:'studying'},202);}
+   if(draws.has(u.pathname)||(u.pathname.endsWith('/beta')&&draws.has(u.pathname.slice(0,-5)))){return readyDrawing?route.fulfill({body:drawing,contentType:'image/png',headers:cors}):json({stage:'studying'},202);}
    return route.fulfill({status:204,headers:cors});
   }
   // Purpose, surroundings, admin and other optional GETs are deliberately empty/unavailable. They never hit the network.
@@ -96,7 +96,7 @@ const illustrationWrite=r=>r.method==='POST'&&/^\/v1\/illustration\//.test(r.pat
  const center=async(n)=>{const {q}=await rect(n);return {x:(q[0]+q[2]+q[4]+q[6])/4,y:(q[1]+q[3]+q[5]+q[7])/4};};
  const click=async(n)=>{const p=await center(n);await page.mouse.click(p.x,p.y);};
  const tap=async(re)=>click(await locate(re,'button'));
- const target=async(n,name,min=44)=>{const b=await rect(n);targets.push({name,width:b.width,height:b.height,min});assert(b.height>=min-.5&&b.width>=min-.5,`${name} target ${b.width}×${b.height} under ${min}`);};
+ const target=async(n,name,min=44)=>{const b=await rect(n);targets.push({name,width:b.width,height:b.height,min,top:Math.min(...[1,3,5,7].map(i=>b.q[i])),bottom:Math.max(...[1,3,5,7].map(i=>b.q[i]))});assert(b.height>=min-.5&&b.width>=min-.5,`${name} target ${b.width}×${b.height} under ${min}`);};
  const handle=async(detent)=>{const n=await until(async()=>{const all=(await nodes(position)).filter(n=>n.role?.value==='button');return all.length===1&&detent.test(all[0].name.value)?all[0]:null;},'single actionable sheet handle in '+detent);await target(n,`handle ${detent}`);return n;};
  const closed=async()=>until(async()=>!(await nodes(position)).some(n=>n.role?.value==='button'),'sheet did not close');
  const shot=async(name)=>{await page.mouse.move(1,1);await sleep(100);await page.screenshot({path:path.join(out,`${design}-${theme}-${name}.png`)});};
@@ -105,7 +105,7 @@ const illustrationWrite=r=>r.method==='POST'&&/^\/v1\/illustration\//.test(r.pat
  const sameNoEffects=(from=0)=>{const a=ledger().slice(from);assert(!a.some(writeRequest),'unexpected mutation during partial: '+JSON.stringify(a.filter(writeRequest)));assert(!a.some(mediaRequest),'unexpected media during partial: '+JSON.stringify(a.filter(mediaRequest)));};
  const coords=(f)=>{const vp=page.viewportSize();return {x:vp.width/2+f.dx,y:(vp.height-(design==='classic'?100:0))/2+f.dy};};
  const physical=async(f)=>{const p=coords(f);await page.mouse.click(p.x,p.y);};
- const labelYear=async(f)=>until(async()=>{const a=await ax();const names=a.filter(n=>['heading','StaticText','banner','group'].includes(n.role?.value)).map(n=>n.name.value);const exact=f.name+' '+f.year;assert(!names.some(n=>n.includes('Со сведениями Без сведений '+exact)),'unrelated map legend merged into building title AX');return names.includes(exact)||(names.includes(f.name)&&names.includes(f.year));},'exact title and year not found '+f.name+' '+f.year);
+ const labelYear=async(f,full=false)=>until(async()=>{const a=await ax();const names=a.filter(n=>['heading','StaticText','banner','group'].includes(n.role?.value)).map(n=>n.name.value);const exact=f.name+' '+f.year;assert(!names.some(n=>n.includes('Со сведениями Без сведений '+exact)),'unrelated map legend merged into building title AX');if(names.includes(exact)||(names.includes(f.name)&&names.includes(f.year)))return true;if(!full)return false;const exactYear=new RegExp('(?:^|\\s)'+escapeRe(f.year)+'(?:$|\\s)');return a.some(n=>n.role?.value==='heading'&&n.name.value===f.name)&&a.some(n=>n.role?.value==='group'&&exactYear.test(n.name.value));},'exact title and year not found '+f.name+' '+f.year);
  const hideLabel=async(re)=>assert.equal((await nodes(re)).length,0,'unexpected AX label '+re);
  const openMap=async(city)=>{currentStep=`map-${city}`;await tap(/^Карта(?: Tab.*)?$/);await until(()=>network.some(r=>r.path==='/v1/map/features'&&new URLSearchParams(r.query).get('city')===city),'missing map geometry GET '+city);await sleep(600);};
  try {
@@ -126,15 +126,31 @@ const illustrationWrite=r=>r.method==='POST'&&/^\/v1\/illustration\//.test(r.pat
   await click(await handle(/Короткое/));await sleep(650);await handle(/Среднее/);
   currentStep='stale-feature';slowId=b.id;slowGate=new Promise(r=>releaseSlow=r);const beforeStale=ledger().length;await physical(b);await until(()=>ledger().some(r=>r.path===`/v1/feature/${b.id}`),'delayed old feature GET not dispatched');await physical(c);await labelYear(c);releaseSlow();slowGate=null;slowId=null;await sleep(400);await labelYear(c);await hideLabel(new RegExp('(?:^|\\s)'+escapeRe(b.year)+'(?:$|\\s)'));sameNoEffects(beforeStale);mark('stale delayed response discarded after exact selection change');
   currentStep='spb-photo-full';await physical(a);await labelYear(a);await handle(/Среднее/);sameNoEffects(beforeRapid);permittedEntry=`/v1/building-research/${a.identity}/entry`;
-  await tap(/^Подробнее$/);await handle(/Полное/);await until(()=>ledger().some(r=>r.path===`/v1/photo/${a.media}`),'photo fetched only after full');await until(()=>entered.has(`/v1/building-research/${a.identity}/entry`),'missing mock settled entry');await sleep(800);await labelYear(a);await shot('spb-full-photo');assert.equal((await nodes(position)).filter(n=>n.role?.value==='button').length,1);mark('photo and one mock /entry only after settled full');
+  await tap(/^Подробнее$/);await handle(/Полное/);await until(()=>ledger().some(r=>r.path===`/v1/photo/${a.media}`),'photo fetched only after full');await until(()=>entered.has(`/v1/building-research/${a.identity}/entry`),'missing mock settled entry');await sleep(800);await labelYear(a,true);
+  // Actual AX controls must each be one full-size actionable target, not
+  // duplicate semantics layered over the same visual media selector.
+  for(const item of [/^Фото$/,/^Нарисовать$/]){
+   const matches=(await nodes(item)).filter(n=>n.role?.value==='button');if(matches.length!==1)visualIssues.push('expected one full media selector AX item '+item+', got '+matches.length);else try{await target(matches[0],'full media selector '+item);}catch(e){visualIssues.push(String(e));}
+  }
+  if((await ax()).some(n=>/(?:^|\s)Проверено(?:$|\s)/.test(n.name.value)))visualIssues.push('ordinary verified badge visible inline in full sheet');
+  const footer=[];for(const item of [/^Надёжность сведений:/,/^Дополнить карточку$/]){
+   const matches=(await nodes(item)).filter(n=>n.role?.value==='button');
+   if(matches.length===1){
+    const b=await rect(matches[0]);const top=Math.min(...[1,3,5,7].map(i=>b.q[i])),bottom=Math.max(...[1,3,5,7].map(i=>b.q[i]));try{await target(matches[0],'full footer '+item);}catch(e){visualIssues.push(String(e));}
+    footer.push({item:String(item),top,bottom,fullyVisible:top>=0&&bottom<=page.viewportSize().height});
+   }else footer.push({item:String(item),fullyVisible:false,actionableCount:matches.length});
+  }
+  mark('full footer geometry at 393×852 '+JSON.stringify(footer));
+  if(!footer[0].fullyVisible)visualIssues.push('reliability footer missing or clipped at 393×852 with four known facts');
+  await shot('spb-full-photo');assert.equal((await nodes(position)).filter(n=>n.role?.value==='button').length,1);mark('photo and one mock /entry only after settled full');
   // Cycle full→compact→medium→full, same selection: no second POST.
   await click(await handle(/Полное/));await sleep(650);await handle(/Короткое/);await click(await handle(/Короткое/));await sleep(650);await handle(/Среднее/);await tap(/^Подробнее$/);await handle(/Полное/);await sleep(500);assert.equal(ledger().filter(r=>r.path===`/v1/building-research/${a.identity}/entry`&&r.method==='POST').length,1);
   await page.keyboard.press('Escape');await closed();
   currentStep='spb-no-photo-full';await physical(c);await labelYear(c);await handle(/Среднее/);permittedEntry=`/v1/building-research/${c.identity}/entry`;await tap(/^Подробнее$/);await handle(/Полное/);await until(()=>entered.has(`/v1/building-research/${c.identity}/entry`),'missing second exact mock settled entry');await locate(/Фото пока нет/);await locate(/^Нарисовать$/,'button');await shot('spb-full-no-photo');
   currentStep='draw-chooser';const writesBefore=ledger().filter(writeRequest).length;await tap(/^Нарисовать$/);await locate(/Как нарисовать\?/);await locate(/Рисунок начнётся сразу/);assert.equal(ledger().filter(writeRequest).length,writesBefore,'opening chooser must not start drawing');await shot('draw-chooser');
   // Explicit-kind selection is the only permitted illustration mutation.
-  currentStep='draw-explicit';permittedDraw=`/v1/illustration/${c.media}`;await click(await locate(/^ИИ(?:\s+Находит фотографии здания и рисует по ним)?$/,'button'));await until(()=>draws.has(`/v1/illustration/${c.media}`),'missing mock explicit kind POST');await sleep(600);await shot('draw-running');assert.equal(ledger().filter(illustrationWrite).length,1);mark('chooser read-only; exactly one explicit mock draw POST');
-  currentStep='draw-ready';readyDrawing=true;await until(()=>ledger().some(r=>r.method==='GET'&&r.path===`/v1/illustration/${c.media}`&&r.step==='draw-ready'),'no ready poll',20000);await locate(/Создано ИИ · примерный вид/);await shot('draw-ready');
+  currentStep='draw-explicit';permittedDraw=`/v1/illustration/${c.media}`;await click(await locate(/^ИИ(?:\s+Находит фотографии здания и рисует по ним)?$/,'button'));await until(()=>draws.has(`/v1/illustration/${c.media}`),'missing mock explicit kind POST');await locate(/Изучаю детали и выбираю ракурс/);await sleep(250);await shot('draw-running');assert.equal(ledger().filter(illustrationWrite).length,1);mark('chooser read-only; exactly one explicit mock draw POST');
+  currentStep='draw-ready';readyDrawing=true;await until(()=>ledger().some(r=>r.method==='GET'&&r.path===`/v1/illustration/${c.media}`&&r.step==='draw-ready'),'no ready poll',20000);await locate(/Создано ИИ · примерный вид/);await locate(/^ИИ Бета$/,'button');await shot('draw-ready');
   await page.keyboard.press('Escape');await closed();
   currentStep='msk-city';await tap(/^Санкт-Петербург$/);await handle(/Среднее/);await tap(/^Москва$/);await closed();await until(()=>network.some(r=>r.path==='/v1/map/features'&&new URLSearchParams(r.query).get('city')==='msk'),'Moscow geometry missing');await sleep(850);
   const m=feature('msk','a');const mStart=ledger().length;await physical(m);await labelYear(m);await handle(/Среднее/);sameNoEffects(mStart);await shot('moscow-medium');
@@ -146,9 +162,9 @@ const illustrationWrite=r=>r.method==='POST'&&/^\/v1\/illustration\//.test(r.pat
   await page.setViewportSize({width:393,height:852});await sleep(550);
   // Blank map coordinate safely left of the central pins and away from zoom/status.
   await page.mouse.click(30,235);await closed();sameNoEffects(mStart);mark('Moscow exact selection, actual map pan, blank map dismiss, no writes/media');
-  assert.equal(unauthorized.length,0,JSON.stringify(unauthorized));assert.equal(errors.length,0,JSON.stringify(errors));assert.equal(ledger().filter(entryRequest).length,2,'one per exact full fixture');assert.equal(ledger().filter(illustrationWrite).length,1);report.push({design,theme,pass:true,checks,network:ledger(),targets,errors,unauthorized});
- }catch(err){if(releaseSlow)releaseSlow();await shot('failure').catch(()=>{});report.push({design,theme,pass:false,step:currentStep,error:String(err),checks,network:ledger(),targets,errors,unauthorized,ax:(await ax().catch(()=>[])).map(n=>({name:n.name?.value,role:n.role?.value}))});}
+  assert.equal(unauthorized.length,0,JSON.stringify(unauthorized));assert.equal(errors.length,0,JSON.stringify(errors));assert.equal(ledger().filter(entryRequest).length,2,'one per exact full fixture');assert.equal(ledger().filter(illustrationWrite).length,1);assert.equal(visualIssues.length,0,JSON.stringify(visualIssues));report.push({design,theme,pass:true,checks,visualIssues,network:ledger(),targets,errors,unauthorized});
+ }catch(err){if(releaseSlow)releaseSlow();await shot('failure').catch(()=>{});report.push({design,theme,pass:false,step:currentStep,error:String(err),checks,visualIssues,network:ledger(),targets,errors,unauthorized,ax:(await ax().catch(()=>[])).map(n=>({name:n.name?.value,role:n.role?.value}))});}
  }finally{await context.close();}
- }}finally{await browser.close();server.close();fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({fixture:'synthetic exact feature map / local mock media / intercepted writes only',results:report},null,2));console.log(JSON.stringify(report.map(r=>({design:r.design,theme:r.theme,pass:r.pass,step:r.step,error:r.error,checks:r.checks,unauthorized:r.unauthorized})),null,2));}
+ }}finally{await browser.close();server.close();fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({fixture:'synthetic exact feature map / local mock media / intercepted writes only',results:report},null,2));console.log(JSON.stringify(report.map(r=>({design:r.design,theme:r.theme,pass:r.pass,step:r.step,error:r.error,checks:r.checks,visualIssues:r.visualIssues,unauthorized:r.unauthorized})),null,2));}
  assert(report.length===4&&report.every(r=>r.pass),'building sheet Chromium checks failed; see report.json');
 })().catch(error=>{console.error(error);process.exitCode=1;});

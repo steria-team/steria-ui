@@ -637,9 +637,9 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
       return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         if(beforePrimary!=null)beforePrimary,
         if(year!=null)KeyedSubtree(key:const ValueKey('building-primary-year'),child:_anchored('years',Column(children:[
-          Text(buildingSheetYearText(year,filteredFields),textAlign:TextAlign.center,
-            style:const TextStyle(fontSize:19,fontWeight:FontWeight.w600)),
-          if(year.accuracy case final evidence?)FactStatusText(fact:evidence),
+          Semantics(container:true,child:Text(buildingSheetYearText(year,filteredFields),textAlign:TextAlign.center,
+            style:const TextStyle(fontSize:19,height:1.16,fontWeight:FontWeight.w600))),
+          if(year.accuracy case final evidence? when evidence.displayConfidence!=BuildingFactConfidence.verified)FactStatusText(fact:evidence),
         ]))),
         if(afterPrimary!=null)...[const SizedBox(height:6),afterPrimary],
         if(sheetFacts.isNotEmpty)SheetFactGroup(children:[
@@ -654,7 +654,7 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
             contentPadding:const EdgeInsets.symmetric(horizontal:15),minTileHeight:48,onTap:widget.sheetSupplement),
         ]),
         if(unchecked)Padding(padding:const EdgeInsets.only(top:8),child:Text(
-          'Сведения из открытых источников без отметки «Проверено» независимо не проверены.',
+          'Непроверенные сведения отмечены отдельно. Источники и проверка — в надёжности сведений.',
           style:TextStyle(color:muted,fontSize:13))),
         if(widget.sheetSupplement==null && widget.searchResult!=null)widget.searchResult!(house,facts,filteredFields),
         if(widget.sheetSupplement==null && widget.searchResult==null && unknown.isNotEmpty)
