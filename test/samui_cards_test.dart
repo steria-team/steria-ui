@@ -26,6 +26,7 @@ import 'package:steriaf/ui/widgets/house_picture_switch.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 
 import 'launch.dart';
+import 'settings_navigation.dart';
 
 const _city = {
   'id': 'samui',
@@ -1173,6 +1174,7 @@ void main() {
             await tester.pumpAndSettle();
             await tester.tap(find.text('Настройки').last);
             await tester.pumpAndSettle();
+            await openCompactSettingsSection(tester, 'research');
             final toggle = find.byKey(
               const ValueKey('hidden-treasures-switch'),
             );
@@ -1205,6 +1207,7 @@ void main() {
             await restored.close();
             expect(requests.where((r) => r.url.path.endsWith('/osm')), isEmpty);
             expect(requests.where((r) => r.method == 'POST'), isEmpty);
+            await returnToSettingsRoot(tester);
             await tester.tap(find.text('Поиск').last);
             await tester.pumpAndSettle();
             await tester.tap(find.text('Fixture Research Hotel').first);

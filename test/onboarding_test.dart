@@ -15,10 +15,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/onboarding/onboarding_cubit.dart';
 import 'package:steriaf/main.dart';
 import 'package:steriaf/ui/glass/glass_app.dart';
-import 'package:steriaf/ui/glass/glass_settings_page.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
 
 import 'launch.dart';
+import 'settings_navigation.dart';
 
 void main() {
   final tour = find.byKey(const ValueKey('onboarding-tour'));
@@ -81,15 +81,13 @@ void main() {
       expect(tour, findsNothing);
       await tester.tap(find.text('Настройки').last);
       await tester.pumpAndSettle();
+      await openCompactSettingsSection(tester, 'about');
       final help = find.text('Как пользоваться');
       if (design == 'glass') {
         await tester.scrollUntilVisible(
           help,
           150,
-          scrollable: find.descendant(
-            of: find.byType(GlassSettingsPage),
-            matching: find.byType(Scrollable),
-          ),
+          scrollable: find.byType(Scrollable).hitTestable().first,
         );
       }
       await tester.ensureVisible(help);

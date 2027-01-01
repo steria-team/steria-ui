@@ -156,13 +156,15 @@ const feature={type:'Feature',id,properties:{name:'Опубликованный 
     checks.push('expanded source parity, no provider work');
    }else if(transition){
     await get(/Дом только для владельца/);await shot('owner-home');checks.push('owner verified');
-    phase='signout';await click(/^Настройки(?: Tab 3 of 3)?$/);await wait(400);await click(/Выйти/);await wait(650);await get(/Войти через Яндекс/);assert(!(await names()).some(n=>/Дом только для владельца/.test(n)),'owner row retained');
+    phase='signout';await click(/^Настройки(?: Tab 3 of 3)?$/);await wait(400);if(design==='glass'){await click(/Личный аккаунт/,'button');await wait(700);}await click(/Выйти/);await wait(650);await get(/Войти через Яндекс/);assert(!(await names()).some(n=>/Дом только для владельца/.test(n)),'owner row retained');
     assert.equal(await page.evaluate(()=>localStorage.getItem('flutter.location.cities')),null);
     await shot('signed-out');checks.push('signed out: nothing is left');
     phase='explicit-signin';await click(/Войти через Яндекс/,'button');await page.waitForURL(origin+'/',{timeout:20000}).catch(()=>{});await enable();if(design==='classic')await closeSearch();
     await get(/Опубликованный дом/);await guestActions();
     assert(!(await names()).some(n=>/Дом только для владельца/.test(n)),'owner row in the guest scope');await shot('guest-home');
-    phase='guest-settings';await click(/^Настройки(?: Tab 3 of 3)?$/);await wait(300);await get(/Выйти/);await guestActions();await shot('guest-settings');
+    phase='guest-settings';await click(/^Настройки(?: Tab 3 of 3)?$/);await wait(300);await get(design==='glass'?/Личный аккаунт/:/Выйти/);await guestActions();
+    if(design==='glass'){await shot('guest-settings-root');await click(/Точность сведений/,'button');await wait(700);await get(/Строгая/);await guestActions();}
+   await shot('guest-settings');
     checks.push('owner→signed out→guest');
    }else if(map){
     await get(/Опубликованный дом/);await click(/^Карта(?: Tab 2 of 3)?$/);await get(/^Фильтры$/);

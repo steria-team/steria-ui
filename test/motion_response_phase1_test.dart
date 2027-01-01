@@ -179,6 +179,10 @@ void main() {
         final filter=find.byKey(const ValueKey('map-information-filter-withInfo'));
         await tester.ensureVisible(filter); await tester.tap(filter); await tester.pumpAndSettle();
         final center=controller.camera.center; final zoom=controller.camera.zoom;
+        // The compact root fits on a tall phone; exercise reselect at a
+        // viewport where it genuinely needs scrolling.
+        tester.view.physicalSize = const Size(390, 580);
+        await tester.pumpAndSettle();
         await tester.tap(tab('Настройки')); await tester.pumpAndSettle();
         final settingScroll=find.byType(Scrollable).last;
         final state=tester.state<ScrollableState>(settingScroll);
@@ -191,6 +195,8 @@ void main() {
           expect(identical(tester.widget(header), settled), isTrue);
         }
         await tester.tap(tab('Настройки')); await tester.pumpAndSettle(); expect(state.position.pixels,0);
+        tester.view.physicalSize = const Size(390, 844);
+        await tester.pumpAndSettle();
         await tester.tap(tab('Карта')); await tester.pumpAndSettle();
         expect(find.descendant(of:filter,matching:find.text('Со сведениями')),findsOneWidget);
         expect((tester.widget<Container>(find.byKey(const ValueKey('map-information-filter-withInfo-appearance'))).decoration as BoxDecoration).border!.dimensions.resolve(TextDirection.ltr).left,2.0);

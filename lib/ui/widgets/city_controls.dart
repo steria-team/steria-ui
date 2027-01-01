@@ -368,13 +368,28 @@ class HiddenTreasuresSwitch extends StatelessWidget {
 }
 
 class ResearchAccuracySettings extends StatelessWidget {
-  const ResearchAccuracySettings({super.key, this.forceVisible = false});
+  const ResearchAccuracySettings({
+    super.key,
+    this.forceVisible = false,
+    this.verticalChoices = false,
+  });
   final bool forceVisible;
+  final bool verticalChoices;
+
+  String _description(ResearchAccuracy value, bool unified) => unified
+      ? switch (value) {
+          ResearchAccuracy.strict => 'Видны только проверенные архитектурные сведения.',
+          ResearchAccuracy.balanced => 'Проверенные сведения и допустимые результаты поиска с явным статусом.',
+          ResearchAccuracy.expanded => 'Все допустимые находки о точном здании, включая отдельно отмеченные сведения ИИ и разночтения.',
+        }
+      : value.description;
 
   @override
   Widget build(BuildContext context) {
     final cubit = context.watch<CityCubit>();
-    final unified = cubit.cities.any((city) => city.buildingResearchEnabled == true);
+    final unified = cubit.cities.any(
+      (city) => city.buildingResearchEnabled == true,
+    );
     if ((!forceVisible && !cubit.publicScope && !cubit.hiddenTreasures && !unified) || !cubit.enabled)
       return const SizedBox.shrink();
     final glass = Theme.of(context).extension<GlassColors>();
@@ -389,64 +404,87 @@ class ResearchAccuracySettings extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            cubit.publicScope ? 'Точность сведений из базы' : unified ? 'Точность поиска сведений' : 'Точность проверки (управляемый поиск)',
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 10),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final largeText = MediaQuery.textScalerOf(context).scale(12) > 17;
-              if (glass != null && !largeText) {
-                return SizedBox(
-                  width: double.infinity,
-                  child: CupertinoSlidingSegmentedControl<ResearchAccuracy>(
-                    groupValue: cubit.accuracy,
-                    children: {
-                      for (final value in ResearchAccuracy.values)
-                        value: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 8,
-                            horizontal: 2,
-                          ),
-                          child: Text(
-                            value.title,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                        ),
-                    },
-                    onValueChanged: (value) {
-                      if (value != null) cubit.setResearchAccuracy(value);
-                    },
-                  ),
-                );
-              }
-              return SegmentedButton<ResearchAccuracy>(
-                direction: constraints.maxWidth < 390 || largeText
-                    ? Axis.vertical
-                    : Axis.horizontal,
-                segments: [
+          if (verticalChoices)
+            RadioGroup<ResearchAccuracy>(
+              groupValue: cubit.accuracy,
+              onChanged: (value) {
+                if (value != null) cubit.setResearchAccuracy(value);
+              },
+              child: Column(
+                children: [
                   for (final value in ResearchAccuracy.values)
-                    ButtonSegment(value: value, label: Text(value.title)),
+                    RadioListTile<ResearchAccuracy>(
+                      value: value,
+                      contentPadding: EdgeInsets.zero,
+                      activeColor: glass?.accent,
+                      title: Text(
+                        value.title,
+                        style: const TextStyle(fontSize: 16),
+                      ),
+                      subtitle: Text(
+                        cubit.publicScope ? publicAccuracyExplanation(value) : _description(value, unified),
+                        style: secondary,
+                      ),
+                    ),
                 ],
-                selected: {cubit.accuracy},
-                onSelectionChanged: (value) =>
-                    cubit.setResearchAccuracy(value.single),
-              );
-            },
-          ),
-          const SizedBox(height: 8),
-          Text(
-            cubit.publicScope ? publicAccuracyExplanation(cubit.accuracy) : unified
-                ? switch (cubit.accuracy) {
-                    ResearchAccuracy.strict => 'Видны только проверенные архитектурные сведения.',
-                    ResearchAccuracy.balanced => 'Проверенные сведения и допустимые результаты поиска с явным статусом.',
-                    ResearchAccuracy.expanded => 'Все допустимые находки о точном здании, включая отдельно отмеченные сведения ИИ и разночтения.',
-                  }
-                : cubit.accuracy.description,
-            style: secondary,
-          ),
+              ),
+            )
+          else ...[
+            Text(
+              cubit.publicScope
+                  ? 'Точность сведений из базы'
+                  : unified
+                  ? 'Точность поиска сведений'
+                  : 'Точность проверки (управляемый поиск)',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 10),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final largeText =
+                    MediaQuery.textScalerOf(context).scale(12) > 17;
+                if (glass != null && !largeText) {
+                  return SizedBox(
+                    width: double.infinity,
+                    child: CupertinoSlidingSegmentedControl<ResearchAccuracy>(
+                      groupValue: cubit.accuracy,
+                      children: {
+                        for (final value in ResearchAccuracy.values)
+                          value: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 8,
+                              horizontal: 2,
+                            ),
+                            child: Text(
+                              value.title,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                      },
+                      onValueChanged: (value) {
+                        if (value != null) cubit.setResearchAccuracy(value);
+                      },
+                    ),
+                  );
+                }
+                return SegmentedButton<ResearchAccuracy>(
+                  direction: constraints.maxWidth < 390 || largeText
+                      ? Axis.vertical
+                      : Axis.horizontal,
+                  segments: [
+                    for (final value in ResearchAccuracy.values)
+                      ButtonSegment(value: value, label: Text(value.title)),
+                  ],
+                  selected: {cubit.accuracy},
+                  onSelectionChanged: (value) =>
+                      cubit.setResearchAccuracy(value.single),
+                );
+              },
+            ),
+            const SizedBox(height: 8),
+            Text(cubit.publicScope ? publicAccuracyExplanation(cubit.accuracy) : _description(cubit.accuracy, unified), style: secondary),
+          ],
           const SizedBox(height: 4),
           Text(
             cubit.publicScope ? 'Меняется только отображение сохранённых сведений. Новый поиск не запускается.' : unified

@@ -22,6 +22,7 @@ import 'package:steriaf/ui/widgets/research_desk.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
 
 import 'launch.dart';
+import 'settings_navigation.dart';
 
 const _samui = {
   'id': 'samui',
@@ -431,6 +432,7 @@ void main() {
             await tester.pumpAndSettle();
             await tester.tap(find.text('Настройки').last);
             await tester.pumpAndSettle();
+            await openCompactSettingsSection(tester, 'map');
             final toggle = find.byKey(const ValueKey('metropolises-switch'));
             await tester.scrollUntilVisible(
               toggle,
@@ -445,6 +447,7 @@ void main() {
             expect(cubit.metropolises, isFalse);
             expect(cubit.state.id, 'spb');
             expect(cubit.cities.map((c) => c.id), ['spb', 'samui']);
+            await returnToSettingsRoot(tester);
             await tester.tap(find.text('Поиск').last);
             await tester.pumpAndSettle();
             expect(find.text('Здания Петербурга'), findsOneWidget);

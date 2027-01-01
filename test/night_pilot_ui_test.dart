@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'settings_navigation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -619,11 +620,12 @@ void main() {
 Future<void> _openOwnerPilot(WidgetTester tester) async {
   await tester.tap(find.text('Настройки').last);
   await tester.pumpAndSettle();
+  await openCompactSettingsSection(tester, 'experiments');
   final entry = find.text('Исследовательский пилот');
   await tester.scrollUntilVisible(
     entry,
     160,
-    scrollable: find.byType(Scrollable).first,
+    scrollable: find.byType(Scrollable).hitTestable().first,
   );
   await tester.ensureVisible(entry);
   await tester.pumpAndSettle();

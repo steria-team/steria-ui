@@ -26,6 +26,7 @@ import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
 
 import 'metropolises_test.dart' as fixture;
+import 'settings_navigation.dart';
 
 final publicSite = Uri.parse('https://steria-team.github.io/steria-ui/');
 final exact = publicSite.replace(queryParameters: {
@@ -568,14 +569,27 @@ void main() {
           }
           expect(find.text(label),findsOneWidget);
         }
-        await reveal('Выйти');
-        await reveal('Точность сведений из базы');
+        final glass = design == 'glass';
+        if (glass) {
+          // Nothing of the owner's is offered on the compact root page.
+          expect(find.text('Для владельца'),findsNothing);
+          expect(find.byKey(const ValueKey('settings-open-management')),findsNothing);
+          expect(find.byKey(const ValueKey('settings-open-drawings')),findsNothing);
+          await openCompactSettingsSection(tester,'account');
+          expect(find.textContaining('как гость'),findsOneWidget);
+          await returnToSettingsRoot(tester);
+          await openCompactSettingsSection(tester,'research');
+          expect(find.byKey(const ValueKey('settings-open-automatic')),findsNothing);
+        } else {
+          await reveal('Выйти');
+          await reveal('Точность сведений из базы');
+        }
         expect(find.text('Мои рисунки'),findsNothing);
         expect(find.text('Сбросить рисунки ИИ'),findsNothing);
         expect(find.text('Рисунки ИИ'),findsNothing);
         await cities.setResearchAccuracy(ResearchAccuracy.strict);
         await tester.pumpAndSettle();
-        expect(find.text('Только проверенные сохранённые сведения.'),findsOneWidget);
+        expect(find.textContaining('Только проверенные сохранённые сведения.'),findsOneWidget);
         await cities.setResearchAccuracy(ResearchAccuracy.expanded);
         await tester.pumpAndSettle();
         expect(find.text('Все допустимые сохранённые сведения о точном здании, с пометками ИИ и разночтениями.'),findsOneWidget);

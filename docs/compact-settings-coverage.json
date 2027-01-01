@@ -1,0 +1,147 @@
+{
+  "method": "LCOV records intersected with added lines from git diff -U0 against HEAD; untracked production Dart files included in full. No exclusions.",
+  "total": {
+    "changed_executable_lines_hit": 582,
+    "changed_executable_lines_total": 585,
+    "changed_branch_records_hit": 146,
+    "changed_branch_records_total": 156
+  },
+  "files": [
+    {
+      "file": "lib/ui/glass/glass_settings_page.dart",
+      "changed_executable_lines_hit": 268,
+      "changed_executable_lines_total": 268,
+      "changed_branch_records_hit": 71,
+      "changed_branch_records_total": 71,
+      "uncovered_changed_lines": {},
+      "uncovered_changed_branch_records": {},
+      "full_file_lines_hit": 307,
+      "full_file_lines_total": 307,
+      "full_file_branch_records_hit": 80,
+      "full_file_branch_records_total": 80
+    },
+    {
+      "file": "lib/ui/glass/glass_widgets.dart",
+      "changed_executable_lines_hit": 11,
+      "changed_executable_lines_total": 11,
+      "changed_branch_records_hit": 2,
+      "changed_branch_records_total": 3,
+      "uncovered_changed_lines": {},
+      "uncovered_changed_branch_records": {
+        "300:0:0": "if (widget.titlePrefix case final prefix?) ...["
+      },
+      "full_file_lines_hit": 221,
+      "full_file_lines_total": 221,
+      "full_file_branch_records_hit": 43,
+      "full_file_branch_records_total": 46
+    },
+    {
+      "file": "lib/ui/widgets/city_controls.dart",
+      "changed_executable_lines_hit": 43,
+      "changed_executable_lines_total": 45,
+      "changed_branch_records_hit": 13,
+      "changed_branch_records_total": 15,
+      "uncovered_changed_lines": {
+        "463": "onValueChanged: (value) {",
+        "464": "if (value != null) cubit.setResearchAccuracy(value);"
+      },
+      "uncovered_changed_branch_records": {
+        "463:0:0": "onValueChanged: (value) {",
+        "464:0:0": "if (value != null) cubit.setResearchAccuracy(value);"
+      },
+      "full_file_lines_hit": 430,
+      "full_file_lines_total": 457,
+      "full_file_branch_records_hit": 119,
+      "full_file_branch_records_total": 134
+    },
+    {
+      "file": "lib/ui/widgets/owner_card_auto_budget.dart",
+      "changed_executable_lines_hit": 3,
+      "changed_executable_lines_total": 3,
+      "changed_branch_records_hit": 2,
+      "changed_branch_records_total": 2,
+      "uncovered_changed_lines": {},
+      "uncovered_changed_branch_records": {},
+      "full_file_lines_hit": 108,
+      "full_file_lines_total": 113,
+      "full_file_branch_records_hit": 30,
+      "full_file_branch_records_total": 40
+    },
+    {
+      "file": "lib/ui/widgets/owner_expense_settings.dart",
+      "changed_executable_lines_hit": 57,
+      "changed_executable_lines_total": 58,
+      "changed_branch_records_hit": 14,
+      "changed_branch_records_total": 19,
+      "uncovered_changed_lines": {
+        "355": "onPressed: () => _load(),"
+      },
+      "uncovered_changed_branch_records": {
+        "239:0:0": "onPressed: _loading ? null : () => _load(),",
+        "251:0:0": "onPressed: _loading || _day == 'all' ? null : () => _shift(-1),",
+        "257:0:0": "onPressed: _loading || _day == 'all' || _day == today ? null : () => _shift(1),",
+        "261:0:0": "onPressed: _loading || _day == today ? null : () => _load(day: today),",
+        "355:0:0": "onPressed: () => _load(),"
+      },
+      "full_file_lines_hit": 171,
+      "full_file_lines_total": 178,
+      "full_file_branch_records_hit": 54,
+      "full_file_branch_records_total": 61
+    },
+    {
+      "file": "lib/ui/widgets/owner_msk_photo_experiment.dart",
+      "changed_executable_lines_hit": 3,
+      "changed_executable_lines_total": 3,
+      "changed_branch_records_hit": 2,
+      "changed_branch_records_total": 2,
+      "uncovered_changed_lines": {},
+      "uncovered_changed_branch_records": {},
+      "full_file_lines_hit": 113,
+      "full_file_lines_total": 120,
+      "full_file_branch_records_hit": 43,
+      "full_file_branch_records_total": 62
+    },
+    {
+      "file": "lib/ui/widgets/owner_msk_photo_review.dart",
+      "changed_executable_lines_hit": 5,
+      "changed_executable_lines_total": 5,
+      "changed_branch_records_hit": 3,
+      "changed_branch_records_total": 5,
+      "uncovered_changed_lines": {},
+      "uncovered_changed_branch_records": {
+        "31:0:0": "void didUpdateWidget(covariant OwnerPhotoReviewEntry old){super.didUpdateWidget(old);if(old.session!=widget.session){_page=null;_loaded=false;unawaited(_read());}}",
+        "41:0:0": "if(context.watch<AccountCubit>().state.session!=widget.session)return const SizedBox.shrink();"
+      },
+      "full_file_lines_hit": 202,
+      "full_file_lines_total": 213,
+      "full_file_branch_records_hit": 100,
+      "full_file_branch_records_total": 141
+    },
+    {
+      "file": "lib/ui/widgets/owner_msk_smart_experiment.dart",
+      "changed_executable_lines_hit": 3,
+      "changed_executable_lines_total": 3,
+      "changed_branch_records_hit": 2,
+      "changed_branch_records_total": 2,
+      "uncovered_changed_lines": {},
+      "uncovered_changed_branch_records": {},
+      "full_file_lines_hit": 91,
+      "full_file_lines_total": 96,
+      "full_file_branch_records_hit": 38,
+      "full_file_branch_records_total": 54
+    },
+    {
+      "file": "lib/ui/glass/glass_settings_controls.dart",
+      "changed_executable_lines_hit": 189,
+      "changed_executable_lines_total": 189,
+      "changed_branch_records_hit": 37,
+      "changed_branch_records_total": 37,
+      "uncovered_changed_lines": {},
+      "uncovered_changed_branch_records": {},
+      "full_file_lines_hit": 189,
+      "full_file_lines_total": 189,
+      "full_file_branch_records_hit": 37,
+      "full_file_branch_records_total": 37
+    }
+  ]
+}
