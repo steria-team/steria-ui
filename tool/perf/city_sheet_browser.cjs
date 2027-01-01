@@ -8,6 +8,7 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const root = path.resolve(process.argv[2] || 'build/web');
 const out = path.resolve(process.argv[3] || 'city-sheet-browser');
+const prior = process.env.PRIOR_VISUAL_ONLY==='1';
 fs.mkdirSync(out, {recursive:true});
 const types = {'.html':'text/html','.js':'text/javascript','.json':'application/json',
   '.wasm':'application/wasm','.png':'image/png','.svg':'image/svg','.ttf':'font/ttf','.woff2':'font/woff2'};
@@ -19,9 +20,12 @@ const server = http.createServer((req,res)=>{
   fs.createReadStream(file).pipe(res);
 });
 const city=(id,name,lat,lon)=>({id,name,lat,lon,zoom:13,footprints:true,
-  bounds:[lon-.5,lat-.5,lon+.5,lat+.5],building_count:10,building_research_enabled:true,
+  bounds:[lon-.5,lat-.5,lon+.5,lat+.5],building_count:10,snapshot:'2026-12-31',building_research_enabled:true,
   research_enabled:false,photo_search_enabled:false,auto_photo_enabled:false,illustration_enabled:false});
-const cities={cities:[city('spb','Санкт-Петербург',59.9343,30.3351),city('samui','Самуи',9.512,100.005),city('msk','Москва',55.75,37.62)]};
+const cities={cities:[city('spb','Санкт-Петербург',59.9343,30.3351),city('samui','Самуи',9.512,100.005),city('msk','Москва',55.75,37.62),city('bangkok','Бангкок',13.75,100.5),city('nyc','Нью-Йорк',40.75,-73.98)]};
+// Original deterministic cartographic tile: no network tile fetch and no
+// private owner mock imagery. Identical visual density for baseline/candidate.
+const fixtureTile=fs.readFileSync(path.join(__dirname,'city-sheet-fixture-map.png'));
 const cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,HEAD,OPTIONS'};
 const wait = ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{
@@ -33,7 +37,7 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
   try {
     for (const [design,theme] of [['glass','light'],['glass','dark'],['classic','light'],['classic','dark']]) {
       const network=[], errors=[],targets=[];
-      const context=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:1,
+      const context=await browser.newContext({viewport:{width:393,height:852},deviceScaleFactor:1,
         locale:'ru-RU',reducedMotion:'reduce',serviceWorkers:'block'});
       try {
         await context.addInitScript(({design,theme,cities})=>{
@@ -61,7 +65,7 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
             case '/v1/city/houses':return route.fulfill({json:{houses:[],total:0},headers:cors});
             case '/v1/map/features':return route.fulfill({json:{type:'FeatureCollection',truncated:false,features:[{type:'Feature',id:'msk-osm-way-42',properties:{name:'Тестовый дом',source:'osm',has_info:true},geometry:{type:'Polygon',coordinates:[[[37.6197,55.7498],[37.6203,55.7498],[37.6203,55.7502],[37.6197,55.7502],[37.6197,55.7498]]]}}]},headers:cors});
           }
-          if(u.hostname==='tile.openstreetmap.org') return route.fulfill({path:path.join(root,'icons/Icon-192.png'),headers:cors});
+          if(u.hostname==='tile.openstreetmap.org') return route.fulfill({body:fixtureTile,contentType:'image/png',headers:cors});
           return route.fulfill({status:404,headers:cors});
         });
         const page=await context.newPage();
@@ -90,7 +94,11 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           return point;
         };
         page.on('pageerror',e=>errors.push(e.message));
-        const shot=async(name)=>page.screenshot({path:path.join(out,design+'-'+theme+'-'+name+'.png')});
+        const shot=async(name)=>{
+          // Remove transient pointer-hover shading before visual comparison.
+          await page.mouse.move(1,1); await wait(100);
+          return page.screenshot({path:path.join(out,design+'-'+theme+'-'+name+'.png')});
+        };
         try {
           await page.goto(url);
           // Flutter Web accessibility is enabled by the stock accessibility
@@ -114,6 +122,7 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           const searchClose=(await findAX(/^Закрыть поиск$/)).find(n=>n.role?.value==='button');
           if(searchClose){await clickAX(searchClose);await wait(450);}
           const opener=await waitAX(/Санкт-Петербург/);
+          if(!prior)await target(opener,44,'city opener search');
           const point=await clickAX(opener);
           for(let i=0;i<9;i++) await page.mouse.click(point.x,point.y);
           await wait(650);
@@ -128,7 +137,15 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           let handle=await uniqueHandle(/Среднее положение/);
           assert((await findAX(/Москва/)).some(n=>n.role?.value==='button'),'city list actionable in medium');
           await target(await waitAX(/^Москва$/),48,'medium city row');
-          await target(await waitAX(/^Строгая$/),48,'medium accuracy row');
+          await target(await waitAX(/^Строгая$/),44,'medium accuracy control');
+          if(!prior){
+            for(const label of ['Санкт-Петербург','Самуи','Москва','Бангкок','Нью-Йорк']) {
+              const node=await waitAX(new RegExp('^'+label+'$'));
+              await target(node,48,'reference medium '+label);
+              const box=await rectAX(node);
+              assert(Math.max(...box.q.filter((_,i)=>i%2))<=844.5,'all five rows visible at 393×852');
+            }
+          }
           await clickAX(await waitAX(/^Строгая$/)); await wait(400);
           assert((await findAX(/Видны только независимо проверенные сведения/)).length>0,'strict explanation updates without search');
           assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('flutter.location.research_accuracy'))),'strict');
@@ -151,6 +168,16 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           await uniqueHandle(/Среднее положение/);
           await page.keyboard.press('Escape'); await wait(500);
           assert.equal((await findAX(positions)).length,0);
+          // Reference selected Petersburg exactly as in the owner's mockup.
+          await clickAX(await waitAX(/^Карта(?: Tab.*)?$/)); await wait(1000);
+          await clickAX(await waitAX(/^Санкт-Петербург$/)); await wait(500);
+          let refHandle=await uniqueHandle(/Среднее положение/); await shot('reference-medium');
+          await clickAX(refHandle); await wait(500);
+          refHandle=await uniqueHandle(/Полное положение/); await shot('reference-full');
+          await clickAX(refHandle); await wait(500);
+          refHandle=await uniqueHandle(/Короткое положение/); await shot('reference-compact');
+          await page.keyboard.press('Escape'); await wait(500);
+          await clickAX(await waitAX(/^Поиск(?: Tab.*)?$/)); await wait(500);
           // Select Moscow, not Petersburg's legacy map. Verify the exact
           // persisted city and actual imported CityMapPage geometry request.
           await clickAX(await waitAX(/Санкт-Петербург/)); await wait(500);
@@ -163,7 +190,16 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           assert(network.some(x=>x.startsWith('GET /v1/map/features?')&&new URLSearchParams(x.split('?')[1]).get('city')==='msk'),'actual Moscow geometry request');
           // Shared imported map entry: real drag outside the partial sheet
           // must leave the one sheet open. Deliberate map tap dismisses it.
-          await clickAX(await waitAX(/^Москва$/)); await wait(500);
+          const mapOpener=await waitAX(/^Москва$/);
+          if(!prior)await target(mapOpener,44,'city opener map');
+          await clickAX(mapOpener); await wait(500);
+          let mapHandle=await uniqueHandle(/Среднее положение/);
+          await shot('map-medium');
+          await clickAX(mapHandle); await wait(500);
+          mapHandle=await uniqueHandle(/Полное положение/); await shot('map-full');
+          await clickAX(mapHandle); await wait(500);
+          mapHandle=await uniqueHandle(/Короткое положение/); await shot('map-compact');
+          await clickAX(mapHandle); await wait(500);
           await uniqueHandle(/Среднее положение/);
           const mapReads=()=>network.filter(x=>x.startsWith('GET /v1/map/features?'));
           const beforePan=mapReads().length;
@@ -173,11 +209,15 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           await page.mouse.move(260,310,{steps:12}); await page.mouse.up(); await wait(850);
           assert(mapReads().length>beforePan,'actual map camera pan requested a new viewport');
           await uniqueHandle(/Среднее положение/);
-          await shot('map-medium');
+          await shot('map-medium-panned');
           await page.mouse.click(195,275); await wait(500);
           assert.equal((await findAX(positions)).length,0,'map tap closes city sheet');
           // Short viewport: medium is omitted, full opens and toggles to compact.
           await clickAX(await waitAX(/^Поиск(?: Tab.*)?$/)); await wait(500);
+          await page.setViewportSize({width:320,height:852}); await wait(500);
+          await clickAX(await waitAX(/^Москва$/)); await wait(500);
+          await uniqueHandle(/Среднее положение/); await shot('narrow-medium');
+          await page.keyboard.press('Escape'); await wait(500);
           await page.setViewportSize({width:390,height:460}); await wait(500);
           await clickAX(await waitAX(/^Москва$/)); await wait(500);
           handle=await uniqueHandle(/Полное положение/);

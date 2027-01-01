@@ -117,15 +117,15 @@ class _CitySheetShellState extends State<CitySheetShell> {
     return LayoutBuilder(builder: (context, constraints) {
       final available = math.max(0.0, constraints.maxHeight - safe.top);
       // The handle and every city chip retain their actual 44pt hit target.
-      final compact = 44.0 + math.max(48.0, font.scale(18) + 24) + 4;
+      final compact = 44.0 + math.max(48.0, font.scale(18) + 24);
       final rowHeight = math.max(48.0, font.scale(16) * 1.4 + 20);
       final hasAccuracy = cubit.cities.any((city) => city.buildingResearchEnabled == true);
       final narrow = cityAccuracyNeedsRows(context, math.min(640.0, constraints.maxWidth) - 48);
       // Header's real hit area is 44pt, not its visual grabber height.
       // Budget all list padding and title gaps as well as measured row size.
       // The layout still caps this at 56%; a longer catalogue scrolls/expands.
-      final medium = 80 + rowHeight * cubit.cities.length +
-          (hasAccuracy ? (narrow ? 3 * rowHeight + 84 : 116) : 0);
+      final medium = 120 + (rowHeight + 1) * cubit.cities.length +
+          (hasAccuracy ? (narrow ? 3 * rowHeight + 84 : 96) : 0);
       final layout = SteriaSheetLayout(available: available,
         compactHeight: compact, mediumHeight: medium,
         compactBottom: widget.tabBottom + 8, partialBottom: safe.bottom + 8);
@@ -193,7 +193,7 @@ class _CitySheetShellState extends State<CitySheetShell> {
                   })),
                 Positioned.fill(child: SteriaSheetHost(
                   key: const ValueKey('city-sheet-host'), controller: _coordinator.sheet,
-                  layout: layout, maxHeight: available,
+                  layout: layout, maxHeight: available, cityMockup: true,
                   onDismissed: _coordinator.settledClosed,
                   onSettled: (detent) {
                     if (detent == SteriaSheetDetent.closed) _coordinator.settledClosed();

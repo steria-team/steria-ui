@@ -124,9 +124,9 @@ void main() {
         if(!large) expect(tester.getSize(find.byKey(const ValueKey('city-row-spb'))).height,greaterThanOrEqualTo(48));
         final strict=inside(find.text('Строгая'));
         expect(strict,findsOneWidget);
-        // The longest Russian label must fit an equal segment, not just
-        // the sum of the three unequal widths. Narrow layouts use full rows.
-        if (width <= 390) {
+        // Ahem has wider labels than the browser font. Narrow layouts use
+        // complete rows only when the sum of the actual segment widths cannot fit.
+        if (width <= 390 && cityAccuracyNeedsRows(tester.element(strict), width-48)) {
           expect(find.byKey(const ValueKey('city-accuracy-balanced')),findsOneWidget);
         }
         await tester.tap(strict); await tester.pumpAndSettle();
@@ -142,9 +142,17 @@ void main() {
         final handle=find.byKey(fixture.detentKey);
         await tester.tap(handle); await tester.pumpAndSettle();
         expect(inside(find.text('Что значит точность')),findsOneWidget);
+        expect(inside(find.byKey(const ValueKey('city-list-card'))),findsOneWidget);
+        expect(inside(find.byKey(const ValueKey('city-accuracy-explanation-card'))),findsOneWidget);
         // At 320pt enlarged text, the lazy city list is below the medium
         // viewport. Measure its real target in the full detent.
         expect(tester.getSize(find.byKey(const ValueKey('city-row-spb'))).height,greaterThanOrEqualTo(48));
+        final coverageCard=inside(find.byKey(const ValueKey('city-coverage-card')));
+        if(coverageCard.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(coverageCard, 250, scrollable: inside(find.byType(Scrollable)).first);
+          await tester.pumpAndSettle();
+        }
+        expect(coverageCard,findsOneWidget);
         expect(inside(find.text('Дополнительная информация')),findsOneWidget);
         // Full sheet still permits explicit dismissal in the top safe area.
         await tester.tapAt(const Offset(5, 5)); await tester.pumpAndSettle();
