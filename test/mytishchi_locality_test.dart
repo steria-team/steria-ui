@@ -96,6 +96,7 @@ void main() {
 
   for (final (design, width) in [('glass', 320.0), ('classic', 390.0)]) {
     for (final (reason, entryReason, locality) in [
+      ('', '', true), // since server 0.39.0: the same search as in Moscow
       ('unsupported_locality', 'unsupported_locality', true),
       ('unsupported_locality', 'storage_unavailable', true),
       ('disabled', 'storage_unavailable', true),
@@ -123,6 +124,16 @@ void main() {
           expect(find.text(locality ? _unknown : _draw), findsNothing);
           expect(find.textContaining('2016'), findsWidgets);
           expect(find.byKey(const ValueKey('draw-building')), findsNothing);
+          if (reason.isEmpty) {
+            final start = find.byKey(const ValueKey('unified-research-start'));
+            if (start.evaluate().isEmpty) {
+              await tester.scrollUntilVisible(start, 120, scrollable: find.byType(Scrollable).first);
+            }
+            expect(start, findsOneWidget);
+            expect(find.text(_search), findsNothing);
+            expect(calls.where((r) => r.method != 'GET'), isEmpty);
+            return;
+          }
           final message = find.text(locality ? _search : 'Новый поиск пока недоступен.');
           if (message.evaluate().isEmpty) {
             await tester.scrollUntilVisible(message, 120, scrollable: find.byType(Scrollable).first);
@@ -151,11 +162,11 @@ void main() {
           if (r.url.path == '/v1/building-research/$_id') return fixture.jsonResponse({
             // Actual 0.36.0 GET contract: viewLocked returns target.reason;
             // decorateEntry sets free_status and entry_reason from that target.
-            ...unified.answer(_city, _id, 'not_tried', reason: reason),
+            ...unified.answer(_city, _id, 'not_tried', available: reason.isEmpty, reason: reason.isEmpty ? null : reason),
             'building_facts': raw['building_facts'],
             'entry_available': false,
             'entry_reason': entryReason,
-            'free_status': 'unavailable',
+            'free_status': reason.isEmpty ? 'unsupported' : 'unavailable',
             'free_search_available': false,
             'auto_status': 'not_tried',
             'auto_image_status': 'ineligible',

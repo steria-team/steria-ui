@@ -301,6 +301,9 @@ void main() {
           'https://prawdom.ru/dom.php?hm=772750_9%2F1%20%F1%F2%F0.1';
       expect(link(house), house);
       expect(link('$house&token=1'), 'https://prawdom.ru/dom.php');
+      const mapHouse = 'https://www.moscowmap.ru/adress_all.asp?dom=98655';
+      expect(link(mapHouse), mapHouse);
+      expect(link('$mapHouse&a=1'), 'https://www.moscowmap.ru/adress_all.asp');
       expect(link('https://example.org/a?b=1#c'), 'https://example.org/a');
       expect(parsed.facts.last.decision, 'rejected');
       expect(parsed.facts.last.strictReason, 'identity_mismatch');
