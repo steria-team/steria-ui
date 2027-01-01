@@ -16,6 +16,7 @@ class CitySheetCoordinator extends ChangeNotifier {
   bool _active = false;
   bool _selecting = false;
   VoidCallback? _closeMapPreview;
+  Rect? _openerBounds;
 
   bool get active => _active;
   void registerMapPreview(VoidCallback close) => _closeMapPreview = close;
@@ -23,8 +24,9 @@ class CitySheetCoordinator extends ChangeNotifier {
     if (_closeMapPreview == close) _closeMapPreview = null;
   }
 
-  bool open() {
+  bool open({Rect? openerBounds}) {
     if (_active) return false;
+    _openerBounds = openerBounds;
     _closeMapPreview?.call();
     _active = true;
     _selecting = false;
@@ -38,10 +40,16 @@ class CitySheetCoordinator extends ChangeNotifier {
     return true;
   }
   void dismiss() { if (_active) sheet.dismiss(); }
+  // Repeated taps at the initiating control are not interpreted as a new
+  // outside-dismiss gesture after the overlay has reached its first frame.
+  void outsideTap(Offset position) {
+    if (_openerBounds?.contains(position) != true) dismiss();
+  }
   void settledClosed() {
     if (!_active || sheet.detent != SteriaSheetDetent.closed) return;
     _active = false;
     _selecting = false;
+    _openerBounds = null;
     notifyListeners();
   }
   @override
@@ -108,7 +116,8 @@ class _CitySheetShellState extends State<CitySheetShell> {
     final font = MediaQuery.textScalerOf(context);
     return LayoutBuilder(builder: (context, constraints) {
       final available = math.max(0.0, constraints.maxHeight - safe.top);
-      final compact = math.max(78.0, 38 + font.scale(18) + 16);
+      // The handle and every city chip retain their actual 44pt hit target.
+      final compact = 44 + math.max(48.0, font.scale(18) + 24) + 4;
       final rowHeight = math.max(48.0, font.scale(16) * 1.4 + 20);
       final hasAccuracy = cubit.cities.any((city) => city.buildingResearchEnabled == true);
       final narrow = cityAccuracyNeedsRows(context, math.min(640.0, constraints.maxWidth) - 48);
@@ -169,14 +178,14 @@ class _CitySheetShellState extends State<CitySheetShell> {
                 if (destination != SteriaDestination.map)
                   Positioned.fill(child: GestureDetector(
                     behavior: HitTestBehavior.opaque, excludeFromSemantics: true,
-                    onTap: _coordinator.dismiss, child: const SizedBox.expand())),
+                    onTapUp: (details) => _coordinator.outsideTap(details.globalPosition), child: const SizedBox.expand())),
                 Positioned.fill(child: ValueListenableBuilder<double>(
                   valueListenable: _coordinator.sheet.height,
                   builder: (context, extent, _) {
                     final opacity = layout.fullProgress(extent);
                     return IgnorePointer(ignoring: opacity < .99,
                       child: GestureDetector(behavior: HitTestBehavior.opaque,
-                        onTap: _coordinator.dismiss, excludeFromSemantics: true,
+                        onTapUp: (details) => _coordinator.outsideTap(details.globalPosition), excludeFromSemantics: true,
                         child: ColoredBox(color: Colors.black.withValues(alpha: opacity*.30))));
                   })),
                 Positioned.fill(child: SteriaSheetHost(
