@@ -138,6 +138,42 @@ void main() {
     expect(floors.accuracy!.sources, isNotEmpty);
   });
 
+  test('address-only preview retains exact identity and updated address in legacy detail', () {
+    final id = fixture.id('msk');
+    final seed = HouseData(name: 'Старый адрес, 1', address: 'Старый адрес, 1',
+      cityId: 'msk', featureId: id);
+    final detail = FeatureDetail({
+      'city': 'msk', 'id': id, 'address': 'Новый адрес, 1',
+    });
+    final house = detail.displayHouse(seed);
+    expect(house.name, 'Новый адрес, 1');
+    expect(house.address, 'Новый адрес, 1');
+    expect(house.featureId, id);
+    expect(house.fact('name'), isNull);
+    expect(mapBuildingTitle(' Дом ', 'Адрес'), 'Дом');
+    expect(mapBuildingTitle('  ', 'Адрес'), 'Адрес');
+    expect(mapBuildingTitle('', ' '), 'Здание без названия');
+    expect(buildingReliabilityFields(house, []).first.fact.value, isNull);
+    final actualName = HouseData.fromJson({
+      ...raw('msk'),
+      'building_facts': {
+        'name': fact('Новая улица, 1', 'verified'),
+        'address': fact('Новая улица, 1', 'map_derived'),
+      },
+    }, cityId: 'msk');
+    expect(actualName.name, actualName.address);
+    expect(buildingReliabilityFields(actualName, []).first.fact.value,
+      'Новая улица, 1');
+    expect(buildingReliabilityFields(actualName, []).first.fact.displayConfidence,
+      BuildingFactConfidence.verified);
+    final legacyNamed = HouseData(name: 'Дом 1', address: 'Дом 1',
+      researchFacts: {'name': ResearchFact(aiFound: false,
+        sourceReported: true, source: Uri.parse('https://example.org/archive'),
+        value: 'Дом 1')});
+    expect(buildingReliabilityFields(legacyNamed, []).first.fact.value, 'Дом 1');
+
+  });
+
   test('public site never becomes header, identity is city and feature ID', () {
     final seed = HouseData(
       name: 'A',

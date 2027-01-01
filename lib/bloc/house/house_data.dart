@@ -190,10 +190,10 @@ class HouseData {
           )
         : legacyPurpose;
     return HouseData(
-      name: name.isEmpty
-          ? (address.isEmpty && hasCanonical
+      name: name.trim().isEmpty
+          ? (address.trim().isEmpty && hasCanonical
                 ? 'Здание'
-                : address.isEmpty && metropolis
+                : address.trim().isEmpty && metropolis
                 ? 'Здание без названия'
                 : address)
           : name,
