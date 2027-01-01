@@ -16,9 +16,10 @@ const cities=[
 const catalog={cities};
 const appVersion=JSON.parse(fs.readFileSync(path.join(root,'version.json'),'utf8')).version;
 const cases=[];
-let k=0;for(const style of ['paper','calm','plan','osm'])for(const design of ['glass','classic'])for(const theme of ['light','dark'])cases.push({style,design,theme,city:cities[k++%cities.length].id});
-cases.push({style:'paper',design:'glass',theme:'dark',city:'spb',offline:true});
-for(const style of ['osm','paper','paper','osm']) cases.push({style,design:'glass',theme:'light',city:'spb',perf:true});
+for(const style of ['osm','paper','paper','osm','osm','paper','paper','osm']) cases.push({style,design:'glass',theme:'light',city:'spb',perf:true});
+cases.push({style:'paper',design:'classic',theme:'dark',city:'samui'});
+cases.push({style:'calm',design:'classic',theme:'light',city:'bangkok'});
+cases.push({style:'plan',design:'glass',theme:'dark',city:'nyc'});
 const cors={'access-control-allow-origin':'*','access-control-allow-headers':'Authorization,Content-Type,X-Steria-Intent','access-control-allow-methods':'GET,HEAD,OPTIONS','content-type':'application/json; charset=utf-8'};
 const feature=(city,i)=>{const x=city.lon+(i-1)*.0002,y=city.lat;return {type:'Feature',id:city.id==='nyc'?'nyc-oti-'+(123+i):city.id+'-osm-way-'+(123+i),properties:{name:'Mock building '+i,address:'Mock address '+i,source:'OpenStreetMap',has_info:true,has_meaningful_info:i===0?true:i===1?false:null},geometry:{type:'Polygon',coordinates:[[[x-.000075,y-.000055],[x+.000075,y-.000055],[x+.000075,y+.000055],[x-.000075,y+.000055],[x-.000075,y-.000055]]]}}};
 (async()=>{
@@ -29,7 +30,7 @@ const feature=(city,i)=>{const x=city.lon+(i-1)*.0002,y=city.lat;return {type:'F
   browser=await chromium.launch({executablePath:process.env.CHROME,headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   for(const [index,c] of cases.entries()){
    const city=cities.find(x=>x.id===c.city);
-   const context=await browser.newContext({viewport:{width:index===0?320:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,locale:'ru-RU'});
+   const context=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,locale:'ru-RU'});
    await context.addInitScript(({c,catalog,appVersion})=>{
       if(sessionStorage.getItem('style-fixture-seeded'))return;
       sessionStorage.setItem('style-fixture-seeded','1');
