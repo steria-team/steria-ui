@@ -40,7 +40,7 @@ const feature={type:'Feature',id,properties:{name:'Опубликованный 
  const origin='http://127.0.0.1:'+server.address().port;
  const browser=await chromium.launch({executablePath:process.env.CHROME,headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
  const report=[];
- async function run({name,design='glass',theme='light',width=393,mode='guest',known=true,spb=false,transition=false,map=false,precision=false}){
+ async function run({name,design='glass',theme='light',width=393,mode='guest',known=true,spb=false,transition=false,map=false,precision=false,mapSheet=false}){
   const height=852,ctx=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,locale:'ru-RU',reducedMotion:'reduce',serviceWorkers:'block'});
   const ledger=[],bad=[],errors=[],checks=[];let phase='boot';
   const session=mode==='owner'?'fixture-owner':mode==='nonowner'?'fixture-nonowner':null;
@@ -174,6 +174,25 @@ const feature={type:'Feature',id,properties:{name:'Опубликованный 
     await click(/^Со сведениями, не выбрано$/,'button');await get(/^Со сведениями, выбрано$/,'button');
     assert.equal(ledger.filter(x=>x.path==='/v1/map/features').length,count);
     await guestActions();await shot('guest-map-filter');checks.push('guest map filters local');
+    if(mapSheet){
+      phase='map-medium';
+      // Exact physical contour at the center of the synthetic viewport.
+      await page.mouse.click(width/2,(height-(design==='classic'?100:0))/2);
+      await get(/Опубликованный дом/);await get(/1902/);
+      await get(/^Закрыть$/,'button');await get(/^Подробнее$/,'button');
+      assert(!(await names()).some(n=>/^Маршрут$/.test(n)),'route in map sheet');
+      await guestActions();await shot('medium');
+      phase='map-full';await click(/^Подробнее$/,'button');
+      await get(/Назад к карте/,'button');await get(/Надёжность сведений/);
+      await guestActions();await shot('full');
+      assert(!(await names()).some(n=>/^Маршрут$/.test(n)),'route in full map sheet');
+      phase='map-back';await click(/Назад к карте/,'button');await get(/^Закрыть$/,'button');
+      await shot('back-medium');await click(/^Закрыть$/,'button');await wait(500);
+      assert(!(await names()).includes('Подробнее'),'map card did not close');
+      assert(ledger.some(x=>x.path==='/v1/feature/'+id&&x.role==='anonymous'),'exact guest stored map card missing');
+      assert(ledger.some(x=>x.path==='/v1/photo/'+media&&x.role==='anonymous'),'approved fixture photo missing');
+      checks.push('new map medium→full→back→close, published photo only, no guest action');
+    }
    }else if(spb){
     await get(/Петербургский дом 1/);await guestActions();await shot('spb-feed');
     assert.equal(ledger.filter(x=>x.path==='/v1/city/houses').length,1,'one initial bounded feed');checks.push('SPB exact bounded catalogue');
@@ -203,6 +222,8 @@ const feature={type:'Feature',id,properties:{name:'Опубликованный 
    {name:'spb-guest-classic-320',spb:true,design:'classic',width:320},
    {name:'guest-map-glass',map:true},
    {name:'guest-map-classic-320',map:true,design:'classic',width:320,theme:'dark'},
+   {name:'guest-map-sheet-glass',map:true,mapSheet:true},
+   {name:'guest-map-sheet-classic-320',map:true,mapSheet:true,design:'classic',width:320,theme:'dark'},
    {name:'precision-guest-glass',precision:true},
    {name:'precision-guest-classic-320',precision:true,design:'classic',theme:'dark',width:320},
    {name:'precision-owner-glass',precision:true,mode:'owner',theme:'dark'},

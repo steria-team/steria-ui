@@ -148,9 +148,11 @@ class MapBuildingCard extends StatelessWidget {
   const MapBuildingCard({super.key, required this.snapshot, required this.drawings,
     required this.progress, required this.height, required this.scroll,
     required this.full, required this.onOpen, required this.onClose,
-    required this.onBack, required this.onDraw, required this.retry});
+    required this.onBack, required this.onDraw, required this.retry,this.mediaSnapshot});
 
   final MapBuildingReadSnapshot snapshot;
+  // Null means no media has been admitted at a physical settle yet.
+  final MapBuildingReadSnapshot? mediaSnapshot;
   final MapBuildingDrawings drawings;
 
   /// From 0 in the middle position to 1 on the full screen.
@@ -176,14 +178,15 @@ class MapBuildingCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final value = _previewData(context, snapshot);
     final house = value.house;
+    final media=mediaSnapshot?.house;
     final theme = Theme.of(context);
     final colors = theme.extension<GlassColors>();
     final label = colors?.label ?? theme.colorScheme.onSurface;
-    final drawAllowed = ownerActionsAllowed && (cardAllowsDrawings(context, house) &&
+    final drawAllowed = media!=null && ownerActionsAllowed && (cardAllowsDrawings(context, house) &&
             (house.illustration != null || house.illustrationBeta != null) ||
         cardAllowsApproximate(context, house) && house.illustrationApproximate != null);
-    if (!snapshot.waiting && house.photo == null) {
-      final paths = MapBuildingDrawings.paths(house,
+    if (media!=null && !mediaSnapshot!.waiting && media.photo == null) {
+      final paths = MapBuildingDrawings.paths(media,
         drawings: cardAllowsDrawings(context, house),
         approximate: cardAllowsApproximate(context, house));
       // Reads and reports later; until then the card does not say «Фото пока нет».
@@ -230,7 +233,7 @@ class MapBuildingCard extends StatelessWidget {
       children: [
         LayoutId(id: _Part.cover, child: ClipRRect(
           clipper: _CoverClipper(progress),
-          child: MapBuildingCover(house: house, waiting: snapshot.waiting, drawings: drawings,
+          child: MapBuildingCover(house: media??house, allowMedia:media!=null,waiting: mediaSnapshot?.waiting??true, drawings: drawings,
             onOpen: full ? null : onOpen, onDraw: drawAllowed ? onDraw : null))),
         LayoutId(id: _Part.page, child: IgnorePointer(child: CustomPaint(
           painter: _PagePainter(progress, page)))),
@@ -239,7 +242,7 @@ class MapBuildingCard extends StatelessWidget {
           progress: progress, title: value.title, year: value.yearText ?? '',
           onClose: onClose, onBack: onBack,
           // Without a picture the same button is in the middle of its place.
-          onDraw: drawAllowed && (house.photo != null || drawings.ready.isNotEmpty) ? onDraw : null,
+          onDraw: drawAllowed && (media?.photo != null || drawings.ready.isNotEmpty) ? onDraw : null,
           onShare: link == null ? null : () => shareBuilding(context, link)))),
       ],
     );

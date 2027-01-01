@@ -15,6 +15,10 @@ import 'package:steriaf/bloc/house/building_research.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/map_building_preview.dart';
 import 'package:steriaf/ui/widgets/map_building_read.dart';
+import 'package:steriaf/ui/widgets/map_building_sheet.dart';
+import 'package:steriaf/ui/widgets/steria_sheet.dart';
+import 'package:steriaf/ui/widgets/house_image.dart';
+import 'package:steriaf/bloc/map/city_features.dart';
 
 MapBuildingReadSnapshot snap(HouseData house,MapBuildingReadStatus status)=>
   MapBuildingReadSnapshot(seed:house,status:status);
@@ -103,7 +107,7 @@ void main(){
       double progress = 0, double width = 362, VoidCallback? open, close, draw, retry}) {
     final height = MapBuildingCard.heightFor(context, width);
     return SizedBox(width: progress == 1 ? 390 : width, height: progress == 1 ? 844 : height, child: MapBuildingCard(snapshot: snapshot,
-      drawings: drawings!, progress: AlwaysStoppedAnimation(progress), height: height, scroll: scroll!, full: progress == 1,
+      drawings: drawings!, mediaSnapshot:snapshot, progress: AlwaysStoppedAnimation(progress), height: height, scroll: scroll!, full: progress == 1,
       onOpen: open ?? () {}, onClose: close ?? () {}, onBack: () {}, onDraw: draw ?? () {}, retry: retry ?? () {}));
   }
 
@@ -226,6 +230,42 @@ void main(){
       if(r.url.path.endsWith('/beta'))return http.Response('{"status":"drawing","stage":"painting"}',202);
       return http.Response.bytes(png,200);
     }));
+  });
+
+  testWidgets('medium drawing status polling stops throughout a held physical movement',(tester)async{
+    final session=MapBuildingSheetSession(read:(city,id)async=>FeatureDetail({'city':city,'id':id,'status':'known'}),
+      onClose:(){},onChoose:(_,{required internal}){},onRestore:(_){},onPartialSettled:(){});
+    addTearDown(session.dispose);
+    final calls=<http.Request>[];
+    await http.runWithClient(()async{
+      session.select(const HouseData(name:'Exact',address:'Address',legacyId:'46c21a0ced64be76'));
+      session.current!.drawings.offer({PictureChoice.classic:'/v1/illustration/46c21a0ced64be76'});
+      session.settled(SteriaSheetDetent.medium);await tester.pump();await tester.pump();
+      expect(calls,hasLength(1));expect(session.current!.mediaSettled,isTrue);
+      session.moving();expect(session.current!.mediaSettled,isFalse);
+      await tester.pump(const Duration(seconds:7));expect(calls,hasLength(1));
+      session.settled(SteriaSheetDetent.medium);await tester.pump();await tester.pump();
+      expect(calls,hasLength(2));expect(calls.every((r)=>r.method=='GET'),isTrue);
+      session.forceClose();await tester.pump();
+    },()=>MockClient((r)async{calls.add(r);return http.Response('{"status":"drawing","stage":"painting"}',202);}));
+  });
+
+  testWidgets('late photo is not mounted before physical media admission',(tester)async{
+    final drawings=MapBuildingDrawings(),scroll=ScrollController();
+    addTearDown(drawings.dispose);addTearDown(scroll.dispose);
+    final photo=HousePhoto.fromJson({'url':'https://example.org/photo.jpg','page':'https://commons.wikimedia.org/wiki/File:A.jpg','author':'A','license':'CC0'});
+    final late=snap(HouseData(name:'Exact',address:'Address',photo:photo,legacyId:'46c21a0ced64be76'),MapBuildingReadStatus.ready);
+    final admitted=ValueNotifier(false);addTearDown(admitted.dispose);
+    final calls=<http.Request>[];
+    await http.runWithClient(()async{
+      await show(tester,(context)=>ValueListenableBuilder(valueListenable:admitted,builder:(context,ready,_)=>SizedBox(width:362,height:MapBuildingCard.heightFor(context,362),
+        child:MapBuildingCard(snapshot:late,mediaSnapshot:ready?late:null,drawings:drawings,progress:const AlwaysStoppedAnimation(0),height:MapBuildingCard.heightFor(context,362),
+          scroll:scroll,full:false,onOpen:(){},onClose:(){},onBack:(){},onDraw:(){},retry:(){}))));
+      await tester.pump();expect(find.byType(HouseImage,skipOffstage:false),findsNothing);
+      expect(calls,isEmpty);expect(find.text('Exact'),findsWidgets);
+      admitted.value=true;await tester.pump();expect(find.byType(HouseImage),findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },()=>MockClient((r)async{calls.add(r);return http.Response('',404);}));
   });
 
   testWidgets('a photo: pencil and cross over it, and no reading of drawings', (tester) async {

@@ -116,12 +116,12 @@ class MapBuildingDrawings extends ChangeNotifier {
 /// ready, or a calm background with «Нарисовать».
 class MapBuildingCover extends StatefulWidget {
   const MapBuildingCover({super.key, required this.house, required this.waiting,
-    required this.drawings, required this.onOpen, this.onDraw});
+    required this.drawings, required this.onOpen, this.onDraw,this.allowMedia=true});
 
   final HouseData house;
 
   /// The facts of the building are still being read.
-  final bool waiting;
+  final bool waiting,allowMedia;
   final MapBuildingDrawings drawings;
 
   /// Null on the full screen, where the card is already open.
@@ -152,6 +152,7 @@ class _MapBuildingCoverState extends State<MapBuildingCover> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.drawings,
     builder: (context, _) {
+      if(!widget.allowMedia)return DecoratedBox(decoration:BoxDecoration(gradient:noPictureGradient(Theme.of(context).brightness==Brightness.dark)),child:const SizedBox.expand());
       if (widget.house.photo case final photo? when !publicGuest || photo.asset==null) {
         return _openable(HouseImage(photo: photo));
       }
