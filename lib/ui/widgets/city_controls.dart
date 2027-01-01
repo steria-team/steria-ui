@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'package:steriaf/ui/glass/adaptive_sheet.dart';
+import 'city_sheet_shell.dart';
+import 'steria_sheet.dart';
 import 'catalogue_loading.dart';
 import 'press_feedback.dart';
 import 'package:flutter/material.dart';
@@ -23,6 +26,11 @@ class CityControls extends StatelessWidget {
     if (_openPickers[cubit] == true ||
         !cubit.showControls ||
         ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    final scope = CitySheetScope.maybeOf(context);
+    if (scope != null) {
+      if (scope.coordinator.open()) unawaited(cubit.refresh());
       return;
     }
     _openPickers[cubit] = true;
@@ -589,4 +597,149 @@ class NycDataAttribution extends StatelessWidget {
       ),
     ],
   );
+}
+
+
+/// Measure full labels, not a width breakpoint guessed from English text.
+bool cityAccuracyNeedsRows(BuildContext context, double width) {
+  const style = TextStyle(fontSize: 12);
+  final scale = MediaQuery.textScalerOf(context);
+  final direction = Directionality.of(context);
+  var total = 0.0;
+  for (final mode in ResearchAccuracy.values) {
+    final painter = TextPainter(text: TextSpan(text: mode.title, style: style),
+      textDirection: direction, textScaler: scale, maxLines: 1)..layout();
+    total += painter.width + 20;
+    painter.dispose();
+  }
+  return total > width;
+}
+
+String cityAccuracyExplanation(ResearchAccuracy value) => switch(value) {
+  ResearchAccuracy.strict => 'Видны только независимо проверенные сведения.',
+  ResearchAccuracy.balanced => 'Проверенные сведения и допустимые результаты поиска с явным статусом.',
+  ResearchAccuracy.expanded => 'Все допустимые находки о точном здании, с пометками ИИ и разночтениями.',
+};
+
+/// One CityCubit preference, shared with Settings. No research is invoked by
+/// choosing a mode. The owner shell owns city choice and dismissal.
+class CitySheetContent extends StatelessWidget {
+  const CitySheetContent({super.key, required this.controller, required this.layout,
+    required this.cities, required this.cubit, required this.scroll, required this.onChoose});
+  final SteriaSheetController controller;
+  final SteriaSheetLayout layout;
+  final List<City> cities;
+  final CityCubit cubit;
+  final ScrollController scroll;
+  final ValueChanged<City> onChoose;
+
+  @override
+  Widget build(BuildContext context) {
+    final detent = layout.resolve(controller.detent);
+    final current = cubit.state.id;
+    final theme = Theme.of(context);
+    final glass = theme.extension<GlassColors>();
+    if (detent == SteriaSheetDetent.compact) {
+      final ordered = [
+        ...cities.where((city) => city.id == current),
+        ...cities.where((city) => city.id != current),
+      ];
+      return SingleChildScrollView(
+        key: const ValueKey('city-picker-sheet'),
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Row(children: [
+          for (final city in ordered)
+            Padding(padding: const EdgeInsets.only(right: 6),
+              child: Semantics(selected: city.id == current,
+                child: ChoiceChip(
+                  key: ValueKey('city-compact-${city.id}'),
+                  label: Text(city.name),
+                  selected: city.id == current, showCheckmark: true,
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
+                  onSelected: (_) => onChoose(city),
+                ),
+              ),
+            ),
+        ]),
+      );
+    }
+    final hasAccuracy = cubit.cities.any((city) => city.buildingResearchEnabled == true);
+    final full = detent == SteriaSheetDetent.full;
+    final background = theme.colorScheme.surfaceContainerHighest.withValues(alpha: .65);
+    return ListView(
+      key: const ValueKey('city-picker-sheet'),
+      controller: scroll,
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      children: [
+        Semantics(header: true, child: const Text('Город', textAlign: TextAlign.center,
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17))),
+        if (hasAccuracy) ...[
+          const SizedBox(height: 12),
+          const Text('Точность поиска сведений', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          LayoutBuilder(builder: (context, c) {
+            if (cityAccuracyNeedsRows(context, c.maxWidth)) {
+              return Column(children: [
+                for (final mode in ResearchAccuracy.values)
+                  ListTile(
+                    key: ValueKey('city-accuracy-${mode.name}'),
+                    title: Text(mode.title), minTileHeight: 48,
+                    selected: cubit.accuracy == mode,
+                    trailing: cubit.accuracy == mode ? const Icon(Icons.check) : null,
+                    onTap: () => cubit.setResearchAccuracy(mode),
+                  ),
+              ]);
+            }
+            if (glass == null) return SegmentedButton<ResearchAccuracy>(
+              showSelectedIcon: false,
+              style: const ButtonStyle(padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6))),
+              segments: [for (final mode in ResearchAccuracy.values)
+                ButtonSegment(value: mode, label: Text(mode.title, style: const TextStyle(fontSize: 12)))],
+              selected: {cubit.accuracy},
+              onSelectionChanged: (value) => cubit.setResearchAccuracy(value.single),
+            );
+            return SizedBox(width: double.infinity, child: CupertinoSlidingSegmentedControl<ResearchAccuracy>(
+              groupValue: cubit.accuracy,
+              children: {for (final mode in ResearchAccuracy.values)
+                mode: Padding(padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Text(mode.title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12)))},
+              onValueChanged: (mode) { if (mode != null) cubit.setResearchAccuracy(mode); },
+            ));
+          }),
+          const SizedBox(height: 6),
+          Text(cityAccuracyExplanation(cubit.accuracy), style: theme.textTheme.bodySmall),
+        ],
+        const SizedBox(height: 12),
+        DecoratedBox(decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(20)),
+          child: Column(children: [
+            for (final city in cities)
+              ListTile(
+                key: ValueKey('city-row-${city.id}'), minTileHeight: 48,
+                title: Text(city.name), selected: city.id == current,
+                trailing: city.id == current ? const Icon(Icons.check) : null,
+                onTap: () => onChoose(city),
+              ),
+          ]),
+        ),
+        if (full) ...[
+          const SizedBox(height: 12),
+          DecoratedBox(decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(20)),
+            child: Padding(padding: const EdgeInsets.all(12), child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (hasAccuracy) ...[
+                  const Text('Что значит точность', style: TextStyle(fontWeight: FontWeight.w700)),
+                  for (final mode in ResearchAccuracy.values)
+                    Text('${mode.title}: ${cityAccuracyExplanation(mode)}'),
+                  const SizedBox(height: 8),
+                ],
+                CityAdditionalInformation(cities: cities),
+              ],
+            )),
+          ),
+        ],
+      ],
+    );
+  }
 }
