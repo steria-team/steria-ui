@@ -315,4 +315,35 @@ void main() {
     expect(tester.binding.hasScheduledFrame, isFalse);
     expect(tester.takeException(), isNull);
   });
+  for(final glass in [false,true]){
+    testWidgets('building full settle is delivered after interrupted close and re-open glass=$glass', (tester) async{
+      final controller=SteriaSheetController();final settled=<SteriaSheetDetent>[];
+      var admitted=false;
+      controller.addListener((){
+        if(controller.detent!=SteriaSheetDetent.full) admitted=false;
+      });
+      await mount(tester,glass:glass,dark:false,reduced:false,child:SteriaSheetHost(
+        controller:controller,maxHeight:680,buildingMockup:true,
+        layout:const SteriaSheetLayout(available:680,compactHeight:92,mediumHeight:340,compactBottom:86),
+        onMoving:()=>admitted=false,onSettled:(detent){settled.add(detent);admitted=detent==SteriaSheetDetent.full;},
+        builder:(_,scroll)=>const SizedBox.expand()));
+      controller.showFull();await tester.pumpAndSettle();
+      expect(admitted,isTrue);settled.clear();
+      controller.dismiss();await tester.pump(const Duration(milliseconds:40));expect(admitted,isFalse);
+      // Cached exact selection arrives while the previous close is in flight;
+      // the owner immediately expands it without waiting for medium settle.
+      controller.showMedium();await tester.pump(const Duration(milliseconds:20));
+      controller.showFull();await tester.pumpAndSettle();
+      expect(controller.heightFraction,closeTo(1,.001));
+      expect(settled,[SteriaSheetDetent.full]);expect(admitted,isTrue,
+        reason:'The new physical full settle must be delivered despite last previous settled detent also being full');
+      controller.showCompact();await tester.pumpAndSettle();
+      final hit=tester.getRect(find.byKey(detentKey));
+      final grip=tester.getRect(find.byKey(const ValueKey('steria-sheet-grip-visual')));
+      expect(hit.height,greaterThanOrEqualTo(44));
+      expect(grip.top-hit.top,greaterThanOrEqualTo(12),reason:'Compact visual bar starts inside capsule, not in invisible slop');
+      await tester.pumpWidget(const SizedBox.shrink());controller.dispose();
+    });
+  }
+
 }

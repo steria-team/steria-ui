@@ -7,6 +7,7 @@ import 'package:steriaf/ui/glass/adaptive_sheet.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 
 import 'fact_accuracy_badge.dart';
+import 'press_feedback.dart';
 import 'photo_attribution.dart';
 
 /// The displayed fact and its actual evidence, not an inferred score.
@@ -46,11 +47,12 @@ class BuildingReliabilitySummary extends StatelessWidget {
     super.key,
     required this.fields,
     this.mode,
-    this.photo,
+    this.photo,this.sheetMode=false,
   });
   final List<ReliabilityField> fields;
   final ResearchAccuracy? mode;
   final HousePhoto? photo;
+  final bool sheetMode;
 
   Set<BuildingFactConfidence> get known => {
     for (final field in fields)
@@ -98,6 +100,12 @@ class BuildingReliabilitySummary extends StatelessWidget {
     final muted =
         theme.extension<GlassColors>()?.secondaryLabel ??
         theme.colorScheme.onSurfaceVariant;
+    if(sheetMode)return SteriaPressable(key:const ValueKey('building-reliability-summary'),
+      label:'Надёжность сведений: $statusLabel. Поля и источники',onTap:()=>_open(context),scale:1,
+      child:ExcludeSemantics(child:ListTile(minTileHeight:48,contentPadding:const EdgeInsets.symmetric(horizontal:15),
+        title:const Text('Надёжность сведений'),trailing:Row(mainAxisSize:MainAxisSize.min,children:[
+          EvidenceCat(status:mood,size:30),const SizedBox(width:8),Icon(Icons.chevron_right,color:muted,size:18),
+        ]))));
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Semantics(
@@ -139,7 +147,7 @@ class BuildingReliabilitySummary extends StatelessWidget {
   }
 
   Future<void> _open(BuildContext context) => showSteriaSheet<void>(
-    context: context,
+    context: context,stepTitle:'Надёжность сведений',stepHasHeading:true,
     builder: (context) => _ReliabilitySheet(
       fields: fields,
       mode: mode,

@@ -20,6 +20,7 @@ import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/city/city_identity.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/house/building_share_target.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 
 import 'map_basemap.dart';
@@ -29,7 +30,36 @@ import 'map_hit_target.dart';
 import 'steria_motion.dart';
 import 'steria_sheet.dart';
 import 'city_sheet_shell.dart';
+import 'map_building_sheet.dart';
+import 'map_building_read.dart';
 import 'press_feedback.dart';
+
+// CityCubit outlives either map tab and the Classic/Glass presentation.
+// Listen even while the map is unmounted so a committed fact from Search
+// cannot resurrect a stale exact record on return.
+final _sessionReadCaches=Expando<_MapSessionReadCache>('map exact building JSON');
+class _MapSessionReadCache {
+  _MapSessionReadCache(CityCubit cities,this.account){
+    var city=cities.state.id;
+    var session=account?.state.session;
+    _city=cities.stream.listen((next){if(next.id!=city){city=next.id;cache.reset();}},onDone:dispose);
+    _facts=cities.committedBuildingFacts.listen((event)=>cache.invalidate(event.city,event.id,event.revision));
+    _account=account?.stream.listen((next){if(next.session!=session){session=next.session;cache.reset();}});
+  }
+  final AccountCubit? account;
+  final cache=MapBuildingReadCache();
+  late final StreamSubscription<City> _city;
+  late final StreamSubscription<({String city,String id,String revision})> _facts;
+  StreamSubscription<AccountState>? _account;
+  void dispose(){_city.cancel();_facts.cancel();_account?.cancel();cache.reset();}
+}
+MapBuildingReadCache _sessionCache(CityCubit cities,AccountCubit? account){
+  final existing=_sessionReadCaches[cities];
+  if(existing!=null&&identical(existing.account,account))return existing.cache;
+  existing?.dispose();
+  final created=_MapSessionReadCache(cities,account);
+  _sessionReadCaches[cities]=created;return created.cache;
+}
 
 class CityMapPage extends StatefulWidget {
   const CityMapPage({
@@ -84,6 +114,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   Timer? _debounce;
   Timer? _factDebounce;
   StreamSubscription<({String city, String id, String revision})>? _factChanges;
+  StreamSubscription<AccountState>? _accountChanges;
+  String? _readSession;
   final _pendingFactIds = <String>{};
   int? _activeGeneration;
   bool _mapReady = false;
@@ -92,7 +124,15 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   FeaturePage? _page;
   final _status = ValueNotifier(_MapLoadStatus.ready);
   bool _showing = false;
-  final _sheet = SteriaSheetController();
+  final _legacySheet = SteriaSheetController();
+  late final MapBuildingReadCache _sharedReadCache;
+  late final MapBuildingSheetSession _building=MapBuildingSheetSession(
+    read:_repository.detail,cache:_sharedReadCache,onClose:_clearSelection,onChoose:_chooseBuildingInside,onRestore:_restoreBuildingHighlight,
+    onPartialSettled:(){if(mounted&&_selected!=null)_revealSelection(_selected!,_selectionAnchor);});
+  SteriaSheetController get _sheet=>_citySheet==null?_legacySheet:_building.sheet;
+  LatLng? _selectionAnchor;
+  final _selectionFeatures=<String,CityFeature>{};
+
   CitySheetCoordinator? _citySheet;
   final _mapLayoutKey = GlobalKey();
   final _statusPaneKey = GlobalKey();
@@ -151,12 +191,21 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _cities = context.read<CityCubit>();
     _filter = _MapInfoFilter.values.asNameMap()[_cities.mapFilter(widget.city.id)] ?? _MapInfoFilter.all;
     _factChanges = _cities.committedBuildingFacts.listen(_onCommittedFacts);
+    final account=context.read<AccountCubit?>();_readSession=account?.state.session;
+    _sharedReadCache=_sessionCache(_cities,account);
+    _accountChanges=account?.stream.listen((next){
+      if(!mounted||next.session==_readSession)return;
+      _readSession=next.session;
+      if(_citySheet!=null)_building.forceClose();else _dismissSelection();
+      _building.read.resetScope();
+    });
   }
 
   // Only a real committed revision on an exact building invalidates a cached
   // viewport that included it. Ordinary navigation and filter changes do not.
   void _onCommittedFacts(({String city, String id, String revision}) event) {
     if (!mounted || event.city != widget.city.id) return;
+    _building.read.invalidate(event.city,event.id,event.revision);
     _cache.removeWhere((key, page) => key.startsWith('${event.city}|') &&
         page.features.any((it) => it.id == event.id));
     if (_activeGeneration != null || _allFeatures.any((it) => it.id == event.id)) {
@@ -186,8 +235,10 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     final scope = CitySheetScope.maybeOf(context);
     if (_citySheet != scope?.coordinator) {
       _citySheet?.unregisterMapPreview(_dismissSelection);
+      _citySheet?.unregisterBuilding(_building);
       _citySheet = scope?.coordinator;
       _citySheet?.registerMapPreview(_dismissSelection);
+      _citySheet?.registerBuilding(_building);
     }
   }
 
@@ -196,7 +247,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     super.didUpdateWidget(oldWidget);
     if (oldWidget.city.id != widget.city.id) {
       _filter = _MapInfoFilter.all;
-      _dismissSelection();
+      if(_citySheet!=null)_building.forceClose();else _dismissSelection();
+      _building.read.resetScope();
       _stopCamera();
       _debounce?.cancel();
       _loadedListScroll = null;
@@ -212,11 +264,13 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   @override
   void dispose() {
     _citySheet?.unregisterMapPreview(_dismissSelection);
+    _citySheet?.unregisterBuilding(_building);
     _debounce?.cancel();
     _factDebounce?.cancel();
-    _factChanges?.cancel();
+    _factChanges?.cancel();_accountChanges?.cancel();
     _cameraMotion.dispose();
-    _sheet.dispose();
+    _legacySheet.dispose();
+    _building.dispose();
     _status.dispose();
     _controller.dispose();
     super.dispose();
@@ -394,7 +448,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   bool _validSelection(CityFeature feature) => mounted && _cities.enabled &&
       _cities.state.id == widget.city.id && CityIdentity.acceptsFeature(widget.city.id, feature.id);
 
-  void _select(String id, {CityFeature? snapshot, String? snapshotCity, LatLng? anchor}) {
+  void _select(String id, {CityFeature? snapshot, String? snapshotCity, LatLng? anchor,bool internal=false}) {
     if (_showing || !mounted || ModalRoute.of(context)?.isCurrent == false) return;
     if (snapshot != null && (snapshotCity != widget.city.id || snapshot.id != id)) return;
     final feature = snapshot ?? _features.where((it) => it.id == id).firstOrNull;
@@ -407,8 +461,19 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
       _opening = false;
       _previewError = null;
     });
-    if (_sheet.detent == SteriaSheetDetent.closed) _sheet.showHalf();
-    _revealSelection(feature, anchor);
+    _selectionAnchor=anchor;
+    if(_citySheet!=null){
+      final settled=_sheet.detent!=SteriaSheetDetent.closed &&
+        _building.layout!=null && (_sheet.heightFraction-_building.layout!.fraction(_sheet.detent)).abs()<.001;
+      _selectionFeatures[feature.id]=feature;
+      _building.select(_seed(feature),internal:internal);
+      if(settled && _sheet.detent!=SteriaSheetDetent.full)WidgetsBinding.instance.addPostFrameCallback((_) {
+        if(mounted&&_selected?.id==feature.id)_revealSelection(feature,anchor);
+      });
+    }else{
+      if (_sheet.detent == SteriaSheetDetent.closed) _sheet.showHalf();
+      _revealSelection(feature, anchor);
+    }
   }
 
   void _chooseAmbiguous(List<CityFeature> features) {
@@ -426,7 +491,45 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
       _opening = false;
       _previewError = null;
     });
-    if (_sheet.detent == SteriaSheetDetent.closed) _sheet.showHalf();
+    if(_citySheet!=null)_building.showChoices(valid.map(_seed).toList(growable:false));
+    else if (_sheet.detent == SteriaSheetDetent.closed) _sheet.showHalf();
+  }
+
+  HouseData _seed(CityFeature feature){
+    final point=_anchor(feature);
+    return HouseData(name:feature.name,address:feature.address,cityId:widget.city.id,
+      featureId:feature.id,districtId:feature.districtId,lat:point?.latitude,lon:point?.longitude);
+  }
+  CityFeature? _featureForHouse(HouseData house){
+    if(house.cityId!=widget.city.id)return null;
+    final exact=house.featureId;
+    if(exact==null && (house.cityId!='spb'||BuildingShareTarget.forHouse(house)==null))return null;
+    if(exact!=null&&!CityIdentity.acceptsFeature(widget.city.id,exact))return null;
+    final key=exact??'sheet-legacy-${house.legacyId}';
+    final known=_selectionFeatures[key]??_allFeatures.where((item)=>item.id==exact).firstOrNull??
+      _ambiguous.where((item)=>item.id==exact).firstOrNull;
+    if(known!=null)return known;
+    // For a legacy architectural list record with no contour ID, keep an
+    // explicitly exact point only if supplied; never infer another OSM ID.
+    final point=house.lat!=null&&house.lon!=null?LatLng(house.lat!,house.lon!):null;
+    return CityFeature(id:key,name:house.name,address:house.fullAddress,districtId:house.districtId,
+      source:'',hasInfo:false,rings:const [],point:point);
+  }
+  void _chooseBuildingInside(HouseData house,{required bool internal}){
+    if(!mounted)return;
+    final target=_featureForHouse(house);
+    if(target==null)return;
+    if(house.featureId==null){
+      _selectionFeatures[target.id]=target;
+      setState((){_selected=target;_ambiguous=const [];});
+      _building.select(house,internal:internal);return;
+    }
+    _select(target.id,snapshot:target,snapshotCity:widget.city.id,internal:internal);
+  }
+  void _restoreBuildingHighlight(HouseData house){
+    if(!mounted)return;
+    final target=_featureForHouse(house);
+    if(target!=null)setState((){_selected=target;_ambiguous=const [];});
   }
 
   static LatLng? _anchor(CityFeature feature) {
@@ -442,9 +545,13 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     if (point == null) return;
     final camera = _controller.camera;
     final screen = camera.latLngToScreenOffset(point);
-    final sheetTop = _viewport.height - _sheetBottom - _sheetHeight * .5;
-    final left = (_viewport.width - _sheetWidth) / 2;
-    final sheet = Rect.fromLTWH(left, sheetTop, _sheetWidth, _sheetHeight * .5);
+    final buildingLayout=_citySheet==null?null:_building.layout;
+    final reserved=widget.embedded&&Theme.of(context).extension<GlassColors>()==null?100.0:0.0;
+    final occupied=buildingLayout==null?_sheetBottom+_sheetHeight*.5:
+      math.max(0.0,buildingLayout.available*buildingLayout.fraction(_sheet.detent)-reserved);
+    final sheetTop=_viewport.height-occupied;
+    final left=(_viewport.width-_sheetWidth)/2;
+    final sheet=Rect.fromLTWH(left,sheetTop,_sheetWidth,occupied);
     final pane = _statusPaneKey.currentContext?.findRenderObject();
     final map = _mapLayoutKey.currentContext?.findRenderObject();
     Rect? topControls;
@@ -461,6 +568,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   void _clearSelection() {
     if (_selectionCamera) { _stopCamera(); _schedule(); }
     _selectionGeneration++;
+    _selectionFeatures.clear();
     if (!mounted || (_selected == null && _ambiguous.isEmpty && !_opening)) return;
     setState(() {
       _selected = null;
@@ -469,7 +577,10 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
       _previewError = null;
     });
   }
-  void _dismissSelection() { _clearSelection(); _sheet.dismiss(); }
+  void _dismissSelection(){
+    if(_citySheet!=null){_building.dismiss();return;}
+    _clearSelection();_sheet.dismiss();
+  }
 
   Future<void> _openSelected() async {
     final feature = _selected;
@@ -555,7 +666,9 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
           .compareTo((b.name.isNotEmpty ? b.name : b.address).toLowerCase());
       return byName != 0 ? byName : a.id.compareTo(b.id);
     });
-    _dismissSelection();
+    // A root building panel must disappear before the separate map-list
+    // overlay opens; do not leave two panels or a stalled closing host.
+    if(_citySheet!=null)_building.forceClose();else _dismissSelection();
     _showing = true;
     String? selected;
     try {
@@ -712,10 +825,14 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
       final reserved = widget.embedded && glassColors == null ? 100.0 : bottom;
       return math.max(0.0, occupied - reserved);
     }
-    double bottomOffset() => math.max(
-      _sheetHeight * math.min(.5, _sheet.heightFraction),
-      cityOffset(),
-    );
+    double buildingOffset(){
+      final buildingLayout=_citySheet==null?null:_building.layout;
+      if(buildingLayout==null)return _sheetHeight*math.min(.5,_sheet.heightFraction);
+      final limited=math.min(_sheet.heightFraction,buildingLayout.fraction(SteriaSheetDetent.medium));
+      final reserved=widget.embedded&&glassColors==null?100.0:bottom;
+      return math.max(0.0,limited*buildingLayout.available-reserved);
+    }
+    double bottomOffset()=>math.max(buildingOffset(),cityOffset());
     return BlocListener<CityCubit, City>(
       listener: (context, value) {
         if (!widget.embedded &&
@@ -732,8 +849,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
         }
       },
       child: PopScope(
-        canPop: _selected == null && _ambiguous.isEmpty,
-        onPopInvokedWithResult: (didPop, _) { if (!didPop) _dismissSelection(); },
+        canPop: _citySheet!=null||(_selected == null && _ambiguous.isEmpty),
+        onPopInvokedWithResult: (didPop, _) { if (!didPop && _citySheet==null) _dismissSelection(); },
         // Escape closes the preview wherever the focus is on this page.
         child: Focus(
           canRequestFocus: false,
@@ -741,6 +858,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
           onKeyEvent: (_, event) {
             if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.escape ||
                 (_selected == null && _ambiguous.isEmpty)) return KeyEventResult.ignored;
+            if(_citySheet!=null)return KeyEventResult.ignored;
             _dismissSelection();
             return KeyEventResult.handled;
           },
@@ -750,7 +868,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
             : null,
         body: LayoutBuilder(builder: (context, constraints) {
           final nextViewport = constraints.biggest;
-          if (_viewport != nextViewport && _selected != null) {
+          if (_citySheet==null && _viewport != nextViewport && _selected != null) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted) { if (_selected case final current?) _revealSelection(current, null); }
             });
@@ -760,8 +878,24 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
           // A vector credit Wrap can occupy several rows in NYC, on a
           // narrow screen or at larger text sizes. Reserve its measured
           // height, preserving legacy OSM offsets and sheet movement.
-          if (vectorReady) WidgetsBinding.instance.addPostFrameCallback((_) => _measureCredits());
-          final creditClearance = vectorReady ? _creditsHeight + 14 : 0.0;
+          WidgetsBinding.instance.addPostFrameCallback((_) => _measureCredits());
+          final creditClearance = vectorReady || compactControls && _selected!=null ? _creditsHeight + 14 : 0.0;
+          // A tall full-width status panel at 320pt/large text can cover
+          // the upper raised vertical zoom target. Keep the controls on one
+          // row for narrow partial building sheets, independently of style.
+          bool narrowBuildingZoom()=>_citySheet!=null && buildingOffset()>0 &&
+            (constraints.maxWidth<360 || constraints.maxWidth<420 &&
+              MediaQuery.textScalerOf(context).scale(16)>19);
+          Widget zoomControls(bool horizontal)=>_MapPane(child:Flex(
+            direction:horizontal?Axis.horizontal:Axis.vertical,
+            mainAxisSize:MainAxisSize.min,children:[
+              IconButton(key:const ValueKey('map-zoom-in'),tooltip:'Приблизить карту',
+                onPressed:()=>_zoomBy(1),icon:const Icon(CupertinoIcons.plus)),
+              IconButton(key:const ValueKey('map-zoom-out'),tooltip:'Отдалить карту',
+                onPressed:()=>_zoomBy(-1),icon:const Icon(CupertinoIcons.minus)),
+            ]));
+          final verticalZoom=zoomControls(false),horizontalZoom=zoomControls(true);
+
           return Stack(
           children: [
             Listener(
@@ -909,41 +1043,17 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                   ],
                 ),
               ),
-            AnimatedBuilder(animation: sheetExtent, builder: (context, controls) => Positioned(
+            AnimatedBuilder(animation: sheetExtent, builder: (context, _) => Positioned(
               left: compactWide ? left + 12 : null,
               right: compactWide ? null : right + 12,
-              bottom:
-                  bottom + bottomOffset() +
-                  math.max(
-                    compactWide ? 8.0 : city.id == 'samui' ? 130.0 : 66.0,
-                    creditClearance + (vectorReady && city.id == 'samui' ? 72 : 0),
-                  ),
-              child: controls!,
-            ), child: _MapPane(
-                child: Flex(
-                  direction: compactWide ? Axis.horizontal : Axis.vertical,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      key: const ValueKey('map-zoom-in'),
-                      tooltip: 'Приблизить карту',
-                      onPressed: () => _zoomBy(1),
-                      icon: const Icon(CupertinoIcons.plus),
-                    ),
-                    IconButton(
-                      key: const ValueKey('map-zoom-out'),
-                      tooltip: 'Отдалить карту',
-                      onPressed: () => _zoomBy(-1),
-                      icon: const Icon(CupertinoIcons.minus),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+              bottom: bottom + bottomOffset() + math.max(
+                compactWide ? 8.0 : city.id == 'samui' ? 130.0 : 66.0,
+                creditClearance + (vectorReady && city.id == 'samui' ? 72 : 0)),
+              child: compactWide || narrowBuildingZoom() ? horizontalZoom : verticalZoom)),
             if (city.metropolis)
               AnimatedBuilder(animation: sheetExtent, builder: (context, controls) => Positioned(
                 left: left + 12,
-                right: right + 68,
+                right: right + (narrowBuildingZoom()?112:68),
                 bottom: bottom + bottomOffset() + math.max(city.id == 'nyc' ? 56.0 : 48.0, creditClearance),
                 child: controls!,
               ), child: Align(
@@ -1058,7 +1168,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                           onChanged: _changeFilter,
                           dark: dark,
                           style: effectiveMapStyle,
-                          hasUnknown: hasUnknownInfo,
+                          hasUnknown: hasUnknownInfo,compact:compactControls,
                           listAction: status == _MapLoadStatus.ready && visibleFeatures.isNotEmpty
                             ? SteriaPressable(
                               key: const ValueKey('map-loaded-objects'),
@@ -1092,7 +1202,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 ),
               ))),
             ),
-            Positioned.fill(child: Offstage(offstage: citySheet?.active == true, child: Align(alignment: Alignment.bottomCenter,
+            if(citySheet==null) Positioned.fill(child: Offstage(offstage: citySheet?.active == true, child: Align(alignment: Alignment.bottomCenter,
               child: SizedBox(width: _sheetWidth, height: _viewport.height,
                 child: SteriaSheetHost(
                   key: const ValueKey('map-feature-preview'),
@@ -1133,7 +1243,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
             AnimatedBuilder(
               animation: sheetExtent,
               builder: (context, credits) => Positioned(
-                bottom: bottom + 8 + cityOffset(),
+                bottom: bottom + 8 + bottomOffset(),
                 right: right + 8,
                 child: credits!,
               ),
@@ -1233,12 +1343,12 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
 class _MapInformationControls extends StatelessWidget {
   const _MapInformationControls({
     required this.city, required this.selection, required this.onChanged,
-    required this.dark, required this.style, required this.hasUnknown, this.listAction,
+    required this.dark, required this.style, required this.hasUnknown, this.listAction,this.compact=false,
   });
   final String city;
   final _MapInfoFilter selection;
   final ValueChanged<_MapInfoFilter> onChanged;
-  final bool dark, hasUnknown;
+  final bool dark, hasUnknown,compact;
   final SteriaMapStyle style;
   final Widget? listAction;
 
@@ -1258,14 +1368,12 @@ class _MapInformationControls extends StatelessWidget {
             ),
           )),
           const SizedBox(width: 4),
-          Flexible(child: Text(label, style: Theme.of(context).textTheme.labelSmall)),
+          if(compact)Text(label,style:Theme.of(context).textTheme.labelSmall,softWrap:false)
+          else Flexible(child: Text(label, style: Theme.of(context).textTheme.labelSmall)),
         ],
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+    final controls=<Widget>[
         PopupMenuButton<_MapInfoFilter>(
           key: const ValueKey('map-information-filter'),
           tooltip: 'Фильтр зданий: ${selection.label(city)}',
@@ -1287,24 +1395,29 @@ class _MapInformationControls extends StatelessWidget {
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               const Icon(Icons.filter_alt_outlined, size: 20),
               const SizedBox(width: 8),
-              Flexible(child: Text(selection.label(city),
+              if(compact)Text(selection.label(city),style:Theme.of(context).textTheme.labelLarge,softWrap:false)
+              else Flexible(child: Text(selection.label(city),
                 style: Theme.of(context).textTheme.labelLarge)),
               const Icon(Icons.arrow_drop_down),
             ]),
           ),
         ),
         if (listAction != null) listAction!,
-        ]),
-        Wrap(
-          spacing: 12, runSpacing: 4,
-          children: [
-            symbol(true, 'Со сведениями'),
-            symbol(false, 'Без сведений'),
-            if (hasUnknown) symbol(null, 'Неизвестно'),
-          ],
-        ),
-      ],
-    );
+    ];
+    final legend=<Widget>[
+      symbol(true,'Со сведениями'),symbol(false,'Без сведений'),
+      if(hasUnknown)symbol(null,'Неизвестно'),
+    ];
+    Widget scrollRow(List<Widget> children,double spacing)=>SingleChildScrollView(
+      scrollDirection:Axis.horizontal,child:Row(mainAxisSize:MainAxisSize.min,children:[
+        for(final(i,child)in children.indexed)...[if(i>0)SizedBox(width:spacing),child],
+      ]));
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      if(compact)scrollRow(controls,8)
+      else Wrap(spacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:controls),
+      if(compact)scrollRow(legend,12)
+      else Wrap(spacing:12,runSpacing:4,children:legend),
+    ]);
   }
 }
 

@@ -1,9 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show SemanticsAction, SemanticsFlag;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/city/city.dart';
-import 'package:steriaf/bloc/house/house.dart';
 import 'dart:convert';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
@@ -17,6 +17,10 @@ import 'package:steriaf/ui/glass/glass_tab_bar.dart';
 import 'package:steriaf/ui/widgets/steria_sheet.dart';
 import 'package:steriaf/ui/widgets/map_hit_target.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
+import 'package:steriaf/ui/widgets/city_sheet_shell.dart';
+import 'package:steriaf/ui/widgets/map_building_sheet.dart';
+import 'package:steriaf/ui/widgets/building_card_loader.dart';
+import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'launch.dart';
 import 'metropolises_test.dart' as fixture;
 
@@ -48,6 +52,54 @@ final _data = {'type':'FeatureCollection','features':[
   _polygon(_c,'Нижний В',_lower,true), _point(_d,'Точка Г',_marker), _point(_e,'Точка Д',_marker),
 ]};
 
+// Freeze physical points only in real uncovered map space, not behind the
+// attribution/coverage/zoom controls that rise with the medium sheet.
+const _floatingKeys=['map-zoom-in','map-zoom-out','map-city-coverage',
+  'map-credit-osm','map-credit-dataset','map-credit-nyc','map-credit-openfreemap','map-credit-openmaptiles'];
+List<Rect> _mapControlRects(WidgetTester tester,Rect map) => [
+  for(final key in ['map-status-pane','city-selector',..._floatingKeys])
+    if(find.byKey(ValueKey(key)).evaluate().isNotEmpty)
+      tester.getRect(find.byKey(ValueKey(key))).shift(-map.topLeft),
+];
+({Offset a,Offset b,Offset marker,Offset empty}) _safeFixturePoints(
+  WidgetTester tester,Rect map,double sheetTop,double shift,{bool bothMarkers=false,bool horizontalZoom=false}) {
+  Rect? rect(String key){final f=find.byKey(ValueKey(key));return f.evaluate().isEmpty?null:tester.getRect(f).shift(-map.topLeft);}
+  final zoomIn=rect('map-zoom-in'),zoomOut=rect('map-zoom-out');
+  final occupied=[..._mapControlRects(tester,map),
+    for(final key in _floatingKeys)
+      if(!(horizontalZoom&&key.startsWith('map-zoom')))
+        if(rect(key) case final r?)r.translate(0,-shift-(horizontalZoom&&key=='map-city-coverage'?40:0)),
+    if(horizontalZoom&&zoomIn!=null&&zoomOut!=null)
+      Rect.fromLTWH(zoomOut.right-zoomIn.width-zoomOut.width-4,
+        zoomOut.top-shift-24,zoomIn.width+zoomOut.width+4,math.max(zoomOut.height,zoomIn.height)),
+    // The narrower coverage label may wrap by another line when the two
+    // 44px horizontal zoom targets claim a larger right inset.
+    if(horizontalZoom)if(rect('map-city-coverage') case final r?)
+      Rect.fromLTRB(r.left,r.top-shift-68,math.min(r.right,map.width-116),r.bottom-shift-40),
+  ];
+  bool free(Offset p,double radius)=>p.dx>=radius+8&&p.dx<=map.width-radius-8&&
+    p.dy>=radius+8&&p.dy<=sheetTop-radius-8&&
+    occupied.every((r)=>!r.inflate(radius+2).contains(p));
+  final grid=[for(double y=28;y<sheetTop-8;y+=6)for(double x=20;x<map.width-12;x+=6)Offset(x,y)];
+  Offset choose(double radius,Offset ideal,List<Offset> others,{double separation=52}){
+    final candidates=grid.where((p)=>free(p,radius)&&others.every((o)=>(o-p).distance>=separation)).toList()
+      ..sort((a,b)=>(a-ideal).distanceSquared.compareTo((b-ideal).distanceSquared));
+    expect(candidates,isNotEmpty,reason:'Real unobstructed space at sheetTop=$sheetTop radius=$radius, controls=$occupied other targets=$others');
+    return candidates.first;
+  }
+  final marker=choose(22,Offset(map.width*.44,sheetTop-100),[]);
+  final a=choose(bothMarkers?22:10,Offset(map.width*.20,sheetTop-55),[marker]);
+  final b=choose(bothMarkers?22:10,Offset(map.width*.60,sheetTop-100),[marker,a]);
+  final empty=choose(4,a+const Offset(32,0),[marker,a,b],separation:32);
+  return(a:a,b:b,marker:marker,empty:empty);
+}
+void _expectUnobstructed(WidgetTester tester,Rect map,Offset global,{double radius=0}) {
+  final local=global-map.topLeft;
+  for(final r in _mapControlRects(tester,map)){
+    expect(r.inflate(radius).contains(local),isFalse,reason:'Exact physical hit $global intersects map control ${r.shift(map.topLeft)}');
+  }
+}
+
 void main() {
   test('overlapping markers use nearest exact physical point, ties stay a choice', () {
     final points = {'a':const Offset(0,0),'b':const Offset(20,0),'c':const Offset(20,0)};
@@ -64,45 +116,90 @@ void main() {
     final side=mapPreviewVisibleTarget(viewport:landscape,sheet:half,target:const Offset(700,220),topControls:top);
     expect(side,isNotNull); expect(side!.dx,greaterThan(half.right));
   });
-  testWidgets('SPb preview never fetches details; stale explicit Details read cannot open replaced building', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    final cities=await CityCubit.load(); addTearDown(cities.close);
+  testWidgets('SPb root sheet debounces exact partial reads, ignores stale response and reuses full detail', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'appearance.design':'glass','appearance.animations':false,
+      'location.city':'spb','location.cities':json.encode(fixture.catalog()),
+    });
     const a='spb-osm-way-701',b='spb-osm-way-702';
     final center=LatLng(City.spb.lat,City.spb.lon);
-    final first=LatLng(center.latitude+.00023,center.longitude-.0004);
-    final second=LatLng(center.latitude+.00023,center.longitude+.0004);
+    var first=LatLng(center.latitude+.00023,center.longitude-.0004);
+    var second=LatLng(center.latitude+.00023,center.longitude+.0004);
     final firstRead=Completer<http.Response>();
     final calls=<http.Request>[];
-    final opened=<HouseData>[];
+    Iterable<http.Request> featureCalls(String id)=>calls.where((r)=>r.url.path=='/v1/feature/$id');
     await http.runWithClient(() async {
-      await tester.pumpWidget(BlocProvider.value(value:cities,child:MaterialApp(home:CityMapPage(city:City.spb,onOpen:opened.add))));
-      final map=find.byType(FlutterMap);
+      await launch(tester,width:390,loadCities:true);
+      await tester.tap(find.text('Карта').last); await tester.pumpAndSettle();
+      final rootMap=find.byType(CityMapPage);
+      final map=find.descendant(of:rootMap,matching:find.byType(FlutterMap));
       final controller=tester.widget<FlutterMap>(map).mapController!;
+      controller.move(center,17.5); await tester.pump(const Duration(milliseconds:350)); await tester.pumpAndSettle();
+      final root=find.byType(CitySheetShell);
+      final rootRect=tester.getRect(root),mapRect=tester.getRect(map);
+      final context=tester.element(root),safe=MediaQuery.paddingOf(context);
+      final geometry=mapBuildingSheetLayout(context,available:rootRect.height-safe.top,compactBottom:tester.widget<CitySheetShell>(root).tabBottom+8,partialBottom:safe.bottom+8,ambiguous:false);
+      final sheetTop=rootRect.bottom-geometry.mediumEdge-mapRect.top;
+      final shift=math.max(0.0,geometry.mediumEdge-(tester.widget<CitySheetShell>(root).tabBottom+8));
+      final points=_safeFixturePoints(tester,mapRect,sheetTop,shift,bothMarkers:true);
+      final camera=controller.camera.withPosition(center:center,zoom:18);
+      first=camera.screenOffsetToLatLng(points.a);
+      second=camera.screenOffsetToLatLng(points.b);
       controller.move(center,18); await tester.pump(const Duration(milliseconds:350)); await tester.pumpAndSettle();
-      Future<void> select(LatLng point) async {await tester.tapAt(tester.getTopLeft(map)+controller.camera.latLngToScreenOffset(point));await tester.pumpAndSettle();}
-      await select(first);
-      expect(find.text('Первый контур'),findsOneWidget);
-      expect(calls.where((r)=>r.url.path.startsWith('/v1/feature/')),isEmpty);
-      await tester.tap(find.byKey(const ValueKey('map-preview-details'))); await tester.pump();
-      expect(calls.where((r)=>r.url.path=='/v1/feature/$a'),hasLength(1));
-      expect(find.text('Открываю…'),findsOneWidget);
-      await select(second);
-      expect(find.text('Второй адрес'),findsOneWidget);
+      final session=CitySheetScope.maybeOf(tester.element(map))!.coordinator.building!;
+      Future<void> select(String id) async {
+        final target=find.byKey(ValueKey('feature-$id'));
+        expect(target.hitTestable(),findsOneWidget,reason:'Actual visible exact marker $id');
+        _expectUnobstructed(tester,tester.getRect(map),tester.getCenter(target));
+        await tester.tap(target);
+        await tester.pump();
+        await tester.pump(); // root overlay registers and lays out without advancing the debounce clock
+      }
+      await select(a);
+      expect(session.active,isTrue);
+      expect(find.byKey(const ValueKey('map-building-title')),findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('map-building-title'))).data,'Первый контур');
+      await tester.pump(const Duration(milliseconds:149));
+      expect(featureCalls(a),isEmpty,reason:'No request before 150ms debounce');
+      await tester.pump(const Duration(milliseconds:1)); await tester.pump();
+      expect(featureCalls(a),hasLength(1));
+
+      // A delayed A answer may not overwrite B. Repeated taps of the same
+      // physical point must not restart or duplicate its exact read.
+      for(var i=0;i<10;i++){await select(b);}
+      expect(tester.widget<Text>(find.byKey(const ValueKey('map-building-title'))).data,'Второй адрес');
+      expect(session.sheet.detent,SteriaSheetDetent.medium);
+      expect(featureCalls(b),isEmpty);
       firstRead.complete(fixture.jsonResponse({'city':'spb','id':a,'status':'known','house':{'city_id':'spb','feature_id':a,'r_name':'Первый точный','r_adress':'Первый адрес'}}));
-      await tester.pumpAndSettle(); expect(opened,isEmpty);
+      await tester.pump();
+      expect(find.text('Первый точный'),findsNothing);
+      await tester.pump(const Duration(milliseconds:150)); await tester.pumpAndSettle();
+      expect(featureCalls(a),hasLength(1)); expect(featureCalls(b),hasLength(1));
+      expect(tester.widget<Text>(find.byKey(const ValueKey('map-building-title'))).data,'Уточнённый второй адрес');
+      expect(find.text('Первый точный'),findsNothing);
+      expect(find.byType(BuildingCardLoader),findsNothing);
+      expect(find.byType(HousePicture),findsNothing);
+      expect(calls.where((r)=>r.method!='GET'||r.url.path.startsWith('/v1/illustration/')||
+        r.url.path.startsWith('/v1/photo/')||r.url.path=='/v1/house/nearby'),isEmpty);
       await tester.tap(find.byKey(const ValueKey('map-preview-details'))); await tester.pumpAndSettle();
-      expect(opened.single.name,'Уточнённый второй адрес');
-      expect(opened.single.address,'Уточнённый второй адрес');
-      expect(opened.single.featureId,b);
-      expect(calls.where((r)=>r.url.path=='/v1/feature/$b'),hasLength(1));
-      expect(calls.every((r)=>r.method=='GET'),isTrue);
+      expect(session.current!.settled.value,isTrue);
+      expect(find.byType(BuildingCardLoader),findsOneWidget);
+      expect(find.byType(HousePicture),findsOneWidget);
+      expect(rootMap,findsOneWidget);
+      expect(tester.widget<FlutterMap>(map).mapController,same(controller));
+      expect(featureCalls(b),hasLength(1),reason:'Full card reuses the partial canonical response');
+      expect(find.text('Уточнённый второй адрес'),findsWidgets);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape); await tester.pumpAndSettle();
+      expect(session.active,isFalse);
+      expect(rootMap,findsOneWidget);
+      expect(calls.where((r)=>r.method!='GET'),isEmpty);
       expect(tester.takeException(),isNull);
     },()=>MockClient((r)async{
       calls.add(r);
       if(r.url.path=='/v1/map/features') return fixture.jsonResponse({'features':[_point(a,'Первый контур',first),_point(b,'',second,address:'Второй адрес')]});
       if(r.url.path=='/v1/feature/$a') return firstRead.future;
       if(r.url.path=='/v1/feature/$b') return fixture.jsonResponse({'city':'spb','id':b,'status':'known','house':{'city_id':'spb','feature_id':b,'r_name':'','r_adress':'Уточнённый второй адрес'}});
-      return http.Response('',404);
+      return fixture.response(r);
     }));
   });
   for (final (design,dark,reduced,width) in [('glass',false,false,390.0),('glass',true,true,320.0),('classic',false,false,390.0),('classic',true,true,320.0)]) {
@@ -119,7 +216,7 @@ void main() {
         await launch(tester,width:width,loadCities:true);
         final bar = design=='glass' ? find.byType(GlassTabBar):find.byType(BottomNavigationBar);
         await tester.tap(find.descendant(of:bar,matching:find.text('Карта'))); await tester.pumpAndSettle();
-        final map=find.byType(FlutterMap);
+        final map=find.descendant(of:find.byType(CityMapPage),matching:find.byType(FlutterMap));
         final controller=tester.widget<FlutterMap>(map).mapController!;
         List<Polygon<String>> polygons()=>tester.widget<PolygonLayer<String>>(find.byType(PolygonLayer<String>)).polygons;
         Polygon<String> poly(String id)=>polygons().singleWhere((p)=>p.hitValue==id);
@@ -135,15 +232,38 @@ void main() {
         // hit points at each viewport rather than assuming a geographic offset
         // corresponds to the same pixels in Classic/Glass or enlarged text.
         final mapRect = tester.getRect(map);
-        final hostGeometry = tester.widget<SteriaSheetHost>(find.byType(SteriaSheetHost));
-        final sheetTop = mapRect.height - hostGeometry.bottomInset - hostGeometry.maxHeight*.5;
-        final topControls = tester.getRect(find.byKey(const ValueKey('map-status-pane'))).bottom - mapRect.top;
-        expect(topControls + 14, lessThan(sheetTop - 24), reason:'An actual selectable map strip remains visible');
-        final visibleY = (sheetTop - 38).clamp(topControls + 14, sheetTop - 24).toDouble();
+        // Closed root shell does not mount a building host. Compute the
+        // target medium top from the same public responsive layout contract.
+        final root=find.byType(CitySheetShell);
+        final rootRect=tester.getRect(root);
+        final context=tester.element(root);
+        final safe=MediaQuery.paddingOf(context);
+        final geometry=mapBuildingSheetLayout(context,
+          available:rootRect.height-safe.top,
+          compactBottom:tester.widget<CitySheetShell>(root).tabBottom+8,
+          partialBottom:safe.bottom+8,ambiguous:false);
+        final sheetTop=rootRect.bottom-geometry.mediumEdge-mapRect.top;
+        final session=CitySheetScope.maybeOf(tester.element(map))!.coordinator.building!;
+        final sheet=session.sheet;
+        expect(find.byType(MapBuildingSheetHost),findsNothing);
+        int detailReads(String id)=>requests.where((r)=>r.url.path=='/v1/feature/$id').length;
+        void expectPartialTitle(String title){
+          expect(tester.widget<Text>(find.byKey(const ValueKey('map-building-title'))).data,title);
+          expect(session.current!.settled.value,isFalse);
+          expect(find.byType(BuildingCardLoader),findsNothing);
+          expect(find.byType(HousePicture),findsNothing);
+        }
+        void expectNoPartialMedia(){
+          expect(requests.where((r)=>r.method!='GET'||r.url.path.startsWith('/v1/illustration/')||
+            r.url.path.startsWith('/v1/photo/')||r.url.path=='/v1/house/nearby'),isEmpty);
+        }
+        final reserved=design=='classic'?rootRect.bottom-mapRect.bottom:tester.widget<CitySheetShell>(root).tabBottom+8;
+        final shift=math.max(0.0,geometry.mediumEdge-reserved);
+        final points=_safeFixturePoints(tester,mapRect,sheetTop,shift,horizontalZoom:width<360);
         final futureCamera = controller.camera.withPosition(center:_center,zoom:18);
-        final upperA = futureCamera.screenOffsetToLatLng(Offset(mapRect.width*.25,visibleY));
-        final upperB = futureCamera.screenOffsetToLatLng(Offset(mapRect.width*.70,visibleY));
-        final markerPoint = futureCamera.screenOffsetToLatLng(Offset(mapRect.width*.5,visibleY));
+        final upperA = futureCamera.screenOffsetToLatLng(points.a);
+        final upperB = futureCamera.screenOffsetToLatLng(points.b);
+        final markerPoint = futureCamera.screenOffsetToLatLng(points.marker);
         final lower = futureCamera.screenOffsetToLatLng(Offset(mapRect.width*.5,sheetTop+60));
         supplied = {'type':'FeatureCollection','features':[
           _polygon(_a,'Верхний А',upperA,true),_polygon(_b,'  ',upperB,false,address:'Верхний Б, 12'),
@@ -162,7 +282,7 @@ void main() {
         final contourTap = tester.widget<GestureDetector>(find.byKey(const ValueKey('map-contour-tap')));
         expect(contourTap.excludeFromSemantics, isTrue);
         expect(contourTap.onTapUp, isNotNull);
-        final empty = tester.getTopLeft(map)+Offset(mapRect.width*.25+25,visibleY);
+        final empty = tester.getTopLeft(map)+points.empty;
         await tester.tapAt(empty); await settle();
         expect(find.byKey(const ValueKey('map-preview-details')),findsNothing);
         expect(reads(),initialReads);
@@ -179,36 +299,58 @@ void main() {
         expect(tester.widget<IconButton>(find.byKey(const ValueKey('feature-$_d'))).tooltip, startsWith('Точка Г, 9 ·'));
         expect(tester.getSize(find.byKey(const ValueKey('map-credit-osm'))).height,greaterThanOrEqualTo(44));
         final host=find.byType(SteriaSheetHost);
+        bool tabBarVisible()=>find.descendant(of:bar,matching:find.text('Поиск')).hitTestable().evaluate().isNotEmpty;
         final header=find.byKey(const ValueKey('steria-sheet-detent'));
         Future<void> close() => tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        final sheet=tester.widget<SteriaSheetHost>(host).controller;
         await tapPoint(upperA);
+        expect(detailReads(_a),0);
         expect(poly(_a).borderColor,oldA.borderColor);
         expect(poly(_a).borderStrokeWidth,greaterThan(oldA.borderStrokeWidth));
         expect(poly(_a).color!.a,greaterThan(oldA.color!.a));
         expect(poly(_b).borderStrokeWidth,oldB.borderStrokeWidth);
         await settle();
-        expect(find.text('Верхний А'),findsOneWidget);
+        expectPartialTitle('Верхний А');
+        expect(detailReads(_a),1);
         expect(find.byKey(const ValueKey('map-preview-details')),findsOneWidget);
         expect(sheet.detent,SteriaSheetDetent.half);
-        expect(sheet.heightFraction,closeTo(.5,.03));
+        expect(sheet.heightFraction,closeTo(geometry.fraction(SteriaSheetDetent.medium),.03));
         final credit = find.byKey(const ValueKey('map-credit-osm'));
         expect(credit.hitTestable(), findsOneWidget);
-        expect(tester.getRect(credit).bottom, lessThan(tester.getRect(bar).top));
+        expect(tester.getRect(credit).bottom, lessThanOrEqualTo(rootRect.bottom-geometry.mediumEdge+1));
+        expect(tabBarVisible(),isFalse);
         expect(find.byKey(const ValueKey('map-zoom-in')).hitTestable(), findsOneWidget);
         expect(reads(),initialReads,reason:'Visible selected building needs no camera move/read');
+        _expectUnobstructed(tester,tester.getRect(map),tester.getTopLeft(map)+controller.camera.latLngToScreenOffset(upperB));
         await tapPoint(upperB); await settle();
-        expect(find.text('Верхний Б, 12'),findsOneWidget);
+        expectPartialTitle('Верхний Б, 12');
+        expect(detailReads(_b),1);
+        expectNoPartialMedia();
         expect(find.text('Верхний А'),findsNothing);
         expect(tester.widget<SteriaSheetHost>(host).controller,same(sheet));
         expect(poly(_a).borderStrokeWidth,oldA.borderStrokeWidth);
         expect(poly(_b).borderColor,oldB.borderColor);
         expect(poly(_b).borderStrokeWidth,greaterThan(oldB.borderStrokeWidth));
+        final beforeFullCenter=controller.camera.center;
+        final beforeFullReads=reads();
         await tester.tap(header); await tester.pumpAndSettle();
         expect(sheet.detent,SteriaSheetDetent.full);
         expect(sheet.heightFraction,closeTo(1,.03));
+        expect(session.current!.settled.value,isTrue);
+        expect(find.byType(BuildingCardLoader),findsOneWidget);
+        expect(find.byType(HousePicture),findsOneWidget);
+        expect(find.byType(CityMapPage),findsOneWidget);
+        expect(tester.widget<FlutterMap>(map).mapController,same(controller));
+        expect(detailReads(_b),1,reason:'Full sheet reuses cached feature detail');
+        expect(controller.camera.center,beforeFullCenter);
+        expect(reads(),beforeFullReads);
         await tester.tap(header); await tester.pumpAndSettle();
-        expect(sheet.detent,SteriaSheetDetent.half);
+        expect(sheet.detent,SteriaSheetDetent.compact);
+        expect(session.current!.settled.value,isFalse);
+        expect(tabBarVisible(),isTrue);
+        expectPartialTitle('Верхний Б, 12');
+        await tester.tap(header); await tester.pumpAndSettle();
+        expect(sheet.detent,SteriaSheetDetent.medium);
+        expect(tabBarVisible(),isFalse);
         final gesture=await tester.startGesture(tester.getCenter(header));
         await gesture.moveBy(const Offset(0,35)); await tester.pump();
         await gesture.cancel(); await tester.pumpAndSettle();
@@ -227,16 +369,23 @@ void main() {
         expect(reads(),initialReads);
         // A co-located pair cannot be silently resolved by layer paint order.
         await tapPoint(markerPoint); await settle();
-        expect(find.text('Несколько объектов в этой точке'),findsOneWidget);
+        expect(find.text('Несколько зданий'),findsOneWidget);
+        expect(session.ambiguous,isTrue);
+        expect(session.layout!.positions, isNot(contains(SteriaSheetDetent.full)));
+        expect(detailReads(_d),0);
+        expect(detailReads(_e),0);
+        // Explicitly choose the exact named row rather than guessing a tie.
         await tester.tap(find.byKey(const ValueKey('map-choose-$_d'))); await settle();
-        expect(find.text('Точка Г, 9'),findsOneWidget);
+        expectPartialTitle('Точка Г, 9');
+        expect(detailReads(_d),1);
+        expect(detailReads(_e),0);
         await close(); await settle();
         final beforeLower=reads(); final oldCenter=controller.camera.center;
         await tapPoint(lower); // selected building is under the new half sheet
         expect(poly(_c).borderStrokeWidth,greaterThan(oldA.borderStrokeWidth));
         if(!reduced){ await tester.pump(const Duration(milliseconds:100)); expect(reads(),beforeLower); }
         await settle();
-        expect(find.text('Нижний В'),findsOneWidget);
+        expectPartialTitle('Нижний В');
         expect(controller.camera.center,isNot(oldCenter));
         expect(reads(),beforeLower+1);
         // After automatic camera correction, close and physically hit the
@@ -246,7 +395,7 @@ void main() {
         expect(poly(_c).borderStrokeWidth,oldA.borderStrokeWidth);
         final afterClose=reads(); final correctedCenter=controller.camera.center;
         await tapPoint(lower); await settle();
-        expect(find.text('Нижний В'),findsOneWidget);
+        expectPartialTitle('Нижний В');
         expect(sheet.detent,SteriaSheetDetent.half);
         expect(poly(_c).borderStrokeWidth,greaterThan(oldA.borderStrokeWidth));
         expect(controller.camera.center, correctedCenter);
@@ -284,7 +433,7 @@ void main() {
           expect(row.evaluate().single.getSemanticsData().hasAction(SemanticsAction.tap),isTrue);
           if(i==0) { tester.semantics.tap(row); await settle(); }
           else { await pressNamed(rowLabel, i==1 ? LogicalKeyboardKey.enter : LogicalKeyboardKey.space); }
-          expect(find.text('Нижний В'),findsOneWidget);
+          expectPartialTitle('Нижний В');
           expect(sheet.detent,SteriaSheetDetent.half);
           expect(reads(),afterClose);
           if(i<2) {
@@ -295,10 +444,11 @@ void main() {
         }
         // Real map can be dragged while the nonmodal panel stays selected.
         final beforeDrag = reads();
-        final gestureMap=await tester.startGesture(tester.getTopLeft(map)+Offset(width*.4,250));
+        _expectUnobstructed(tester,tester.getRect(map),tester.getTopLeft(map)+points.empty);
+        final gestureMap=await tester.startGesture(tester.getTopLeft(map)+points.empty);
         await gestureMap.moveBy(const Offset(65,0)); await tester.pump();
         await gestureMap.up(); await settle();
-        expect(find.text('Нижний В'),findsOneWidget);
+        expectPartialTitle('Нижний В');
         expect(sheet.detent,SteriaSheetDetent.half);
         expect(reads(), inInclusiveRange(beforeDrag, beforeDrag+1));
         await close(); await settle();
@@ -331,17 +481,34 @@ void main() {
           await tapPoint(lower); await settle();
           tester.view.physicalSize = const Size(844,390);
           await settle();
-          expect(find.text('Нижний В'),findsOneWidget);
-          expect(sheet.detent,SteriaSheetDetent.half);
+          expect(session.layout!.positions,isNot(contains(SteriaSheetDetent.medium)));
+          expect(session.layout!.resolve(sheet.detent),SteriaSheetDetent.full);
+          expect(sheet.heightFraction,closeTo(1,.03));
+          expect(session.current!.settled.value,isTrue);
+          expect(find.byType(BuildingCardLoader),findsOneWidget);
+          expect(find.text('Нижний В'),findsWidgets);
           expect(header.hitTestable(),findsOneWidget);
           await close(); await settle();
         }
-        expect(requests.where((r)=>r.url.path.startsWith('/v1/feature/')),isEmpty);
+        expect(detailReads(_a),1);
+        expect(detailReads(_b),1);
+        expect(detailReads(_c),1,reason:'Reopening same exact contour/keyboard row reuses read');
+        expect(detailReads(_d),1);
+        expect(detailReads(_e),0);
         expect(requests.where((r)=>r.method!='GET'),isEmpty);
         expect(tester.takeException(),isNull);
       },()=>MockClient((r)async {
         requests.add(r);
         if(r.url.path=='/v1/map/features') return fixture.jsonResponse(supplied);
+        if(r.url.path.startsWith('/v1/feature/')){
+          final id=r.url.pathSegments.last;
+          final feature=(supplied['features'] as List).cast<Map<String,dynamic>>().firstWhere((f)=>f['id']==id);
+          final props=feature['properties'] as Map<String,dynamic>;
+          return fixture.jsonResponse({'city':'msk','id':id,'name':props['name'],
+            'address':props['address'],'status':'known','house':{
+              'city_id':'msk','feature_id':id,'r_name':props['name'],'r_adress':props['address'],'r_years_string':'1912',
+            }});
+        }
         return fixture.response(r);
       }));
     });

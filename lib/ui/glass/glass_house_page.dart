@@ -6,6 +6,9 @@ import 'package:steriaf/ui/widgets/architect_works.dart';
 import 'package:steriaf/ui/widgets/building_card_facts.dart';
 import 'package:steriaf/ui/widgets/building_card_header.dart';
 import 'package:steriaf/ui/widgets/building_card_loader.dart';
+import 'package:steriaf/ui/widgets/building_sheet_card_presentation.dart';
+import 'package:steriaf/ui/widgets/building_sheet_full_body.dart';
+import 'package:steriaf/ui/widgets/house_surroundings.dart';
 import 'package:steriaf/ui/widgets/card_media_stretch.dart';
 import 'package:steriaf/ui/widgets/steria_motion.dart';
 import 'package:steriaf/ui/widgets/copy_address.dart';
@@ -35,6 +38,7 @@ class GlassHousePage extends StatefulWidget {
     this.drawingFirst = false,
     this.approximateFirst = false,
     this.allowEntry = false,
+    this.sheet,
   });
 
   final HouseData house;
@@ -44,6 +48,7 @@ class GlassHousePage extends StatefulWidget {
 
   /// Starts with the drawing even if there is a photo.
   final bool drawingFirst, approximateFirst, allowEntry;
+  final BuildingSheetCardPresentation? sheet;
 
   /// The panel overlaps the picture so the glass shows it.
   static const _overlap = 64.0;
@@ -101,6 +106,7 @@ class _GlassHousePageState extends State<GlassHousePage>
   final _cardContact = ValueNotifier<bool>(false);
   final _cardPointers = <int>{};
   final _titleAnchor = GlobalKey();
+  final _sheetNearbyMemo=HouseSurroundingsMemo();
   late final AnimationController _return;
 
   @override
@@ -226,8 +232,11 @@ class _GlassHousePageState extends State<GlassHousePage>
   Widget build(BuildContext context) => BuildingCardLoader(
     house: widget.house,
     allowEntry: widget.allowEntry && !widget.drawingFirst && !widget.approximateFirst,
-    deferInitialLoad: houseMorphEnabled(context, widget.heroTag),
-    builder: (context, card) => HouseSectionScroll(
+    deferInitialLoad: widget.sheet==null&&houseMorphEnabled(context, widget.heroTag),
+    settledEntry:widget.sheet?.fullSettled,initialFeatureDetail:widget.sheet?.initialDetail,
+    builder: (context, card) => widget.sheet!=null ? BuildingSheetFullBody(card:card,presentation:widget.sheet!,
+      nearby:card.house.cityId=='spb'||card.house.featureId!=null?GlassSurroundings(house:card.house,memo:_sheetNearbyMemo,sheetOpen:widget.sheet!.openBuilding,readGate:widget.sheet!.fullSettled):null)
+      : HouseSectionScroll(
       builder: (context, scroll, nearbyAnchor, jump) =>
           _content(context, card, scroll, nearbyAnchor, jump),
     ),

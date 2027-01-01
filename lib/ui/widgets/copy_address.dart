@@ -32,13 +32,14 @@ class CopyAddressValue extends StatefulWidget {
     required this.address,
     required this.style,
     required this.icon,
-    this.iconColor,
+    this.iconColor,this.heading,
   });
 
   final String address;
   final TextStyle style;
   final IconData icon;
   final Color? iconColor;
+  final String? heading;
 
   @override
   State<CopyAddressValue> createState() => _CopyAddressValueState();
@@ -99,7 +100,11 @@ class _CopyAddressValueState extends State<CopyAddressValue> {
         child: ExcludeSemantics(child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Expanded(child: Text(widget.address, style: widget.style)),
+            Expanded(child: widget.heading==null?Text(widget.address,style:widget.style):
+              Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text(widget.heading!,style:TextStyle(fontSize:12,height:1.18,color:Theme.of(context).colorScheme.onSurfaceVariant)),
+                Text(widget.address,style:widget.style.copyWith(height:1.22)),
+              ])),
             const SizedBox(width: 8),
             Icon(
               _copied ? Icons.check : widget.icon,

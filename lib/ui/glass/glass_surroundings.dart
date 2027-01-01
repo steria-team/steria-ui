@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/widgets/house_map.dart';
@@ -12,17 +13,24 @@ import 'glass_widgets.dart';
 
 /// The map and the list of the nearest buildings on the page of a house.
 class GlassSurroundings extends StatelessWidget {
-  const GlassSurroundings({super.key, required this.house});
+  const GlassSurroundings({super.key, required this.house,this.sheetOpen,this.memo,this.readGate});
 
   final HouseData house;
+  final ValueChanged<HouseData>? sheetOpen;
+  final HouseSurroundingsMemo? memo;
+  final ValueListenable<bool>? readGate;
 
   @override
   Widget build(BuildContext context) {
     final colors = GlassColors.of(context);
-    void open(HouseData house) => GlassHousePage.open(context, house);
+    void open(HouseData house){
+      if(sheetOpen!=null){sheetOpen!(house);return;}
+      GlassHousePage.open(context,house);
+    }
 
     return HouseSurroundingsLoader(
       house: house,
+      memo:memo,readGate:readGate,
       builder: (context, snapshot, retry) {
         final loading = snapshot.connectionState != ConnectionState.done;
         final located = locatedHouse(house, snapshot.data);

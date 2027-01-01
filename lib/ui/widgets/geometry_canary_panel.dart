@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:steriaf/bloc/account/account.dart';
@@ -22,23 +23,25 @@ class GeometryCanaryPanel extends StatelessWidget {
   const GeometryCanaryPanel({
     super.key,
     required this.house,
-    required this.blocked,
+    required this.blocked,this.settledEntry,
   });
   final HouseData house;
   final bool blocked;
+  final ValueListenable<bool>? settledEntry;
   @override
   Widget build(BuildContext context) {
     final session = context.watch<AccountCubit>().state.session;
     if (session == null || !GeometryCanaryRepository.isTarget(house))
       return const SizedBox.shrink();
-    return _OwnerGeometryCanary(session: session, blocked: blocked);
+    return _OwnerGeometryCanary(session: session, blocked: blocked,settledEntry:settledEntry);
   }
 }
 
 class _OwnerGeometryCanary extends StatefulWidget {
-  const _OwnerGeometryCanary({required this.session, required this.blocked});
+  const _OwnerGeometryCanary({required this.session, required this.blocked,this.settledEntry});
   final String session;
   final bool blocked;
+  final ValueListenable<bool>? settledEntry;
   @override
   State<_OwnerGeometryCanary> createState() => _OwnerGeometryCanaryState();
 }
@@ -55,10 +58,21 @@ class _OwnerGeometryCanaryState extends State<_OwnerGeometryCanary> {
       _sent = false,
       _paused = false;
   String? _message;
+  bool _sheetPending=false;
+  Uint8List? _heldImage;
+  bool get _sheetCanRead=>widget.settledEntry?.value!=false;
+  void _gateChanged(){
+    final scheduled=_timer?.isActive==true;_timer?.cancel();
+    if(!_sheetCanRead){_sheetPending=_sheetPending||scheduled||_busy||_submitting||_status?.phase==GeometryCanaryPhase.drawing;return;}
+    if(!mounted)return;
+    if(_heldImage case final bytes?){_heldImage=null;_sheetPending=false;setState(()=>_image=bytes);return;}
+    if((_sheetPending||scheduled)&&!_busy&&!_submitting){_sheetPending=false;unawaited(_read());}
+  }
   bool get _sameAccount =>
       mounted && context.read<AccountCubit>().state.session == widget.session;
   bool get _canStart =>
       _sameAccount &&
+      _sheetCanRead &&
       !widget.blocked &&
       !_busy &&
       !_submitting &&
@@ -68,17 +82,22 @@ class _OwnerGeometryCanaryState extends State<_OwnerGeometryCanary> {
   @override
   void initState() {
     super.initState();
+    widget.settledEntry?.addListener(_gateChanged);
     _read();
   }
 
   @override
   void didUpdateWidget(_OwnerGeometryCanary old) {
     super.didUpdateWidget(old);
+    if(old.settledEntry!=widget.settledEntry){
+      old.settledEntry?.removeListener(_gateChanged);widget.settledEntry?.addListener(_gateChanged);
+      WidgetsBinding.instance.addPostFrameCallback((_) {if(mounted)_gateChanged();});
+    }
     if (old.session != widget.session) {
       _generation++;
       _timer?.cancel();
       _status = null;
-      _image = null;
+      _image = null;_heldImage=null;
       _message = null;
       _busy = false;
       _submitting = false;
@@ -92,6 +111,7 @@ class _OwnerGeometryCanaryState extends State<_OwnerGeometryCanary> {
 
   @override
   void dispose() {
+    widget.settledEntry?.removeListener(_gateChanged);
     _generation++;
     _timer?.cancel();
     super.dispose();
@@ -101,7 +121,7 @@ class _OwnerGeometryCanaryState extends State<_OwnerGeometryCanary> {
       _sameAccount && generation == _generation && session == widget.session;
   void _schedule() {
     _timer?.cancel();
-    if (_status?.phase == GeometryCanaryPhase.drawing) {
+    if (_sheetCanRead && _status?.phase == GeometryCanaryPhase.drawing) {
       if (++_polls <= 400)
         _timer = Timer(const Duration(seconds: 3), _read);
       else if (mounted)
@@ -111,6 +131,7 @@ class _OwnerGeometryCanaryState extends State<_OwnerGeometryCanary> {
 
   Future<void> _read({bool manual = false}) async {
     if (!_sameAccount || _busy || _submitting) return;
+    if(!_sheetCanRead){_sheetPending=true;return;}
     final generation = ++_generation, session = widget.session;
     if (manual) {
       _polls = 0;
@@ -120,6 +141,8 @@ class _OwnerGeometryCanaryState extends State<_OwnerGeometryCanary> {
     try {
       final status = await _repo.status(session);
       if (!_current(generation, session)) return;
+      if(!_sheetCanRead){_sheetPending=true;return;}
+      _sheetPending=false;
       setState(() {
         _status = status;
         if (!_sent || status?.phase != GeometryCanaryPhase.absent)
@@ -137,13 +160,16 @@ class _OwnerGeometryCanaryState extends State<_OwnerGeometryCanary> {
       if (status?.phase == GeometryCanaryPhase.ready && _image == null) {
         final result = await _repo.image(session);
         if (!_current(generation, session)) return;
+        if(!_sheetCanRead){_heldImage=result;_sheetPending=true;return;}
+        _sheetPending=false;
         setState(() {
           _image = result;
           if (result == null) _message = 'Рисунок сохранён, но не загрузился.';
         });
       }
     } catch (_) {
-      if (_current(generation, session))
+      if (_current(generation, session) && !_sheetCanRead)_sheetPending=true;
+      else if (_current(generation, session))
         setState(() {
           if (_status != null) _message = 'Не удалось проверить состояние. Повторный запуск не выполняется.';
         });
@@ -168,6 +194,7 @@ class _OwnerGeometryCanaryState extends State<_OwnerGeometryCanary> {
     try {
       final fresh = await _repo.status(session);
       if (!_current(generation, session)) return;
+      if(!_sheetCanRead){_sheetPending=true;return;}
       setState(() => _status = fresh);
       if (fresh?.canStart != true || widget.blocked) {
         _message = 'Доступ или резерв изменился. Новый рисунок не запущен.';

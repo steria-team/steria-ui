@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:steriaf/bloc/map/osm_evidence.dart';
 import 'package:steriaf/bloc/house/house.dart';
 
@@ -14,10 +15,11 @@ class OsmEvidenceScope extends StatefulWidget {
   const OsmEvidenceScope({
     super.key,
     required this.feature,
-    required this.child,
+    required this.child,this.settledEntry,
   });
   final String? feature;
   final Widget child;
+  final ValueListenable<bool>? settledEntry;
 
   static _OsmEvidenceData? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_OsmEvidenceData>();
@@ -49,20 +51,35 @@ class _OsmEvidenceScopeState extends State<OsmEvidenceScope> {
   OsmEvidence? _evidence;
   bool _loading = false, _error = false;
   int _generation = 0;
+  bool _pending=false,_inFlight=false;
+  bool get _canRead=>widget.settledEntry?.value!=false;
+  void _gateChanged(){
+    if(!_canRead){_pending=_pending||_inFlight;return;}
+    if(mounted&&_pending&&!_inFlight)_load();
+  }
 
   @override
   void initState() {
     super.initState();
+    widget.settledEntry?.addListener(_gateChanged);
     _load();
   }
 
   @override
   void didUpdateWidget(OsmEvidenceScope oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.feature != widget.feature) _load();
+    if(oldWidget.settledEntry!=widget.settledEntry){
+      oldWidget.settledEntry?.removeListener(_gateChanged);widget.settledEntry?.addListener(_gateChanged);
+      WidgetsBinding.instance.addPostFrameCallback((_) {if(mounted)_gateChanged();});
+    }
+    if (oldWidget.feature != widget.feature){_generation++;_inFlight=false;_evidence=null;_load();}
   }
 
+  @override void dispose(){widget.settledEntry?.removeListener(_gateChanged);_generation++;super.dispose();}
+
   Future<void> _load() async {
+    if(!_canRead){_pending=true;return;}
+    _pending=false;
     final generation = ++_generation;
     final feature = widget.feature;
     setState(() {
@@ -71,20 +88,25 @@ class _OsmEvidenceScopeState extends State<OsmEvidenceScope> {
       _evidence = null;
     });
     if (feature == null) return;
+    _inFlight=true;
     try {
       final evidence = await readOsmEvidence(feature);
       if (!mounted || generation != _generation) return;
+      if(!_canRead){_pending=true;return;}
+      _pending=false;
       setState(() {
         _loading = false;
         _evidence = evidence;
       });
     } catch (_) {
       if (!mounted || generation != _generation) return;
+      if(!_canRead){_pending=true;return;}
+      _pending=false;
       setState(() {
         _loading = false;
         _error = true;
       });
-    }
+    } finally{if(generation==_generation)_inFlight=false;}
   }
 
   @override

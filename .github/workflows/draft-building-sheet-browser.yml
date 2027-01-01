@@ -1,0 +1,76 @@
+name: draft-building-sheet-browser
+on:
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: draft-building-sheet-browser-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+jobs:
+  chromium:
+    if: github.head_ref == 'draft/sheets-building-20270101' || github.ref_name == 'draft/sheets-building-20270101'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/flutter
+        with:
+          version: 3.50.4
+      - run: flutter build web --release --no-wasm-dry-run --dart-define=STERIA_API_URL=https://steria-fixture.invalid
+      - run: npm install --no-save playwright@1.51.1
+      - name: Deterministic real-browser acceptance (intercepted fixture only)
+        run: |
+          export CHROME="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME"
+          node tool/perf/map_building_sheet_browser.cjs build/web building-sheet-browser
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: building-sheet-initial-browser-evidence
+          path: building-sheet-browser/
+          if-no-files-found: error
+      - name: City sheet visual and root regression
+        if: always()
+        run: |
+          export CHROME="$(command -v google-chrome || command -v chromium)"
+          node tool/perf/city_sheet_browser.cjs build/web city-sheet-regression
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: building-sheet-browser-mockup-and-ledger
+          path: |
+            building-sheet-browser/
+            city-sheet-regression/
+          if-no-files-found: error
+  building_pan_abba:
+    if: github.head_ref == 'draft/sheets-building-20270101' || github.ref_name == 'draft/sheets-building-20270101'
+    timeout-minutes: 25
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/flutter
+        with:
+          version: 3.50.4
+      - name: Build candidate and exact 7.9.1 comparator using invalid fixture backend
+        run: |
+          flutter build web --release --no-wasm-dry-run --dart-define=STERIA_API_URL=https://steria-fixture.invalid
+          mv build/web "$RUNNER_TEMP/sheet-candidate-web"
+          git worktree add --detach "$RUNNER_TEMP/sheet-baseline" 10da5fc44eb4952b76a931fc27eb7f5c7094739b
+          cd "$RUNNER_TEMP/sheet-baseline"
+          flutter pub get
+          flutter build web --release --no-wasm-dry-run --dart-define=STERIA_API_URL=https://steria-fixture.invalid
+      - run: npm install --no-save playwright@1.51.1
+      - name: Same-machine building medium ABBA; zero idle draws and <=10% CPU per drawn frame
+        run: |
+          export CHROME="$(command -v google-chrome || command -v chromium)"
+          node tool/perf/building_sheet_pan_abba.cjs "$RUNNER_TEMP/sheet-baseline/build/web" "$RUNNER_TEMP/sheet-candidate-web" building-pan-abba
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: building-sheet-pan-abba-7.9.1
+          path: building-pan-abba/
+          if-no-files-found: error
