@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'settings_navigation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -174,10 +175,12 @@ void main() {
         expect(prefs.getString(mskPhotoV2PendingKey), id);
         expect(prefs.getString(mskPhotoPendingKey), isNull);
         await v1.tapVisible(tester, refresh);
+        await returnToSettingsRoot(tester);
         await tester.tap(find.text('Поиск').last);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Настройки').last);
         await tester.pumpAndSettle();
+        await openCompactSettingsSection(tester, 'experiments');
         if (start(id).evaluate().isEmpty) await v1.tapVisible(tester, panel);
         expect(tester.widget<OutlinedButton>(start(other)).onPressed, isNull);
         expect(requests.where((r) => r.method == 'POST'), hasLength(1));

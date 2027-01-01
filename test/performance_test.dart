@@ -9,6 +9,7 @@ import 'package:steriaf/ui/glass/glass_tab_bar.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 
 import 'launch.dart';
+import 'settings_navigation.dart';
 
 // These tests count work instead of timing it, so they give the same answer on
 // every machine. For real timings see tool/perf/bench.js.
@@ -114,6 +115,7 @@ void main() {
       (tester) async {
     await launch(tester);
     await openTab(tester, 'Настройки');
+    await openCompactSettingsSection(tester, 'appearance');
     final shadows = GlassShadowPainter.renders;
     await tester.tap(find.text('Тёмная'));
     await tester.pumpAndSettle();

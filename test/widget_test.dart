@@ -14,6 +14,7 @@ import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 
 import 'launch.dart';
+import 'settings_navigation.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -69,11 +70,13 @@ void main() {
     await launch(tester, width: 600);
     await tester.tap(find.text('Настройки').last);
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text(dataCredit, skipOffstage: false), 160, scrollable: find.byType(Scrollable).last);
-    expect(find.text(dataCredit, skipOffstage: false), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Вернуть прошлый дизайн'), -160, scrollable: find.byType(Scrollable).last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Вернуть прошлый дизайн'));
+    await openCompactSettingsSection(tester, 'about');
+    await tester.scrollUntilVisible(find.text(dataCredit), 160,
+        scrollable: find.byType(Scrollable).hitTestable().first);
+    expect(find.text(dataCredit), findsOneWidget);
+    await returnToSettingsRoot(tester);
+    await openCompactSettingsSection(tester, 'appearance');
+    await tapSettingsItem(tester, find.byKey(const ValueKey('settings-design-classic')));
     await tester.pumpAndSettle();
     expect(find.byType(GlassApp), findsNothing);
     expect(find.text('Дизайн'), findsOneWidget);

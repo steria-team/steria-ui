@@ -10,8 +10,9 @@ import 'package:steriaf/bloc/account/msk_smart_experiment.dart';
 /// Separate owner settings experiment; never touches a normal building card,
 /// city settings, photo trials, external sources or their caches.
 class OwnerMskSmartExperiment extends StatefulWidget {
-  const OwnerMskSmartExperiment({super.key, required this.session});
+  const OwnerMskSmartExperiment({super.key, required this.session, this.unavailable});
   final String session;
+  final Widget? unavailable;
 
   @override
   State<OwnerMskSmartExperiment> createState() => _OwnerMskSmartExperimentState();
@@ -128,7 +129,8 @@ class _OwnerMskSmartExperimentState extends State<OwnerMskSmartExperiment> {
   Widget build(BuildContext context) {
     if (context.watch<AccountCubit>().state.session != widget.session) return const SizedBox.shrink();
     final status = _status;
-    if (status == null && !_failed) return const SizedBox.shrink();
+    if (status == null && !_failed)
+      return _loading ? const SizedBox.shrink() : widget.unavailable ?? const SizedBox.shrink();
     return ExpansionTile(
       key: const PageStorageKey('owner-msk-smart-experiment'),
       tilePadding: EdgeInsets.zero,

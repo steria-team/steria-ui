@@ -14,29 +14,32 @@ import 'package:url_launcher/url_launcher.dart';
 /// endpoint itself must independently authorize the account. No images or
 /// decisions are loaded on opening settings.
 class OwnerPhotoReviewEntry extends StatefulWidget {
-  const OwnerPhotoReviewEntry({super.key, required this.session});
+  const OwnerPhotoReviewEntry({super.key, required this.session, this.unavailable});
   final String session;
+  final Widget? unavailable;
   @override
   State<OwnerPhotoReviewEntry> createState() => _OwnerPhotoReviewEntryState();
 }
 class _OwnerPhotoReviewEntryState extends State<OwnerPhotoReviewEntry> {
   PhotoReviewPage? _page;
+  bool _loaded = false;
   int _request=0;
   bool _current(String session)=>mounted&&widget.session==session&&context.read<AccountCubit>().state.session==session;
   @override
   void initState(){super.initState();unawaited(_read());}
   @override
-  void didUpdateWidget(covariant OwnerPhotoReviewEntry old){super.didUpdateWidget(old);if(old.session!=widget.session){_page=null;unawaited(_read());}}
+  void didUpdateWidget(covariant OwnerPhotoReviewEntry old){super.didUpdateWidget(old);if(old.session!=widget.session){_page=null;_loaded=false;unawaited(_read());}}
   Future<void> _read() async {
     final session=widget.session, request=++_request;
     PhotoReviewPage? page;
     try{page=await PhotoReviewRepository.page(session,limit:1);}catch(_){}
     if(!_current(session)||request!=_request)return;
-    setState(()=>_page=page);
+    setState(() { _page=page; _loaded=true; });
   }
   @override
   Widget build(BuildContext context){
-    if(context.watch<AccountCubit>().state.session!=widget.session||_page==null)return const SizedBox.shrink();
+    if(context.watch<AccountCubit>().state.session!=widget.session)return const SizedBox.shrink();
+    if(_page==null)return _loaded ? widget.unavailable ?? const SizedBox.shrink() : const SizedBox.shrink();
     final page=_page!, session=widget.session;
     return ListTile(
       key:const ValueKey('owner-photo-review-entry'),contentPadding:EdgeInsets.zero,

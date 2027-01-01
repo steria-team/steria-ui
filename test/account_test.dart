@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/account/account.dart';
 
 import 'launch.dart';
+import 'settings_navigation.dart';
 
 const _providers = '{"providers":["yandex","unknown"]}';
 
@@ -102,6 +103,7 @@ void main() {
       await launch(tester);
       await tester.tap(find.bySemanticsLabel('Настройки').last);
       await tester.pumpAndSettle();
+      await openCompactSettingsSection(tester, 'account');
       expect(find.text('Войти через Яндекс'), findsOneWidget);
 
       SharedPreferences.setMockInitialValues(
@@ -109,6 +111,7 @@ void main() {
       await launch(tester);
       await tester.tap(find.bySemanticsLabel('Настройки').last);
       await tester.pumpAndSettle();
+      await openCompactSettingsSection(tester, 'account');
       expect(find.text('Вы вошли через Яндекс'), findsOneWidget);
       await tester.tap(find.text('Выйти'));
       await tester.pumpAndSettle();
