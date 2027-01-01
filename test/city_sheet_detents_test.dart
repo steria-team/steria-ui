@@ -95,7 +95,7 @@ void main() {
     });
   }
 
-  for (final (design,width,large) in [('glass',640.0,false),('classic',640.0,false),('glass',390.0,false),('classic',390.0,false),('glass',320.0,true),('classic',320.0,true)]) {
+  for (final (design,width,large) in [('glass',900.0,false),('classic',900.0,false),('glass',640.0,false),('classic',640.0,false),('glass',390.0,false),('classic',390.0,false),('glass',320.0,true),('classic',320.0,true)]) {
     testWidgets('city content and shared accuracy $design $width', (tester) async {
       final listed = {'cities': [
         for (final raw in data.catalog(metro:false)['cities'] as List)
@@ -122,6 +122,11 @@ void main() {
         expect(inside(find.text('Город')),findsOneWidget);
         final strict=inside(find.text('Строгая'));
         expect(strict,findsOneWidget);
+        // The longest Russian label must fit an equal segment, not just
+        // the sum of the three unequal widths. Narrow layouts use full rows.
+        if (width <= 390) {
+          expect(find.byKey(const ValueKey('city-accuracy-balanced')),findsOneWidget);
+        }
         await tester.tap(strict); await tester.pumpAndSettle();
         expect(cubit.accuracy,ResearchAccuracy.strict);
         if (inside(find.text(cityAccuracyExplanation(ResearchAccuracy.strict))).evaluate().isEmpty) {
