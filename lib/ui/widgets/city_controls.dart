@@ -609,14 +609,16 @@ bool cityAccuracyNeedsRows(BuildContext context, double width) {
   const style = TextStyle(fontSize: 12);
   final scale = MediaQuery.textScalerOf(context);
   final direction = Directionality.of(context);
-  var total = 0.0;
+  var widest = 0.0;
   for (final mode in ResearchAccuracy.values) {
     final painter = TextPainter(text: TextSpan(text: mode.title, style: style),
       textDirection: direction, textScaler: scale, maxLines: 1)..layout();
-    total += painter.width + 20;
+    if (painter.width > widest) widest = painter.width;
     painter.dispose();
   }
-  return total > width;
+  // Both controls lay out equal-width segments. Summing unequal label
+  // widths can still clip the longest label even when the total fits.
+  return (widest + 20) * ResearchAccuracy.values.length > width;
 }
 
 String cityAccuracyExplanation(ResearchAccuracy value) => switch(value) {
