@@ -189,7 +189,6 @@ void main() {
 
   testWidgets('shared-card screen-reader result has natural sentence boundaries', (tester) async {
     final handle = tester.ensureSemantics();
-    addTearDown(handle.dispose);
     Future<void> show(SearchOutcome outcome) async {
       await tester.pumpWidget(MaterialApp(home: Scaffold(body: BuildingSearchResult(
         missing: missing, outcome: outcome,
@@ -219,6 +218,7 @@ void main() {
     await show(const SearchOutcome(SearchResultState.idle, '',
       ['Фото ещё проверяется.'], SearchResultAction.none));
     expect(find.bySemanticsLabel('Фото ещё проверяется.'), findsOneWidget);
+    handle.dispose();
   });
 
   testWidgets('cat-to-result transition has one live result, reduced motion immediate', (tester) async {
