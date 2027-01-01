@@ -20,9 +20,12 @@ const server = http.createServer((req,res)=>{
   fs.createReadStream(file).pipe(res);
 });
 const city=(id,name,lat,lon)=>({id,name,lat,lon,zoom:13,footprints:true,
-  bounds:[lon-.5,lat-.5,lon+.5,lat+.5],building_count:10,building_research_enabled:true,
+  bounds:[lon-.5,lat-.5,lon+.5,lat+.5],building_count:10,snapshot:'2026-12-31',building_research_enabled:true,
   research_enabled:false,photo_search_enabled:false,auto_photo_enabled:false,illustration_enabled:false});
 const cities={cities:[city('spb','Санкт-Петербург',59.9343,30.3351),city('samui','Самуи',9.512,100.005),city('msk','Москва',55.75,37.62),city('bangkok','Бангкок',13.75,100.5),city('nyc','Нью-Йорк',40.75,-73.98)]};
+// Original deterministic cartographic tile: no network tile fetch and no
+// private owner mock imagery. Identical visual density for baseline/candidate.
+const fixtureTile=fs.readFileSync(path.join(__dirname,'city-sheet-fixture-map.png'));
 const cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,HEAD,OPTIONS'};
 const wait = ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{
@@ -62,7 +65,7 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
             case '/v1/city/houses':return route.fulfill({json:{houses:[],total:0},headers:cors});
             case '/v1/map/features':return route.fulfill({json:{type:'FeatureCollection',truncated:false,features:[{type:'Feature',id:'msk-osm-way-42',properties:{name:'Тестовый дом',source:'osm',has_info:true},geometry:{type:'Polygon',coordinates:[[[37.6197,55.7498],[37.6203,55.7498],[37.6203,55.7502],[37.6197,55.7502],[37.6197,55.7498]]]}}]},headers:cors});
           }
-          if(u.hostname==='tile.openstreetmap.org') return route.fulfill({path:path.join(root,'icons/Icon-192.png'),headers:cors});
+          if(u.hostname==='tile.openstreetmap.org') return route.fulfill({body:fixtureTile,contentType:'image/png',headers:cors});
           return route.fulfill({status:404,headers:cors});
         });
         const page=await context.newPage();
@@ -161,6 +164,16 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           await uniqueHandle(/Среднее положение/);
           await page.keyboard.press('Escape'); await wait(500);
           assert.equal((await findAX(positions)).length,0);
+          // Reference selected Petersburg exactly as in the owner's mockup.
+          await clickAX(await waitAX(/^Карта(?: Tab.*)?$/)); await wait(1000);
+          await clickAX(await waitAX(/^Санкт-Петербург$/)); await wait(500);
+          let refHandle=await uniqueHandle(/Среднее положение/); await shot('reference-medium');
+          await clickAX(refHandle); await wait(500);
+          refHandle=await uniqueHandle(/Полное положение/); await shot('reference-full');
+          await clickAX(refHandle); await wait(500);
+          refHandle=await uniqueHandle(/Короткое положение/); await shot('reference-compact');
+          await page.keyboard.press('Escape'); await wait(500);
+          await clickAX(await waitAX(/^Поиск(?: Tab.*)?$/)); await wait(500);
           // Select Moscow, not Petersburg's legacy map. Verify the exact
           // persisted city and actual imported CityMapPage geometry request.
           await clickAX(await waitAX(/Санкт-Петербург/)); await wait(500);
