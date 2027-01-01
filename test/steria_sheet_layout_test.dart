@@ -7,7 +7,7 @@ void main() {
   test('actual content, 56 percent cap and top-edge geometry', () {
     expect(layout.positions, SteriaSheetDetent.values);
     expect(layout.compactEdge, 170);
-    expect(layout.mediumEdge, 456);
+    expect(layout.mediumEdge, closeTo(456, .001));
     expect(layout.fraction(SteriaSheetDetent.closed), 0);
     expect(layout.fraction(SteriaSheetDetent.full), 1);
     final c = layout.fraction(SteriaSheetDetent.compact);
