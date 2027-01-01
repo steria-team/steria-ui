@@ -1,0 +1,33 @@
+name: Map filter targeted coverage
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'lib/bloc/map/map_filter_model.dart'
+      - 'lib/ui/widgets/map_filter_controls.dart'
+      - 'lib/ui/widgets/city_map_page.dart'
+      - 'lib/ui/widgets/city_sheet_shell.dart'
+      - 'lib/bloc/city/city.dart'
+      - 'test/map_information_filter_test.dart'
+      - '.github/workflows/map-filter-coverage.yml'
+permissions:
+  contents: read
+jobs:
+  filter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/flutter
+        with:
+          version: '3.50.4'
+      - run: flutter test --coverage test/map_information_filter_test.dart test/discovery_ux_test.dart test/discovery_finish_test.dart test/map_sheet_phase2_test.dart test/motion_response_phase1_test.dart test/steria_sheet_layout_test.dart
+      - name: Report exact changed executable lines
+        run: python3 tool/search_result_coverage.py coverage/lcov.info "${{ github.event.pull_request.base.sha }}"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: map-filter-coverage
+          path: coverage/lcov.info
+          if-no-files-found: warn

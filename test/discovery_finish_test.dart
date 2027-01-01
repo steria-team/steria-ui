@@ -247,8 +247,11 @@ void main() {
             await tester.pump(const Duration(milliseconds: 350));
             await tester.pumpAndSettle();
             final before = mapCalls;
+            await tester.tap(find.byKey(const ValueKey('map-information-filter')));
+            await tester.pumpAndSettle();
             final open = find.byKey(const ValueKey('map-loaded-objects'));
-            expect(open, findsOneWidget);
+            await tester.scrollUntilVisible(open,80,scrollable:find.descendant(of:find.byKey(const ValueKey('map-filter-sheet-body')),matching:find.byType(Scrollable)));
+            await tester.pumpAndSettle();
             // A small pan schedules a new request after 300ms. Open the existing
             // visible list before that debounce expires.
             hold = true;
@@ -261,6 +264,7 @@ void main() {
             controller.move(replacement, 18);
             await tester.tap(open);
             await tester.pump(const Duration(milliseconds: 350));
+            await tester.pumpAndSettle();
             final oldRow = find.byKey(const ValueKey('map-list-$oldId'));
             expect(oldRow, findsOneWidget);
             expect(mapCalls, before + 1);
@@ -364,6 +368,10 @@ void main() {
             ScrollController scroll() =>
                 tester.widget<ListView>(list).controller!;
             Future<void> showList() async {
+              await tester.tap(find.byKey(const ValueKey('map-information-filter')));
+              await tester.pumpAndSettle();
+              await tester.scrollUntilVisible(open,80,scrollable:find.descendant(of:find.byKey(const ValueKey('map-filter-sheet-body')),matching:find.byType(Scrollable)));
+            await tester.pumpAndSettle();
               await tester.tap(open);
               await tester.pumpAndSettle();
               expect(list, findsOneWidget);

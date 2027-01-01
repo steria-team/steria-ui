@@ -9,6 +9,7 @@ import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'city_controls.dart';
 import 'steria_sheet.dart';
 import 'map_building_sheet.dart';
+import 'map_filter_controls.dart';
 
 /// One city sheet shared by map and search. Guard remains active until the
 /// actual closing animation finishes, including if selection changes city.
@@ -16,6 +17,9 @@ class CitySheetCoordinator extends ChangeNotifier {
   final sheet = SteriaSheetController();
   bool _active = false;
   bool _selecting = false;
+  MapFilterSheetSession? _filter;
+  MapFilterSheetSession? get filter=>_filter;
+  VoidCallback? _afterFilterClosed;
   VoidCallback? _closeMapPreview;
   Rect? _openerBounds;
   MapBuildingSheetSession? _building;
@@ -31,7 +35,7 @@ class CitySheetCoordinator extends ChangeNotifier {
     _building?.removeListener(_buildingChanged);_building=null;
   }
   void _buildingChanged()=>notifyListeners();
-  void dismissAll(){dismiss();_building?.forceClose();}
+  void dismissAll(){_afterFilterClosed=null;dismiss();_building?.forceClose();}
   bool back(){if(_active){dismiss();return true;}return _building?.back()??false;}
 
 
@@ -52,8 +56,20 @@ class CitySheetCoordinator extends ChangeNotifier {
     notifyListeners();
     return true;
   }
+  bool openFilter(MapFilterSheetSession session,{Rect? openerBounds}) {
+    if(_active)return false;
+    _openerBounds=openerBounds;
+    _building?.forceClose();
+    _closeMapPreview?.call();
+    _filter=session;_active=true;_selecting=false;
+    sheet.showMedium();notifyListeners();return true;
+  }
+  void dismissFilterThen(MapFilterSheetSession session,VoidCallback? task) {
+    if(!identical(_filter,session))return;
+    _afterFilterClosed=task;dismiss();
+  }
   bool beginSelection() {
-    if (!_active || _selecting || sheet.detent == SteriaSheetDetent.closed) return false;
+    if (!_active || _filter!=null || _selecting || sheet.detent == SteriaSheetDetent.closed) return false;
     _selecting = true;
     return true;
   }
@@ -68,10 +84,15 @@ class CitySheetCoordinator extends ChangeNotifier {
     _active = false;
     _selecting = false;
     _openerBounds = null;
+    final filter=_filter,after=_afterFilterClosed;
+    _filter=null;_afterFilterClosed=null;
     notifyListeners();
+    if(filter!=null)WidgetsBinding.instance.addPostFrameCallback((_) {
+      filter.onClosed();filter.dispose();after?.call();
+    });
   }
   @override
-  void dispose() { _building?.removeListener(_buildingChanged); sheet.dispose(); super.dispose(); }
+  void dispose() { _building?.removeListener(_buildingChanged); _filter?.onClosed(); _filter?.dispose(); sheet.dispose(); super.dispose(); }
 }
 
 class CitySheetScope extends InheritedWidget {
@@ -154,13 +175,16 @@ class _CitySheetShellState extends State<CitySheetShell> {
       final buildingLayout=building==null?null:mapBuildingSheetLayout(context,available:available,
         compactBottom:widget.tabBottom+8,partialBottom:safe.bottom+8,ambiguous:building.ambiguous);
       if(building!=null)building.layout=buildingLayout;
-      final activeLayout=buildingActive?buildingLayout!:layout;
+      final filter=_coordinator.filter;
+      final filterLayout=filter==null?null:mapFilterSheetLayout(context,filter.value,available:available,tabBottom:widget.tabBottom,safeBottom:safe.bottom);
+      final sharedLayout=filterLayout??layout;
+      final activeLayout=buildingActive?buildingLayout!:sharedLayout;
       final activeExtent=buildingActive?building!.sheet.height:_coordinator.sheet.height;
-      return CitySheetScope(coordinator: _coordinator, layout: layout,
+      return CitySheetScope(coordinator: _coordinator, layout: sharedLayout,
         active: _coordinator.active,
         child: BlocListener<NavigatorBloc, int>(listener: (_, _) => _coordinator.dismissAll(),
-          child: BlocListener<CityCubit, City>(listener: (_, _) {
-            if (!cubit.showControls) _coordinator.dismissAll();
+          child: BlocListener<CityCubit, City>(listener: (_, current) {
+            if (!cubit.showControls || (_coordinator.filter!=null&&_coordinator.filter!.cityId!=current.id)) _coordinator.dismissAll();
           }, child: PopScope(
             canPop: !_coordinator.active&&!buildingActive,
             onPopInvokedWithResult: (didPop, _) { if (!didPop) _coordinator.back(); },
@@ -222,13 +246,20 @@ class _CitySheetShellState extends State<CitySheetShell> {
                 Positioned.fill(child: ValueListenableBuilder<double>(
                   valueListenable: _coordinator.sheet.height,
                   builder: (context, extent, _) {
-                    final opacity = layout.fullProgress(extent);
+                    final opacity = sharedLayout.fullProgress(extent);
                     return IgnorePointer(ignoring: opacity < .99,
                       child: GestureDetector(behavior: HitTestBehavior.opaque,
                         onTapUp: (details) => _coordinator.outsideTap(details.globalPosition), excludeFromSemantics: true,
                         child: ColoredBox(color: Colors.black.withValues(alpha: opacity*.30))));
                   })),
-                Positioned.fill(child: SteriaSheetHost(
+                if(filter!=null) Positioned.fill(child: SteriaSheetHost(
+                  key: const ValueKey('map-filter-sheet-host'), controller: _coordinator.sheet,
+                  layout: sharedLayout, maxHeight: available, cityMockup: true,
+                  closeLabel:'Закрыть фильтры',expandLabel:'Развернуть фильтры',collapseLabel:'Свернуть фильтры',
+                  onDismissed: _coordinator.settledClosed,
+                  onSettled:(detent){if(detent==SteriaSheetDetent.closed)_coordinator.settledClosed();},
+                  builder:(context,scroll)=>MapFilterSheetPanel(session:filter,scroll:scroll),
+                )) else Positioned.fill(child: SteriaSheetHost(
                   key: const ValueKey('city-sheet-host'), controller: _coordinator.sheet,
                   layout: layout, maxHeight: available, cityMockup: true,
                   onDismissed: _coordinator.settledClosed,

@@ -22,10 +22,12 @@ import 'package:steriaf/bloc/city/city_identity.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/house/building_share_target.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
+import 'package:steriaf/bloc/map/map_filter_model.dart';
 
 import 'map_basemap.dart';
 import 'map_contour_layer.dart';
 import 'map_style_visuals.dart';
+import 'map_filter_controls.dart';
 import 'rounded_map_geometry.dart';
 import 'map_hit_target.dart';
 import 'steria_motion.dart';
@@ -79,23 +81,6 @@ class CityMapPage extends StatefulWidget {
 
 enum _MapLoadStatus { ready, loading, failed }
 
-enum _MapInfoFilter {
-  all, withInfo, outlines;
-
-  bool includes(CityFeature feature) => switch (this) {
-    all => true,
-    withInfo => feature.hasMeaningfulInfo == true,
-    outlines => feature.hasMeaningfulInfo == false,
-  };
-
-  String label(String city) => switch (this) {
-    all => 'Все здания',
-    withInfo => 'Со сведениями',
-    outlines => ['msk', 'samui', 'bangkok'].contains(city)
-        ? 'Только OSM' : 'Только контуры',
-  };
-}
-
 String _infoLabel(CityFeature feature) => switch (feature.hasMeaningfulInfo) {
   true => 'Есть сведения',
   false => 'Контур без сведений',
@@ -103,7 +88,7 @@ String _infoLabel(CityFeature feature) => switch (feature.hasMeaningfulInfo) {
 };
 
 class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStateMixin {
-  final _controller = MapController();
+  MapController _controller = MapController();
   final _roundedGeometry = RoundedMapGeometry();
   BasemapSnapshot? _basemapSnapshot;
   void _onBasemapSnapshot(BasemapSnapshot value) {
@@ -182,14 +167,21 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
 
   ({FeaturePage page, String city, String? viewport, double offset})?
   _loadedListScroll;
-  _MapInfoFilter _filter = _MapInfoFilter.all;
+  MapFilterSelection _filter = const MapFilterSelection.empty();
+  MapFilterSheetSession? _filterSession;
   List<CityFeature> get _allFeatures => _page?.features ?? const [];
-  List<CityFeature> get _features => _filter == _MapInfoFilter.all
+  FeaturePage? _countedPage;
+  MapFilterCounts _cachedCounts=const MapFilterCounts(withInfo:0,outlines:0,unknown:0);
+  MapFilterCounts get _counts {
+    if(!identical(_countedPage,_page)){_countedPage=_page;_cachedCounts=MapFilterCounts.of(_allFeatures);}
+    return _cachedCounts;
+  }
+  List<CityFeature> get _features => _filter.isEmpty
       ? _allFeatures : _allFeatures.where(_filter.includes).toList(growable: false);
 
-  void _changeFilter(_MapInfoFilter value) {
+  void _changeFilter(MapFilterSelection value) {
     if (_filter == value) return;
-    _cities.rememberMapFilter(widget.city.id, value.name);
+    _cities.rememberMapFilter(widget.city.id, value.storage);
     setState(() {
       _filter = value;
       _loadedListScroll = null;
@@ -198,11 +190,68 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     if (_ambiguous.isNotEmpty) _dismissSelection();
   }
 
+  void _toggleFilter(MapInfoCategory category)=>_changeFilter(_filter.toggle(category));
+  void _resetFilters()=>_changeFilter(const MapFilterSelection.empty());
+
+  void _syncFilterSheet(MapFilterSnapshot snapshot) {
+    final session=_filterSession;
+    if(session==null||session.value==snapshot)return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if(mounted&&identical(_filterSession,session))session.value=snapshot;
+    });
+  }
+
+  Future<void> _openFilters(MapFilterSnapshot snapshot) async {
+    if(_filterSession!=null||_showing||_citySheet?.active==true||!mounted)return;
+    final city=widget.city.id;
+    BuildContext? modalContext;
+    var showList=false;
+    FeaturePage? listPage;List<CityFeature> listItems=const [];String? listViewport;
+    Future<void> openList() async {
+      final page=listPage;
+      if(page!=null&&mounted&&widget.city.id==city)await _openLoadedObjects(page:page,items:listItems,snapshotViewport:listViewport);
+    }
+    late final MapFilterSheetSession session;
+    void close({bool list=false}) {
+      if(!mounted||!identical(_filterSession,session))return;
+      if(list){listPage=_page;listItems=List<CityFeature>.of(_features);listViewport=_wanted;}
+      final shell=_citySheet;
+      if(shell!=null){
+        shell.dismissFilterThen(session,list?()=>unawaited(openList()):null);
+      }else if(modalContext?.mounted==true){
+        showList=list;Navigator.of(modalContext!).pop();
+      }
+    }
+    session=MapFilterSheetSession(snapshot,cityId:city,onToggle:_toggleFilter,onReset:_resetFilters,
+      onList:()=>close(list:true),onShow:()=>close(),onClosed:(){
+        if(identical(_filterSession,session))_filterSession=null;
+      });
+    _filterSession=session;
+    final shell=_citySheet;
+    if(shell!=null){
+      final pane=_statusPaneKey.currentContext?.findRenderObject();
+      final opener=pane is RenderBox&&pane.hasSize?pane.localToGlobal(Offset.zero)&pane.size:null;
+      if(!shell.openFilter(session,openerBounds:opener)){session.onClosed();session.dispose();}
+      return;
+    }
+    _dismissSelection();
+    try {
+      await showSteriaSheet<void>(context:context,builder:(context){
+        modalContext=context;
+        return Column(mainAxisSize:MainAxisSize.min,children:[
+          Flexible(child:MapFilterSheetBody(session:session,scroll:null)),
+          MapFilterSheetFooter(session:session),
+        ]);
+      });
+    } finally {session.onClosed();session.dispose();}
+    if(showList)await openList();
+  }
+
   @override
   void initState() {
     super.initState();
     _cities = context.read<CityCubit>();
-    _filter = _MapInfoFilter.values.asNameMap()[_cities.mapFilter(widget.city.id)] ?? _MapInfoFilter.all;
+    _filter = MapFilterSelection.fromStorage(_cities.mapFilter(widget.city.id));
     _factChanges = _cities.committedBuildingFacts.listen(_onCommittedFacts);
     final account=context.read<AccountCubit?>();_readSession=account?.state.session;
     _sharedReadCache=_sessionCache(_cities,account);
@@ -259,10 +308,17 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   void didUpdateWidget(covariant CityMapPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.city.id != widget.city.id) {
-      _filter = _MapInfoFilter.all;
+      _filter = const MapFilterSelection.empty();
+
       if(_citySheet!=null)_building.forceClose();else _dismissSelection();
       _building.read.resetScope();
       _stopCamera();
+      // A new city's constraint cannot be applied to the old city's camera.
+      // Keep style/filter updates on the same controller, but replace it for
+      // an actual city change in a retained standalone map route.
+      final retired=_controller;
+      _controller=MapController();_mapReady=false;
+      WidgetsBinding.instance.addPostFrameCallback((_)=>retired.dispose());
       _debounce?.cancel();
       _loadedListScroll = null;
       _generation++;
@@ -276,6 +332,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
 
   @override
   void dispose() {
+    // The root shell owns filter disposal and closes it on tab/city change.
+    // Do not notify its controller while the widget tree is deactivated.
     _citySheet?.unregisterMapPreview(_dismissSelection);
     _citySheet?.unregisterBuilding(_building);
     _debounce?.cancel();
@@ -297,6 +355,9 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     }
     if (!identical(_page, page)) setState(() => _page = page);
     _status.value = status;
+    if(status==_MapLoadStatus.ready&&page!=null&&!page.features.any((feature)=>feature.hasMeaningfulInfo==null)){
+      _changeFilter(_filter.withoutUnknown());
+    }
   }
 
   void _schedule() {
@@ -625,16 +686,10 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     }
   }
 
-  Future<void> _openLoadedObjects() async {
+  Future<void> _openLoadedObjects({required FeaturePage page,required List<CityFeature> items,required String? snapshotViewport}) async {
     if (_citySheet?.active == true) { _citySheet!.dismiss(); return; }
-    if (_showing ||
-        !mounted ||
-        _status.value != _MapLoadStatus.ready ||
-        _features.isEmpty)
-      return;
-    final page = _page!;
+    if (_showing || !mounted || items.isEmpty) return;
     final snapshotCity = widget.city.id;
-    final snapshotViewport = _wanted;
     final previous = _loadedListScroll;
     final initialOffset =
         previous != null &&
@@ -665,7 +720,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
 
     // A local snapshot, not a new request or map-camera update. Named and
     // addressed objects are more useful first; the stable ID breaks ties.
-    final items = List<CityFeature>.of(_features);
+    // The caller froze the exact filtered list before the filter sheet closed.
     int rank(CityFeature feature) => feature.name.trim().isNotEmpty
         ? 0
         : feature.address.trim().isNotEmpty
@@ -874,7 +929,10 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     final visibleFeatures = _features;
     final selected = _selected;
     final drawing = _drawingFor(selected, effectiveMapStyle, dark, vectorReady);
-    final hasUnknownInfo = _allFeatures.any((it) => it.hasMeaningfulInfo == null);
+    final filterSnapshot=MapFilterSnapshot(selection:_filter,counts:_counts,
+      style:effectiveMapStyle,dark:dark,truncated:_page?.truncated==true,
+      canList:visibleFeatures.isNotEmpty);
+    _syncFilterSheet(filterSnapshot);
     final bottom = widget.embedded && glassColors != null
         ? math.max(
                 MediaQuery.paddingOf(context).bottom,
@@ -993,6 +1051,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
               child: ExcludeSemantics(
                 key: const ValueKey('map-coordinate-canvas'),
                 child: FlutterMap(
+              key:ValueKey('map-city-${city.id}'),
               mapController: _controller,
               options: MapOptions(
                 initialCenter: initial.$1,
@@ -1044,45 +1103,6 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 ),
               ],
             ),)),
-            if (widget.embedded)
-              Positioned(
-                top: top + 6,
-                left: left + 12,
-                right: right + 12,
-                child: const CityControls(),
-              )
-            else if (glassColors != null)
-              Positioned(
-                top: top + 10,
-                left: left + 12,
-                right: right + 12,
-                child: Row(
-                  children: [
-                    GlassIconButton(
-                      icon: CupertinoIcons.chevron_back,
-                      label: 'Назад',
-                      onTap: () => Navigator.of(context).pop(),
-                    ),
-                    const SizedBox(width: 10),
-                    GlassSurface(
-                      radius: 24,
-                      minTint: .75,
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 12,
-                        horizontal: 18,
-                      ),
-                      child: Text(
-                        city.name,
-                        style: TextStyle(
-                          color: glassColors.label,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             AnimatedBuilder(animation: sheetExtent, builder: (context, _) => Positioned(
               right: right + 12,
               // Beside the attribution; on Samui above the row of districts.
@@ -1148,98 +1168,52 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 ),
               ),
             Positioned(
-              top: glassColors == null && !widget.embedded ? 12 : top + 66,
-              left: left + 12,
-              right: right + 12,
-              child: Align(alignment: Alignment.topLeft, child: ConstrainedBox(
-                key: const ValueKey('map-status-pane'),
-                constraints: BoxConstraints(maxWidth: size.width >= 620 ? 520 : double.infinity),
-                child: _MapPane(
-                key: _statusPaneKey,
-                child: Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: ValueListenableBuilder<_MapLoadStatus>(
-                    valueListenable: _status,
-                    builder: (context, status, _) => Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if ((!compactControls && _selected == null) || status != _MapLoadStatus.ready || _page?.truncated == true || visibleFeatures.isEmpty)
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                status == _MapLoadStatus.failed
-                                    ? (_page == null
-                                          ? 'Не удалось загрузить объекты.'
-                                          : 'Не удалось загрузить объекты. Последние данные сохранены.')
-                                    : status == _MapLoadStatus.loading
-                                    ? 'Загружаем объекты…'
-                                    : _page?.truncated == true &&
-                                          _allFeatures.isEmpty
-                                    ? 'Увеличьте масштаб, чтобы появились контуры.'
-                                    : _page == null
-                                    ? 'Приблизьте карту, чтобы увидеть объекты.'
-                                    : _filter != _MapInfoFilter.all && visibleFeatures.isEmpty
-                                    ? (_allFeatures.isNotEmpty && _allFeatures.every((it) => it.hasMeaningfulInfo == null)
-                                        ? 'Наличие сведений пока неизвестно. Выберите «Все здания».'
-                                        : _page?.truncated == true
-                                        ? 'В загруженной части нет совпадений. Приблизьте карту.'
-                                        : 'Нет совпадений в загруженной области. Смените фильтр или район.')
-                                    : _page?.truncated == true
-                                    ? 'Нажмите на контур. Увеличьте масштаб для остальных объектов.'
-                                    : _allFeatures.isEmpty
-                                    ? 'Здесь нет контуров в базе. Попробуйте соседний район.'
-                                    : 'Нажмите на выделенный контур здания или отметку.',
-                              ),
-                            ),
-                            if (status == _MapLoadStatus.failed)
-                              TextButton(
-                                onPressed: () => _load(retry: true),
-                                child: const Text('Повторить'),
-                              ),
-                          ],
-                        ),
-                        if (mapFailed) const Padding(padding: EdgeInsets.only(bottom: 6), child: Text(mapStyleUnavailable)),
-                        _MapInformationControls(
-                          city: city.id,
-                          selection: _filter,
-                          onChanged: _changeFilter,
-                          dark: dark,
-                          style: effectiveMapStyle,
-                          hasUnknown: hasUnknownInfo,compact:compactControls,
-                          listAction: status == _MapLoadStatus.ready && visibleFeatures.isNotEmpty
-                            ? SteriaPressable(
-                              key: const ValueKey('map-loaded-objects'),
-                              label: 'Объекты в этой области',
-                              onTap: _openLoadedObjects,
-                              scale: 1,
-                              highlight: true,
-                              child: ExcludeSemantics(child: compactControls
-                                ? const Tooltip(
-                                  message: 'Объекты в этой области',
-                                  excludeFromSemantics: true,
-                                  child: SizedBox(width: 48, height: 48,
-                                    child: Icon(CupertinoIcons.list_bullet, size: 22)),
-                                )
-                                : Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                    Icon(CupertinoIcons.list_bullet, size: 18,
-                                      color: Theme.of(context).colorScheme.primary),
-                                    const SizedBox(width: 8),
-                                    Flexible(child: Text('Объекты в этой области',
-                                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                                        color: Theme.of(context).colorScheme.primary))),
-                                  ]),
-                                )),
-                            ) : null,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ))),
+              top: glassColors == null && !widget.embedded ? 12 :
+                (widget.embedded&&size.width>=360&&size.width<620&&size.height>=680&&MediaQuery.textScalerOf(context).scale(16)<=20?math.max(top,52.0):top)+6,
+              left: left + 12,right:right,
+              child: Align(alignment:Alignment.topLeft,child:ConstrainedBox(
+                key:const ValueKey('map-status-pane'),
+                constraints:const BoxConstraints(maxWidth:640),
+                child: Column(key:_statusPaneKey,mainAxisSize:MainAxisSize.min,
+                  crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                    if(widget.embedded) const Padding(padding:EdgeInsets.only(right:12,bottom:8),
+                      child:CityControls(mapLayout:true))
+                    else if(glassColors!=null) Padding(padding:const EdgeInsets.only(right:12,bottom:4),
+                      child:Row(children:[
+                        GlassIconButton(icon:CupertinoIcons.chevron_back,label:'Назад',onTap:()=>Navigator.of(context).pop()),
+                        const SizedBox(width:8),Expanded(child:GlassSurface(radius:24,minTint:.75,blur:false,
+                          padding:const EdgeInsets.symmetric(vertical:12,horizontal:16),
+                          child:Text(city.name,style:TextStyle(color:glassColors.label,fontSize:17,fontWeight:FontWeight.w600)))),
+                      ])),
+                    MapFilterBar(snapshot:filterSnapshot,onOpen:()=>_openFilters(filterSnapshot),onToggle:_toggleFilter),
+                    ValueListenableBuilder<_MapLoadStatus>(valueListenable:_status,builder:(context,status,_) {
+                      final current=MapFilterSnapshot(selection:_filter,counts:filterSnapshot.counts,
+                        style:effectiveMapStyle,dark:dark,truncated:_page?.truncated==true,
+                        canList:visibleFeatures.isNotEmpty);
+                      _syncFilterSheet(current);
+                      final message=status==_MapLoadStatus.failed?
+                        (_page==null?'Не удалось загрузить объекты.':'Не удалось загрузить объекты. Последние данные сохранены.'):
+                        status==_MapLoadStatus.loading?'Загружаем объекты…':
+                        _page?.truncated==true&&_allFeatures.isEmpty?'Увеличьте масштаб, чтобы появились контуры.':
+                        _page==null?'Приблизьте карту, чтобы увидеть объекты.':
+                        visibleFeatures.isEmpty&&!_filter.isEmpty?
+                          (_page?.truncated==true?'В загруженной части нет совпадений. Приблизьте карту.':'Нет совпадений в загруженной области. Смените фильтры или район.'):
+                        _page?.truncated==true?'Загружены не все здания, приблизьте карту':
+                        _allFeatures.isEmpty?'Здесь нет контуров в базе. Попробуйте соседний район.':null;
+                      if(message==null&&!mapFailed)return const SizedBox.shrink();
+                      return Padding(padding:const EdgeInsets.only(top:4,right:12),
+                        child:Align(alignment:Alignment.centerLeft,child:_MapPane(
+                          child:Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:7),
+                            child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+                              if(mapFailed)const Text(mapStyleUnavailable),
+                              if(message!=null)Row(mainAxisSize:MainAxisSize.min,children:[
+                                Flexible(child:Text(message,style:Theme.of(context).textTheme.bodySmall)),
+                                if(status==_MapLoadStatus.failed)TextButton(onPressed:()=>_load(retry:true),child:const Text('Повторить')),
+                              ]),
+                            ])))));
+                    }),
+                  ]),
+              )),
             ),
             if(citySheet==null) Positioned.fill(child: Offstage(offstage: citySheet?.active == true, child: Align(alignment: Alignment.bottomCenter,
               child: SizedBox(width: _sheetWidth, height: _viewport.height,
@@ -1377,87 +1351,6 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
         ); }),
       ))),
     );
-  }
-}
-
-class _MapInformationControls extends StatelessWidget {
-  const _MapInformationControls({
-    required this.city, required this.selection, required this.onChanged,
-    required this.dark, required this.style, required this.hasUnknown, this.listAction,this.compact=false,
-  });
-  final String city;
-  final _MapInfoFilter selection;
-  final ValueChanged<_MapInfoFilter> onChanged;
-  final bool dark, hasUnknown,compact;
-  final SteriaMapStyle style;
-  final Widget? listAction;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget symbol(bool? info, String label) {
-      final style = mapCategoryStyle(this.style, info, dark);
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ExcludeSemantics(child: Container(
-            width: 16, height: 13,
-            decoration: BoxDecoration(
-              color: style.color.withValues(alpha: style.fill),
-              border: Border.all(color: style.color, width: style.stroke),
-              borderRadius: BorderRadius.circular(2),
-            ),
-          )),
-          const SizedBox(width: 4),
-          if(compact)Text(label,style:Theme.of(context).textTheme.labelSmall,softWrap:false)
-          else Flexible(child: Text(label, style: Theme.of(context).textTheme.labelSmall)),
-        ],
-      );
-    }
-    final controls=<Widget>[
-        PopupMenuButton<_MapInfoFilter>(
-          key: const ValueKey('map-information-filter'),
-          tooltip: 'Фильтр зданий: ${selection.label(city)}',
-          initialValue: selection,
-          onSelected: onChanged,
-          itemBuilder: (context) => [
-            for (final item in _MapInfoFilter.values)
-              PopupMenuItem<_MapInfoFilter>(
-                key: ValueKey('map-information-filter-${item.name}'),
-                value: item,
-                child: Row(children: [
-                  Expanded(child: Text(item.label(city))),
-                  if (item == selection) const Icon(Icons.check, size: 20),
-                ]),
-              ),
-          ],
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.filter_alt_outlined, size: 20),
-              const SizedBox(width: 8),
-              if(compact)Text(selection.label(city),style:Theme.of(context).textTheme.labelLarge,softWrap:false)
-              else Flexible(child: Text(selection.label(city),
-                style: Theme.of(context).textTheme.labelLarge)),
-              const Icon(Icons.arrow_drop_down),
-            ]),
-          ),
-        ),
-        if (listAction != null) listAction!,
-    ];
-    final legend=<Widget>[
-      symbol(true,'Со сведениями'),symbol(false,'Без сведений'),
-      if(hasUnknown)symbol(null,'Неизвестно'),
-    ];
-    Widget scrollRow(List<Widget> children,double spacing)=>SingleChildScrollView(
-      scrollDirection:Axis.horizontal,child:Row(mainAxisSize:MainAxisSize.min,children:[
-        for(final(i,child)in children.indexed)...[if(i>0)SizedBox(width:spacing),child],
-      ]));
-    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      if(compact)scrollRow(controls,8)
-      else Wrap(spacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:controls),
-      if(compact)scrollRow(legend,12)
-      else Wrap(spacing:12,runSpacing:4,children:legend),
-    ]);
   }
 }
 

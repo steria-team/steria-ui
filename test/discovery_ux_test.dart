@@ -113,8 +113,11 @@ void main() {
             final before = requests
                 .where((r) => r.url.path == '/v1/map/features')
                 .length;
+            await tester.tap(find.byKey(const ValueKey('map-information-filter')));
+            await tester.pumpAndSettle();
             final open = find.byKey(const ValueKey('map-loaded-objects'));
-            expect(open, findsOneWidget);
+            await tester.scrollUntilVisible(open,80,scrollable:find.descendant(of:find.byKey(const ValueKey('map-filter-sheet-body')),matching:find.byType(Scrollable)));
+            await tester.pumpAndSettle();
             await tester.tap(open);
             await tester.pumpAndSettle();
             final list = find.byKey(const ValueKey('map-loaded-objects-list'));
@@ -162,6 +165,10 @@ void main() {
               requests.where((r) => r.url.path == '/v1/map/features'),
               hasLength(before),
             );
+            await tester.tap(find.byKey(const ValueKey('map-information-filter')));
+            await tester.pumpAndSettle();
+            await tester.scrollUntilVisible(open,80,scrollable:find.descendant(of:find.byKey(const ValueKey('map-filter-sheet-body')),matching:find.byType(Scrollable)));
+            await tester.pumpAndSettle();
             await tester.tap(open);
             await tester.pumpAndSettle();
             final oldCenter = controller.camera.center;

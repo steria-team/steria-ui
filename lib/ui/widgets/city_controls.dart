@@ -18,7 +18,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:steriaf/bloc/house/house.dart';
 
 class CityControls extends StatelessWidget {
-  const CityControls({super.key});
+  const CityControls({super.key,this.mapLayout=false});
+  final bool mapLayout;
 
   // One picker per app city controller, shared by home and map even if
   // the triggering widget is rebuilt or replaced during a navigation change.
@@ -157,6 +158,17 @@ class CityControls extends StatelessWidget {
     final cubit = context.read<CityCubit>();
     if (!cubit.showControls) return const SizedBox.shrink();
     final glass = Theme.of(context).extension<GlassColors>() != null;
+    if(mapLayout) return Builder(builder:(buttonContext)=>SizedBox(width:double.infinity,child:OutlinedButton(
+      key:const ValueKey('city-selector'),onPressed:()=>_open(buttonContext,cubit,glass),
+      style:OutlinedButton.styleFrom(minimumSize:const Size(44,44),
+        visualDensity:VisualDensity.standard,tapTargetSize:MaterialTapTargetSize.padded,
+        alignment:Alignment.centerLeft,shape:const StadiumBorder(),
+        padding:const EdgeInsets.symmetric(horizontal:16,vertical:11),
+        backgroundColor:Theme.of(context).colorScheme.surface.withAlpha(255),
+        foregroundColor:Theme.of(context).colorScheme.onSurface,
+        side:BorderSide.none,textStyle:Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight:FontWeight.w700)),
+      child:Text(city.name),
+    )));
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Wrap(

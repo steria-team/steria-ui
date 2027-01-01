@@ -1,0 +1,48 @@
+name: Map filter actual browser and performance
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'lib/ui/widgets/map_filter_controls.dart'
+      - 'lib/ui/widgets/city_map_page.dart'
+      - 'lib/ui/widgets/city_sheet_shell.dart'
+      - 'lib/ui/widgets/city_controls.dart'
+      - 'lib/bloc/map/map_filter_model.dart'
+      - 'tool/perf/map_filter_browser.cjs'
+      - '.github/workflows/map-filter-browser.yml'
+permissions:
+  contents: read
+jobs:
+  map-filter-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: candidate
+      - uses: actions/checkout@v7
+        with:
+          path: previous
+          ref: '${{ github.event.pull_request.base.sha }}'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.4'
+          cache: true
+          cache-key: "flutter-trimmed-1-:os:-:channel:-:version:-:arch:-:hash:"
+      - name: Build exact before and after application
+        run: |
+          (cd candidate && flutter pub get && flutter build web --release --no-wasm-dry-run --dart-define=STERIA_API_URL=https://map-filter-fixture.invalid)
+          (cd previous && flutter pub get && flutter build web --release --no-wasm-dry-run --dart-define=STERIA_API_URL=https://map-filter-fixture.invalid)
+      - name: Actual Chrome visual and ABBA fixture
+        working-directory: candidate/tool/perf
+        run: |
+          npm install --no-save playwright@1.51.1
+          export CHROME="$(command -v google-chrome || command -v chromium)"
+          node map_filter_browser.cjs ../../build/web ../../../previous/build/web map-filter-evidence
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: map-filter-browser
+          path: candidate/tool/perf/map-filter-evidence/
+          if-no-files-found: warn

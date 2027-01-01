@@ -362,7 +362,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
                 ? widget.collapseLabel : widget.expandLabel) : switch (_target) {
                   SteriaSheetDetent.compact => 'Короткое положение. ${widget.expandLabel}',
                   SteriaSheetDetent.medium => 'Среднее положение. ${widget.expandLabel}',
-                  SteriaSheetDetent.full => 'Полное положение. ${widget.collapseLabel}',
+                  SteriaSheetDetent.full => 'Полное положение. ${widget.layout!.positions.length==2?widget.closeLabel:widget.collapseLabel}',
                   SteriaSheetDetent.closed => widget.expandLabel,
                 },
             onCatch: _catch, onResume: _resume,
