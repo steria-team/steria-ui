@@ -32,6 +32,8 @@ void main(){
   });
 
   testWidgets('compact shows only title/year; static wait delayed; medium only known rows and one explicit draw chooser', (tester) async {
+    final semantics=tester.ensureSemantics();
+    addTearDown(semantics.dispose);
     final city=CityCubit();
     final scroll=ScrollController();
     addTearDown(city.close); addTearDown(scroll.dispose);
