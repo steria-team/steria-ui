@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:steriaf/bloc/city/city_identity.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/house/building_share_target.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 
 /// Partial positions may read exactly one canonical feature. The interface
@@ -17,11 +18,13 @@ class MapBuildingReadSnapshot {
     this.seed,
     this.detail,
     this.status = MapBuildingReadStatus.idle,
+    this.exactLegacyRecord=false,
   });
 
   final HouseData? seed;
   final FeatureDetail? detail;
   final MapBuildingReadStatus status;
+  final bool exactLegacyRecord;
 
   /// The outer exact response is validated before this is constructed. SPb
   /// still needs the legacy ID from its precise detail envelope, not a hash
@@ -95,6 +98,15 @@ class MapBuildingReadController extends ChangeNotifier {
     }
     _emit(MapBuildingReadSnapshot(seed: seed, status: MapBuildingReadStatus.waiting));
     _timer = Timer(debounce, () => unawaited(_load(seed, selected, generation)));
+  }
+
+  /// Architect/nearby lists already supply an exact legacy Petersburg
+  /// database record; never invent a contour ID to query another building.
+  void selectLegacy(HouseData record){
+    if(_disposed)return;
+    _timer?.cancel();_generation++;
+    final valid=record.cityId=='spb'&&BuildingShareTarget.forHouse(record)!=null;
+    _emit(MapBuildingReadSnapshot(seed:record,status:valid?MapBuildingReadStatus.ready:MapBuildingReadStatus.failed,exactLegacyRecord:valid));
   }
 
   Future<void> _load(HouseData seed, String selected, int generation) async {

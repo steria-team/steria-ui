@@ -5,13 +5,15 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/glass/glass_widgets.dart';
+import 'building_sheet_navigation.dart';
 
 /// The heading of what can still be found out. The same in every city.
 class CardCompletionTitle extends StatelessWidget {
   const CardCompletionTitle({super.key});
 
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) => BuildingSheetNavigationScope.maybeOf(context)!=null
+    ? const SizedBox.shrink() : Padding(
     padding: const EdgeInsets.only(top: 14, bottom: 2),
     child: Semantics(
       header: true,

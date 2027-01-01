@@ -14,6 +14,9 @@ import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 import 'package:steriaf/ui/widgets/metropolis_house_loader.dart';
+import 'package:steriaf/ui/widgets/city_map_page.dart';
+import 'package:steriaf/ui/widgets/city_sheet_shell.dart';
+import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/research_desk.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
 
@@ -611,6 +614,7 @@ void main() {
         'features': annexOnTop ? [large, small] : [small, large],
       };
       final detailRequests = <http.Request>[];
+      final mapCalls = <http.Request>[];
       await http.runWithClient(
         () async {
           await launch(tester, width: 390, loadCities: true);
@@ -630,25 +634,34 @@ void main() {
           );
           await tester.pump(const Duration(milliseconds: 400));
           await tester.pumpAndSettle();
-          final more = find.text('Подробнее');
-          expect(detailRequests, isEmpty);
+          final more = find.byKey(const ValueKey('map-preview-details'));
+          expect(mapCalls.where((r)=>r.method=='POST'||r.url.path.startsWith('/v1/photo/')||r.url.path.startsWith('/v1/illustration/')),isEmpty);
+          expect(find.byType(HousePicture),findsNothing);
           expect(find.byType(MetropolisHouseLoader), findsNothing);
           if (expected == null) {
+            expect(detailRequests,isEmpty);
             expect(more, findsNothing);
           } else {
-            expect(find.text(expected), findsOneWidget);
+            expect(tester.widget<Text>(find.byKey(const ValueKey('map-building-title'))).data,expected);
             expect(more, findsOneWidget);
-            await tester.tap(more);
-            await tester.pumpAndSettle();
+            final session=CitySheetScope.maybeOf(tester.element(find.byType(CityMapPage)))!.coordinator.building!;
+            expect(session.current!.settled.value,isFalse);
             final request = detailRequests.single;
             expect(request.method, 'GET');
             expect(request.url.path, '/v1/feature/$expected');
             expect(request.url.queryParameters['city'], 'msk');
+            await tester.tap(more);
+            await tester.pumpAndSettle();
+            expect(detailRequests,hasLength(1));
+            expect(session.current!.settled.value,isTrue);
+            expect(find.byType(CityMapPage),findsOneWidget);
+            expect(mapCalls.where((r)=>r.method=='POST'),isEmpty);
             expect(find.byType(MetropolisHouseLoader), findsOneWidget);
             expect(find.text(expected), findsWidgets);
           }
         },
         () => MockClient((request) async {
+          mapCalls.add(request);
           if (request.url.path == '/v1/map/features')
             return jsonResponse(features);
           if (request.url.path.startsWith('/v1/feature/')) {
@@ -696,9 +709,29 @@ void main() {
             isNotEmpty,
           );
           await tester.tapAt(tester.getCenter(find.byType(FlutterMap)));
+          await tester.pump(const Duration(milliseconds:150));
           await tester.pumpAndSettle();
-          await tester.tap(find.text('Подробнее'));
+          final session=CitySheetScope.maybeOf(tester.element(find.byType(CityMapPage)))!.coordinator.building!;
+          Iterable<http.Request> details()=>calls.where((r)=>r.url.path=='/v1/feature/${id('bangkok')}');
+          expect(details(),hasLength(1));
+          expect(details().single.method,'GET');
+          expect(details().single.url.queryParameters['city'],'bangkok');
+          expect(session.current!.settled.value,isFalse);
+          expect(find.byType(MetropolisHouseLoader),findsNothing);
+          expect(find.byType(HousePicture),findsNothing);
+          expect(calls.where((r)=>r.method=='POST'||r.url.path.startsWith('/v1/photo/')||r.url.path.startsWith('/v1/illustration/')),isEmpty);
+          final more=find.byKey(const ValueKey('map-preview-details'));
+          if(more.hitTestable().evaluate().isNotEmpty){
+            await tester.tap(more);
+          }else{
+            // Rich medium rows may extend beyond the viewport: the same
+            // root sheet expands through its handle without another GET.
+            await tester.tap(find.byKey(const ValueKey('steria-sheet-detent')));
+          }
           await tester.pumpAndSettle();
+          expect(session.current!.settled.value,isTrue);
+          expect(details(),hasLength(1));
+          expect(find.byType(CityMapPage),findsOneWidget);
           expect(find.byType(MetropolisHouseLoader), findsOneWidget);
           expect(find.text(title('bangkok')), findsWidgets);
           expect(calls.where((r) => r.method == 'POST'), isEmpty);

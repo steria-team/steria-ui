@@ -110,7 +110,7 @@ class MapBuildingPreview extends StatelessWidget {
         BuildingCardActions(house:house,sheetMode:true,
           sheetDraw:drawAllowed?requestDrawing:null,drawingInSession:drawingInSession),
         if(value.rows.isNotEmpty)SheetFactGroup(partial:true,children:[
-          for(final fact in value.rows)SheetFactRow(fact:fact,content:
+          for(final fact in value.rows)SheetFactRow(fact:fact,partial:true,content:
             fact.field=='address'&&fact.value.isNotEmpty?CopyAddressValue(address:fact.value,style:textStyle,
               icon:Icons.copy,iconColor:theme.colorScheme.onSurfaceVariant):null),
         ]),

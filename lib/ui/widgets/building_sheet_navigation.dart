@@ -41,6 +41,8 @@ class BuildingSheetNavigator extends StatefulWidget {
 
 class BuildingSheetNavigatorState extends State<BuildingSheetNavigator> {
   final _navigator=GlobalKey<NavigatorState>();
+  final _observer=_BuildingStepObserver();
+  String get activeTitle=>_observer.names.lastOrNull==null||_observer.names.lastOrNull==BuildingSheetNavigator.rootRoute?widget.rootTitle:_observer.names.last!;
   late final _root=ValueNotifier<WidgetBuilder>(widget.root);
 
   bool back(){
@@ -77,7 +79,7 @@ class BuildingSheetNavigatorState extends State<BuildingSheetNavigator> {
   @override
   Widget build(BuildContext context)=>BuildingSheetNavigationScope(
     state:this,rootTitle:widget.rootTitle,
-    child:Navigator(key:_navigator,
+    child:Navigator(key:_navigator,observers:[_observer],
       onGenerateInitialRoutes:(_,__)=>[
         PageRouteBuilder<void>(
           settings:const RouteSettings(name:BuildingSheetNavigator.rootRoute),
@@ -89,6 +91,12 @@ class BuildingSheetNavigatorState extends State<BuildingSheetNavigator> {
       onGenerateRoute:(_)=>null,
     ),
   );
+}
+
+class _BuildingStepObserver extends NavigatorObserver{
+  final names=<String?>[];
+  @override void didPush(Route<dynamic> route,Route<dynamic>? previousRoute){names.add(route.settings.name);}
+  @override void didPop(Route<dynamic> route,Route<dynamic>? previousRoute){if(names.isNotEmpty)names.removeLast();}
 }
 
 /// The user asked for step back, never a close cross. A step lives in the

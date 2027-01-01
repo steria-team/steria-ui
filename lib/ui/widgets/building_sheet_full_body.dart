@@ -85,6 +85,13 @@ class _BuildingSheetFullBodyState extends State<BuildingSheetFullBody>{
             ?widget.nearby,
           ])),
         ]),
+      if(widget.presentation.previousTitle case final previous?)Positioned(top:40,left:12,child:ConstrainedBox(
+        constraints:BoxConstraints(maxWidth:math.min(220.0,bounds.maxWidth*.62)),
+        child:Material(color:color.withValues(alpha:.92),borderRadius:BorderRadius.circular(22),child:TextButton.icon(
+          key:const ValueKey('building-history-back'),onPressed:()=>widget.presentation.back?.call(),
+          style:TextButton.styleFrom(minimumSize:const Size(44,44),visualDensity:VisualDensity.standard,tapTargetSize:MaterialTapTargetSize.padded),
+          icon:const Icon(Icons.chevron_left,size:20),label:Text('Назад · $previous',maxLines:1,overflow:TextOverflow.ellipsis),
+        )))),
       Positioned(top:0,left:0,right:0,child:ValueListenableBuilder<bool>(valueListenable:_sticky,builder:(_,visible,__)=>
         visible?IgnorePointer(child:ColoredBox(color:color,child:Padding(padding:const EdgeInsets.fromLTRB(16,26,16,10),
           child:Text(title,textAlign:TextAlign.center,maxLines:1,overflow:TextOverflow.ellipsis,

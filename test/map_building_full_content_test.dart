@@ -51,7 +51,12 @@ void main(){
         final year=tester.widget<Text>(find.text('1902–1904'));
         expect(year.textAlign,TextAlign.center);
         expect(scroll.hasClients,isTrue);
-        final offset=scroll.position.maxScrollExtent.clamp(0.0,180.0).toDouble();
+        final supplement=find.byKey(const ValueKey('building-sheet-completion'));
+        await tester.ensureVisible(supplement);await tester.pumpAndSettle();await tester.tap(supplement);await tester.pumpAndSettle();
+        expect(find.text('Дополнить карточку'),findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('building-sheet-step-back')));await tester.pumpAndSettle();
+        expect(find.byType(HousePicture),findsOneWidget);
+        final offset=scroll.position.maxScrollExtent.clamp(0.0,360.0).toDouble();
         expect(offset,greaterThan(0));
         scroll.jumpTo(offset);await tester.pumpAndSettle();
         full.value=false;await tester.pumpAndSettle();

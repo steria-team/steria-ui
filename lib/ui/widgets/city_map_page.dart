@@ -20,6 +20,7 @@ import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/city/city_identity.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/house/building_share_target.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 
 import 'map_basemap.dart';
@@ -95,10 +96,11 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   bool _showing = false;
   final _legacySheet = SteriaSheetController();
   late final MapBuildingSheetSession _building=MapBuildingSheetSession(
-    read:_repository.detail,onClose:_clearSelection,onChoose:_chooseBuildingInside,
+    read:_repository.detail,onClose:_clearSelection,onChoose:_chooseBuildingInside,onRestore:_restoreBuildingHighlight,
     onPartialSettled:(){if(mounted&&_selected!=null)_revealSelection(_selected!,_selectionAnchor);});
   SteriaSheetController get _sheet=>_citySheet==null?_legacySheet:_building.sheet;
   LatLng? _selectionAnchor;
+  final _selectionFeatures=<String,CityFeature>{};
 
   CitySheetCoordinator? _citySheet;
   final _mapLayoutKey = GlobalKey();
@@ -406,7 +408,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   bool _validSelection(CityFeature feature) => mounted && _cities.enabled &&
       _cities.state.id == widget.city.id && CityIdentity.acceptsFeature(widget.city.id, feature.id);
 
-  void _select(String id, {CityFeature? snapshot, String? snapshotCity, LatLng? anchor}) {
+  void _select(String id, {CityFeature? snapshot, String? snapshotCity, LatLng? anchor,bool internal=false}) {
     if (_showing || !mounted || ModalRoute.of(context)?.isCurrent == false) return;
     if (snapshot != null && (snapshotCity != widget.city.id || snapshot.id != id)) return;
     final feature = snapshot ?? _features.where((it) => it.id == id).firstOrNull;
@@ -423,7 +425,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     if(_citySheet!=null){
       final settled=_sheet.detent!=SteriaSheetDetent.closed &&
         _building.layout!=null && (_sheet.heightFraction-_building.layout!.fraction(_sheet.detent)).abs()<.001;
-      _building.select(_seed(feature));
+      _selectionFeatures[feature.id]=feature;
+      _building.select(_seed(feature),internal:internal);
       if(settled && _sheet.detent!=SteriaSheetDetent.full)WidgetsBinding.instance.addPostFrameCallback((_) {
         if(mounted&&_selected?.id==feature.id)_revealSelection(feature,anchor);
       });
@@ -457,17 +460,36 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     return HouseData(name:feature.name,address:feature.address,cityId:widget.city.id,
       featureId:feature.id,districtId:feature.districtId,lat:point?.latitude,lon:point?.longitude);
   }
-  void _chooseBuildingInside(HouseData house){
-    if(!mounted||house.cityId!=widget.city.id||!CityIdentity.acceptsFeature(widget.city.id,house.featureId))return;
-    final feature=_allFeatures.where((item)=>item.id==house.featureId).firstOrNull ??
-      _ambiguous.where((item)=>item.id==house.featureId).firstOrNull;
-    if(feature!=null){_select(feature.id,snapshot:feature,snapshotCity:widget.city.id);return;}
-    // A nearby or architect result can be outside the current viewport.
-    // Only its own exact identity and known coordinate may be represented.
+  CityFeature? _featureForHouse(HouseData house){
+    if(house.cityId!=widget.city.id)return null;
+    final exact=house.featureId;
+    if(exact==null && (house.cityId!='spb'||BuildingShareTarget.forHouse(house)==null))return null;
+    if(exact!=null&&!CityIdentity.acceptsFeature(widget.city.id,exact))return null;
+    final key=exact??'sheet-legacy-${house.legacyId}';
+    final known=_selectionFeatures[key]??_allFeatures.where((item)=>item.id==exact).firstOrNull??
+      _ambiguous.where((item)=>item.id==exact).firstOrNull;
+    if(known!=null)return known;
+    // For a legacy architectural list record with no contour ID, keep an
+    // explicitly exact point only if supplied; never infer another OSM ID.
     final point=house.lat!=null&&house.lon!=null?LatLng(house.lat!,house.lon!):null;
-    final target=CityFeature(id:house.featureId!,name:house.name,address:house.fullAddress,
-      districtId:house.districtId,source:'',hasInfo:false,rings:const [],point:point);
-    _select(target.id,snapshot:target,snapshotCity:widget.city.id);
+    return CityFeature(id:key,name:house.name,address:house.fullAddress,districtId:house.districtId,
+      source:'',hasInfo:false,rings:const [],point:point);
+  }
+  void _chooseBuildingInside(HouseData house,{required bool internal}){
+    if(!mounted)return;
+    final target=_featureForHouse(house);
+    if(target==null)return;
+    if(house.featureId==null){
+      _selectionFeatures[target.id]=target;
+      setState((){_selected=target;_ambiguous=const [];});
+      _building.select(house,internal:internal);return;
+    }
+    _select(target.id,snapshot:target,snapshotCity:widget.city.id,internal:internal);
+  }
+  void _restoreBuildingHighlight(HouseData house){
+    if(!mounted)return;
+    final target=_featureForHouse(house);
+    if(target!=null)setState((){_selected=target;_ambiguous=const [];});
   }
 
   static LatLng? _anchor(CityFeature feature) {
@@ -506,6 +528,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   void _clearSelection() {
     if (_selectionCamera) { _stopCamera(); _schedule(); }
     _selectionGeneration++;
+    _selectionFeatures.clear();
     if (!mounted || (_selected == null && _ambiguous.isEmpty && !_opening)) return;
     setState(() {
       _selected = null;
@@ -603,7 +626,9 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
           .compareTo((b.name.isNotEmpty ? b.name : b.address).toLowerCase());
       return byName != 0 ? byName : a.id.compareTo(b.id);
     });
-    _dismissSelection();
+    // A root building panel must disappear before the separate map-list
+    // overlay opens; do not leave two panels or a stalled closing host.
+    if(_citySheet!=null)_building.forceClose();else _dismissSelection();
     _showing = true;
     String? selected;
     try {

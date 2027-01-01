@@ -388,7 +388,7 @@ void main() {
             await tester.pumpAndSettle();
             final offset = scroll().offset;
             expect(offset, greaterThan(300));
-            // Real list selection -> exact preview -> actual building route -> Back.
+            // Real list selection -> exact partial read -> same root full sheet -> Back.
             await tester.tap(target);
             await tester.pumpAndSettle();
             expect(find.text(name(25)), findsOneWidget);
@@ -398,8 +398,10 @@ void main() {
               design == 'glass' ? GlassHousePage : HousePage,
             );
             expect(card, findsOneWidget);
-            Navigator.of(tester.element(card)).pop();
+            await tester.binding.handlePopRoute();
             await tester.pumpAndSettle();
+            expect(card,findsNothing);
+            expect(find.byType(CityMapPage),findsOneWidget);
             expect(controller().camera.center, initial);
             await showList();
             expect(scroll().offset, closeTo(offset, 1));
