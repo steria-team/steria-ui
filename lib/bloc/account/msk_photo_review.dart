@@ -10,9 +10,8 @@ const mskPhotoReviewPendingKey = 'owner.mskPhotoReview.pendingV1';
 const photoReviewPath = '/v1/admin/msk-photo-review';
 const photoReviewReasons = <String, String>{
   'wrong_building': 'Другой дом',
-  'unclear_identity': 'Не удалось установить точное здание',
-  'license_unverified': 'Права не подтверждены',
-  'poor_quality': 'Фото не подходит по качеству',
+  'poor_quality': 'Плохой снимок или не фасад',
+  'unclear_identity': 'Непонятно, какой это дом',
   'duplicate': 'Дубликат',
   'other': 'Другая причина',
 };
@@ -37,44 +36,16 @@ Uri? _commonsPage(Object? raw, String title) {
   return uri;
 }
 
+/// The record which proposed the picture: a Wikivoyage list or a Wikidata item.
 Uri? _pointerRevision(Object? raw) {
-  if (_text(raw, 200) == null) return null;
-  final uri = Uri.tryParse(raw as String);
-  if (uri == null || uri.scheme != 'https' || uri.host != 'ru.wikivoyage.org' ||
-      uri.userInfo.isNotEmpty || uri.hasPort || uri.hasQuery || uri.hasFragment ||
-      !RegExp(r'^/wiki/Special:PermanentLink/[1-9][0-9]*$').hasMatch(uri.path)) return null;
-  return uri;
-}
-
-class PhotoReviewLicense {
-  const PhotoReviewLicense._(this.name, this.url, this.creator, this.captureDate, this.checkedAt);
-  final String name, creator;
-  final Uri url;
-  final String? captureDate;
-  final DateTime checkedAt;
-
-  // Client fails closed for display; the backend must independently validate
-  // file-level rights and the exact reviewed cached image before approval.
-  static PhotoReviewLicense? tryParse(Object? raw) {
-    if (raw is! Map) return null;
-    final name = _text(raw['name'], 80), creator = _text(raw['creator'], 240);
-    final source = _text(raw['url'], 300), checked = raw['checked_at'];
-    if (name == null || creator == null || source == null || checked is! String || DateTime.tryParse(checked) == null) return null;
-    final uri = Uri.tryParse(source);
-    if (uri == null || uri.scheme != 'https' || !['creativecommons.org','www.creativecommons.org'].contains(uri.host) ||
-        uri.userInfo.isNotEmpty || uri.hasPort || uri.hasQuery || uri.hasFragment) return null;
-    final path = uri.path.replaceFirst(RegExp(r'/$'), '');
-    final allowed = RegExp(r'^/licenses/(by|by-sa)/(2\.0|2\.5|3\.0|4\.0)$').hasMatch(path) ||
-        path == '/publicdomain/zero/1.0' || path == '/publicdomain/mark/1.0';
-    if (!allowed) return null;
-    final match = RegExp(r'^/licenses/(by|by-sa)/(2\.0|2\.5|3\.0|4\.0)$').firstMatch(path);
-    final normalized = name.toUpperCase();
-    final nameMatches = match != null
-        ? normalized == 'CC ${match.group(1)!.toUpperCase()} ${match.group(2)}'
-        : path == '/publicdomain/zero/1.0' ? normalized == 'CC0 1.0' : normalized == 'PUBLIC DOMAIN';
-    if (!nameMatches) return null;
-    return PhotoReviewLicense._(name, uri, creator, _text(raw['capture_date'], 100), DateTime.parse(checked));
-  }
+  final uri = Uri.tryParse(_text(raw, 200) ?? '');
+  if (uri == null || uri.scheme != 'https' || uri.userInfo.isNotEmpty || uri.hasPort || uri.hasFragment) return null;
+  final known = switch (uri.host) {
+    'ru.wikivoyage.org' => !uri.hasQuery && RegExp(r'^/wiki/Special:PermanentLink/[1-9][0-9]*$').hasMatch(uri.path),
+    'www.wikidata.org' => !uri.hasQuery && RegExp(r'^/wiki/Q[1-9][0-9]*$').hasMatch(uri.path),
+    _ => false,
+  };
+  return known ? uri : null;
 }
 
 class PhotoReviewExisting {
@@ -100,28 +71,30 @@ class PhotoReviewCandidate {
   const PhotoReviewCandidate._({required this.id, required this.buildingId,
     required this.address, required this.title, required this.sourcePage,
     required this.buildingPoint, required this.sourcePoint, required this.identity,
-    required this.licenseState, required this.license, required this.previewAllowed,
+    required this.previewAllowed,
     required this.geometryVerified, required this.geometry, required this.decision,
-    required this.reason, required this.existing, required this.captureDate, required this.priority, required this.pointerRevision, required this.pointerLicenseKnown});
-  final String id, buildingId, address, title, identity, licenseState, priority;
+    required this.reason, required this.existing, required this.captureDate, required this.priority, required this.pointerRevision});
+  final String id, buildingId, address, title, identity, priority;
   final Uri sourcePage;
   final Uri? pointerRevision;
-  final bool pointerLicenseKnown;
   final LatLng buildingPoint, sourcePoint;
-  final PhotoReviewLicense? license;
   final bool previewAllowed, geometryVerified;
   final CityFeature? geometry;
   final PhotoReviewDecision decision;
   final String? reason, captureDate;
   final PhotoReviewExisting? existing;
-  bool get canReviewAccept => decision == PhotoReviewDecision.pending &&
-      identity == 'exact_unique' && geometryVerified && previewAllowed && license != null && existing == null;
+  /// A postponed candidate can be decided later, an approved one withdrawn;
+  /// a rejection is final.
+  bool get canReject => decision != PhotoReviewDecision.rejected;
+  bool get canSkip => decision == PhotoReviewDecision.pending;
+  bool get canReviewAccept => (decision == PhotoReviewDecision.pending || decision == PhotoReviewDecision.unknown) &&
+      identity == 'exact_unique' && geometryVerified && previewAllowed && existing == null;
 
   static PhotoReviewCandidate parse(Object? raw) {
     if (raw is! Map || !validPhotoCandidateId(raw['candidate_id']) || raw['city'] != 'msk' ||
         raw['building_id'] is! String || !RegExp(r'^msk-osm-(way|relation)-[1-9][0-9]*$').hasMatch(raw['building_id']) ||
         !['exact_unique','ambiguous','outside','unknown'].contains(raw['identity_state']) ||
-        !['unverified','verified','blocked'].contains(raw['license_state']) || raw['preview_allowed'] is! bool) {
+        raw['preview_allowed'] is! bool) {
       throw const FormatException('invalid photo review candidate');
     }
     final id = raw['candidate_id'] as String, buildingId = raw['building_id'] as String;
@@ -131,10 +104,8 @@ class PhotoReviewCandidate {
     if (sourcePage == null || buildingPoint == null || sourcePoint == null) throw const FormatException('invalid candidate identity');
     final decision = PhotoReviewDecision.values.asNameMap()[raw['decision']];
     if (decision == null) throw const FormatException('invalid review decision');
-    final license = raw['license_state'] == 'verified' ? PhotoReviewLicense.tryParse(raw['license']) : null;
     final previewPath = '$photoReviewPath/$id/preview';
-    final previewAllowed = raw['preview_allowed'] == true && license != null &&
-        raw['preview_url'] == previewPath;
+    final previewAllowed = raw['preview_allowed'] == true && raw['preview_url'] == previewPath;
     final geometryVerified = raw['geometry_verified'] == true;
     CityFeature? geometry;
     // Optional bounded geometry from the exact owner candidate detail, never
@@ -153,30 +124,30 @@ class PhotoReviewCandidate {
     }
     return PhotoReviewCandidate._(id:id,buildingId:buildingId,address:address,title:title,sourcePage:sourcePage,
       buildingPoint:buildingPoint,sourcePoint:sourcePoint,identity:raw['identity_state'] as String,
-      licenseState:raw['license_state'] as String,license:license,previewAllowed:previewAllowed,
+      previewAllowed:previewAllowed,
       geometryVerified:geometryVerified,geometry:geometry,decision:decision,
       reason:photoReviewReasons.containsKey(raw['reason']) ? raw['reason'] as String : null,
       existing:PhotoReviewExisting.tryParse(raw['existing_photo']),
-      captureDate:license?.captureDate ?? _text(raw['capture_date'],100),
-      priority:['exact_filename_address','exact_wlm_address_point'].contains(raw['priority']) ? raw['priority'] as String : 'unknown',
-      pointerRevision:_pointerRevision(raw['source_revision_url']),
-      pointerLicenseKnown:raw['source_attribution_license']=='CC BY-SA 4.0');
+      captureDate:_text(raw['capture_date'],100),
+      priority:['exact_filename_address','exact_wlm_address_point','wikidata_monument_point'].contains(raw['priority']) ? raw['priority'] as String : 'unknown',
+      pointerRevision:_pointerRevision(raw['source_revision_url']));
   }
 
   bool sameEvidence(PhotoReviewCandidate other) => id == other.id && buildingId == other.buildingId &&
-      address == other.address && title == other.title && sourcePage == other.sourcePage && pointerRevision == other.pointerRevision && pointerLicenseKnown == other.pointerLicenseKnown &&
+      address == other.address && title == other.title && sourcePage == other.sourcePage && pointerRevision == other.pointerRevision &&
       buildingPoint == other.buildingPoint && sourcePoint == other.sourcePoint &&
       identity == other.identity && geometryVerified == other.geometryVerified &&
-      licenseState == other.licenseState && previewAllowed == other.previewAllowed &&
-      license?.name == other.license?.name && license?.creator == other.license?.creator && license?.url == other.license?.url && license?.checkedAt == other.license?.checkedAt &&
+      previewAllowed == other.previewAllowed &&
       captureDate == other.captureDate && (existing == null) == (other.existing == null);
 }
 
 class PhotoReviewPage {
-  const PhotoReviewPage._(this.enabled,this.total,this.pending,this.accepted,this.rejected,this.unknown,this.offset,this.nextOffset,this.candidates,this.categoryOnlyCount);
+  const PhotoReviewPage._(this.enabled,this.total,this.pending,this.accepted,this.rejected,this.unknown,this.offset,this.nextOffset,this.firstPending,this.candidates,this.categoryOnlyCount);
   final bool enabled;
   final int total,pending,accepted,rejected,unknown,offset;
   final int? nextOffset, categoryOnlyCount;
+  /// Where the review continues; null if all are decided or the server is old.
+  final int? firstPending;
   final List<PhotoReviewCandidate> candidates;
   static PhotoReviewPage parse(Object? raw, int requestedOffset, int limit) {
     if (raw is! Map || raw['version'] != 1 || raw['enabled'] is! bool || raw['offset'] != requestedOffset || raw['candidates'] is! List) throw const FormatException('invalid review page');
@@ -186,7 +157,7 @@ class PhotoReviewPage {
     if (pending+accepted+rejected+unknown != total || candidates.length > limit || requestedOffset+candidates.length > total ||
         candidates.map((c)=>c.id).toSet().length != candidates.length ||
         (next != null && (next is! int || next != requestedOffset+candidates.length || next <= requestedOffset || next >= total))) throw const FormatException('invalid review progress');
-    return PhotoReviewPage._(raw['enabled'] as bool,total,pending,accepted,rejected,unknown,requestedOffset,next as int?,List.unmodifiable(candidates),raw['category_only_count'] == null ? null : _count(raw['category_only_count']));
+    return PhotoReviewPage._(raw['enabled'] as bool,total,pending,accepted,rejected,unknown,requestedOffset,next as int?,raw['first_pending'] is int && raw['first_pending'] >= 0 && raw['first_pending'] < total ? raw['first_pending'] as int : null,List.unmodifiable(candidates),raw['category_only_count'] == null ? null : _count(raw['category_only_count']));
   }
 }
 
@@ -209,14 +180,14 @@ class PhotoReviewRepository {
     if(candidate.id!=id) throw const FormatException('wrong review candidate');
     return candidate;
   }
-  // Only explicitly opened review page may call this with fresh verified
-  // metadata; no raw Commons URL, redirect or ordinary photo fetch is used.
+  // Called only from the opened review page. The server loads the picture;
+  // no raw Commons URL or redirect is used.
   static Future<Uint8List?> preview(String session,PhotoReviewCandidate candidate) async {
-    if(session.isEmpty||!candidate.previewAllowed||candidate.license==null) return null;
+    if(session.isEmpty||!candidate.previewAllowed) return null;
     final client=http.Client();
     try {
       final req=http.Request('GET',_uri('/${candidate.id}/preview'))..followRedirects=false..headers.addAll(_headers(session));
-      final response=await client.send(req).timeout(const Duration(seconds:10));
+      final response=await client.send(req).timeout(const Duration(seconds:30));
       final mime=response.headers['content-type']?.split(';').first.trim();
       const cap=5*1024*1024;
       if(response.statusCode!=200||!['image/jpeg','image/png','image/webp'].contains(mime)|| (response.contentLength??0)>cap) return null;
@@ -232,12 +203,12 @@ class PhotoReviewRepository {
       return (mime=='image/jpeg'&&jpeg||mime=='image/png'&&png||mime=='image/webp'&&webp)?b:null;
     } finally {client.close();}
   }
-  static Future<void> decide(String session,PhotoReviewCandidate candidate,String decision,{String? reason,bool visual=false,bool rights=false}) async {
-    if(session.isEmpty||candidate.decision!=PhotoReviewDecision.pending||!['accept','reject','skip'].contains(decision)||
-      (decision=='reject'&&!photoReviewReasons.containsKey(reason))||(decision=='accept'&&(!candidate.canReviewAccept||!visual||!rights))) throw const FormatException('invalid review action');
+  static Future<void> decide(String session,PhotoReviewCandidate candidate,String decision,{String? reason,bool visual=false}) async {
+    if(session.isEmpty||!['accept','reject','skip'].contains(decision)||(decision=='skip'&&!candidate.canSkip)||
+      (decision=='reject'&&(!candidate.canReject||!photoReviewReasons.containsKey(reason)))||(decision=='accept'&&(!candidate.canReviewAccept||!visual))) throw const FormatException('invalid review action');
     await http.post(_uri('/${candidate.id}/decision'),headers:{..._headers(session),'Content-Type':'application/json','X-Steria-Intent':'explicit-review'},body:json.encode({
       'decision':decision,'confirm':true,if(decision=='reject') 'reason':reason,
-      if(decision=='accept') 'visual_confirmed':true,if(decision=='accept') 'rights_confirmed':true,
-    })).timeout(const Duration(seconds:15));
+      if(decision=='accept') 'visual_confirmed':true,
+    })).timeout(const Duration(seconds:40));
   }
 }
