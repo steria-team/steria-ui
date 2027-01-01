@@ -98,7 +98,12 @@ jobs:
       # the complete native parity still runs above and in the full shards.
       - name: Build existing isolated Mytishchi browser fixture
         timeout-minutes: 8
-        run: flutter build web --no-pub --release --no-web-resources-cdn --no-wasm-dry-run --dart-define=STERIA_API_URL=https://steria-fixture.invalid --target=tool/perf/mytishchi_drawings_browser.dart --output=build/mytishchi-drawings-qa
+        run: |
+          # CI's trimmed Flutter SDK discards engine/src. A no-CDN build needs
+          # the pinned SDK's own bundled fonts; restore just those tracked files.
+          git -C "$FLUTTER_ROOT" archive HEAD engine/src/flutter/txt/third_party/fonts | tar -xf - -C "$FLUTTER_ROOT"
+          test -s "$FLUTTER_ROOT/engine/src/flutter/txt/third_party/fonts/Roboto-Regular.ttf"
+          flutter build web --no-pub --release --no-web-resources-cdn --no-wasm-dry-run --dart-define=STERIA_API_URL=https://steria-fixture.invalid --target=tool/perf/mytishchi_drawings_browser.dart --output=build/mytishchi-drawings-qa
       - name: Mytishchi actual Web browser drawing parity (mocked HTTP)
         timeout-minutes: 6
         working-directory: tool/perf

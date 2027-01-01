@@ -40,3 +40,13 @@ or unexpected requests fail the job. The existing native suite covers
 all three explicit variants and the exact HTTP intent/identity.
 The fresh CI must pass before release; this note does not assert that it
 has passed.
+
+The first standalone Web run (`1b247350`, CI 53187865333) completed
+198 native targeted tests and 40 Thailand/result Chromium tests, then
+failed building the no-CDN fixture because the project's intentionally
+trimmed Flutter cache had removed the SDK's bundled
+`engine/src/flutter/txt/third_party/fonts/Roboto-Regular.ttf`. No
+Playwright assertions were executed. The fixture build now restores only
+that tracked font directory from its exact pinned Flutter SDK Git HEAD
+before building; no third-party font URL, CDN or application network
+fallback is used.
