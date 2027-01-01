@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
+import 'package:steriaf/api/owner_http.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
@@ -190,6 +191,25 @@ void main() {
     blocked.complete();
     await _finishDecodes(tester);
     expect(assets.photos, hasLength(1));
+  });
+
+  testWidgets('revoking owner during held warm discards late asset and queued stops',(tester)async{
+    final blocked=Completer<void>();
+    String? session='owner';
+    final policy=OwnerAccessTransport(origin:Uri.parse('https://example.org'),currentSession:()=>session,onDenied:(){});
+    OwnerAccessTransport.active=policy;
+    addTearDown(()=>OwnerAccessTransport.active=null);
+    expect(policy.confirmVerifiedOwner(session!),isTrue);
+    final assets=_Assets()..hold=blocked.future;
+    final position=await _list(tester,assets);
+    position.pointerScroll(40);await tester.pump();
+    expect(assets.photos,hasLength(1));
+    position.pointerScroll(200);await tester.pump();
+    session=null;policy.revoke();expect(policy.confirmPublicRead(true),isTrue);
+    blocked.complete();await _finishDecodes(tester);
+    position.pointerScroll(200);await _finishDecodes(tester);
+    expect(assets.photos,hasLength(1));
+    expect(imageCache.currentSize,0);
   });
 
   testWidgets('wheel updates in one frame warm only the final target', (tester) async {

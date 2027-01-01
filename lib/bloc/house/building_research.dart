@@ -99,6 +99,16 @@ class BuildingResearchAnswer {
   bool get entryFinished => const {'known', 'not_found', 'failed', 'unsupported'}.contains(freeStatus) ||
       const {'completed', 'failed'}.contains(autoStatus) || imageReady;
 
+  /// Defensive client projection for a public stored read. Even stale owner
+  /// flags cannot become a job, quota, history or polling state.
+  BuildingResearchAnswer asPublicRead() => BuildingResearchAnswer(
+    status: const {BuildingResearchStatus.known, BuildingResearchStatus.partial,
+      BuildingResearchStatus.notTried}.contains(status) ? status :
+      facts.isEmpty ? BuildingResearchStatus.notTried : BuildingResearchStatus.partial,
+    stage: '', available: false, reason: 'public_read_only',
+    facts: facts, missing: missing, filtered: filtered, accuracy: accuracy,
+  );
+
   static BuildingResearchAnswer? parse(
     Object? raw,
     BuildingResearchIdentity expected, {
@@ -254,7 +264,7 @@ class BuildingResearchRepository {
     );
     if (answer == null)
       throw const FormatException('invalid research response');
-    return answer;
+    return http.publicGuest ? answer.asPublicRead() : answer;
   }
 }
 
@@ -264,20 +274,73 @@ const researchProjectionFields = {
   'address', 'purpose', 'original_purpose', 'years', 'architect', 'style',
 };
 
+/// Precision affects architectural evidence, not the exact physical
+/// identity used to find and route to a building.
+const historicalPrecisionFields = {
+  'purpose','original_purpose','years','architect','style','floors','series',
+};
+bool _precisionField(String field, bool strict) => strict
+    ? historicalPrecisionFields.contains(field)
+    : researchProjectionFields.contains(field);
+
 bool _expandedOnly(BuildingFactSource source) =>
     source.confidence == BuildingFactConfidence.aiFound &&
     const {'source_qualified_period', 'source_expanded_literal'}
         .contains(source.precision);
 
+// Match the server's exact, controlled factValueKey aliases. This is a
+// display-only conflict key, never fuzzy identity matching or retrieval.
+String _strictKey(String? field,String value) {
+  final key=value.trim().toLowerCase().replaceAll(RegExp(r'\s+'),' ');
+  if (field!='purpose' && field!='original_purpose') return key;
+  return switch(key) {
+    'museum'||'музей'||'พิพิธภัณฑ์'=>'museum',
+    'hotel'||'гостиница'||'отель'||'โรงแรม'=>'hotel',
+    'post office'||'почта'||'почтамт'||'ที่ทำการไปรษณีย์'=>'post office',
+    'school'||'школа'||'โรงเรียน'=>'school',
+    'library'||'библиотека'||'ห้องสมุด'=>'library',
+    'hospital'||'больница'||'โรงพยาบาล'=>'hospital',
+    'office building'||'office'||'офис'||'офисное здание'=>'office',
+    'residential building'||'жилой дом'=>'residential building',
+    'warehouse'||'склад'=>'warehouse',
+    'theatre'||'theater'||'театр'||'โรงละคร'=>'theatre',
+    'church'||'церковь'=>'church',
+    'market'||'рынок'=>'market',
+    'bank'||'банк'=>'bank',
+    'palace'||'дворец'=>'palace',
+    _=>key,
+  };
+}
+bool _strictCitation(Uri? url) {
+  if(url==null || url.scheme!='https' || url.userInfo.isNotEmpty || url.hasPort) return false;
+  final labels=url.host.toLowerCase().split('.');
+  if(labels.length<2 || labels.every((part)=>int.tryParse(part)!=null) ||
+    const {'local','localhost','internal','lan','home','corp','private','intranet','localdomain','invalid','test','example','onion'}.contains(labels.last) ||
+    !labels.every((part)=>RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$').hasMatch(part))) return false;
+  final raw=url.toString();
+  if(raw.length>900)return false;
+  // Verified canonical claims use only these exact server QueryPage
+  // exceptions. Other reviewed pack query/fragment claims are not verified.
+  return (!url.hasQuery&&!url.hasFragment) ||
+    RegExp(r'^https://prawdom\.ru/dom\.php\?hm=[a-z0-9-]{1,60}_[0-9](?:[0-9.-]|%(?:2F|2C|20|[C-F][0-9A-F]|[AB]8)){0,40}$').hasMatch(raw) ||
+    RegExp(r'^https://www\.moscowmap\.ru/adress_all\.asp\?dom=[1-9][0-9]{0,8}$').hasMatch(raw);
+}
+bool _strictSource(BuildingFactSource source) =>
+    source.confidence == BuildingFactConfidence.verified &&
+    source.verifiedClaim != false && !source.searchSnippet &&
+    source.value?.trim().isNotEmpty == true && _strictCitation(source.url);
+bool _strictPrimary(BuildingFact fact) => fact.confidence == BuildingFactConfidence.verified &&
+    fact.value != null && !fact.searchSnippet &&
+    fact.sources.any((source)=>_strictSource(source) && source.value==fact.value);
+bool _strictLegacy(ResearchFact? fact,String? value) => fact?.verifiedPurpose == true &&
+    fact!.value?.trim() == value?.trim() && value?.trim().isNotEmpty == true &&
+    !fact.searchSnippet && _strictCitation(fact.source);
+
 bool _hideSource(BuildingFactSource source, {
   required bool strict,
   required bool balanced,
 }) => strict
-    ? !const {
-        BuildingFactConfidence.verified,
-        BuildingFactConfidence.sourceReported,
-        BuildingFactConfidence.mapDerived,
-      }.contains(source.confidence) || source.searchSnippet
+    ? !_strictSource(source)
     : balanced && _expandedOnly(source);
 
 bool _hidePrimary(BuildingFact fact, {
@@ -285,22 +348,44 @@ bool _hidePrimary(BuildingFact fact, {
   required bool balanced,
   bool serverFiltered = false,
 }) {
+  if (strict) return fact.value != null &&
+      !_strictPrimary(fact) ||
+      fact.conflict && !fact.sources.any((source) =>
+        !_hideSource(source, strict: true, balanced: false));
   if (fact.confidence != BuildingFactConfidence.aiFound) return false;
-  if (strict || serverFiltered) return true;
+  if (serverFiltered) return true;
   if (!balanced) return false;
   final matching = fact.sources.where((source) => source.value == fact.value);
   return matching.isNotEmpty && matching.every(_expandedOnly);
 }
 
-/// Strict excludes new unverified AI claims; balanced excludes the literal
-/// expanded-only claims. Keep catalogue/map claims with their status, and
-/// never leak a withheld alternative through the source sheet.
+/// Strict shows only explicitly verified architectural claims, including
+/// verified conflicting sources. Balanced retains its existing literal
+/// policy. The expanded view and stored source claims are unchanged.
 BuildingFact projectResearchMode(BuildingFact fact, {
+  String? field,
   bool strict = false,
   bool balanced = false,
   bool serverFiltered = false,
 }) {
   if (!strict && !balanced && !serverFiltered) return fact;
+  if (strict) {
+    final verified = fact.sources.where((source) =>
+      !_hideSource(source, strict: true, balanced: false)).toList(growable: false);
+    final keys=verified.map((source)=>_strictKey(field,source.value!)).toSet();
+    if (keys.length > 1) {
+      return BuildingFact(confidence: BuildingFactConfidence.conflict, conflict: true,
+        sources: verified);
+    }
+    if (keys.length == 1) {
+      // Keep the actual accepted server literal if supported by a source;
+      // otherwise use the accepted claim, never an unsupported stale scalar.
+      final chosen = _strictPrimary(fact) ? fact.value : verified.first.value;
+      return BuildingFact(value:chosen,confidence:BuildingFactConfidence.verified,
+        checkedAt:fact.checkedAt,sources:verified);
+    }
+    return const BuildingFact();
+  }
   final permitted = fact.sources.where((source) =>
       !_hideSource(source, strict: strict, balanced: balanced) &&
       !(serverFiltered && const {
@@ -337,14 +422,28 @@ Set<String> filteredResearchFields(
   bool strict = false,
   bool balanced = false,
   Set<String> serverFiltered = const {},
+  HousePurpose? legacyPurpose,
 }) => {
   ...serverFiltered,
   for (final entry in [...house.buildingFacts.entries, ...incoming.entries])
-    if (researchProjectionFields.contains(entry.key) &&
+    if (_precisionField(entry.key, strict) &&
         (_hidePrimary(entry.value, strict: strict, balanced: balanced) ||
             entry.value.sources.any((source) =>
                 _hideSource(source, strict: strict, balanced: balanced))))
       entry.key,
+  if (strict)
+    for (final entry in _legacyHistorical(house, legacyPurpose).entries)
+      if (entry.value?.trim().isNotEmpty == true &&
+          !house.buildingFacts.containsKey(entry.key) &&
+          !_strictLegacy(house.fact(entry.key),entry.value) &&
+          !_strictPrimary((legacyPurpose ?? house.purpose)?.accuracy(entry.key) ?? const BuildingFact()))
+        entry.key,
+};
+
+Map<String,String?> _legacyHistorical(HouseData house, HousePurpose? purpose) => {
+  'architect':house.architect, 'style':house.style, 'years':house.year,
+  'purpose':purpose?.now ?? house.purpose?.now,
+  'original_purpose':purpose?.was ?? house.purpose?.was,
 };
 
 Set<String> strictFilteredResearchFields(
@@ -363,12 +462,12 @@ HouseData applyBuildingResearch(
   Set<String> serverFiltered = const {},
 }) {
   final filtered = filteredResearchFields(house, incoming,
-      strict: strict, balanced: balanced, serverFiltered: serverFiltered);
-  if (incoming.isEmpty && filtered.isEmpty) return house;
+      strict: strict, balanced: balanced, serverFiltered: serverFiltered, legacyPurpose: previousPurpose);
+  if (incoming.isEmpty && filtered.isEmpty && !strict) return house;
   final facts = <String, BuildingFact>{
     for (final entry in house.buildingFacts.entries)
-      entry.key: researchProjectionFields.contains(entry.key)
-          ? projectResearchMode(entry.value,
+      entry.key: strict && serverFiltered.contains(entry.key) ? const BuildingFact() : _precisionField(entry.key, strict)
+          ? projectResearchMode(entry.value,field:entry.key,
               strict: strict, balanced: balanced,
               // The server says no value survives; a stale ordinary-card
               // AI claim must not be resurrected by the merge below.
@@ -382,11 +481,7 @@ HouseData applyBuildingResearch(
     final legacy = <String, String?>{
       'name': house.name,
       'address': house.address,
-      'architect': house.architect,
-      'style': house.style,
-      'years': house.year,
-      'purpose': previousPurpose?.now ?? house.purpose?.now,
-      'original_purpose': previousPurpose?.was ?? house.purpose?.was,
+      ..._legacyHistorical(house, previousPurpose),
     };
     for (final item in legacy.entries) {
       if ((!facts.containsKey(item.key) ||
@@ -395,14 +490,26 @@ HouseData applyBuildingResearch(
                   facts[item.key]?.value == null &&
                   facts[item.key]?.conflict != true)) &&
           item.value?.trim().isNotEmpty == true) {
+        if (strict && serverFiltered.contains(item.key)) {facts[item.key]=const BuildingFact();continue;}
         final purpose = previousPurpose ?? house.purpose;
         final purposeField =
             item.key == 'purpose' || item.key == 'original_purpose';
         final legacyFact = house.fact(item.key);
-        final confidence = legacyFact?.aiFound == true ||
-                (purposeField && purpose?.ai == true)
+        final canonicalPurpose = strict && purposeField ? purpose?.accuracy(item.key) : null;
+        if (canonicalPurpose != null) {
+          facts[item.key] = projectResearchMode(canonicalPurpose,field:item.key,strict:true);
+          continue;
+        }
+        final confidence = strict && _strictLegacy(legacyFact,item.value)
+            ? BuildingFactConfidence.verified
+            : legacyFact?.aiFound == true || (purposeField && purpose?.ai == true)
             ? BuildingFactConfidence.aiFound
             : BuildingFactConfidence.sourceReported;
+        if (strict && historicalPrecisionFields.contains(item.key) &&
+            confidence != BuildingFactConfidence.verified) {
+          facts[item.key] = const BuildingFact();
+          continue;
+        }
         facts[item.key] = BuildingFact(
           value: item.value,
           confidence: confidence,
@@ -420,7 +527,7 @@ HouseData applyBuildingResearch(
                 snapshot: legacyFact.sourceSnapshot,
                 precision: legacyFact.precision,
               ),
-            if (purposeField)
+            if (purposeField && !strict)
               for (final source in purpose?.sources ?? const <Uri>[])
                 BuildingFactSource(
                   value: item.value,
@@ -432,12 +539,18 @@ HouseData applyBuildingResearch(
       }
     }
   }
+  if (strict) {
+    for (final field in historicalPrecisionFields) {
+      facts.putIfAbsent(field, () => const BuildingFact());
+    }
+  }
   for (final entry in incoming.entries) {
     final previous = facts[entry.key];
-    final next = researchProjectionFields.contains(entry.key)
-        ? projectResearchMode(entry.value, strict: strict, balanced: balanced,
+    final next = _precisionField(entry.key, strict)
+        ? projectResearchMode(entry.value,field:entry.key,strict: strict, balanced: balanced,
             serverFiltered: serverFiltered.contains(entry.key))
         : entry.value;
+    if (strict && historicalPrecisionFields.contains(entry.key)) {facts[entry.key]=next;continue;}
     // Keep the catalogue's established value when the server explicitly
     // reports competing claims. Its actual evidence remains available in
     // the one reliability disclosure; a conflict is not an automatic edit.
@@ -501,7 +614,10 @@ HouseData applyBuildingResearch(
     purposeUrl: house.purposeUrl,
     lat: house.lat,
     lon: house.lon,
-    researchFacts: house.researchFacts,
+    researchFacts: strict ? {
+      for (final entry in house.researchFacts.entries)
+        if (!historicalPrecisionFields.contains(entry.key)) entry.key: entry.value,
+    } : house.researchFacts,
     buildingFacts: Map.unmodifiable(facts),
     hasCanonicalFacts: true,
   );

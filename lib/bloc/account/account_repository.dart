@@ -8,19 +8,25 @@ import 'account_state.dart';
 
 enum OwnerVerification { owner, expired, forbidden, unavailable }
 
+typedef AccountOffer = ({List<SignInProvider> providers, bool publicReadOnly});
+
 class AccountRepository {
   static final _server = Uri.parse(HouseRepository.baseUrl);
 
-  Future<List<SignInProvider>> providers() async {
+  Future<List<SignInProvider>> providers() async => (await access()).providers;
+
+  Future<AccountOffer> access() async {
     final res = await http
         .get(_server.resolve('/v1/auth'))
         .timeout(const Duration(seconds: 10));
     if (res.statusCode != 200) {
       throw Exception('no sign-in: ${res.statusCode}');
     }
-    final names = (json.decode(res.body) as Map<String, dynamic>)['providers'];
+    final body = json.decode(res.body) as Map<String, dynamic>;
+    final names = body['providers'];
     final known = SignInProvider.values.asNameMap();
-    return [for (final name in names as List) ?known[name]];
+    return (providers: [for (final name in names as List) ?known[name]],
+      publicReadOnly: body['public_read_only'] == true);
   }
 
   /// A local token or a successful OAuth exchange is not owner confirmation.

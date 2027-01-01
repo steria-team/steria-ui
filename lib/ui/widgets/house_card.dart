@@ -1,4 +1,7 @@
+import 'package:steriaf/api/owner_http.dart' show publicGuest;
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/city/city.dart';
 
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
@@ -62,7 +65,7 @@ class HouseCardItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final year = discoveryYear(houseData);
+    final year = discoveryYear(houseData,accuracy:context.watch<CityCubit?>()?.accuracy);
     final metadata = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -103,7 +106,7 @@ class HouseCardItem extends StatelessWidget {
         if (photo == null) ...[
           const SizedBox(height: 6),
           Text(
-            'Фото пока нет',
+            publicGuest ? 'Фото пока не опубликовано' : 'Фото пока нет',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),

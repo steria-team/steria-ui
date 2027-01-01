@@ -1,3 +1,4 @@
+import 'package:steriaf/api/owner_http.dart' show publicGuest;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/account/account.dart';
@@ -12,7 +13,7 @@ class CardCompletionTitle extends StatelessWidget {
   const CardCompletionTitle({super.key});
 
   @override
-  Widget build(BuildContext context) => BuildingSheetNavigationScope.maybeOf(context)!=null
+  Widget build(BuildContext context) => publicGuest || BuildingSheetNavigationScope.maybeOf(context)!=null
     ? const SizedBox.shrink() : Padding(
     padding: const EdgeInsets.only(top: 14, bottom: 2),
     child: Semantics(
@@ -83,7 +84,7 @@ class CardSignIn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final account = context.watch<AccountCubit>();
-    if (account.state.signedIn) return const SizedBox.shrink();
+    if (publicGuest || account.state.signedIn) return const SizedBox.shrink();
     return Column(
       key: const ValueKey('card-sign-in'),
       crossAxisAlignment: CrossAxisAlignment.stretch,

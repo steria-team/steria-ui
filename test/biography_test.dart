@@ -3,6 +3,10 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/api/owner_http.dart' show OwnerAccessTransport;
+import 'package:steriaf/bloc/account/account.dart';
+import 'package:steriaf/bloc/house/house_repository.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -68,6 +72,31 @@ Future<void> _open(
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  for (final status in [200,204,202]) {
+    final ready=status==200;
+    testWidgets('public stored biography status=$status never offers a new job',(tester) async {
+      final account=AccountCubit();
+      final policy=OwnerAccessTransport(origin:Uri.parse(HouseRepository.baseUrl),currentSession:()=>account.state.session,onDenied:(){});
+      OwnerAccessTransport.active=policy;
+      expect(policy.confirmPublicRead(true),isTrue);
+      final requests=<http.Request>[];
+      addTearDown(() async {policy.revoke();OwnerAccessTransport.active=null;await account.close();});
+      await http.runWithClient(() async {
+        await tester.pumpWidget(BlocProvider.value(value:account,child:MaterialApp(home:Scaffold(body:
+          ArchitectBiography(architect:'Fixture',house:null,frame:(child)=>child,
+            color:Colors.black,secondary:Colors.grey,accent:Colors.blue)))));
+        await tester.pumpAndSettle();
+        expect(find.text(ready?'Архитектор родом из Франции.':'Биография пока не опубликована.'),findsOneWidget);
+        await tester.pump(const Duration(seconds:15));await tester.pumpAndSettle();
+        expect(requests,hasLength(1));
+        expect(find.text('Найти биографию'),findsNothing);
+        expect(requests.every((r)=>r.method=='GET'&&!r.headers.containsKey('Authorization')),isTrue);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },()=>MockClient((r) async {requests.add(r);return ready?_ready:http.Response('',status);}));
+    });
+  }
 
   testWidgets('A finished biography is shown with its sources', (tester) async {
     await _open(

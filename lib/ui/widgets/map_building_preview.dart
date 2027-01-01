@@ -1,3 +1,4 @@
+import 'package:steriaf/api/owner_http.dart' show ownerActionsAllowed;
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
@@ -22,7 +23,7 @@ import 'map_building_read.dart';
 import 'research_provenance.dart';
 
 /// The very same evidence projection/field labels used by the full card.
-/// This model starts no requests of its own.
+/// This model never mounts photos, drawing state or neighbouring requests.
 class MapBuildingPreviewData {
   MapBuildingPreviewData._(this.house, this.title, this.yearText,this.yearFact, this.rows,
     this.status);
@@ -80,7 +81,7 @@ class MapBuildingPreviewData {
 MapBuildingPreviewData _previewData(BuildContext context, MapBuildingReadSnapshot snapshot) {
   final cubit = context.watch<CityCubit>();
   return MapBuildingPreviewData.from(snapshot,
-    cubit.state.buildingResearchEnabled == true ? cubit.accuracy : null);
+    cubit.accuracy);
 }
 
 class _Year extends StatelessWidget {
@@ -178,9 +179,9 @@ class MapBuildingCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.extension<GlassColors>();
     final label = colors?.label ?? theme.colorScheme.onSurface;
-    final drawAllowed = cardAllowsDrawings(context, house) &&
+    final drawAllowed = ownerActionsAllowed && (cardAllowsDrawings(context, house) &&
             (house.illustration != null || house.illustrationBeta != null) ||
-        cardAllowsApproximate(context, house) && house.illustrationApproximate != null;
+        cardAllowsApproximate(context, house) && house.illustrationApproximate != null);
     if (!snapshot.waiting && house.photo == null) {
       final paths = MapBuildingDrawings.paths(house,
         drawings: cardAllowsDrawings(context, house),

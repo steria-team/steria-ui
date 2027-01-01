@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/account/account.dart';
+import 'package:steriaf/api/owner_http.dart' show OwnerAccessTransport;
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/data/featured_houses.dart';
@@ -139,6 +140,42 @@ Future<void> _create(WidgetTester tester) async {
 }
 
 void main() {
+  for(final status in [200,202,404]){
+    testWidgets('guest stored illustration status=$status never offers create/story/poll',(tester)async{
+      final account=AccountCubit();
+      final policy=OwnerAccessTransport(origin:Uri.parse(HouseRepository.baseUrl),currentSession:()=>account.state.session,onDenied:(){});
+      OwnerAccessTransport.active=policy;expect(policy.confirmPublicRead(true),isTrue);
+      final requests=<http.Request>[];
+      addTearDown(()async{policy.revoke();OwnerAccessTransport.active=null;await account.close();});
+      await http.runWithClient(()async{
+        await tester.pumpWidget(BlocProvider.value(value:account,child:MaterialApp(home:Scaffold(body:
+          HousePicture(house:const HouseData(name:'Fixture',address:'Exact',
+            legacyId:'46c21a0ced64be76',illustration:'/v1/illustration/46c21a0ced64be76'),
+            height:260,allowApproximate:false)))));
+        await tester.pump();await tester.pump(const Duration(milliseconds:400));
+        if(status==200){
+          await tester.runAsync(()async{await precacheImage(MemoryImage(_png),tester.element(find.byType(HousePicture)));});
+          await tester.pumpAndSettle();
+          expect(find.text(_label),findsOneWidget);
+        }else{
+          await tester.pumpAndSettle();
+          expect(find.text('Рисунок пока не опубликован'),findsOneWidget);
+        }
+        await tester.pump(const Duration(seconds:15));await tester.pumpAndSettle();
+        expect(find.text('Создать рисунок'),findsNothing);
+        expect(find.text('Промпт'),findsNothing);
+        expect(find.text('Проверить состояние'),findsNothing);
+        expect(requests,hasLength(1));
+        expect(requests.single.method,'GET');
+        expect(requests.single.headers.containsKey('Authorization'),isFalse);
+        await tester.pumpWidget(const SizedBox.shrink());await tester.pumpAndSettle();
+      },()=>MockClient((r)async{
+        requests.add(r);
+        return status==200?http.Response.bytes(_png,200):http.Response(status==202?'{"stage":"queued"}':'',status);
+      }));
+    });
+  }
+
   setUp(sessions.clear);
 
   testWidgets(

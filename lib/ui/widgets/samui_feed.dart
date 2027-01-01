@@ -1,3 +1,4 @@
+import 'package:steriaf/api/owner_http.dart' show publicGuest,accessEpoch,accessEpochIsCurrent;
 import 'steria_motion.dart';
 import 'city_controls.dart';
 
@@ -70,7 +71,7 @@ bool _hasDetails(HouseData house) {
 }
 
 ValueKey<String> _rowKey(HouseData house) =>
-    ValueKey('feed-house-${house.cityId}-${house.featureId}');
+    ValueKey('feed-house-${house.cityId}-${house.featureId ?? house.legacyId}');
 
 /// One index serves both first-wins deduplication and sliver key lookup.
 /// Pages only append. A refresh replaces the whole window, even at equal size.
@@ -95,6 +96,7 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
     int pages, int? next, int? total, bool showCatalogue, _FeedFilter filter,
   })>>();
   final _repository = CityFeatureRepository();
+  final _scopeEpoch=accessEpoch;
   late final StreamSubscription<void> _changes;
   late final StreamSubscription<({String city, String id, String revision})> _facts;
   bool _refreshPending = false;
@@ -195,7 +197,7 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
   }
 
   Future<void> _fetch({int offset = 0}) async {
-    if (!mounted) return;
+    if (!mounted || !accessEpochIsCurrent(_scopeEpoch)) return;
     final city = context.read<CityCubit>();
     if (!city.enabled || city.state.id != widget.cityId) return;
     final generation = ++_generation;
@@ -206,8 +208,9 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
         _failedOffset = null;
       });
     try {
-      var page = await _repository.houses(widget.cityId, offset: offset);
-      if (!mounted || generation != _generation ||
+      final limit = publicGuest && widget.cityId == 'spb' ? 6 : 20;
+      var page = await _repository.houses(widget.cityId, offset: offset, limit: limit);
+      if (!mounted || !accessEpochIsCurrent(_scopeEpoch) || generation != _generation ||
           city.state.id != widget.cityId) return;
       final first = page;
       final ordinary = [...page.houses];
@@ -218,8 +221,8 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
         final seenOffsets = <int>{0};
         while (loaded < _loadedPages && page.nextOffset != null &&
             seenOffsets.add(page.nextOffset!)) {
-          page = await _repository.houses(widget.cityId, offset: page.nextOffset!);
-          if (!mounted || generation != _generation ||
+          page = await _repository.houses(widget.cityId, offset: page.nextOffset!, limit: limit);
+          if (!mounted || !accessEpochIsCurrent(_scopeEpoch) || generation != _generation ||
               city.state.id != widget.cityId) return;
           ordinary.addAll(page.houses);
           loaded++;
@@ -249,7 +252,7 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
         _rememberView();
       });
     } catch (_) {
-      if (!mounted ||
+      if (!mounted || !accessEpochIsCurrent(_scopeEpoch) ||
           generation != _generation ||
           city.state.id != widget.cityId)
         return;
@@ -258,7 +261,7 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
         _failedOffset = offset;
       });
     } finally {
-      if (mounted && generation == _generation && _refreshPending) {
+      if (mounted && accessEpochIsCurrent(_scopeEpoch) && generation == _generation && _refreshPending) {
         _refreshPending = false;
         _markDirty();
       }
@@ -312,6 +315,7 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
     final visible = rows.items;
     final metro = city.metropolis;
     final heading = switch (widget.cityId) {
+      'spb' => 'Здания Петербурга',
       'msk' => 'Здания Москвы',
       'bangkok' => 'Здания Бангкока',
       'nyc' => 'Здания Нью-Йорка',
@@ -375,15 +379,17 @@ class _SamuiFeedState extends State<SamuiFeed> with SingleTickerProviderStateMix
         if (failedOffset != null)
           SteriaInlineNotice(
             key: const ValueKey('feed-error-notice'),
-            message: houses?.isNotEmpty == true
+            message: publicGuest && widget.cityId == 'spb' && houses == null
+                ? 'Каталог Петербурга пока недоступен. Воспользуйтесь поиском.'
+                : houses?.isNotEmpty == true
                 ? 'Не удалось обновить базу. Показаны сохранённые сведения.'
-                : metro
+                : metro || publicGuest
                 ? 'Не удалось загрузить базу города. Попробуйте позже.'
                 : 'Не удалось загрузить базу Самуи. Попробуйте позже.',
             retry: () => _fetch(offset: failedOffset),
           )
         else if (houses != null && houses.isEmpty && !_busy)
-          if (metro)
+          if (metro || publicGuest)
             const Padding(
               padding: EdgeInsets.all(12),
               child: Text(

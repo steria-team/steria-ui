@@ -1,3 +1,6 @@
+import 'package:steriaf/api/owner_http.dart' show ownerActionsAllowed;
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/city/city.dart';
 import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -63,7 +66,7 @@ class MapBuildingSheetSession extends ChangeNotifier {
     if(sheet.detent!=SteriaSheetDetent.medium)current?.drawings.watch(false);_changed();}
   void _retire(MapBuildingSheetEntry? entry){
     if(entry==null||entry.disposed)return;
-    entry.settled.value=false;entry.disposed=true;_retired.add(entry);
+    entry.settled.value=false;entry.drawings.watch(false);entry.disposed=true;_retired.add(entry);
     WidgetsBinding.instance.addPostFrameCallback((_) {if(_retired.remove(entry))entry.dispose();});
   }
   void _clearHistory(){for(final entry in history)_retire(entry);history.clear();}
@@ -78,7 +81,7 @@ class MapBuildingSheetSession extends ChangeNotifier {
     final identity=MapBuildingReadController.identity(house)??house.legacyId;
     final oldIdentity=previous==null?null:MapBuildingReadController.identity(previous.seed)??previous.seed.legacyId;
     if(identity!=null&&identity==oldIdentity){read.retry();return;}
-    if(previous!=null){previous.settled.value=false;if(internal){history.add(previous);}else{_retire(previous);_clearHistory();}}
+    if(previous!=null){previous.settled.value=false;previous.drawings.watch(false);if(internal){history.add(previous);}else{_retire(previous);_clearHistory();}}
     final entry=MapBuildingSheetEntry(house,previousTitle:internal?previous?.navigator.currentState?.activeTitle??previous?.seed.name:null);
     current=entry;
     entry.settled.value=_physicallyFull&&sheet.detent==SteriaSheetDetent.full;
@@ -93,7 +96,7 @@ class MapBuildingSheetSession extends ChangeNotifier {
     if(sheet.detent!=SteriaSheetDetent.compact)sheet.showMedium();_changed();
   }
   void expand(){if(active&&!ambiguous)sheet.showFull();}
-  void draw(){if(!active||ambiguous)return;final entry=current;if(entry!=null)entry.drawRequest.value++;expand();}
+  void draw(){if(!ownerActionsAllowed||!active||ambiguous)return;final entry=current;if(entry!=null)entry.drawRequest.value++;expand();}
   void moving(){_physicallyFull=false;current?.settled.value=false;}
   void settled(SteriaSheetDetent detent){
     if(!active)return;
@@ -230,7 +233,7 @@ class _SelectedBuildingContentState extends State<_SelectedBuildingContent>{
       root:(context){
         final presentation=BuildingSheetCardPresentation(scroll:_fullScroll,
           fullSettled:entry.settled,initialDetail:_fullDetail,
-          drawRequest:entry.drawRequest,readyDrawings:entry.drawings.ready,requestDrawing:session.draw,
+          drawRequest:entry.drawRequest,readyDrawings:entry.drawings.ready,requestDrawing:ownerActionsAllowed?session.draw:null,
           previousTitle:entry.previousTitle,back:session.back,openBuilding:(house)=>session.onChoose(house,internal:true),
           openArchitect:(context,name,origin){
             BuildingSheetNavigationScope.maybeOf(context)?.step<void>(context,
@@ -239,10 +242,10 @@ class _SelectedBuildingContentState extends State<_SelectedBuildingContent>{
                   if(snapshot.hasError)return Center(child:TextButton(onPressed:retry,child:const Text('Повторить')));
                   if(!snapshot.hasData)return const Center(child:CircularProgressIndicator());
                   return ListView(children:[for(final work in snapshot.data!)ListTile(
-                    title:Text(workTitle(work)),subtitle:Text(workSubtitle(work)),onTap:()=>session.onChoose(work,internal:true),minTileHeight:48)]);
+                    title:Text(workTitle(work)),subtitle:Text(workSubtitle(work,accuracy:context.watch<CityCubit?>()?.accuracy)),onTap:()=>session.onChoose(work,internal:true),minTileHeight:48)]);
                 }),title:name);
           });
-        return glass?GlassHousePage(house:house,sheet:presentation,allowEntry:true):HousePage(houseData:house,sheet:presentation,allowEntry:true);
+        return glass?GlassHousePage(house:house,sheet:presentation,allowEntry:ownerActionsAllowed):HousePage(houseData:house,sheet:presentation,allowEntry:ownerActionsAllowed);
       });
   }
 

@@ -101,6 +101,18 @@ Future<void> showCard(
 }
 
 void main() {
+  test('discovery year uses shared verified-only strict precision without changing raw card identity',(){
+    const reported=HouseData(name:'Дом',address:'Улица',year:'1900',hasCanonicalFacts:true,
+      buildingFacts:{'years':BuildingFact(value:'1900',confidence:BuildingFactConfidence.sourceReported)});
+    final verified=HouseData(name:'Дом',address:'Улица',year:'1902',hasCanonicalFacts:true,
+      buildingFacts:{'years':BuildingFact(value:'1902',confidence:BuildingFactConfidence.verified,sources:[BuildingFactSource(value:'1902',confidence:BuildingFactConfidence.verified,url:Uri.parse('https://example.org/year'))])});
+    expect(discoveryYear(reported,accuracy:ResearchAccuracy.expanded),'1900');
+    expect(discoveryYear(reported,accuracy:ResearchAccuracy.strict),isEmpty);
+    expect(discoveryYear(verified,accuracy:ResearchAccuracy.strict),'1902');
+    expect(discoveryYear(const HouseData(name:'Legacy',address:'Exact',year:'1877'),accuracy:ResearchAccuracy.strict),isEmpty);
+    expect(reported.year,'1900');expect(reported.name,'Дом');
+  });
+
   for (final (width, dark, scale) in [
     (320.0, true, 2.0),
     (390.0, false, 1.0),

@@ -218,6 +218,9 @@ List<ReliabilityField> buildingReliabilityFields(
       filtered: filteredFields.contains(fact.field),
       note: fact.note,
     ),
+  for (final (field,title) in const [('floors','Этажей'),('series','Серия дома')])
+    if (filteredFields.contains(field) && !facts.any((fact)=>fact.field==field))
+      ReliabilityField(field:field,title:title,fact:const BuildingFact(),filtered:true),
 ];
 
 /// Uses the exact facts currently displayed (including stabilized late facts).

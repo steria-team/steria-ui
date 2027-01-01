@@ -20,13 +20,24 @@ class OwnerAccessTransport {
   final String? Function() currentSession;
   final void Function() onDenied;
   String? _ownerSession;
+  bool _guest = false;
   int _generation = 0;
   final _privateClients = <Client>{};
 
   int get generation => _generation;
   bool get isOpen =>
       _ownerSession != null && _ownerSession == currentSession();
-  bool isCurrent(int epoch) => epoch == _generation && isOpen;
+  bool get isGuest => _guest && currentSession() == null;
+  bool get canRead => isOpen || isGuest;
+  bool isCurrent(int epoch) => epoch == _generation && canRead;
+
+  /// Only call after a fresh, exact auth capability says public_read_only:true.
+  bool confirmPublicRead(bool advertised) {
+    if (!advertised || currentSession() != null) return false;
+    revoke();
+    _guest = true;
+    return true;
+  }
 
   bool owns(Uri uri) =>
       uri.scheme == origin.scheme &&
@@ -46,14 +57,15 @@ class OwnerAccessTransport {
   }
 
   void revoke({bool denied = false}) {
-    final hadOwner = _ownerSession != null;
+    final hadAccess = _ownerSession != null || _guest;
     _ownerSession = null;
+    _guest = false;
     _generation++;
     for (final client in List<Client>.of(_privateClients)) {
       client.close();
     }
     _privateClients.clear();
-    if (denied && hadOwner) onDenied();
+    if (denied && hadAccess) onDenied();
   }
 
   bool _public(raw.BaseRequest request) {
@@ -68,6 +80,21 @@ class OwnerAccessTransport {
               '/v1/auth/callback',
             }.contains(path) ||
         method == 'POST' && path == '/v1/auth/session';
+  }
+
+  // Mirror the server's deliberately narrow stored-data route whitelist.
+  // Never accept slash, percent-encoded or path traversal ambiguities.
+  bool _guestRead(raw.BaseRequest request) {
+    if (request.method != 'GET' && request.method != 'HEAD') return false;
+    final path = request.url.path;
+    if (path.contains('%') || path.contains('\\') || path.contains('//') ||
+        request.url.pathSegments.any((part) => part == '.' || part == '..')) return false;
+    if (const {
+      '/v1/cities', '/v1/city/houses', '/v1/map/features', '/v1/osm/search',
+      '/v1/house', '/v1/house/nearby', '/v1/architect', '/v1/suggest',
+      '/v1/architect/biography',
+    }.contains(path)) return true;
+    return RegExp(r'^/v1/(?:feature/[^/]+(?:/osm)?|house/id/[^/]+|building-research/[^/]+|purpose/[^/]+|photo/[^/]+|illustration/[^/]+(?:/beta|/approximate)?)$').hasMatch(path);
   }
 
   bool _hasQueryCredential(Uri uri) => uri.queryParametersAll.keys.any(
@@ -86,9 +113,11 @@ class OwnerAccessTransport {
 /// Legacy isolated repository/widget tests may omit the installed policy;
 /// production installs it before any app HTTP calls.
 class Client extends raw.BaseClient {
-  Client() : _inner = raw.Client(), _policy = OwnerAccessTransport.active;
+  Client() : _inner = raw.Client(), _policy = OwnerAccessTransport.active,
+    _epoch = OwnerAccessTransport.active?.generation;
   final raw.Client _inner;
   final OwnerAccessTransport? _policy;
+  final int? _epoch;
   bool _closed = false;
 
   Never _blocked() => throw raw.ClientException('Owner access is not available');
@@ -123,15 +152,17 @@ class Client extends raw.BaseClient {
       }
       return _inner.send(request);
     }
-    if (!policy.isOpen) _blocked();
-    final session = policy._ownerSession!;
+    if (!policy.canRead || _epoch != policy.generation) _blocked();
+    final guest = policy.isGuest;
+    if (guest && (!policy._guestRead(request) || supplied.isNotEmpty)) _blocked();
+    final session = policy._ownerSession;
     if (supplied.isNotEmpty &&
         (supplied.length != 1 || supplied.single != 'Bearer $session')) {
       // Do not change the account of a stale explicit action.
       _blocked();
     }
     final epoch = policy.generation;
-    request.headers['Authorization'] = 'Bearer $session';
+    if (!guest) request.headers['Authorization'] = 'Bearer $session';
     policy._privateClients.add(this);
     final response = await _inner.send(request);
     if (_closed || !policy.isCurrent(epoch)) _blocked();
@@ -188,3 +219,16 @@ Future<raw.Response> post(
     client.close();
   }
 }
+
+
+// Direct widget tests may not install the production policy. Once installed,
+// only verified owner access can start a mutation; a public scope is read-only.
+bool get publicGuest => OwnerAccessTransport.active?.isGuest == true;
+bool get ownerActionsAllowed => OwnerAccessTransport.active?.isOpen ?? true;
+
+// A mounted route's asynchronous work is bound to the access lifetime that
+// started it. An isolated test without a production policy has no epoch.
+int? get accessEpoch => OwnerAccessTransport.active?.generation;
+bool accessEpochIsCurrent(int? value) => value == null
+    ? OwnerAccessTransport.active == null
+    : OwnerAccessTransport.active?.isCurrent(value) == true;

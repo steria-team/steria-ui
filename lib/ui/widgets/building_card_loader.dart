@@ -1,3 +1,4 @@
+import 'package:steriaf/api/owner_http.dart' show publicGuest, ownerActionsAllowed;
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -73,7 +74,7 @@ class BuildingCardLoader extends StatelessWidget {
         cities.cities.any(
           (c) => c.id == house.cityId && c.buildingResearchEnabled == true,
         );
-    if (!capability) return _content(context, null, null);
+    if (!capability && !publicGuest) return _content(context, null, null);
     final identity = BuildingResearchIdentity.of(house);
     if (identity == null) {
       // The new capability is authoritative. Do not open a legacy paid
@@ -87,7 +88,7 @@ class BuildingCardLoader extends StatelessWidget {
             'Не можем точно определить здание',
             ['Чтобы не перепутать его с соседним, поиск не запускаем.'],
             SearchResultAction.none),
-          history: history,
+          history: publicGuest ? null : history,
         ),
         identityUnavailable: true,
       );
@@ -96,7 +97,7 @@ class BuildingCardLoader extends StatelessWidget {
       key: ValueKey(identity.key),
       house: house,
       identity: identity,
-      allowEntry: allowEntry && !house.openedFromShare,
+      allowEntry: ownerActionsAllowed && allowEntry && !house.openedFromShare,
       deferEntry: deferInitialLoad,
       settledEntry: settledEntry,
       builder: _content,
@@ -118,15 +119,15 @@ class BuildingCardLoader extends StatelessWidget {
       Widget? completion,
       bool loading, [Widget? history]
     ) {
-      final accuracy = unifiedControls == null
-          ? null
-          : context.watch<CityCubit>().accuracy;
+      // A stored display preference applies to every card, even when an
+      // old backend/city has no research-admission capability.
+      final accuracy = context.watch<CityCubit>().accuracy;
       final strict = accuracy == ResearchAccuracy.strict;
       final balanced = accuracy == ResearchAccuracy.balanced;
       final incoming = answer?.facts ?? const <String, BuildingFact>{};
       final serverFiltered = answer?.filtered.toSet() ?? const <String>{};
       final filtered = filteredResearchFields(house, incoming,
-          strict: strict, balanced: balanced, serverFiltered: serverFiltered);
+          strict: strict, balanced: balanced, serverFiltered: serverFiltered, legacyPurpose: legacyPurpose);
       final updated = applyBuildingResearch(
         house,
         legacyPurpose,
@@ -138,7 +139,7 @@ class BuildingCardLoader extends StatelessWidget {
       final purpose = identical(updated, house)
           ? legacyPurpose
           : updated.purpose;
-      final sites = externalSites(house);
+      final sites = publicGuest ? const <({String title, Uri url})>[] : externalSites(house);
       return builder(
         context,
         BuildingCard(
@@ -148,7 +149,7 @@ class BuildingCardLoader extends StatelessWidget {
           filteredFields: filtered,
           loading: loading,
           searchResult: unifiedControls == null ? null :
-            (shown, facts, filtered) => unifiedControls(shown, facts, filtered, history),
+            (shown, facts, filtered) => unifiedControls(shown, facts, filtered, publicGuest ? null : history),
           completion: sites.isEmpty
               ? completion
               : Column(
@@ -211,6 +212,7 @@ class BuildingCardLoader extends StatelessWidget {
 /// Whether the picture may offer drawings by a photo in the city of the
 /// [house]. The server announces it for every city but St Petersburg.
 bool cardAllowsDrawings(BuildContext context, HouseData house) {
+  if (publicGuest) return house.illustration != null || house.illustrationBeta != null;
   if (house.cityId == 'spb') return true;
   final city = context.watch<CityCubit>().state;
   return city.id == house.cityId &&
@@ -218,6 +220,7 @@ bool cardAllowsDrawings(BuildContext context, HouseData house) {
 }
 
 bool cardAllowsApproximate(BuildContext context, HouseData house) {
+  if (publicGuest) return house.illustrationApproximate != null;
   if (house.cityId == 'spb') return true;
   final city = context.watch<CityCubit>().state;
   return city.id == house.cityId &&

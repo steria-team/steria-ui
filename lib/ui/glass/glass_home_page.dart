@@ -1,3 +1,4 @@
+import 'package:steriaf/api/owner_http.dart' show publicGuest;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -64,7 +65,7 @@ class GlassHomePage extends StatelessWidget {
     bottomSpace: GlassSearchBar.fieldHeight(context) + GlassSearchBar.gap,
     children: [
       const CityControls(),
-      if (context.watch<CityCubit>().state.id != 'spb')
+      if ((publicGuest || context.watch<CityCubit>().state.id != 'spb'))
         const Text('Выберите объект на карте или воспользуйтесь поиском.')
       else
         Padding(
@@ -83,7 +84,7 @@ class GlassHomePage extends StatelessWidget {
         ),
     ],
     contentSlivers: [
-      if (context.watch<CityCubit>().state.id != 'spb')
+      if (publicGuest || context.watch<CityCubit>().state.id != 'spb')
         SamuiFeed(
           maxWidth: glassContentWidth,
           key: ValueKey('feed-${context.watch<CityCubit>().state.id}'),
@@ -92,10 +93,10 @@ class GlassHomePage extends StatelessWidget {
             house: house,
             photo: house.photo,
             heroTag: houseMorphIdentity(house),
-            key: ValueKey(house.featureId),
+            key: ValueKey(house.featureId ?? house.legacyId),
           ),
         )
-      else
+      else if (!publicGuest)
         FeaturedHousesSliver(
           houses: featuredHouses,
           card: (i, house) => Center(
@@ -129,8 +130,6 @@ class _HouseCard extends StatelessWidget {
   static const _inset = 10.0;
   static const _minTint = 0.25;
 
-  String get _year => discoveryYear(house);
-
   Future<void> _open(BuildContext context) async {
     await GlassHousePage.open(
       context,
@@ -140,7 +139,7 @@ class _HouseCard extends StatelessWidget {
     );
   }
 
-  Widget _metadata(BuildContext context, {required bool stacked}) {
+  Widget _metadata(BuildContext context, {required bool stacked,required String year}) {
     final colors = GlassColors.of(context);
     final title = GlassHouseMorphText(
       identity: heroTag,
@@ -157,7 +156,7 @@ class _HouseCard extends StatelessWidget {
     final date = GlassHouseMorphText(
       identity: heroTag,
       part: 'year',
-      text: _year,
+      text: year,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
@@ -183,7 +182,7 @@ class _HouseCard extends StatelessWidget {
             ),
           ),
         ],
-        if (stacked && _year.isNotEmpty) ...[const SizedBox(height: 4), date],
+        if (stacked && year.isNotEmpty) ...[const SizedBox(height: 4), date],
       ],
     );
     return stacked
@@ -192,7 +191,7 @@ class _HouseCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(child: lines),
-              if (_year.isNotEmpty) ...[
+              if (year.isNotEmpty) ...[
                 const SizedBox(width: 10),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 94),
@@ -206,12 +205,13 @@ class _HouseCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = GlassColors.of(context);
+    final year = discoveryYear(house,accuracy:context.watch<CityCubit>().accuracy);
     final semanticLabel = [
       house.name,
       if (house.address.isNotEmpty && house.address != house.name)
         house.address,
-      if (_year.isNotEmpty) _year,
-      if (photo == null) 'Фото пока нет',
+      if (year.isNotEmpty) year,
+      if (photo == null) publicGuest ? 'Фото пока не опубликовано' : 'Фото пока нет',
     ].join(', ');
     if (photo == null) {
       return Padding(
@@ -239,10 +239,10 @@ class _HouseCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _metadata(context, stacked: true),
+                      _metadata(context, stacked: true,year:year),
                       const SizedBox(height: 6),
                       Text(
-                        'Фото пока нет',
+                        publicGuest ? 'Фото пока не опубликовано' : 'Фото пока нет',
                         style: TextStyle(
                           color: colors.secondaryLabel,
                           fontSize: 12,
@@ -300,7 +300,7 @@ class _HouseCard extends StatelessWidget {
                       minTint: _minTint,
                     ),
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-              child: _metadata(context, stacked: separate),
+              child: _metadata(context, stacked: separate,year:year),
             );
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

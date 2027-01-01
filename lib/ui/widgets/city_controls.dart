@@ -375,7 +375,7 @@ class ResearchAccuracySettings extends StatelessWidget {
   Widget build(BuildContext context) {
     final cubit = context.watch<CityCubit>();
     final unified = cubit.cities.any((city) => city.buildingResearchEnabled == true);
-    if ((!forceVisible && !cubit.hiddenTreasures && !unified) || !cubit.enabled)
+    if ((!forceVisible && !cubit.publicScope && !cubit.hiddenTreasures && !unified) || !cubit.enabled)
       return const SizedBox.shrink();
     final glass = Theme.of(context).extension<GlassColors>();
     final secondary = TextStyle(
@@ -390,7 +390,7 @@ class ResearchAccuracySettings extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            unified ? 'Точность поиска сведений' : 'Точность проверки (управляемый поиск)',
+            cubit.publicScope ? 'Точность сведений из базы' : unified ? 'Точность поиска сведений' : 'Точность проверки (управляемый поиск)',
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 10),
@@ -438,9 +438,9 @@ class ResearchAccuracySettings extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            unified
+            cubit.publicScope ? publicAccuracyExplanation(cubit.accuracy) : unified
                 ? switch (cubit.accuracy) {
-                    ResearchAccuracy.strict => 'Из новых результатов видны только независимо проверенные сведения.',
+                    ResearchAccuracy.strict => 'Видны только проверенные архитектурные сведения.',
                     ResearchAccuracy.balanced => 'Проверенные сведения и допустимые результаты поиска с явным статусом.',
                     ResearchAccuracy.expanded => 'Все допустимые находки о точном здании, включая отдельно отмеченные сведения ИИ и разночтения.',
                   }
@@ -449,9 +449,9 @@ class ResearchAccuracySettings extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            unified
-                ? 'Прежние данные каталога остаются со своим статусом. Смена режима не запускает поиск и не тратит лимит. Идентичность здания и права на фото не ослабляются.'
-                : 'Строгая проверяет подтверждающие страницы; в остальных режимах могут появиться отдельно отмеченные результаты поиска Яндекса. Идентичность здания, год и права на фото по-прежнему проверяются.',
+            cubit.publicScope ? 'Меняется только отображение сохранённых сведений. Новый поиск не запускается.' : unified
+                ? 'Точность применяется и к сохранённым сведениям. Смена режима не запускает поиск и не тратит лимит. Название, адрес и точная идентичность здания сохраняются.'
+                : 'Строгая показывает только проверенные архитектурные сведения. В остальных режимах могут появиться отдельно отмеченные данные источников и ИИ; смена режима не запускает поиск.',
             style: secondary,
           ),
         ],
@@ -642,6 +642,12 @@ List<double> cityAccuracyWidths(BuildContext context) {
 bool cityAccuracyNeedsRows(BuildContext context, double width) =>
     cityAccuracyWidths(context).fold(4.0, (sum, value) => sum + value) > width;
 
+String publicAccuracyExplanation(ResearchAccuracy value) => switch(value) {
+  ResearchAccuracy.strict => 'Только проверенные сохранённые сведения.',
+  ResearchAccuracy.balanced => 'Проверенные сведения и допустимые сохранённые факты с явным статусом.',
+  ResearchAccuracy.expanded => 'Все допустимые сохранённые сведения о точном здании, с пометками ИИ и разночтениями.',
+};
+
 String cityAccuracyExplanation(ResearchAccuracy value) => switch(value) {
   ResearchAccuracy.strict => 'Видны только независимо проверенные сведения.',
   ResearchAccuracy.balanced => 'Проверенные сведения и допустимые результаты поиска с явным статусом.',
@@ -798,7 +804,7 @@ class _CitySheetContentState extends State<CitySheetContent> {
     final fill = glass?.fill ?? palette.surfaceContainerHighest;
     final separator = glass?.separator ?? palette.outlineVariant;
     final card = glass?.glass ?? palette.surfaceContainerLow;
-    final hasAccuracy = cubit.cities.any((city) => city.buildingResearchEnabled == true);
+    final hasAccuracy = cubit.publicScope || cubit.cities.any((city) => city.buildingResearchEnabled == true);
     // Blocks are tinted glass in the middle position and turn into plain
     // cards as the sheet becomes a page.
     Widget block(Widget child, {Key? key, double radius = 20}) => AnimatedBuilder(
@@ -818,8 +824,8 @@ class _CitySheetContentState extends State<CitySheetContent> {
           style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17, letterSpacing: 0))),
         if (hasAccuracy) ...[
           const SizedBox(height: 8),
-          const Padding(padding: EdgeInsets.symmetric(horizontal: 4), child: Text('Точность поиска сведений',
-            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, letterSpacing: 0))),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text(cubit.publicScope ? 'Точность сведений из базы' : 'Точность поиска сведений',
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, letterSpacing: 0))),
           const SizedBox(height: 6),
           LayoutBuilder(builder: (context, c) {
             // Judged by the narrower middle position in both, so that the
@@ -872,7 +878,7 @@ class _CitySheetContentState extends State<CitySheetContent> {
           }),
           const SizedBox(height: 6),
           Padding(padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(cityAccuracyExplanation(cubit.accuracy), style: quiet)),
+            child: Text(cubit.publicScope ? publicAccuracyExplanation(cubit.accuracy) : cityAccuracyExplanation(cubit.accuracy), style: quiet)),
         ],
         const SizedBox(height: 10),
         block(key: const ValueKey('city-list-card'),
@@ -904,7 +910,7 @@ class _CitySheetContentState extends State<CitySheetContent> {
                     const Text('Что значит точность', style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: 0)),
                     for (final mode in ResearchAccuracy.values)
                       Padding(padding: const EdgeInsets.only(top: 4),
-                        child: Text('${mode.title}: ${cityAccuracyMeaning(mode)}', style: quiet)),
+                        child: Text('${mode.title}: ${cubit.publicScope ? publicAccuracyExplanation(mode) : cityAccuracyMeaning(mode)}', style: quiet)),
                   ],
                 )),
               ),

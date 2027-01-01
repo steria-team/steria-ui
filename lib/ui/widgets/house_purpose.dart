@@ -1,3 +1,4 @@
+import 'package:steriaf/api/owner_http.dart' show publicGuest, ownerActionsAllowed, accessEpoch, accessEpochIsCurrent;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -95,9 +96,10 @@ class _HousePurposeLoaderState extends State<HousePurposeLoader> {
   }
 
   Future<void> _ask(String path, {String? explicitSession}) async {
-    if (_requesting || !mounted) return;
+    if (_requesting || !mounted || explicitSession != null && !ownerActionsAllowed) return;
     if(!_sheetCanRead){_sheetPending=true;return;}
     final generation = _generation;
+    final epoch=accessEpoch;
     final account = context.read<AccountCubit>();
     final repository = HouseRepository();
     final readRevision = account.legacySearchRevision(_attemptKey(path));
@@ -128,7 +130,8 @@ class _HousePurposeLoaderState extends State<HousePurposeLoader> {
       // Unknown transport/response outcome never triggers a new POST.
       status = PurposeStatus.failed;
     }
-    if (!mounted || generation != _generation) return;
+    if (!mounted || !accessEpochIsCurrent(epoch) || generation != _generation) return;
+    if (publicGuest && status != PurposeStatus.ready) status=PurposeStatus.absent;
     if (status == PurposeStatus.searching)
       account.rememberLegacySearch(_attemptKey(path));
     if(!_sheetCanRead){_sheetPending=true;_requesting=_submitting=false;return;}
@@ -147,6 +150,7 @@ class _HousePurposeLoaderState extends State<HousePurposeLoader> {
   }
 
   void _start(String path) {
+    if (!ownerActionsAllowed) return;
     final account = context.read<AccountCubit>();
     final session = account.state.session;
     if (!_sheetCanRead || _requesting || _status != PurposeStatus.absent || session == null)
@@ -176,6 +180,7 @@ class _HousePurposeLoaderState extends State<HousePurposeLoader> {
   }
 
   Widget? _controls(BuildContext context) {
+    if (publicGuest) return null;
     final path = widget.house.purposeUrl;
     if (path == null || widget.house.cityId != 'spb') return null;
     final account = context.watch<AccountCubit>();

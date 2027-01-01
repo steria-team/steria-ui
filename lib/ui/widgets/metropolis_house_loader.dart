@@ -1,3 +1,4 @@
+import 'package:steriaf/api/owner_http.dart' show publicGuest, ownerActionsAllowed, accessEpoch, accessEpochIsCurrent;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -20,6 +21,7 @@ import 'unified_building_research.dart';
 import 'feature_house_loader.dart' show CityCardBuilder;
 import 'feature_photo_panel.dart';
 import 'building_data_disclosure.dart';
+import 'stored_site_info.dart';
 import 'city_controls.dart';
 import 'geometry_canary_panel.dart';
 import 'moscow_research_panel.dart';
@@ -70,7 +72,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
 
   bool get _moscowEnabled {
     final cities = context.read<CityCubit>();
-    return cities.enabled &&
+    return ownerActionsAllowed && cities.enabled &&
         cities.metropolises &&
         cities.state.id == 'msk' &&
         widget.seed.cityId == 'msk' &&
@@ -109,6 +111,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
       _detail?.researchRefreshAvailable == true;
 
   Future<void> _refreshMoscowQuota() async {
+    if (!ownerActionsAllowed) return;
     if (!mounted || !_moscowQuotaNeeded) return;
     if(!_sheetCanRead){_sheetQuotaPending=true;return;}
     final session = context.read<AccountCubit>().state.session;
@@ -293,6 +296,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
   }
 
   void _applyDetail(FeatureDetail detail) {
+    if (publicGuest) detail=detail.asPublicRead();
     final moscowCompleted =
         (_researchSubmitting ||
             _researchUnknown ||
@@ -337,7 +341,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
     String? nightAccuracy,
   }) async {
     final cities = context.read<CityCubit>();
-    if (!mounted ||
+    if (researchSession != null && !ownerActionsAllowed || !mounted ||
         !cities.enabled ||
         !cities.metropolises ||
         cities.state.id != widget.seed.cityId ||
@@ -346,6 +350,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
     if(!_sheetCanRead){_sheetRefreshPending=true;return;}
     if(widget.settledEntry!=null){if(_sheetInFlight)return;_sheetInFlight=true;}
     final generation = ++_generation;
+    final epoch=accessEpoch;
     setState(() {
       if (!poll && researchSession == null) _loading = true;
       _failed = false;
@@ -359,7 +364,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
         night: nightAccuracy != null,
         accuracy: nightAccuracy,
       );
-      if (!mounted ||
+      if (!mounted || !accessEpochIsCurrent(epoch) ||
           generation != _generation ||
           cities.state.id != widget.seed.cityId ||
           !cities.metropolises || !_acceptSheetRead())
@@ -368,7 +373,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
       if (researchSession != null && detail.moscowResearchRunning)
         _refreshMoscowQuota();
     } on FeatureRequestFailure catch (failure) {
-      if (!mounted ||
+      if (!mounted || !accessEpochIsCurrent(epoch) ||
           generation != _generation ||
           cities.state.id != widget.seed.cityId || !_acceptSheetRead())
         return;
@@ -376,7 +381,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
         if (failure.code == 401 &&
             context.read<AccountCubit>().state.session == researchSession)
           await context.read<AccountCubit>().expired();
-        if (!mounted || generation != _generation) return;
+        if (!mounted || !accessEpochIsCurrent(epoch) || generation != _generation) return;
         setState(() {
           _loading = false;
           _researchSubmitting = false;
@@ -413,7 +418,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
         _failed = true;
       });
     } catch (_) {
-      if (!mounted ||
+      if (!mounted || !accessEpochIsCurrent(epoch) ||
           generation != _generation ||
           cities.state.id != widget.seed.cityId || !_acceptSheetRead())
         return;
@@ -463,6 +468,63 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
             key: _historyKey, city: widget.seed.cityId,
             feature: widget.seed.featureId!, title: _house.name)
         : null;
+    final storedChildren = <Widget>[
+        if (detail != null && cities.accuracy != ResearchAccuracy.strict)
+          StoredSiteInfo(
+            info: detail.siteInfo,
+            scope: detail.json['site_scope'] == 'organization'
+                ? 'organization'
+                : 'site',
+          ),
+        BuildingDataDisclosure(
+          children: [
+            if (metro != null)
+              Text(
+                '${metro.coverageLabel}. Полнота базы не подтверждена.',
+                key: const ValueKey('metropolis-card-coverage'),
+                style: TextStyle(color: muted),
+              ),
+            if (!publicGuest && !_moscowEnabled && metro?.purposeSearchEnabled != true)
+              Text(
+                metro?.illustrationEnabled == true
+                    ? 'Поиск исторических сведений ИИ пока недоступен.'
+                    : 'Поиск ИИ и создание рисунков пока недоступны.',
+                style: TextStyle(color: muted),
+              ),
+            if (metro?.id == 'nyc') ...[
+              if (metro!.snapshot case final snapshot?)
+                Text(
+                  'Снимок: ${snapshot.day}.${snapshot.month}.${snapshot.year}',
+                ),
+              const NycDataAttribution(),
+            ],
+            if (detail != null && cities.accuracy != ResearchAccuracy.strict)
+              _ImportedSourceIdentity(info: detail.json['info']),
+            if (metro?.coverageNote?.isNotEmpty == true)
+              Text(metro!.coverageNote!, style: TextStyle(color: muted)),
+            if (detail != null && cities.accuracy != ResearchAccuracy.strict)
+              for (final source in detail.sources)
+                if (_safeSource(source['url']) case final Uri uri)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: () => launchUrl(uri),
+                      child: Text(
+                        source['title'] is String &&
+                                (source['title'] as String).isNotEmpty
+                            ? source['title'] as String
+                            : uri.host,
+                      ),
+                    ),
+                  ),
+            if (_house.lat != null && _house.lon != null)
+              Text(
+                'Координаты: ${_house.lat!.toStringAsFixed(5)}, ${_house.lon!.toStringAsFixed(5)}',
+                style: TextStyle(color: muted, fontSize: 13),
+              ),
+          ],
+        ),
+    ];
     final panel = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -542,61 +604,7 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
           ),
           TextButton(onPressed: _load, child: const Text('Повторить проверку')),
         ],
-        if (detail != null)
-          _MetropolisSiteInfo(
-            info: detail.siteInfo,
-            scope: detail.json['site_scope'] == 'organization'
-                ? 'organization'
-                : 'site',
-          ),
-        BuildingDataDisclosure(
-          children: [
-            if (metro != null)
-              Text(
-                '${metro.coverageLabel}. Полнота базы не подтверждена.',
-                key: const ValueKey('metropolis-card-coverage'),
-                style: TextStyle(color: muted),
-              ),
-            if (!_moscowEnabled && metro?.purposeSearchEnabled != true)
-              Text(
-                metro?.illustrationEnabled == true
-                    ? 'Поиск исторических сведений ИИ пока недоступен.'
-                    : 'Поиск ИИ и создание рисунков пока недоступны.',
-                style: TextStyle(color: muted),
-              ),
-            if (metro?.id == 'nyc') ...[
-              if (metro!.snapshot case final snapshot?)
-                Text(
-                  'Снимок: ${snapshot.day}.${snapshot.month}.${snapshot.year}',
-                ),
-              const NycDataAttribution(),
-            ],
-            if (detail != null)
-              _ImportedSourceIdentity(info: detail.json['info']),
-            if (metro?.coverageNote?.isNotEmpty == true)
-              Text(metro!.coverageNote!, style: TextStyle(color: muted)),
-            if (detail != null)
-              for (final source in detail.sources)
-                if (_safeSource(source['url']) case final Uri uri)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      onPressed: () => launchUrl(uri),
-                      child: Text(
-                        source['title'] is String &&
-                                (source['title'] as String).isNotEmpty
-                            ? source['title'] as String
-                            : uri.host,
-                      ),
-                    ),
-                  ),
-            if (_house.lat != null && _house.lon != null)
-              Text(
-                'Координаты: ${_house.lat!.toStringAsFixed(5)}, ${_house.lon!.toStringAsFixed(5)}',
-                style: TextStyle(color: muted, fontSize: 13),
-              ),
-          ],
-        ),
+        ...storedChildren,
       ],
     );
     return BlocListener<AccountCubit, AccountState>(
@@ -637,9 +645,9 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
             builder: (context) => widget.builder(
               context,
               _house,
-              panel,
+              publicGuest ? Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:storedChildren) : panel,
               _loading && detail == null,
-              unified == null ? null : history,
+              publicGuest || unified == null ? null : history,
             ),
         ),
       ),
@@ -654,55 +662,6 @@ class _MetropolisHouseLoaderState extends State<MetropolisHouseLoader> {
             uri.userInfo.isEmpty
         ? uri
         : null;
-  }
-}
-
-/// This endpoint may identify a public place inside the contour. A place's
-/// identity/use is separate, never inserted into the building's HouseData.
-class _MetropolisSiteInfo extends StatelessWidget {
-  const _MetropolisSiteInfo({required this.info, required this.scope});
-  final String scope;
-  final Map<String, dynamic> info;
-  @override
-  Widget build(BuildContext context) {
-    if (info.isEmpty) return const SizedBox.shrink();
-    final facts = ResearchFact.parseMap(info);
-    final rows = <Widget>[];
-    for (final key in const ['name', 'purpose']) {
-      final raw = info[key];
-      final fact = facts[key];
-      if (raw is! Map ||
-          raw['value'] is! String ||
-          fact?.sourceReported != true ||
-          fact!.source == null ||
-          fact.source!.scheme != 'https')
-        continue;
-      rows.addAll([
-        const SizedBox(height: 8),
-        Text(key == 'name' ? 'Название места' : 'Категория места'),
-        Text(raw['value'] as String),
-        ResearchProvenance(fact: fact),
-      ]);
-    }
-    if (rows.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            scope == 'organization'
-                ? 'Организация в здании'
-                : 'Объект в здании',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-          ),
-          const Text(
-            'Это данные о месте, а не о назначении или истории здания целиком.',
-          ),
-          ...rows,
-        ],
-      ),
-    );
   }
 }
 

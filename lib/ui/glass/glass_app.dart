@@ -1,3 +1,4 @@
+import 'package:steriaf/api/owner_http.dart' show publicGuest;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -67,7 +68,7 @@ class GlassApp extends StatelessWidget {
             : SystemUiOverlayStyle.dark,
         child: MotionScope(
           child: AppUpdateBanner(
-            child: OnboardingGate(child: ReleaseGate(child: child!)),
+            child: publicGuest ? child! : OnboardingGate(child: ReleaseGate(child: child!)),
           ),
         ),
       ),

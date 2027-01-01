@@ -30,7 +30,7 @@ class ReliabilityField {
 
   String get label {
     if (fact.displayConfidence == BuildingFactConfidence.unknown) {
-      if (filtered && fact.value == null) return 'Скрыто режимом поиска';
+      if (filtered && fact.value == null) return 'Скрыто точностью';
       if (unassessed) return 'Уровень проверки не указан';
     }
     if (fact.displayConfidence == BuildingFactConfidence.aiFound && fact.freeSourceLiteral)
@@ -205,12 +205,12 @@ class _ReliabilitySheet extends StatelessWidget {
                   ),
                   if (mode case final mode?) ...[
                     const SizedBox(height: 8),
-                    Text('Режим поиска: ${mode.title}',
+                    Text('Точность сведений: ${mode.title}',
                         style: theme.textTheme.titleSmall),
                     Text(
-                      'Режим определяет показ новых результатов. '
-                      'Сведения из прежнего каталога сохраняются с их статусом. '
-                      'Переключение не запускает новый поиск.',
+                      'Строгая показывает только проверенные архитектурные сведения, '
+                      'включая данные прежнего каталога. Название и адрес помогают '
+                      'найти само здание. Переключение не запускает новый поиск.',
                       style: TextStyle(color: muted),
                     ),
                   ],
@@ -218,7 +218,7 @@ class _ReliabilitySheet extends StatelessWidget {
                     const Padding(
                       padding: EdgeInsets.only(top: 8),
                       child: Text(
-                        'Некоторые новые сведения скрыты этим режимом. '
+                        'Некоторые сведения скрыты выбранной точностью. '
                         'Это не означает, что поиск не нашёл ничего.',
                       ),
                     ),
@@ -237,7 +237,7 @@ class _ReliabilitySheet extends StatelessWidget {
                             fontWeight: FontWeight.w600,
                           )),
                           if (field.filtered && field.fact.value != null)
-                            const Text('Новые сведения скрыты этим режимом'),
+                            const Text('Часть сведений скрыта выбранной точностью'),
                           if (field.fact.value case final value?)
                             Text(value),
                           if (field.note case final note?) Text(note),

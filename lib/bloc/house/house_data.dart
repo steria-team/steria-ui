@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:steriaf/api/owner_http.dart' show publicGuest;
 
 import 'building_fact.dart';
 import '../city/city_identity.dart';
@@ -78,7 +79,15 @@ class HouseData {
     }
     if (json['photo'] case final Map<String, dynamic> raw) {
       if (cityId == 'spb') {
-        if (raw['url'] is String && raw['author'] is String &&
+        // SPB photo IDs hash the exact approved thumbnail, NOT the
+        // house's legacy ID. The server validates association+manifest;
+        // require a valid exact record, canonical proxied ID and credits.
+        final guestPhoto = exactLegacy != null &&
+            (json['legacy_id'] == null || json['legacy_id'] == exactLegacy) &&
+            raw['url'] is String &&
+            RegExp(r'^/v1/photo/[0-9a-f]{16}$').hasMatch(raw['url'] as String);
+        if ((!publicGuest || guestPhoto) &&
+            raw['url'] is String && raw['author'] is String &&
             (raw['author'] as String).trim().isNotEmpty && raw['license'] is String &&
             (raw['license'] as String).trim().isNotEmpty &&
             HousePhotoReference.safeSource(raw['page']) != null) {
@@ -110,7 +119,15 @@ class HouseData {
     String? drawing(String field, {bool beta = false}) {
       final raw = json[field];
       if (raw is! String) return null;
-      if (cityId == 'spb') return raw;
+      if (cityId == 'spb') {
+        if (!publicGuest) return raw;
+        final uri = Uri.tryParse(raw);
+        final expected = '/v1/illustration/$exactLegacy${beta ? '/beta' : ''}';
+        return exactLegacy != null && uri != null && !uri.hasScheme &&
+          !uri.hasAuthority && !uri.hasFragment && uri.path == expected &&
+          uri.queryParametersAll.entries.every((entry) => entry.key == 'v' && entry.value.length == 1)
+          ? raw : null;
+      }
       // No photo is needed, only the exact building.
       if (!identityMatches || !CityIdentity.isExactFeature(cityId, featureId))
         return null;
@@ -225,7 +242,7 @@ class HouseData {
       lat: (json['lat'] as num?)?.toDouble(),
       lon: (json['lon'] as num?)?.toDouble(),
       photo: photo,
-      photoReference: photoReference,
+      photoReference: publicGuest ? null : photoReference,
       illustration: drawing('illustration'),
       illustrationBeta: drawing('illustration_beta', beta: true),
       illustrationApproximate: approximate,

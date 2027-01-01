@@ -1,3 +1,4 @@
+import 'package:steriaf/api/owner_http.dart' show publicGuest, ownerActionsAllowed, accessEpoch, accessEpochIsCurrent;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -129,6 +130,7 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
   }
 
   Future<void> _read({String? explicitSession, bool entry = false}) async {
+    if ((entry || explicitSession != null) && !ownerActionsAllowed) return;
     if (!mounted || _reading || _submitting && explicitSession == null && !entry ||
         widget.settledEntry?.value==false && !_initialEntryRead) return;
     final firstEntryRead = _initialEntryRead && explicitSession == null && !entry;
@@ -136,6 +138,7 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
     final account = context.read<AccountCubit>();
     final session = account.state.session;
     final generation = _generation;
+    final epoch = accessEpoch;
     final accuracy = _accuracy.name;
     final revision = account.legacySearchRevision(widget.identity.key);
     final isStart = explicitSession != null;
@@ -154,11 +157,23 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
     } catch (_) {
       // Ambiguous admission and failures can only be recovered with GET.
     }
-    if (!mounted ||
+    if (!mounted || !accessEpochIsCurrent(epoch) ||
         generation != _generation ||
         account.state.session != session)
       return;
-    if (answer?.status.active == true)
+    if (publicGuest) {
+      // Public reads end here. Even stale active/auto flags cannot trigger
+      // a poll, admission, quota refresh or another legacy media request.
+      _timer?.cancel();
+      setState(() {
+        _answer = answer?.asPublicRead() ?? _answer;
+        _reading = _submitting = _entering = _sawActive = _paused = false;
+        _entryUnconfirmed = false;
+        _error = answer == null;
+      });
+      return;
+    }
+    if (ownerActionsAllowed && answer?.status.active == true)
       account.rememberLegacySearch(widget.identity.key);
     final finished =
         answer != null &&
@@ -245,6 +260,10 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
     final resumed=gate==true && _lastSheetSettled==false;
     _lastSheetSettled=gate;
     if(gate==false){_timer?.cancel();return;}
+    if (publicGuest) {
+      if (resumed && !_reading && _answer == null) unawaited(_read());
+      return;
+    }
     final answer = _answer;
     if(resumed && !_reading && !_submitting && !_paused &&
         (answer==null || answer.status.active || answer.entryActive))unawaited(_read());
@@ -273,7 +292,7 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
   Future<void> _maybeEnter(
     BuildingResearchAnswer answer, int generation, String? session,
   ) async {
-    if (!answer.entryAvailable || answer.entryActive || answer.status.active)
+    if (!ownerActionsAllowed || !answer.entryAvailable || answer.entryActive || answer.status.active)
       return;
     // The server advertises exact physical eligibility and whether the
     // entry is new free work or a permitted owner continuation.
@@ -303,7 +322,7 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
         if (!await ready.future) return;
       }
     }
-    if (!mounted || generation != _generation ||
+    if (!ownerActionsAllowed || !mounted || generation != _generation ||
         context.read<AccountCubit>().state.session != session ||
         ModalRoute.of(context)?.isCurrent == false ||
         !context.read<CityCubit>().enabled ||
@@ -330,6 +349,7 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
   /// server-owned drawing availability. Do not infer the right to generate
   /// from the presence of newly found text.
   Future<void> _refreshLegacyMedia(int generation, String? session) async {
+    if (!ownerActionsAllowed) return;
     if(widget.settledEntry?.value == false){ _legacyMediaDeferred=true; return; }
     try {
       final target = BuildingShareTarget.forHouse(widget.house);
@@ -348,6 +368,7 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
   }
 
   void _start() {
+    if (!ownerActionsAllowed) return;
     final account = context.read<AccountCubit>();
     final session = account.state.session;
     if (session == null ||
@@ -498,6 +519,17 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
     Widget controls(HouseData displayedHouse, List<CardFact> facts,
         Set<String> filtered, Widget? history) {
       final missing = SearchMissingFacts(facts, filtered);
+      if (publicGuest) return BuildingSearchResult(
+        key: const ValueKey('public-research-controls'), missing: missing,
+        outcome: SearchOutcome(SearchResultState.idle,
+          _reading ? 'Загружаю сохранённые сведения' : 'Данные из базы Steria',
+          [
+            if (missing.unknown.isNotEmpty) 'Новые сведения пока не опубликованы.',
+            if (missing.hidden.isNotEmpty) 'Скрыто точностью: ${missing.hiddenNames}.',
+          ],
+          SearchResultAction.none),
+        reading: _reading,
+      );
       final outcome = searchOutcome(
         answer: answer, missing: missing, mode: _accuracy, now: DateTime.now(),
         active: active, error: _error, entryWait: entryWait, reading: _reading,

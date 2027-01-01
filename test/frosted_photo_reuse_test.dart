@@ -133,6 +133,17 @@ void main() {
     await show(_pane(width: 642, height: 320, key: UniqueKey()));
   });
 
+  testWidgets('owner-scope clear invalidates reusable blur while another pane is mounted',(tester)async{
+    await precacheTestImage(_photo);
+    final start=FrostedPhoto.renders;
+    await tester.pumpWidget(_pane());
+    await tester.pumpWidget(_pane(key:UniqueKey()));
+    expect(FrostedPhoto.renders,start+1);
+    FrostedPhoto.clearOwnerAssetBlurs();
+    await tester.pumpWidget(_pane(key:UniqueKey()));
+    expect(FrostedPhoto.renders,start+2);
+  });
+
   testWidgets('A network frame never enters the cache, even during a swap', (
     tester,
   ) async {

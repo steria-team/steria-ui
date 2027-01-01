@@ -1,3 +1,4 @@
+import 'package:steriaf/api/owner_http.dart' show publicGuest;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -74,8 +75,9 @@ class GlassSettingsPage extends StatelessWidget {
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      spacing: 8, runSpacing: 4,
                       children: [
                         Text('Прозрачнее', style: caption),
                         Text('Плотнее', style: caption),
@@ -96,8 +98,8 @@ class GlassSettingsPage extends StatelessWidget {
             ),
           ),
           const _Account(),
-          const OwnerExpenseSettings(),
-          _Group(
+          if (!publicGuest) const OwnerExpenseSettings(),
+          if (!publicGuest) _Group(
             title: 'Рисунки ИИ',
             child: IllustrationStatsBuilder(
               builder: (context, lines, notes) => Column(
@@ -131,7 +133,7 @@ class GlassSettingsPage extends StatelessWidget {
               ),
             ),
           ),
-          const OwnerPilotSettings(),
+          if (!publicGuest) const OwnerPilotSettings(),
           _Group(
             title: 'О приложении',
             child: Column(
@@ -167,20 +169,20 @@ class GlassSettingsPage extends StatelessWidget {
           ),
           if (context.watch<CityCubit>().available ||
               !context.watch<CityCubit>().enabled)
-            const _Group(
+            _Group(
               title: 'Города и карта',
               child: Column(
                 children: [
-                  CityModeSwitch(),
-                  MetropolisesSwitch(),
-                  HiddenTreasuresSwitch(),
-                  ResearchAccuracySettings(),
+                  const CityModeSwitch(),
+                  const MetropolisesSwitch(),
+                  if (!publicGuest) const HiddenTreasuresSwitch(),
+                  const ResearchAccuracySettings(),
                 ],
               ),
             ),
           Text(dataCredit, textAlign: TextAlign.center, style: caption),
           const _Group(title: 'Движение', child: MotionSettings()),
-          _Group(
+          if (!publicGuest) _Group(
             title: 'Помощь',
             child: _Item(
               icon: CupertinoIcons.question_circle,
@@ -275,7 +277,7 @@ class _Account extends StatelessWidget {
       return const SizedBox.shrink();
     }
     return _Group(
-      title: 'Аккаунт',
+      title: publicGuest ? 'Доступ владельца' : 'Аккаунт',
       child: account.signedIn
           ? _Item(
               icon: CupertinoIcons.person_crop_circle_badge_xmark,
@@ -291,8 +293,8 @@ class _Account extends StatelessWidget {
                 for (final provider in account.providers)
                   _Item(
                     icon: CupertinoIcons.person_crop_circle,
-                    title: 'Войти через ${provider.title}',
-                    subtitle: account.problem ?? 'Чтобы ИИ рисовал здания',
+                    title: publicGuest ? 'Вход владельца через ${provider.title}' : 'Войти через ${provider.title}',
+                    subtitle: account.problem ?? (publicGuest ? 'Обычный просмотр доступен без входа' : 'Чтобы ИИ рисовал здания'),
                     onTap: () => cubit.signIn(provider),
                   ),
               ],

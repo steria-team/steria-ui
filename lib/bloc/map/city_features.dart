@@ -94,6 +94,24 @@ class FeaturePage {
 class FeatureDetail {
   const FeatureDetail(this.json);
   final Map<String, dynamic> json;
+
+  /// The public server already returns this subset. A stale positive owner
+  /// status must not revive a legacy poll, quota, history, photo search, or
+  /// completion state. Preserve only exact stored facts and safe media.
+  FeatureDetail asPublicRead() {
+    final data = <String,dynamic>{
+      for (final key in const ['city','id','name','address','district_id','lat','lon',
+        'building_facts','info','site_scope','site_info','sources'])
+        if (json.containsKey(key)) key:json[key],
+      'status': const {'known','partial','metadata_only'}.contains(status) ? status : 'metadata_only',
+      'photo_status': photoStatus == 'ready' ? 'ready' : 'not_published',
+    };
+    if (json['house'] case final Map<String,dynamic> house) {
+      data['house'] = {...house}..remove('purpose_url')..remove('photo_reference')
+        ..remove('illustration_approximate_available');
+    }
+    return FeatureDetail(data);
+  }
   String get status => json['status'] as String? ?? 'failed';
   String get name => json['name'] as String? ?? '';
   String get address => json['address'] as String? ?? '';
@@ -353,10 +371,21 @@ class CityFeatureRepository {
         json.decode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
     final houses = <HouseData>[];
     for (final item in data['houses'] as List) {
-      if (item is! Map<String, dynamic> ||
-          item['city_id'] != city ||
-          !CityIdentity.acceptsFeature(city, item['feature_id']))
+      if (item is! Map<String, dynamic>) continue;
+      if (city == 'spb' && http.publicGuest) {
+        // The separately bounded public SPB feed is compiled legacy data.
+        // Never use bundled media or infer a house from address/name alone.
+        final rawId = item['legacy_id'];
+        if (rawId is! String || BuildingShareTarget.exact('spb', rawId) == null ||
+            (item['city_id'] != null && item['city_id'] != 'spb') ||
+            item['feature_id'] != null) continue;
+        final house = HouseData.fromJson(item, cityId: city);
+        if (BuildingShareTarget.forHouse(house)?.id == rawId &&
+            house.name.isNotEmpty) houses.add(house);
         continue;
+      }
+      if (item['city_id'] != city ||
+          !CityIdentity.acceptsFeature(city, item['feature_id'])) continue;
       final house = HouseData.fromJson(item, cityId: city);
       if (house.name.isNotEmpty) houses.add(house);
     }
@@ -582,7 +611,8 @@ class CityFeatureRepository {
     if (data['city'] != city || data['id'] != id) {
       throw const FormatException('feature identity mismatch');
     }
-    return FeatureDetail(data);
+    final detail = FeatureDetail(data);
+    return http.publicGuest ? detail.asPublicRead() : detail;
   }
 }
 

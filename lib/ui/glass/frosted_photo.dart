@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/bloc/appearance/appearance.dart';
+import 'package:steriaf/api/owner_http.dart' show ownerActionsAllowed,accessEpoch,accessEpochIsCurrent;
 
 import 'glass_surface.dart';
 
@@ -38,6 +39,9 @@ class FrostedPhoto extends StatefulWidget {
   @visibleForTesting
   static bool reuseAssetBlurs =
       kIsWeb ? !kIsWasm : ui.ImageFilter.isShaderFilterSupported;
+
+  // The owner gate clears the shared asset-only cache synchronously on revoke.
+  static void clearOwnerAssetBlurs() => _FrostedPhotoState._blurs._clear();
 
   @override
   State<FrostedPhoto> createState() => _FrostedPhotoState();
@@ -92,6 +96,7 @@ class _AssetBlurs with WidgetsBindingObserver {
 
 class _FrostedPhotoState extends State<FrostedPhoto> {
   static final _blurs = _AssetBlurs();
+  final _scopeEpoch = accessEpoch;
   ImageStream? _stream;
   late ImageStreamListener _listener;
   ImageInfo? _photo;
@@ -116,13 +121,15 @@ class _FrostedPhotoState extends State<FrostedPhoto> {
   }
 
   void _resolve() {
+    if (!accessEpochIsCurrent(_scopeEpoch)) return;
     final configuration = createLocalImageConfiguration(context);
     final image = widget.image;
+    if (image is AssetImage && image.assetName.startsWith('lib/data/photos/') && !ownerActionsAllowed) return;
     final stream = image.resolve(configuration);
     if (stream.key == _stream?.key) return;
     _stream?.removeListener(_listener);
     // A custom bundle can return arbitrary bytes for the same path.
-    final asset = FrostedPhoto.reuseAssetBlurs &&
+    final asset = ownerActionsAllowed && FrostedPhoto.reuseAssetBlurs &&
             image is AssetImage &&
             image.runtimeType == AssetImage &&
             identical(image.bundle ?? configuration.bundle, rootBundle) &&
@@ -131,12 +138,15 @@ class _FrostedPhotoState extends State<FrostedPhoto> {
         ? image.keyName
         : null;
     _listener = ImageStreamListener(
-      (info, _) => setState(() {
+      (info, _) {
+        if (!mounted || !accessEpochIsCurrent(_scopeEpoch)) {info.dispose();return;}
+        setState(() {
         _photo?.dispose();
         _photo = info;
         // While a replacement loads, the previous frame still has its own key.
         _asset = asset;
-      }),
+        });
+      },
       // The photo itself reports the error.
       onError: (_, _) {},
     );
@@ -163,7 +173,7 @@ class _FrostedPhotoState extends State<FrostedPhoto> {
     final key = (photo, size, sigma);
     final ready = _frosted;
     if (ready != null && _frostedKey == key) return ready;
-    final asset = _asset;
+    final asset = ownerActionsAllowed && accessEpochIsCurrent(_scopeEpoch) ? _asset : null;
     final frosted = asset == null
         ? _render(photo, size, sigma)
         : _blurs.obtain(

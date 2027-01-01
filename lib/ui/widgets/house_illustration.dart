@@ -1,3 +1,4 @@
+import 'package:steriaf/api/owner_http.dart' show publicGuest, ownerActionsAllowed, accessEpoch, accessEpochIsCurrent;
 import 'press_feedback.dart';
 import 'steria_motion.dart';
 import 'card_media_stretch.dart';
@@ -19,8 +20,8 @@ import 'package:steriaf/ui/account/sign_in_prompt.dart';
 import 'package:steriaf/ui/widgets/construction_site.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 import 'package:steriaf/ui/widgets/house_picture_switch.dart';
-import 'package:steriaf/ui/widgets/illustration_story.dart';
 import 'package:steriaf/ui/widgets/map_building_cover.dart';
+import 'package:steriaf/ui/widgets/illustration_story.dart';
 import 'package:steriaf/ui/widgets/unified_building_research.dart';
 import 'package:steriaf/ui/widgets/picture_viewer.dart';
 import 'package:steriaf/ui/glass/adaptive_sheet.dart';
@@ -73,9 +74,6 @@ class HousePicture extends StatefulWidget {
     this.sheetFullSettled,this.onSheetPicture,this.readyDrawings=const {},
   });
 
-  /// Drawings that are already on the screen and need no second reading.
-  final Map<PictureChoice,Uint8List> readyDrawings;
-
   final HouseData house;
 
   /// Stable height for photo and drawing previews. The full drawing uses
@@ -107,6 +105,7 @@ class HousePicture extends StatefulWidget {
   final ValueListenable<int>? sheetDrawRequest;
   final ValueListenable<bool>? sheetFullSettled;
   final ValueChanged<SheetPicture>? onSheetPicture;
+  final Map<PictureChoice,Uint8List> readyDrawings;
 
   @override
   State<HousePicture> createState() => _HousePictureState();
@@ -193,6 +192,7 @@ class _HousePictureState extends State<HousePicture> with AutomaticKeepAliveClie
 
   /// No photo, no drawing and nobody has asked for one: a single button.
   bool get _inviting {
+    if (!ownerActionsAllowed) return false;
     if (widget.house.photo != null || _explicitChoices.isNotEmpty) return false;
     final states = [
       for (final choice in _offered)
@@ -203,7 +203,7 @@ class _HousePictureState extends State<HousePicture> with AutomaticKeepAliveClie
         states.any((state) => state == DrawingProgress.startable);
   }
 
-  List<PictureChoice> get _startable => UnifiedResearchScope.of(context)?.automaticImageActive == true
+  List<PictureChoice> get _startable => !ownerActionsAllowed || UnifiedResearchScope.of(context)?.automaticImageActive == true
       ? const [] : [
     for (final choice in _offered)
       if (_progress[choice] == DrawingProgress.startable) choice,
@@ -212,6 +212,7 @@ class _HousePictureState extends State<HousePicture> with AutomaticKeepAliveClie
   /// The kind is chosen after the button. A tap in the sheet is the explicit
   /// request that may start a paid drawing; closing the sheet starts nothing.
   Future<void> _offerDrawing() async {
+    if (!ownerActionsAllowed) return;
     final choices = [
       for (final choice in _startable)
         if (!_explicitChoices.contains(choice)) choice,
@@ -222,7 +223,7 @@ class _HousePictureState extends State<HousePicture> with AutomaticKeepAliveClie
       stepTitle: 'Как нарисовать?',stepHasHeading:true,
       builder: (_) => _DrawingKinds(choices: choices,sheetMode:widget.sheetMode),
     );
-    if (choice == null || !mounted || !_offered.contains(choice)) return;
+    if (!ownerActionsAllowed || choice == null || !mounted || !_offered.contains(choice)) return;
     _choose(choice);
     // After the frame that shows the chosen variant: if what it knows has
     // become outdated meanwhile, it reads again and starts nothing.
@@ -236,7 +237,7 @@ class _HousePictureState extends State<HousePicture> with AutomaticKeepAliveClie
   // Discover the optional path on the first selection of their drawing;
   // old/offline servers simply continue to offer the classic variant.
   Future<void> _discoverBeta() async {
-    if (widget.house.cityId != 'spb' ||
+    if (publicGuest || widget.house.cityId != 'spb' ||
         _checkedBeta ||
         _betaPath != null ||
         widget.house.photo?.asset == null ||
@@ -260,13 +261,13 @@ class _HousePictureState extends State<HousePicture> with AutomaticKeepAliveClie
   int _handledSheetDraw = 0;
   bool _sheetDrawQueued = false;
   void _queueSheetDraw() {
-    if (!widget.sheetMode || _sheetDrawQueued ||
+    if (!ownerActionsAllowed || !widget.sheetMode || _sheetDrawQueued ||
         (widget.sheetDrawRequest?.value ?? 0) <= _handledSheetDraw) return;
     _sheetDrawQueued = true;
     WidgetsBinding.instance.ensureVisualUpdate();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _sheetDrawQueued = false;
-      if (!mounted || widget.sheetFullSettled?.value != true) return;
+      if (!mounted || !ownerActionsAllowed || widget.sheetFullSettled?.value != true) return;
       final request = widget.sheetDrawRequest?.value ?? 0;
       if (request <= _handledSheetDraw) return;
       final active = _offered.where((choice)=>_progress[choice]?.visible==true);
@@ -471,7 +472,7 @@ class _HousePictureState extends State<HousePicture> with AutomaticKeepAliveClie
     final ready=_showDrawing&&_progress[_choice]==DrawingProgress.ready;
     final fresh=_startable.any((choice)=>!_explicitChoices.contains(choice));
     final other=!_showDrawing&&widget.house.photo!=null&&_offered.any((choice)=>_progress[choice]?.visible==true);
-    final next=SheetPicture(canDraw:!_inviting&&(fresh||other),path:ready?_path(_choice):null,
+    final next=SheetPicture(canDraw:ownerActionsAllowed&&!_inviting&&(fresh||other),path:ready?_path(_choice):null,
       caption:!ready?'':drawingCaption(widget.house,_choice));
     if(next==_reported)return;
     _reported=next;
@@ -532,6 +533,8 @@ class _HousePictureState extends State<HousePicture> with AutomaticKeepAliveClie
             transitionOnUserGestures: true,
             child: image,
           ))
+        else if (photo == null && publicGuest)
+          const ColoredBox(color: Color(0xFF8E9AA8), child: NoPicture('Фото пока не опубликовано'))
         else if (photo == null)
           _DrawingInvitation(
             radius: widget.radius,
@@ -924,9 +927,7 @@ class _Illustration extends StatefulWidget {
     required this.onProgress,this.sheetMode=false,this.readGate,this.known,
   });
 
-  /// The finished drawing, if it was read before.
   final Uint8List? known;
-
   final HouseData house;
   final String path;
   final bool beta, approximate, approximateAvailable,sheetMode;
@@ -964,6 +965,7 @@ class _DrawingSlot {
 final _drawingAttempts = Expando<Map<String, _DrawingSlot>>('drawing attempts');
 
 class _IllustrationState extends State<_Illustration> {
+  final _scopeEpoch=accessEpoch;
   static const _pause = Duration(seconds: 3);
   // Backend may continue the job for up to 18 minutes. Allow at
   // least 20 minutes of polling, and never convert a running job to failure.
@@ -1017,12 +1019,12 @@ class _IllustrationState extends State<_Illustration> {
   void initState() {
     super.initState();
     widget.readGate?.addListener(_gateChanged);
-    if (widget.known case final known?) {
+    if (widget.known case final known? when accessEpochIsCurrent(_scopeEpoch)) {
       _picture = known;
       _started = true;
       _asked = 1;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
+        if (!mounted || !accessEpochIsCurrent(_scopeEpoch)) return;
         widget.onDrawn();
         _report();
       });
@@ -1093,6 +1095,7 @@ class _IllustrationState extends State<_Illustration> {
     _reading = true;
     _asked++;
     final revision = _slot.revision;
+    final epoch=accessEpoch;
     IllustrationAnswer answer;
     try {
       answer = await HouseRepository().illustration(widget.path);
@@ -1109,7 +1112,7 @@ class _IllustrationState extends State<_Illustration> {
         ),
       };
     }
-    if (!mounted) return;
+    if (!mounted || !accessEpochIsCurrent(epoch)) return;
     _reading = false;
     _apply(answer, readRevision: revision);
   }
@@ -1124,6 +1127,14 @@ class _IllustrationState extends State<_Illustration> {
     if(widget.readGate?.value==false){
       // Keep returned bytes/status without decoding or mounting a hidden image.
       _deferredAnswer=(answer:answer,submitted:submitted,revision:readRevision);return;
+    }
+    if (publicGuest && answer.status != IllustrationStatus.ready) {
+      setState(() {
+        _picture=null;_stage=null;_signIn=_waiting=_canStart=_submitting=false;
+        _problem='Рисунок пока не опубликован';
+      });
+      _report();
+      return;
     }
     final previousPicture=_picture;
     setState(() {
@@ -1192,7 +1203,7 @@ class _IllustrationState extends State<_Illustration> {
             _waiting = true;
           } else {
             _eligibleRevision = readRevision;
-            _canStart = _available;
+            _canStart = ownerActionsAllowed && _available;
             if (!_canStart)
               _problem = 'Недостаточно сведений для нового рисунка';
           }
@@ -1213,7 +1224,7 @@ class _IllustrationState extends State<_Illustration> {
 
   /// The only entry point for an ordinary paid drawing: the create button.
   Future<void> _startExplicitDrawing() async {
-    if (!_canStart ||
+    if (!ownerActionsAllowed || !_canStart ||
         widget.readGate?.value == false ||
         _automaticImageActive ||
         _started ||
@@ -1299,6 +1310,7 @@ class _IllustrationState extends State<_Illustration> {
   }
 
   void _checkAgain() {
+    if (!ownerActionsAllowed) return;
     if (!(_waiting || _needsFreshRead) || _reading || _submitting) return;
     setState(() {
       _waiting = false;
@@ -1347,7 +1359,7 @@ class _IllustrationState extends State<_Illustration> {
           scale: 1, highlight: true,
           child: _Label('Фото карточки: ${photo.credit}', action: true),
         ),
-      SteriaPressable(
+      if (!publicGuest) SteriaPressable(
         onTap: () => showIllustrationStory(context, widget.path),
         scale: 1, highlight: true,
         child: const _Label('Промпт', icon: Icons.notes, action: true),
@@ -1379,8 +1391,6 @@ class _IllustrationState extends State<_Illustration> {
                     padding: EdgeInsets.only(bottom: widget.overlap),
                     child: visual(Image.memory(
                       picture,
-                      // Edge to edge on the full-screen card; a tap opens the
-                      // whole drawing.
                       fit: widget.sheetMode ? BoxFit.cover : BoxFit.contain,
                       frameBuilder:(_glass||widget.sheetMode) ? (context,child,frame,sync) {
                         if(frame!=null && !_decoded) {
@@ -1461,6 +1471,8 @@ class _IllustrationState extends State<_Illustration> {
                   ),
                 ],
               )
+            : publicGuest
+            ? (_reading ? const Center(child:CupertinoActivityIndicator()) : const NoPicture('Рисунок пока не опубликован'))
             : _signIn
             ? Padding(
                 padding: EdgeInsets.only(
