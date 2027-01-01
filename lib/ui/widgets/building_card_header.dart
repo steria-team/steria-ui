@@ -75,10 +75,14 @@ class BuildingCardActions extends StatelessWidget {
     this.share = shareBuilding,
     this.directions = openBuildingDirections,
     this.appBase,
+    this.leadingAction,
   });
   final HouseData house;
   final PublicCardAction share, directions;
   final Uri? appBase;
+  /// A sheet can prepend its explicit draw chooser without changing the
+  /// normal page's share/directions behavior or guessing eligibility.
+  final Widget? leadingAction;
   @override
   Widget build(BuildContext context) {
     final target = BuildingShareTarget.forHouse(house);
@@ -91,6 +95,7 @@ class BuildingCardActions extends StatelessWidget {
     final shareLink = target?.link(publicBase);
     final route = buildingDirections(house);
     final buttons = [
+      if (leadingAction != null) leadingAction!,
       OutlinedButton.icon(
         key: const ValueKey('building-share'),
         style: OutlinedButton.styleFrom(minimumSize: const Size(88, 44)),
