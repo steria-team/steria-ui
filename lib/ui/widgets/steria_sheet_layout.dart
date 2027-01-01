@@ -25,9 +25,14 @@ class SteriaSheetLayout {
 
   double get _extent => math.max(1.0, available);
   double get compactEdge => (compactHeight + compactBottom).clamp(0.0, _extent).toDouble();
-  double get mediumEdge => math.max(includeCompact ? compactEdge : 0.0,
-      math.min(mediumHeight, available * .56) + partialBottom)
-      .clamp(0.0, _extent).toDouble();
+  double get mediumEdge {
+    // Compact occupies extra travel above the bottom tabs. A short city
+    // catalogue must still have a distinct medium position, when space allows.
+    final minEdge = includeCompact ? compactEdge + 24.0 : 0.0;
+    final maximum = available * .56 + partialBottom;
+    return math.min(maximum, math.max(minEdge, mediumHeight + partialBottom))
+        .clamp(0.0, _extent).toDouble();
+  }
 
   List<SteriaSheetDetent> get positions => [
     SteriaSheetDetent.closed,
