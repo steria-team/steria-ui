@@ -22,6 +22,10 @@ String? _text(Object? value) {
 int? _integer(Object? value) =>
     value is num && value.isFinite && value >= 0 ? value.toInt() : null;
 
+List<String> _strings(Object? value) => value is List
+    ? [for (final item in value) if (item is String) item]
+    : const [];
+
 DateTime? _date(Object? value) =>
     value is String ? DateTime.tryParse(value) : null;
 
@@ -211,7 +215,14 @@ class ResearchTraceSummary {
       researchAlgorithm = _choice(json['research_algorithm'], const [
         'classic',
         'managed',
+        'unified',
       ]),
+      unifiedMode = _choice(json['unified_mode'], const [
+        'free',
+        'auto',
+        'manual',
+      ]),
+      reconstructed = json['reconstructed'] == true,
       researchScope = _choice(json['research_scope'], const [
         'site',
         'building',
@@ -234,10 +245,14 @@ class ResearchTraceSummary {
       stage,
       researchAlgorithm,
       researchAccuracy,
-      researchScope;
+      researchScope,
+      unifiedMode;
   final DateTime? startedAt, finishedAt;
   final int? durationMs;
   final bool photoOnly, refresh;
+
+  /// Put together from the job journal: no steps and times were recorded.
+  final bool reconstructed;
 
   bool get active =>
       const ['researching', 'queued', 'running'].contains(status);
@@ -264,9 +279,17 @@ class ResearchTraceFact {
       decision = _text(json['decision']),
       reason = _text(json['reason']),
       strictReason = _text(json['strict_reason']),
-      confidence = _text(json['confidence']);
+      confidence = _text(json['confidence']),
+      precision = _text(json['precision']),
+      excerpt = _text(json['excerpt']),
+      sourceTitle = _text(json['source_title']);
 
   final String? field, value, decision, reason, strictReason, confidence;
+
+  /// How the value was read, and the words of the page it was read from.
+  final String? precision, excerpt, sourceTitle;
+
+  bool get accepted => decision != null && decision != 'rejected';
   final Uri? source;
 }
 
@@ -331,8 +354,17 @@ class ResearchTraceRetrievalResult {
         'rejected',
       ]),
       reason = _text(json['reason']),
+      title = _text(json['title']),
+      fields = _strings(json['fields']),
       durationMs = _integer(json['duration_ms']);
 
+  final String? title;
+
+  /// What this page gave, empty if nothing was accepted.
+  final List<String> fields;
+
+  /// A page that was not requested has no reading time.
+  bool get opened => durationMs != null || decision == 'selected';
   final Uri? url;
   final bool urlRedacted;
   final String? sourceOriginHost, decision, reason;
@@ -341,7 +373,8 @@ class ResearchTraceRetrievalResult {
 
 class ResearchTraceRetrieval {
   ResearchTraceRetrieval.fromJson(Map<String, dynamic> json)
-    : language = _choice(json['language'], const ['en', 'th', 'ru']),
+    : known = json['kind'] == 'known_sources',
+      language = _choice(json['language'], const ['en', 'th', 'ru']),
       query = _boundedQuery(json['query']),
       durationMs = _integer(json['duration_ms']),
       status = _choice(json['status'], const ['completed', 'failed']),
@@ -381,6 +414,8 @@ class ResearchTraceRetrieval {
           ResearchTraceRetrievalResult.fromJson(item),
       ];
 
+  /// Sources already cited on the card, opened without a search.
+  final bool known;
   final String? language, query, status, reason, providerCode;
   final int? durationMs, httpStatus, searchXmlCode;
   static int? _boundedInteger(Object? value, int min, int max) =>
@@ -395,9 +430,70 @@ class ResearchTraceRetrieval {
   }
 }
 
+/// One paid request of a job. The estimate is not an invoice.
+class ResearchTraceCall {
+  ResearchTraceCall.fromJson(Map<String, dynamic> json)
+    : operation = _choice(json['operation'], const [
+        'direct_web',
+        'flash_extract',
+      ]),
+      outcome = _choice(json['outcome'], const [
+        'reserved',
+        'observed',
+        'rejected',
+        'unknown',
+        'not_dispatched',
+      ]),
+      httpStatus = _safeHttp(json['http_status']),
+      estimatedMilliRub = _integer(json['estimated_milli_rub']),
+      reservedMilliRub = _integer(json['reserved_milli_rub']),
+      inputTokens = _integer(json['input_tokens']),
+      outputTokens = _integer(json['output_tokens']);
+
+  final String? operation, outcome;
+  final int? httpStatus,
+      estimatedMilliRub,
+      reservedMilliRub,
+      inputTokens,
+      outputTokens;
+}
+
+/// Counters of one site, all that is left of the searches made before the
+/// history kept every link.
+class ResearchTraceHost {
+  ResearchTraceHost.fromJson(Map<String, dynamic> json)
+    : host = _safeRedactedHost('https://${json['host']}') ?? 'Сайт скрыт',
+      results = _integer(json['results']) ?? 0,
+      accepted = _integer(json['accepted_evidence']) ?? 0,
+      notApproved = _integer(json['not_approved']) ?? 0,
+      noEvidence = _integer(json['no_exact_evidence']) ?? 0,
+      denied = _integer(json['policy_denied']) ?? 0,
+      failed = _integer(json['read_failed']) ?? 0;
+
+  final String host;
+  final int results, accepted, notApproved, noEvidence, denied, failed;
+}
+
 class ResearchTraceRun {
   ResearchTraceRun.fromJson(Map<String, dynamic> json)
     : summary = ResearchTraceSummary.fromJson(json),
+      targetName = _text(json['target_name']),
+      targetAddress = _text(json['target_address']),
+      requestedFields = _strings(json['requested_fields']),
+      calls = [
+        for (final item in _objects(json['calls']).take(8))
+          ResearchTraceCall.fromJson(item),
+      ],
+      hosts = [
+        for (final item
+            in _objects(_object(json['diagnostics'])['hosts']).take(15))
+          ResearchTraceHost.fromJson(item),
+      ],
+      searchQueries = _integer(_object(json['diagnostics'])['search_queries']),
+      candidateResults = _integer(
+        _object(json['diagnostics'])['candidate_results'],
+      ),
+      pageReads = _integer(_object(json['diagnostics'])['page_reads']),
       events = [
         for (final item in _objects(json['events']))
           ResearchTraceEvent.fromJson(item),
@@ -450,6 +546,11 @@ class ResearchTraceRun {
       photoStatus = _text(json['photo_status']);
 
   final ResearchTraceSummary summary;
+  final String? targetName, targetAddress;
+  final List<String> requestedFields;
+  final List<ResearchTraceCall> calls;
+  final List<ResearchTraceHost> hosts;
+  final int? searchQueries, candidateResults, pageReads;
   final List<ResearchTraceEvent> events;
   final List<ResearchTraceRetrieval> retrieval;
   final List<ResearchTraceFact> facts;
