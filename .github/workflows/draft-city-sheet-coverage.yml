@@ -1,0 +1,71 @@
+name: draft-city-sheet-coverage
+on:
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.head_ref == 'draft/sheets-city-20270101' || github.ref_name == 'draft/sheets-city-20270101'
+    timeout-minutes: 25
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/flutter
+        with:
+          version: 3.50.4
+      - name: Focused tests and measured line coverage
+        run: flutter test --no-pub --coverage test/steria_sheet_layout_test.dart test/steria_sheet_test.dart test/city_picker_responsiveness_test.dart test/map_sheet_phase2_test.dart test/cities_test.dart test/map_tab_test.dart
+      - name: Report measured coverage
+        if: always()
+        shell: python
+        run: |
+          from pathlib import Path
+          import subprocess, re
+          p=Path('coverage/lcov.info')
+          if not p.exists():
+              print('No LCOV coverage produced; do not report as covered.')
+              raise SystemExit(1)
+          rows={}
+          file=None
+          for line in p.read_text().splitlines():
+              if line.startswith('SF:'):
+                  file=line[3:]
+                  rows[file]={}
+              elif line.startswith('DA:') and file:
+                  number,hits,*_=line[3:].split(',')
+                  rows[file][int(number)]=int(hits)
+          pure=next((v for k,v in rows.items() if k.endswith('steria_sheet_layout.dart')), {})
+          ratio=lambda v: 100*sum(n>0 for n in v.values())/len(v) if v else 0
+          print('Pure detent layout line coverage', f'{ratio(pure):.2f}%', 'uncovered:',[i for i,n in pure.items() if n==0])
+          diff=subprocess.check_output(['git','diff','--unified=0','9b60525a2cd039caf8a27bae03543108cf5c3590','HEAD','--','lib/'],text=True)
+          file=None
+          changed={}
+          for line in diff.splitlines():
+              if line.startswith('+++ b/'):
+                  file=line[6:]
+                  changed.setdefault(file,set())
+              elif line.startswith('@@') and file:
+                  m=re.search(r'\+(\d+)(?:,(\d+))? @@',line)
+                  if m:
+                      start=int(m[1]); size=int(m[2] or 1)
+                      changed[file].update(range(start,start+size))
+          allchanged={}
+          for file,lines in changed.items():
+              matched=next((v for k,v in rows.items() if k.endswith(file)), {})
+              measured={k:v for k,v in matched.items() if k in lines}
+              print(file,f'{ratio(measured):.2f}% ({sum(n>0 for n in measured.values())}/{len(measured)})','uncovered',[k for k,v in measured.items() if v==0])
+              allchanged.update({(file,k):v for k,v in measured.items()})
+          print('Changed executable lines measured by focused tests:',f'{ratio(allchanged):.2f}%','(',len(allchanged),')')
+          print('Not branch coverage, not whole repository coverage; unmeasured cannot be called covered.')
+          if ratio(pure)<99:
+              raise SystemExit('Pure logic coverage <99%')
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: draft-city-sheet-lcov
+          path: coverage/lcov.info
+          if-no-files-found: warn
