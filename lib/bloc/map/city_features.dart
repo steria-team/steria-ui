@@ -22,9 +22,11 @@ class CityFeature {
     this.point,
     this.hasMeaningfulInfo,
     this.address = '',
+    this.districtId,
   });
 
   final String id, name, address, source;
+  final String? districtId;
   String get displayTitle => mapBuildingTitle(name, address);
   final bool hasInfo;
   // Canonical server classification; absent on older responses means unknown,
@@ -67,6 +69,7 @@ class CityFeature {
       id: json['id'].toString(),
       name: props['name'] as String? ?? '',
       address: props['address'] as String? ?? '',
+      districtId: props['district_id'] is String ? props['district_id'] as String : null,
       source: props['source'] as String? ?? '',
       hasInfo: props['has_info'] == true,
       hasMeaningfulInfo: props['has_meaningful_info'] is bool
@@ -242,6 +245,8 @@ class FeatureDetail {
       ...validated,
       'city_id': city,
       'feature_id': id,
+      if (validated['district_id'] == null && seed.districtId != null)
+        'district_id': seed.districtId,
       if (json['building_facts'] is Map)
         'building_facts': json['building_facts'],
       if (json.containsKey('photo_reference'))

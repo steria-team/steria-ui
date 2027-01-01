@@ -477,6 +477,7 @@ HouseData applyBuildingResearch(
     city: house.city,
     cityId: house.cityId,
     featureId: house.featureId,
+    districtId: house.districtId,
     legacyId: house.legacyId,
     legacyIdentityAmbiguous: house.legacyIdentityAmbiguous,
     openedFromShare: house.openedFromShare,

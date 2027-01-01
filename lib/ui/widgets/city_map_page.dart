@@ -457,6 +457,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     final point = _anchor(feature);
     var house = HouseData(name: feature.displayTitle,
         address: feature.address, cityId: city, featureId: feature.id,
+        districtId: feature.districtId,
         lat: point?.latitude, lon: point?.longitude);
     setState(() { _opening = true; _previewError = null; });
     try {
@@ -1344,6 +1345,7 @@ Future<void> openCityFeature(
       address: feature.address,
       cityId: city.id,
       featureId: feature.id,
+      districtId: feature.districtId,
       lat: point?.latitude,
       lon: point?.longitude,
     );

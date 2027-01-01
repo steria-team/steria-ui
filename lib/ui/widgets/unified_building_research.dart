@@ -385,6 +385,8 @@ class _UnifiedBuildingResearchState extends State<UnifiedBuildingResearch> {
     'budget_exhausted' => 'Общий денежный лимит поиска исчерпан.',
     'busy' => 'Сейчас выполняется другой поиск.',
     'unknown_outcome' => 'Запуск не подтверждён. Можно проверить состояние.',
+    'disabled' when (_refreshedLegacy ?? widget.house).isMytishchi =>
+      'Поиск сведений для Мытищ пока недоступен. Сохранённые сведения видны.',
     'disabled' => 'Новый поиск пока недоступен. Сохранённые сведения видны.',
     'storage_unavailable' => 'Сервис поиска временно недоступен.',
     'research_failed' => null,

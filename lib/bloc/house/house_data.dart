@@ -13,6 +13,7 @@ class HouseData {
     this.city,
     this.cityId = 'spb',
     this.featureId,
+    this.districtId,
     this.legacyId,
     this.legacyIdentityAmbiguous = false,
     this.openedFromShare = false,
@@ -200,6 +201,11 @@ class HouseData {
       address: address,
       cityId: cityId,
       featureId: featureId,
+      districtId: identityMatches &&
+              CityIdentity.isExactFeature(cityId, featureId) &&
+              json['district_id'] is String
+          ? json['district_id'] as String
+          : null,
       legacyId: cityId == 'spb' && identityMatches
           ? legacyBuildingId(json['r_adress'], json['lat'], json['lon'])
           : null,
@@ -264,6 +270,15 @@ class HouseData {
   final String? city;
   final String cityId;
   final String? featureId;
+
+  /// Server-scoped locality metadata; not a sourced name or address fact.
+  final String? districtId;
+  bool get hasMytishchiAddress => cityId == 'msk' &&
+      RegExp(r'^мытищи(?:,|\s|$)', caseSensitive: false).hasMatch(address.trim());
+  bool get isMytishchi => cityId == 'msk' &&
+      CityIdentity.isExactFeature(cityId, featureId) &&
+      (districtId == 'mytishchi' ||
+          (districtId == null && hasMytishchiAddress));
 
   /// Exact legacy key from the raw backend record or an audited curated
   /// mapping; never computed from a shortened/canonical displayed address.
@@ -358,8 +373,10 @@ class HouseData {
       ? null
       : switch (illustrationApproximateReason) {
           'description_required' => 'Для рисунка по описанию нужны сведения об архитектуре или назначении здания.',
+          'unidentified_building' when isMytishchi => 'Рисунки для Мытищ пока недоступны.',
           'unidentified_building' || 'ambiguous_building' =>
             'Для рисунка по описанию нужно однозначно определить здание.',
+          'mode_disabled' when isMytishchi => 'Рисунки для Мытищ пока недоступны.',
           'mode_disabled' => 'Рисунки по описанию пока недоступны.',
           _ => null,
         };
