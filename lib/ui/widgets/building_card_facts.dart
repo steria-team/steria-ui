@@ -600,8 +600,6 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
     'years' => 'год',
     'style' => 'стиль',
     'opened' => 'год открытия',
-    'heritage_status' => 'реестр памятников',
-    'condominium_registered' => 'регистрация кондоминиума',
     'floors' => 'этажи',
     'series' => 'серия',
     _ => field,

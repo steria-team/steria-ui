@@ -40,6 +40,9 @@ void main() {
   test('Thai notices stay separately labeled and unavailable in strict mode', () {
     for (final (key, value, title, match, precision) in const [
       ('heritage_status', heritage, 'Реестр памятников', 'thai_register_probable_point', 'heritage_register_notice'),
+      ('heritage_status', heritage, 'Реестр памятников', 'thai_register_probable_id', 'heritage_register_notice'),
+      ('heritage_status', heritage, 'Реестр памятников', 'thai_register_osm_id', 'heritage_register_notice'),
+      ('heritage_status', heritage, 'Реестр памятников', 'thai_register_point_name', 'heritage_register_notice'),
       ('condominium_registered', condo, 'Регистрация кондоминиума', 'thai_register_condo_name', 'condominium_registration_notice'),
     ]) {
       final raw = fixture({key: notice(value, match, precision)});
@@ -51,6 +54,23 @@ void main() {
       expect(inExpanded.accuracy(key)?.sources.single.match, match);
       expect(buildingReliabilityFields(inExpanded, rows).singleWhere((row) => row.field == key).fact.value, value);
 
+      final probable = match.startsWith('thai_register_probable_');
+      final balancedHidden = filteredResearchFields(raw, raw.buildingFacts, balanced: true);
+      final balanced = applyBuildingResearch(raw, null, raw.buildingFacts, balanced: true);
+      final balancedRows = buildingCardFacts(balanced, null);
+      if (probable) {
+        expect(balancedHidden, contains(key));
+        expect(balancedRows.map((row) => row.field), isNot(contains(key)));
+        expect(balanced.accuracy(key)?.sources, isEmpty);
+        expect(balanced.accuracy(key)?.value, isNull);
+        // A stale expanded detail must not resurrect a server-hidden notice.
+        final serverFiltered = applyBuildingResearch(raw, null,
+          {key: const BuildingFact()}, balanced: true, serverFiltered: {key});
+        expect(serverFiltered.accuracy(key)?.value, isNull);
+      } else {
+        expect(balancedHidden, isNot(contains(key)));
+        expect(balancedRows.singleWhere((row) => row.field == key).value, value);
+      }
       final hidden = filteredResearchFields(raw, raw.buildingFacts, strict: true);
       expect(hidden, contains(key));
       final strict = applyBuildingResearch(raw, null, raw.buildingFacts, strict: true);
