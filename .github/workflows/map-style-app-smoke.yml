@@ -1,0 +1,44 @@
+name: Isolated actual app map style smoke
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'tool/map_style_probe/app-smoke.cjs'
+      - '.github/workflows/map-style-app-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  app-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: probe
+      - uses: actions/checkout@v7
+        with:
+          ref: '594d25d92e045c33b91b616975ae50a2f06f1525'
+          path: app
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.4'
+          cache: true
+          cache-key: "flutter-trimmed-1-:os:-:channel:-:version:-:arch:-:hash:"
+      - name: Build exact application with isolated mocked backend
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build web --release --no-wasm-dry-run --dart-define=STERIA_API_URL=https://map-style-fixture.invalid
+      - name: Browser matrix real basemap, mocked owner/catalogue
+        working-directory: probe/tool/map_style_probe
+        run: |
+          npm install --no-save playwright@1.51.1
+          export CHROME="$(command -v google-chrome || command -v chromium)"
+          node app-smoke.cjs ../../../app/build/web app-evidence
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: actual-app-map-style-smoke
+          path: probe/tool/map_style_probe/app-evidence/
+          if-no-files-found: warn

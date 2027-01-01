@@ -1,0 +1,95 @@
+const {chromium}=require('playwright');
+const {spawn}=require('child_process');
+const fs=require('fs');
+const assert=require('assert/strict');
+const path=require('path');
+const root=path.resolve(process.argv[2]);
+const evidence=path.resolve(process.argv[3]||'app-evidence');
+fs.mkdirSync(evidence,{recursive:true});
+const cities=[
+  ['spb','Санкт-Петербург',59.9343,30.3351,[29.4,59.55,31,60.25]],
+  ['msk','Москва',55.7517,37.6178,[37,55.3,38,56]],
+  ['bangkok','Бангкок',13.744,100.504,[100.3,13.5,100.8,14]],
+  ['samui','Самуи',9.46582,100.04538,[99.89,9.4,100.13,9.62]],
+  ['nyc','Нью-Йорк',40.75,-73.98,[-74.1,40.6,-73.8,40.9]]
+].map(([id,name,lat,lon,bounds])=>({id,name,lat,lon,bounds,zoom:16,footprints:true}));
+const catalog={cities};
+const cases=[];
+let k=0;for(const style of ['paper','calm','plan','osm'])for(const design of ['glass','classic'])for(const theme of ['light','dark'])cases.push({style,design,theme,city:cities[k++%cities.length].id});
+cases.push({style:'paper',design:'glass',theme:'dark',city:'spb',offline:true});
+const cors={'access-control-allow-origin':'*','access-control-allow-headers':'Authorization,Content-Type,X-Steria-Intent','access-control-allow-methods':'GET,HEAD,OPTIONS','content-type':'application/json; charset=utf-8'};
+const feature=(city,i)=>{const x=city.lon+(i-1)*.0002,y=city.lat;return {type:'Feature',id:city.id==='nyc'?'nyc-oti-'+(123+i):city.id+'-osm-way-'+(123+i),properties:{name:'Mock building '+i,address:'Mock address '+i,source:'OpenStreetMap',has_info:true,has_meaningful_info:i===0?true:i===1?false:null},geometry:{type:'Polygon',coordinates:[[[x-.000075,y-.000055],[x+.000075,y-.000055],[x+.000075,y+.000055],[x-.000075,y+.000055],[x-.000075,y-.000055]]]}}};
+(async()=>{
+ const server=spawn('python3',['-m','http.server','8766','--bind','127.0.0.1','--directory',root],{stdio:'ignore'});
+ let browser;const results=[];
+ try{
+  await new Promise(r=>setTimeout(r,500));
+  browser=await chromium.launch({executablePath:process.env.CHROME,headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  for(const [index,c] of cases.entries()){
+   const city=cities.find(x=>x.id===c.city);
+   const context=await browser.newContext({viewport:{width:index===0?320:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,locale:'ru-RU'});
+   await context.addInitScript(({c,catalog})=>{
+      if(sessionStorage.getItem('style-fixture-seeded'))return;
+      sessionStorage.setItem('style-fixture-seeded','1');
+      const set=(key,value)=>localStorage.setItem('flutter.'+key,JSON.stringify(value));
+      set('account.session','MOCK-OWNER-NOT-A-REAL-SESSION');
+      set('account.provider','yandex');
+      set('onboarding.seen',true);
+      set('release.seenVersion','7.10.0');
+      set('appearance.design',c.design);set('appearance.animations',false);
+      set('appearance.themeMode',c.theme);set('appearance.mapStyle',c.style);
+      set('location.cities',JSON.stringify(catalog));set('location.city',c.city);
+   },{c,catalog});
+   const errors=[], requests=[], bad=[], tile=[];
+   await context.route('**/*',async route=>{
+     const request=route.request(),u=new URL(request.url()),method=request.method();
+     if(u.hostname==='map-style-fixture.invalid'){
+       requests.push({path:u.pathname,method});
+       if(method==='OPTIONS')return route.fulfill({status:204,headers:cors});
+       if(method!=='GET'&&method!=='HEAD'){bad.push({path:u.pathname,method});return route.abort();}
+       let body,status=200;
+       if(u.pathname==='/v1/auth/owner')body={owner:request.headers()['authorization']==='Bearer MOCK-OWNER-NOT-A-REAL-SESSION'};
+       else if(u.pathname==='/v1/auth')body={providers:['yandex']};
+       else if(u.pathname==='/v1/cities')body=catalog;
+       else if(u.pathname==='/v1/city/houses')body={houses:[],total:0,featured_houses:[]};
+       else if(u.pathname==='/v1/map/features')body={features:[0,1,2].map(i=>feature(city,i)),truncated:false};
+       else if(u.pathname==='/v1/version')body={version:'0.38.0'};
+       else{body={};status=404;}
+       return route.fulfill({status,headers:cors,body:JSON.stringify(body)});
+     }
+     if(/openfreemap\.org$|openstreetmap\.org$/.test(u.hostname)){
+       if(request.headers().authorization){bad.push({host:u.hostname,method:'AUTH_HEADER'});return route.abort();}
+       if(c.offline&&u.hostname.includes('openfreemap'))return route.abort();
+       return route.continue();
+     }
+     if(['data:','blob:','about:'].includes(u.protocol)||u.hostname==='127.0.0.1'||u.hostname.endsWith('.gstatic.com')||u.hostname.endsWith('.googleapis.com'))return route.continue();
+     // No real backend, provider or unexpected source may receive a request.
+     bad.push({host:u.hostname,method});return route.abort();
+   });
+   const page=await context.newPage();
+   page.on('response',r=>{const u=new URL(r.url());if(/openfreemap\.org$|openstreetmap\.org$/.test(u.hostname))tile.push({host:u.hostname,path:u.pathname,status:r.status()});});
+   page.on('pageerror',e=>errors.push(e.message));
+   const home='http://127.0.0.1:8766/';
+   await page.goto(home,{waitUntil:'domcontentloaded'});
+   await page.waitForTimeout(6500);
+   const ownerConfirmed=requests.some(r=>r.path==='/v1/auth/owner');
+   const beforeMap=requests.filter(r=>r.path==='/v1/map/features').length;
+   const midpoint=page.viewportSize().width/2;
+   for(const y of [808,820,794]){
+     if(requests.filter(r=>r.path==='/v1/map/features').length>beforeMap)break;
+     await page.touchscreen.tap(midpoint,y);
+     await page.waitForTimeout(1700);
+   }
+   await page.waitForTimeout(6500);
+   const name=`${index}-${c.design}-${c.theme}-${c.city}-${c.style}${c.offline?'-offline':''}`;
+   await page.screenshot({path:path.join(evidence,name+'.png')});
+   const actual=c.offline||c.style==='osm'?'raster':'vector';
+   const fetched=tile.some(x=>x.status===200&&(actual==='vector'?x.host.includes('openfreemap')&&/planet.*pbf$/.test(x.path):x.host.includes('openstreetmap')));
+   const item={...c,ownerConfirmed,mapReads:requests.filter(r=>r.path==='/v1/map/features').length-beforeMap,actual,fetched,bad,errors,tile};
+   results.push(item);fs.writeFileSync(path.join(evidence,'actual-app.json'),JSON.stringify(results,null,2));
+   console.log(JSON.stringify({...item,tile:tile.length}));
+   await context.close();
+  }
+  for(const r of results){assert(r.ownerConfirmed,'owner mock not called');assert(r.mapReads>0,'actual map tab did not open '+JSON.stringify(r));assert(r.fetched,'no real expected basemap tiles '+JSON.stringify(r));assert.equal(r.bad.length,0,'unexpected backend/write/host');}
+ }finally{if(browser)await browser.close();server.kill();}
+})().catch(e=>{console.error(e);process.exitCode=1});
