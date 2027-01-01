@@ -123,6 +123,27 @@ void main() {
     expect(find.textContaining('Совпадение названия публичного места и точки внутри контура'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('all four reviewed address match methods explain the same place-only scope', (tester) async {
+    for (final (match, label) in const [
+      ('same_name_inside', 'Совпадение названия и точки внутри контура'),
+      ('same_name_near', 'Совпадение названия, точка рядом с контуром'),
+      ('osm_poi_same_name_inside', 'Совпадение названия публичного места и точки внутри контура'),
+      ('osm_poi_same_name_near', 'Совпадение названия публичного места, точка рядом с контуром'),
+    ]) {
+      final house = HouseData.fromJson(houseJson(address: claim(sourceOverrides: {'match': match})), cityId: 'samui');
+      final fact = buildingCardFacts(house, null).singleWhere((f) => f.field == 'site_address').accuracy!;
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) => TextButton(
+        onPressed: () => openFactEvidence(context, field: 'Адрес места (не здания)', fact: fact),
+        child: const Text('Источник адреса места'),
+      )))));
+      await tester.tap(find.text('Источник адреса места'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Сопоставление: $label'), findsOneWidget);
+      expect(find.textContaining('публичное место или территория, не отдельное здание'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    }
+  });
   for (final design in ['glass', 'classic']) {
     for (final owner in [true, false]) {
       testWidgets('actual $design ${owner ? 'owner' : 'guest'} Samui card toggles probable address locally', (tester) async {
