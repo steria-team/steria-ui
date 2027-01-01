@@ -83,7 +83,7 @@ jobs:
           else
             echo 'Branch coverage is not supported by this Flutter test runner'
           fi
-          flutter test "${args[@]}" test/building_search_result_test.dart test/unified_building_research_test.dart test/mytishchi_locality_test.dart test/metropolis_recovery_test.dart test/building_card_test.dart test/research_trace_test.dart test/samui_cards_test.dart
+          flutter test "${args[@]}" test/building_search_result_test.dart test/unified_building_research_test.dart test/mytishchi_locality_test.dart test/mytishchi_drawings_parity_test.dart test/metropolis_recovery_test.dart test/building_card_test.dart test/research_trace_test.dart test/samui_cards_test.dart test/samui_site_address_test.dart test/bangkok_registers_test.dart
           if [ -n "$COMPARE_BASE" ]; then git fetch --no-tags --depth=1 origin "$COMPARE_BASE" || true; fi
           if git cat-file -e "$COMPARE_BASE^{commit}" 2>/dev/null; then
             python tool/search_result_coverage.py coverage/lcov.info "$COMPARE_BASE" | tee coverage/search-result-summary.txt
@@ -91,7 +91,32 @@ jobs:
             python tool/search_result_coverage.py coverage/lcov.info | tee coverage/search-result-summary.txt
           fi
       - name: Deterministic browser regression of result states
-        run: flutter test --no-pub --platform chrome test/building_search_result_test.dart
+        run: flutter test --no-pub --platform chrome test/building_search_result_test.dart test/samui_site_address_test.dart test/bangkok_registers_test.dart
+      # Native drawing parity includes tester.runAsync/asset precaching and
+      # stalls before the first result when run in Flutter's Chrome harness.
+      # Exercise the existing standalone real-Web MockClient fixture instead;
+      # the complete native parity still runs above and in the full shards.
+      - name: Build existing isolated Mytishchi browser fixture
+        timeout-minutes: 8
+        run: |
+          # CI's trimmed Flutter SDK discards engine/src. A no-CDN build needs
+          # the pinned SDK's own bundled fonts; restore just those tracked files.
+          git -C "$FLUTTER_ROOT" archive HEAD engine/src/flutter/txt/third_party/fonts | tar -xf - -C "$FLUTTER_ROOT"
+          test -s "$FLUTTER_ROOT/engine/src/flutter/txt/third_party/fonts/Roboto-Regular.ttf"
+          flutter build web --no-pub --release --no-web-resources-cdn --no-wasm-dry-run --dart-define=STERIA_API_URL=https://steria-fixture.invalid --target=tool/perf/mytishchi_drawings_browser.dart --output=build/mytishchi-drawings-qa
+      - name: Mytishchi actual Web browser drawing parity (mocked HTTP)
+        timeout-minutes: 6
+        working-directory: tool/perf
+        run: |
+          npm install --no-save playwright@1.51.1
+          export CHROME="$(command -v google-chrome || command -v chromium)"
+          node mytishchi_drawings_browser.cjs ../../build/mytishchi-drawings-qa mytishchi-browser-evidence
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mytishchi-browser-evidence
+          path: tool/perf/mytishchi-browser-evidence/
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v7
         if: always()
         with:

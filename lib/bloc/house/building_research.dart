@@ -272,18 +272,24 @@ class BuildingResearchRepository {
 /// and physical coordinates, not the display address, identify a building.
 const researchProjectionFields = {
   'address', 'purpose', 'original_purpose', 'years', 'architect', 'style',
+  'heritage_status',
 };
 
 /// Precision affects architectural evidence, not the exact physical
 /// identity used to find and route to a building.
 const historicalPrecisionFields = {
-  'purpose','original_purpose','years','architect','style','opened','floors','series',
+  'purpose','original_purpose','years','architect','style','opened','floors','series','heritage_status','condominium_registered',
 };
 bool _precisionField(String field, bool strict) => strict
     ? historicalPrecisionFields.contains(field)
     : researchProjectionFields.contains(field);
 
+bool _probableHeritage(BuildingFactSource source) => const {
+  'thai_register_probable_id', 'thai_register_probable_point',
+}.contains(source.match);
+
 bool _expandedOnly(BuildingFactSource source) =>
+    _probableHeritage(source) ||
     source.confidence == BuildingFactConfidence.aiFound &&
     const {'source_qualified_period', 'source_expanded_literal'}
         .contains(source.precision);
@@ -362,6 +368,10 @@ bool _hidePrimary(BuildingFact fact, {
       !_strictPrimary(fact) ||
       fact.conflict && !fact.sources.any((source) =>
         !_hideSource(source, strict: true, balanced: false));
+  if (balanced) {
+    final matching = fact.sources.where((source) => source.value == fact.value);
+    if (matching.isNotEmpty && matching.every(_probableHeritage)) return true;
+  }
   if (fact.confidence != BuildingFactConfidence.aiFound) return false;
   if (serverFiltered) return true;
   if (!balanced) return false;
@@ -435,6 +445,8 @@ Set<String> filteredResearchFields(
   HousePurpose? legacyPurpose,
 }) => {
   ...serverFiltered,
+  if ((strict || balanced) && house.fact('site_address') != null)
+    'site_address',
   for (final entry in [...house.buildingFacts.entries, ...incoming.entries])
     if (_precisionField(entry.key, strict) &&
         (_hidePrimary(entry.value, strict: strict, balanced: balanced) ||
@@ -626,9 +638,11 @@ HouseData applyBuildingResearch(
     purposeUrl: house.purposeUrl,
     lat: house.lat,
     lon: house.lon,
-    researchFacts: strict ? {
+    researchFacts: strict || balanced ? {
       for (final entry in house.researchFacts.entries)
-        if (!historicalPrecisionFields.contains(entry.key)) entry.key: entry.value,
+        if (entry.key != 'site_address' &&
+            (!strict || !historicalPrecisionFields.contains(entry.key)))
+          entry.key: entry.value,
     } : house.researchFacts,
     buildingFacts: Map.unmodifiable(facts),
     hasCanonicalFacts: true,
