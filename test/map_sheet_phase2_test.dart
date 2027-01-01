@@ -86,19 +86,21 @@ void main() {
       expect(calls.where((r)=>r.url.path=='/v1/feature/$a'),hasLength(1));
       expect(find.text('Открываю…'),findsOneWidget);
       await select(second);
-      expect(find.text('Второй контур'),findsOneWidget);
+      expect(find.text('Второй адрес'),findsOneWidget);
       firstRead.complete(fixture.jsonResponse({'city':'spb','id':a,'status':'known','house':{'city_id':'spb','feature_id':a,'r_name':'Первый точный','r_adress':'Первый адрес'}}));
       await tester.pumpAndSettle(); expect(opened,isEmpty);
       await tester.tap(find.byKey(const ValueKey('map-preview-details'))); await tester.pumpAndSettle();
-      expect(opened.single.name,'Второй точный');
+      expect(opened.single.name,'Уточнённый второй адрес');
+      expect(opened.single.address,'Уточнённый второй адрес');
+      expect(opened.single.featureId,b);
       expect(calls.where((r)=>r.url.path=='/v1/feature/$b'),hasLength(1));
       expect(calls.every((r)=>r.method=='GET'),isTrue);
       expect(tester.takeException(),isNull);
     },()=>MockClient((r)async{
       calls.add(r);
-      if(r.url.path=='/v1/map/features') return fixture.jsonResponse({'features':[_point(a,'Первый контур',first),_point(b,'Второй контур',second)]});
+      if(r.url.path=='/v1/map/features') return fixture.jsonResponse({'features':[_point(a,'Первый контур',first),_point(b,'',second,address:'Второй адрес')]});
       if(r.url.path=='/v1/feature/$a') return firstRead.future;
-      if(r.url.path=='/v1/feature/$b') return fixture.jsonResponse({'city':'spb','id':b,'status':'known','house':{'city_id':'spb','feature_id':b,'r_name':'Второй точный','r_adress':'Второй адрес'}});
+      if(r.url.path=='/v1/feature/$b') return fixture.jsonResponse({'city':'spb','id':b,'status':'known','house':{'city_id':'spb','feature_id':b,'r_name':'','r_adress':'Уточнённый второй адрес'}});
       return http.Response('',404);
     }));
   });
