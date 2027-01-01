@@ -56,6 +56,16 @@ void main(){
         final year=tester.widget<Text>(find.text('1902–1904'));
         expect(year.textAlign,TextAlign.center);
         expect(scroll.hasClients,isTrue);
+        expect(find.text('Маршрут'),findsNothing);
+        expect(find.byKey(const ValueKey('building-share')).hitTestable(),findsOneWidget);
+        // The plain header with the name replaces the title exactly when the
+        // title has gone under it, also by a single jump, and goes away again.
+        final header=find.byKey(const ValueKey('building-sheet-scrolled-header'));
+        expect(header,findsNothing);
+        scroll.jumpTo(scroll.position.maxScrollExtent);await tester.pump();
+        expect(header,findsOneWidget);
+        expect(find.descendant(of:header,matching:find.text('1902–1904')),findsOneWidget);
+        scroll.jumpTo(0);await tester.pump();expect(header,findsNothing);
         final supplement=find.byKey(const ValueKey('building-sheet-completion'));
         await tester.ensureVisible(supplement);await tester.pumpAndSettle();
         final supplementOffset=scroll.offset;
@@ -113,7 +123,7 @@ void main(){
     var photo=0,more=0;
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:HousePictureSwitch(
       choices:const [PictureChoice.photo],selected:PictureChoice.photo,horizontalScroll:true,
-      onChanged:(_)=>photo++,onMore:()=>more++,moreLabel:'Нарисовать',moreIcon:Icons.brush_outlined))));
+      onChanged:(_)=>photo++,onMore:()=>more++,moreLabel:'Нарисовать'))));
     final photoNodes=find.semantics.byPredicate((node)=>node.label=='Фото'&&node.getSemanticsData().hasAction(SemanticsAction.tap));
     final moreNodes=find.semantics.byPredicate((node)=>node.label=='Нарисовать'&&node.getSemanticsData().hasAction(SemanticsAction.tap));
     expect(photoNodes.evaluate(),hasLength(1));expect(moreNodes.evaluate(),hasLength(1));

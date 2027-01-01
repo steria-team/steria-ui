@@ -5,6 +5,7 @@ import 'package:steriaf/bloc/map/city_features.dart';
 import 'package:steriaf/ui/widgets/map_building_sheet.dart';
 import 'package:steriaf/ui/widgets/map_building_read.dart';
 import 'package:steriaf/ui/widgets/steria_sheet.dart';
+import 'package:steriaf/ui/widgets/steria_sheet_layout.dart';
 
 HouseData house(int id)=>HouseData(name:'Дом $id',address:'Улица, $id',cityId:'msk',featureId:'msk-osm-way-$id');
 void main(){
@@ -25,7 +26,6 @@ void main(){
     expect(session.current!.settled.value,isFalse);
     session.draw();expect(session.current!.drawRequest.value,1);
     session.settled(SteriaSheetDetent.full);expect(session.current!.settled.value,isTrue);
-    session.setDrawing(session.current!,true);expect(session.current!.drawing,isTrue);
     session.sheet.showCompact();expect(session.current!.settled.value,isFalse);
     session.showChoices([house(7),house(8)]);expect(session.ambiguous,isTrue);
     session.expand();expect(session.sheet.detent,SteriaSheetDetent.compact);
@@ -38,6 +38,7 @@ void main(){
     final session=MapBuildingSheetSession(read:(city,id)async{reads.add(id);return FeatureDetail({'city':city,'id':id,'status':'known'});},
       onClose:(){},onChoose:(_,{required internal}){},onRestore:restored.add,onPartialSettled:(){});
     addTearDown(session.dispose);
+    session.layout=const SteriaSheetLayout(available:844,compactHeight:86,mediumHeight:364,compactBottom:86,partialBottom:14);
     final one=house(1),two=house(2);
     session.select(one);await tester.pump(const Duration(milliseconds:151));await tester.pump();
     session.expand();session.settled(SteriaSheetDetent.full);final prior=session.current!;
@@ -51,6 +52,8 @@ void main(){
     session.select(legacy,internal:true);expect(session.snapshot.exactLegacyRecord,isTrue);expect(session.snapshot.house,legacy);
     expect(reads,['msk-osm-way-1','msk-osm-way-2']);
     expect(session.back(),isTrue);expect(session.current,prior);
+    // The arrow of the full card leads to the floating one, not off the map.
+    expect(session.back(),isTrue);expect(session.sheet.detent,SteriaSheetDetent.medium);expect(session.active,isTrue);
     expect(session.back(),isTrue);session.settled(SteriaSheetDetent.closed);
     expect(session.active,isFalse);await tester.pump();
   });
@@ -64,8 +67,10 @@ void main(){
         large=mapBuildingSheetLayout(context,available:852,compactBottom:86,partialBottom:8,ambiguous:true);return const SizedBox.shrink();
       }));
     })));
-    expect(normal.visibleHeight(normal.fraction(SteriaSheetDetent.compact)),92);
-    expect(normal.visibleHeight(normal.fraction(SteriaSheetDetent.medium)),430);
+    expect(normal.visibleHeight(normal.fraction(SteriaSheetDetent.compact)),86);
+    // The picture is 3:2 on a phone and is not stretched on a wide screen.
+    expect(normal.visibleHeight(normal.fraction(SteriaSheetDetent.medium)),inInclusiveRange(360,852*.75));
+    expect(normal.mediumInset,14);expect(normal.partialBottom,14);
     expect(short.positions, [SteriaSheetDetent.closed,SteriaSheetDetent.compact,SteriaSheetDetent.full]);
     expect(large.positions, [SteriaSheetDetent.closed,SteriaSheetDetent.compact,SteriaSheetDetent.medium]);
     expect(large.compactHeight,greaterThan(normal.compactHeight));

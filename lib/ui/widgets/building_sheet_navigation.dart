@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'building_sheet_controls.dart';
 import 'steria_motion.dart';
-import 'package:steriaf/ui/glass/glass_theme.dart';
 
 /// The full building presentation has an internal Navigator, not another
 /// overlay/route above the map. Existing typed sheet results are returned by
@@ -108,9 +108,9 @@ class _BuildingSheetStep extends StatelessWidget{
   final WidgetBuilder builder;final bool showTitle;
   @override
   Widget build(BuildContext context)=>Material(
-    color:Theme.of(context).extension<GlassColors>()?.background??Theme.of(context).colorScheme.surface,
+    color:BuildingSheetMetrics.page(context),
     child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      const SizedBox(height:44), // Keep the physical grip target clear of Back.
+      SizedBox(height:BuildingSheetMetrics.headerTop(context)),
       Align(alignment:Alignment.centerLeft,child:TextButton.icon(
         key:const ValueKey('building-sheet-step-back'),
         onPressed:()=>Navigator.of(context).pop(),

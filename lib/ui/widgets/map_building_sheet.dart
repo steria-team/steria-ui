@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/glass/glass_house_page.dart';
@@ -7,7 +8,9 @@ import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 import 'architect_works.dart';
 import 'building_sheet_card_presentation.dart';
+import 'building_sheet_controls.dart';
 import 'building_sheet_navigation.dart';
+import 'map_building_cover.dart';
 import 'map_building_preview.dart';
 import 'map_building_read.dart';
 import 'steria_sheet.dart';
@@ -22,11 +25,14 @@ class MapBuildingSheetEntry{
   MapBuildingReadSnapshot snapshot=const MapBuildingReadSnapshot();
   final settled=ValueNotifier(false);
   final drawRequest=ValueNotifier(0);
+  final drawings=MapBuildingDrawings();
   final navigator=GlobalKey<BuildingSheetNavigatorState>();
   ScrollController? fullScroll;
-  bool drawing=false,disposed=false;
+  /// The floating card stays mounted after it was first needed. A sheet that
+  /// is only short never reads a picture.
+  bool cardSeen=false,disposed=false;
   bool get atTop=>fullScroll?.hasClients!=true||fullScroll!.offset<=.5;
-  void dispose(){settled.dispose();drawRequest.dispose();}
+  void dispose(){settled.dispose();drawRequest.dispose();drawings.dispose();}
 }
 
 /// Exactly one map-owned selection, with a history only for internal steps.
@@ -53,7 +59,8 @@ class MapBuildingSheetSession extends ChangeNotifier {
   MapBuildingReadSnapshot get snapshot=>read.snapshot;
   void _changed(){if(!_disposed)notifyListeners();}
   void _readChanged(){if(current case final entry?) entry.snapshot=read.snapshot;_changed();}
-  void _requested(){if(sheet.detent!=SteriaSheetDetent.full)moving();_changed();}
+  void _requested(){if(sheet.detent!=SteriaSheetDetent.full)moving();
+    if(sheet.detent!=SteriaSheetDetent.medium)current?.drawings.watch(false);_changed();}
   void _retire(MapBuildingSheetEntry? entry){
     if(entry==null||entry.disposed)return;
     entry.settled.value=false;entry.disposed=true;_retired.add(entry);
@@ -77,6 +84,8 @@ class MapBuildingSheetSession extends ChangeNotifier {
     entry.settled.value=_physicallyFull&&sheet.detent==SteriaSheetDetent.full;
     _readEntry(entry);
     if(sheet.detent==SteriaSheetDetent.closed)sheet.showMedium();
+    else if(layout case final layout? when sheet.detent==SteriaSheetDetent.medium &&
+      (sheet.heightFraction-layout.fraction(SteriaSheetDetent.medium)).abs()<.001)entry.drawings.watch(true);
     _changed();
   }
   void showChoices(List<HouseData> houses){
@@ -85,13 +94,23 @@ class MapBuildingSheetSession extends ChangeNotifier {
   }
   void expand(){if(active&&!ambiguous)sheet.showFull();}
   void draw(){if(!active||ambiguous)return;final entry=current;if(entry!=null)entry.drawRequest.value++;expand();}
-  void setDrawing(MapBuildingSheetEntry entry,bool value){if(!entry.disposed&&entry.drawing!=value){entry.drawing=value;if(identical(current,entry))_changed();}}
   void moving(){_physicallyFull=false;current?.settled.value=false;}
   void settled(SteriaSheetDetent detent){
     if(!active)return;
     if(detent==SteriaSheetDetent.closed){forceClose();return;}
     _physicallyFull=detent==SteriaSheetDetent.full;current?.settled.value=_physicallyFull;
+    current?.drawings.watch(detent==SteriaSheetDetent.medium);
     if(!_physicallyFull)onPartialSettled();_changed();
+  }
+  /// From the full screen back to the card over the map, or to the short
+  /// capsule on a low screen. False if the full screen is the only position.
+  bool collapse(){
+    // A low screen shows the medium position as the full one.
+    if((layout?.resolve(sheet.detent)??sheet.detent)!=SteriaSheetDetent.full)return false;
+    final positions=layout?.positions??const [];
+    if(positions.contains(SteriaSheetDetent.medium)){sheet.showMedium();return true;}
+    if(positions.contains(SteriaSheetDetent.compact)){sheet.showCompact();return true;}
+    return false;
   }
   bool back(){
     if(current?.navigator.currentState?.back()==true)return true;
@@ -100,6 +119,7 @@ class MapBuildingSheetSession extends ChangeNotifier {
       _retire(current);final previous=history.removeLast();current=previous;
       previous.settled.value=_physicallyFull;_readEntry(previous);onRestore(previous.seed);_changed();return true;
     }
+    if(collapse())return true;
     dismiss();return true;
   }
   void dismiss(){if(active){moving();sheet.dismiss();}}
@@ -116,15 +136,19 @@ class MapBuildingSheetSession extends ChangeNotifier {
   }
 }
 
+/// The building sheet uses the whole height of the screen: its full position
+/// is a full-screen card.
 SteriaSheetLayout mapBuildingSheetLayout(BuildContext context,{required double available,
     required double compactBottom,required double partialBottom,required bool ambiguous}){
-  final scaler=MediaQuery.textScalerOf(context);
+  const inset=14.0;
+  final width=math.min(640.0,MediaQuery.sizeOf(context).width-2*inset);
   return SteriaSheetLayout(available:available,
     compactHeight:ambiguous && available<480
         ? math.max(0,math.min(180.0,available-compactBottom-24))
-        : 26+math.max(66.0,scaler.scale(18)*2+24),
-    mediumHeight:430.0+math.max(0.0,scaler.scale(16)-16)*7,
-    compactBottom:compactBottom,partialBottom:partialBottom,includeFull:!ambiguous);
+        : buildingCapsuleGripSlop+MapBuildingShort.height(context),
+    mediumHeight:ambiguous?360:MapBuildingCard.heightFor(context,width),
+    compactBottom:compactBottom,partialBottom:math.max(inset,partialBottom),
+    mediumInset:inset,includeFull:!ambiguous);
 }
 
 class MapBuildingSheetHost extends StatelessWidget {
@@ -156,11 +180,20 @@ class _AmbiguousBuildingContent extends StatelessWidget{
   final MapBuildingSheetSession session;final bool compact;final ScrollController scroll;
   @override Widget build(BuildContext context){
     const heading=Text('Несколько зданий',textAlign:TextAlign.center,style:TextStyle(fontSize:18,fontWeight:FontWeight.bold));
-    if(compact)return const Center(child:heading);
-    return ListView(controller:scroll,padding:const EdgeInsets.all(16),children:[heading,
-      for(final house in session.choices)Material(type:MaterialType.transparency,child:ListTile(key:ValueKey('map-choose-${house.featureId??house.legacyId}'),title:Text(mapBuildingTitle(house.name,house.fullAddress)),
-        subtitle:house.fullAddress==house.name?null:Text(house.fullAddress),
-        onTap:()=>session.onChoose(house,internal:false),minTileHeight:48))]);
+    final height=MapBuildingShort.height(context);
+    final close=Positioned(right:16,top:buildingCapsuleGripSlop+(height-BuildingSheetMetrics.button)/2,
+      child:BuildingSheetButton(key:const ValueKey('map-building-close'),label:'Закрыть',
+        icon:CupertinoIcons.xmark,onTap:session.dismiss,onGlass:true));
+    return Stack(children:[
+      if(compact)Positioned(top:buildingCapsuleGripSlop,left:68,right:68,height:height,child:const Center(child:heading))
+      else Positioned.fill(child:Padding(padding:EdgeInsets.only(top:buildingCapsuleGripSlop+height),
+        child:ListView(controller:scroll,padding:const EdgeInsets.fromLTRB(16,0,16,16),children:[
+          for(final house in session.choices)Material(type:MaterialType.transparency,child:ListTile(key:ValueKey('map-choose-${house.featureId??house.legacyId}'),title:Text(mapBuildingTitle(house.name,house.fullAddress)),
+            subtitle:house.fullAddress==house.name?null:Text(house.fullAddress),
+            onTap:()=>session.onChoose(house,internal:false),minTileHeight:48))]))),
+      if(!compact)Positioned(top:buildingCapsuleGripSlop,left:68,right:68,height:height,child:const Center(child:heading)),
+      close,
+    ]);
   }
 }
 
@@ -177,6 +210,42 @@ class _SelectedBuildingContentState extends State<_SelectedBuildingContent>{
     if(identical(widget.entry.fullScroll,_fullScroll))widget.entry.fullScroll=null;
     _fullScroll.dispose();super.dispose();
   }
+
+  Animation<double> _of(double Function(double extent) value)=>
+    Animation.fromValueListenable(widget.session.sheet.height).drive(Animatable.fromCallback(value));
+
+  /// One of the three layers. Only [live] takes taps and is read aloud; the
+  /// others are visible while the sheet moves between its positions.
+  Widget _layer({required bool live,required Animation<double> opacity,required Widget child})=>
+    IgnorePointer(ignoring:!live,child:ExcludeFocus(excluding:!live,child:ExcludeSemantics(excluding:!live,
+      // A layer that cannot be seen is neither painted nor found.
+      child:AnimatedBuilder(animation:opacity,
+        builder:(context,child)=>Offstage(offstage:opacity.value<=0,child:child),
+        child:FadeTransition(opacity:opacity,child:child)))));
+
+  Widget _fullCard(MapBuildingSheetEntry entry,HouseData house,bool glass){
+    final session=widget.session;
+    return BuildingSheetNavigator(key:entry.navigator,
+      rootTitle:mapBuildingTitle(house.name,house.fullAddress),fullSettled:entry.settled,
+      root:(context){
+        final presentation=BuildingSheetCardPresentation(scroll:_fullScroll,
+          fullSettled:entry.settled,initialDetail:_fullDetail,
+          drawRequest:entry.drawRequest,readyDrawings:entry.drawings.ready,requestDrawing:session.draw,
+          previousTitle:entry.previousTitle,back:session.back,openBuilding:(house)=>session.onChoose(house,internal:true),
+          openArchitect:(context,name,origin){
+            BuildingSheetNavigationScope.maybeOf(context)?.step<void>(context,
+              (context)=>ArchitectWorksLoader(architect:name,city:origin.cityId,
+                builder:(context,snapshot,retry){
+                  if(snapshot.hasError)return Center(child:TextButton(onPressed:retry,child:const Text('Повторить')));
+                  if(!snapshot.hasData)return const Center(child:CircularProgressIndicator());
+                  return ListView(children:[for(final work in snapshot.data!)ListTile(
+                    title:Text(workTitle(work)),subtitle:Text(workSubtitle(work)),onTap:()=>session.onChoose(work,internal:true),minTileHeight:48)]);
+                }),title:name);
+          });
+        return glass?GlassHousePage(house:house,sheet:presentation,allowEntry:true):HousePage(houseData:house,sheet:presentation,allowEntry:true);
+      });
+  }
+
   @override Widget build(BuildContext context){
     final session=widget.session;
     final entry=widget.entry;final snapshot=entry.snapshot;
@@ -188,34 +257,42 @@ class _SelectedBuildingContentState extends State<_SelectedBuildingContent>{
     final showFull=full && _fullHouse!=null;
     if(_fullHouse!=null)entry.fullScroll=_fullScroll;
     final glass=Theme.of(context).extension<GlassColors>()!=null;
+    final layout=widget.layout;
+    if(widget.detent!=SteriaSheetDetent.compact)entry.cardSeen=true;
+    final short=widget.detent==SteriaSheetDetent.compact;
+    final width=math.min(640.0,MediaQuery.sizeOf(context).width);
     return Stack(fit:StackFit.expand,children:[
-      if(widget.active)Offstage(offstage:showFull,child:MapBuildingPreview(snapshot:snapshot,
-        compact:widget.detent==SteriaSheetDetent.compact,scroll:widget.scroll,
-        expand:session.expand,retry:session.read.retry,
-        requestDrawing:session.draw,drawingInSession:entry.drawing)),
-      if(_fullHouse case final house?)Offstage(offstage:!showFull,
+      if(widget.active)...[
+        _layer(live:short,
+          opacity:_of((extent)=>(layout.tabVisibility(extent)*2-1).clamp(0.0,1.0)),
+          child:Align(alignment:Alignment.topCenter,child:Padding(
+            padding:const EdgeInsets.only(top:buildingCapsuleGripSlop),
+            child:MapBuildingShort(snapshot:snapshot,onOpen:session.sheet.showMedium,onClose:session.dismiss)))),
+        // Mounted by the first drag up from the short position too.
+        ValueListenableBuilder<double>(valueListenable:session.sheet.height,
+          builder:(context,extent,card){
+            if(layout.tabVisibility(extent)<1 && extent>0)entry.cardSeen=true;
+            return entry.cardSeen?card!:const SizedBox.shrink();
+          },
+          child:_layer(live:!short&&!showFull,
+            // Under the full card there is nothing to paint.
+            opacity:_of((extent)=>showFull&&layout.fullProgress(extent)>=.4?0:((1-layout.tabVisibility(extent))*2).clamp(0.0,1.0)),
+            child:MapBuildingCard(snapshot:snapshot,drawings:entry.drawings,
+              progress:_of(layout.fullProgress),
+              height:layout.visibleHeight(layout.fraction(SteriaSheetDetent.medium)),
+              scroll:widget.scroll,full:full,onOpen:session.expand,onClose:session.dismiss,
+              onBack:session.back,onDraw:session.draw,retry:session.read.retry))),
+      ],
+      if(_fullHouse case final house?)_layer(live:showFull,
+        opacity:_of((extent)=>((layout.fullProgress(extent)-.15)*4).clamp(0.0,1.0)),
         child:TickerMode(enabled:showFull,child:OverflowBox(alignment:Alignment.topCenter,
-          minHeight:widget.layout.available,maxHeight:widget.layout.available,
-          child:BuildingSheetNavigator(key:entry.navigator,
-            rootTitle:mapBuildingTitle(house.name,house.fullAddress),fullSettled:entry.settled,
-            root:(context){
-              final presentation=BuildingSheetCardPresentation(scroll:_fullScroll,
-                fullSettled:entry.settled,initialDetail:_fullDetail,
-                drawRequest:entry.drawRequest,drawingChanged:(value)=>session.setDrawing(entry,value),previousTitle:entry.previousTitle,back:session.back,openBuilding:(house)=>session.onChoose(house,internal:true),
-                openArchitect:(context,name,origin){
-                  BuildingSheetNavigationScope.maybeOf(context)?.step<void>(context,
-                    (context)=>ArchitectWorksLoader(architect:name,city:origin.cityId,
-                      builder:(context,snapshot,retry){
-                        if(snapshot.hasError)return Center(child:TextButton(onPressed:retry,child:const Text('Повторить')));
-                        if(!snapshot.hasData)return const Center(child:CircularProgressIndicator());
-                        return ListView(children:[for(final work in snapshot.data!)ListTile(
-                          title:Text(workTitle(work)),subtitle:Text(workSubtitle(work)),onTap:()=>session.onChoose(work,internal:true),minTileHeight:48)]);
-                      }),title:name);
-                });
-              return glass?GlassHousePage(house:house,sheet:presentation,allowEntry:true):HousePage(houseData:house,sheet:presentation,allowEntry:true);
-            }),
-        )),
-      ),
+          minHeight:layout.available,maxHeight:layout.available,minWidth:width,maxWidth:width,
+          // Pulled down, the whole screen shrinks to the width of the card;
+          // its content keeps its own layout.
+          child:ScaleTransition(alignment:Alignment.topCenter,
+            scale:_of((extent)=>width<=0?1:(math.min(640.0,MediaQuery.sizeOf(context).width-2*layout.horizontalInset(extent))/width).clamp(0.0,1.0)),
+            child:_fullCard(entry,house,glass)),
+        ))),
     ]);
   }
 }

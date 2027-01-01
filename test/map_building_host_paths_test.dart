@@ -133,7 +133,7 @@ void main(){
       expect(session.current!.seed.featureId,isNull);expect(session.current!.seed.legacyId,isNotNull);
       expect(find.byType(CityMapPage),findsOneWidget);expect(find.byType(MapBuildingSheetHost),findsOneWidget);
       expect(find.byType(BuildingSheetFullBody),findsOneWidget);
-      final back=find.byKey(const ValueKey('building-history-back'));
+      final back=find.byKey(const ValueKey('building-sheet-back')).hitTestable();
       expect(back.hitTestable(),findsOneWidget);await tester.tap(back);await tester.pumpAndSettle();
       expect(session.current,same(original));expect(session.history,isEmpty);expect(original.settled.value,isTrue);
       expect(find.byType(ArchitectWorksLoader),findsOneWidget);expect(work,findsOneWidget);
@@ -184,7 +184,7 @@ void main(){
         final marker=find.byKey(const ValueKey('feature-$_a'));
         expect(marker.hitTestable(),findsOneWidget);await tester.tap(marker);
         await tester.pump(const Duration(milliseconds:151));await tester.pumpAndSettle();
-        expect(find.text(_nameA),findsOneWidget);
+        expect(tester.widget<Text>(find.byKey(const ValueKey('map-building-title'))).data,_nameA);
       }
       Future<void> leave()async{
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);await tester.pumpAndSettle();

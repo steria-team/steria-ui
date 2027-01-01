@@ -56,10 +56,10 @@ final _data = {'type':'FeatureCollection','features':[
 // Freeze physical points only in real uncovered map space, not behind the
 // attribution/coverage/zoom controls that rise with the medium sheet.
 const _floatingKeys=['map-zoom-in','map-zoom-out','map-city-coverage',
-  'map-credit-osm','map-credit-dataset','map-credit-nyc','map-credit-openfreemap','map-credit-openmaptiles'];
-List<Rect> _mapControlRects(WidgetTester tester,Rect map) => [
+  'map-credits','map-credit-dataset','map-credit-nyc','map-credit-openfreemap','map-credit-openmaptiles'];
+List<Rect> _mapControlRects(WidgetTester tester,Rect map,{bool live=false}) => [
   for(final key in ['map-status-pane','city-selector',..._floatingKeys])
-    if(find.byKey(ValueKey(key)).evaluate().isNotEmpty)
+    if((live&&_floatingKeys.contains(key)?find.byKey(ValueKey(key)).hitTestable():find.byKey(ValueKey(key))).evaluate().isNotEmpty)
       tester.getRect(find.byKey(ValueKey(key))).shift(-map.topLeft),
 ];
 ({Offset a,Offset b,Offset marker,Offset empty}) _safeFixturePoints(
@@ -96,7 +96,8 @@ List<Rect> _mapControlRects(WidgetTester tester,Rect map) => [
 }
 void _expectUnobstructed(WidgetTester tester,Rect map,Offset global,{double radius=0}) {
   final local=global-map.topLeft;
-  for(final r in _mapControlRects(tester,map)){
+  // Controls that step aside for the card take no taps.
+  for(final r in _mapControlRects(tester,map,live:true)){
     expect(r.inflate(radius).contains(local),isFalse,reason:'Exact physical hit $global intersects map control ${r.shift(map.topLeft)}');
   }
 }
@@ -191,6 +192,8 @@ void main() {
       expect(featureCalls(b),hasLength(1),reason:'Full card reuses the partial canonical response');
       expect(find.text('Уточнённый второй адрес'),findsWidgets);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape); await tester.pumpAndSettle();
+      expect(session.active,isTrue);expect(session.sheet.detent,SteriaSheetDetent.medium);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape); await tester.pumpAndSettle();
       expect(session.active,isFalse);
       expect(rootMap,findsOneWidget);
       expect(calls.where((r)=>r.method!='GET'),isEmpty);
@@ -249,7 +252,7 @@ void main() {
         expect(find.byType(MapBuildingSheetHost),findsNothing);
         int detailReads(String id)=>requests.where((r)=>r.url.path=='/v1/feature/$id').length;
         void expectPartialTitle(String title){
-          expect(tester.widget<Text>(find.byKey(const ValueKey('map-building-title'))).data,title);
+          expect(tester.widget<Text>(find.byKey(ValueKey(sheet.detent==SteriaSheetDetent.compact?'map-building-short-title':'map-building-title'))).data,title);
           expect(session.current!.settled.value,isFalse);
           expect(find.byType(BuildingCardLoader),findsNothing);
           expect(find.byType(HousePicture),findsNothing);
@@ -297,7 +300,7 @@ void main() {
         final oldA=poly(_a); final oldB=poly(_b);
         expect(tester.getSize(find.byKey(const ValueKey('feature-$_d'))).height,greaterThanOrEqualTo(44));
         expect(tester.widget<IconButton>(find.byKey(const ValueKey('feature-$_d'))).tooltip, startsWith('Точка Г, 9 ·'));
-        expect(tester.getSize(find.byKey(const ValueKey('map-credit-osm'))).height,greaterThanOrEqualTo(44));
+        expect(tester.getSize(find.byKey(const ValueKey('map-credits'))).height,greaterThanOrEqualTo(44));
         final host=find.byType(SteriaSheetHost);
         bool tabBarVisible()=>find.descendant(of:bar,matching:find.text('Поиск')).hitTestable().evaluate().isNotEmpty;
         final header=find.byKey(const ValueKey('steria-sheet-detent'));
@@ -314,11 +317,12 @@ void main() {
         expect(find.byKey(const ValueKey('map-preview-details')),findsOneWidget);
         expect(sheet.detent,SteriaSheetDetent.half);
         expect(sheet.heightFraction,closeTo(geometry.fraction(SteriaSheetDetent.medium),.03));
-        final credit = find.byKey(const ValueKey('map-credit-osm'));
+        final credit = find.byKey(const ValueKey('map-credits'));
         expect(credit.hitTestable(), findsOneWidget);
         expect(tester.getRect(credit).bottom, lessThanOrEqualTo(rootRect.bottom-geometry.mediumEdge+1));
         expect(tabBarVisible(),isFalse);
-        expect(find.byKey(const ValueKey('map-zoom-in')).hitTestable(), findsOneWidget);
+        // Over the card there is only the short credit, as in the mock-up.
+        expect(find.byKey(const ValueKey('map-zoom-in')).hitTestable(), findsNothing);
         expect(reads(),initialReads,reason:'Visible selected building needs no camera move/read');
         _expectUnobstructed(tester,tester.getRect(map),tester.getTopLeft(map)+controller.camera.latLngToScreenOffset(upperB));
         await tapPoint(upperB); await settle();
@@ -343,11 +347,22 @@ void main() {
         expect(detailReads(_b),1,reason:'Full sheet reuses cached feature detail');
         expect(controller.camera.center,beforeFullCenter);
         expect(reads(),beforeFullReads);
-        await tester.tap(header); await tester.pumpAndSettle();
+        // The full screen has no grip and no cross: its arrow leads to the card.
+        expect(header,findsNothing);
+        expect(find.byKey(const ValueKey('map-building-close')).hitTestable(),findsNothing);
+        await tester.tap(find.byKey(const ValueKey('building-sheet-back')).hitTestable()); await tester.pumpAndSettle();
+        expect(sheet.detent,SteriaSheetDetent.medium);
+        sheet.showCompact(); await tester.pumpAndSettle();
         expect(sheet.detent,SteriaSheetDetent.compact);
+        expect(find.byKey(const ValueKey('map-zoom-in')).hitTestable(), findsOneWidget);
         expect(session.current!.settled.value,isFalse);
         expect(tabBarVisible(),isTrue);
         expectPartialTitle('Верхний Б, 12');
+        // Beside the grip the capsule is not dead: a tap opens the card.
+        await tester.tapAt(Offset(rootRect.center.dx-72,tester.getRect(find.byKey(const ValueKey('map-building-short-title'))).top+4));
+        await tester.pumpAndSettle();
+        expect(sheet.detent,SteriaSheetDetent.medium);
+        sheet.showCompact(); await tester.pumpAndSettle();
         await tester.tap(header); await tester.pumpAndSettle();
         expect(sheet.detent,SteriaSheetDetent.medium);
         expect(tabBarVisible(),isFalse);
@@ -359,9 +374,15 @@ void main() {
         expect(sheet.detent,SteriaSheetDetent.closed);
         expect(poly(_b).borderStrokeWidth,oldB.borderStrokeWidth);
         expect(reads(),initialReads);
-        // There is no cross (AGENTS.md): an empty place on the map closes it.
-        expect(find.byIcon(Icons.close),findsNothing);
-        expect(find.byIcon(CupertinoIcons.xmark),findsNothing);
+        // The building sheet has a cross (owner, 1 January 2027), in both
+        // floating positions; an empty place on the map closes it as well.
+        await tapPoint(upperB); await settle();
+        await tester.tap(find.byKey(const ValueKey('map-building-close'))); await settle();
+        expect(sheet.detent,SteriaSheetDetent.closed);
+        await tapPoint(upperB); await settle();
+        sheet.showCompact(); await settle();
+        await tester.tap(find.byKey(const ValueKey('map-building-short-close'))); await settle();
+        expect(sheet.detent,SteriaSheetDetent.closed);
         await tapPoint(upperB); await settle();
         expect(sheet.detent,SteriaSheetDetent.half);
         await tester.tapAt(empty); await settle();
@@ -490,7 +511,9 @@ void main() {
           expect(session.current!.settled.value,isTrue);
           expect(find.byType(BuildingCardLoader),findsOneWidget);
           expect(find.text('Нижний В'),findsWidgets);
-          expect(header.hitTestable(),findsOneWidget);
+          // No room for the card here: the arrow leads to the short capsule.
+          await tester.tap(find.byKey(const ValueKey('building-sheet-back')).hitTestable()); await settle();
+          expect(session.layout!.resolve(sheet.detent),SteriaSheetDetent.compact);
           await close(); await settle();
         }
         expect(detailReads(_a),1);

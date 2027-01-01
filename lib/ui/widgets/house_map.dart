@@ -17,6 +17,7 @@ export 'osm_tiles.dart' show darkMapFilter;
 import 'map_hit_target.dart';
 import 'press_feedback.dart';
 import 'steria_feedback.dart';
+import 'selected_building_pin.dart';
 
 /// A map with [house] in the middle and its numbered neighbours around it.
 ///
@@ -29,7 +30,11 @@ class HouseMap extends StatefulWidget {
     required this.nearby,
     required this.accent,
     required this.onOpen,
+    this.sheet = false,
   });
+
+  /// Inside the sheet of a building the pin is the one of the map behind it.
+  final bool sheet;
 
   /// Must have coordinates.
   final HouseData house;
@@ -190,11 +195,11 @@ class _HouseMapState extends State<HouseMap> {
                       ),
                     Marker(
                       point: _point(widget.house),
-                      width: 46,
-                      height: 46,
+                      width: widget.sheet ? SelectedBuildingPin.size.width : 46,
+                      height: widget.sheet ? SelectedBuildingPin.size.height : 46,
                       // The tip of the pin points at the building.
                       alignment: Alignment.topCenter,
-                      child: IgnorePointer(
+                      child: widget.sheet ? const SelectedBuildingPin() : IgnorePointer(
                         child: Icon(
                           Icons.location_on,
                           size: 46,

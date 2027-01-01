@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:steriaf/ui/widgets/map_contour_layer.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -549,14 +550,21 @@ void main() {
                     .any((p) => p.hitValue == unmatched),
                 isTrue,
               );
+              // One short line over the map, every source a tap away.
               expect(find.text('© OpenStreetMap'), findsOneWidget);
+              await tester.tap(find.byKey(const ValueKey('map-credits')));
+              await tester.pumpAndSettle();
+              expect(find.byKey(const ValueKey('map-credit-osm')), findsOneWidget);
               expect(find.text(NycSources.credit), findsOneWidget);
+              await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+              await tester.pumpAndSettle();
+              expect(find.text(NycSources.credit), findsNothing);
               await tester.tapAt(
                 tester.getTopLeft(map) + camera.latLngToScreenOffset(point),
               );
               await tester.pumpAndSettle();
-              expect(find.text('Подробнее'), findsOneWidget);
-              await tester.tap(find.text('Подробнее'));
+              expect(find.byKey(const ValueKey('map-preview-details')), findsOneWidget);
+              await tester.tap(find.byKey(const ValueKey('map-preview-details')));
               await tester.pumpAndSettle();
               final current = tester
                   .widget<BuildingCardFacts>(find.byType(BuildingCardFacts))

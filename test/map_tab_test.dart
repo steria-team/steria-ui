@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:steriaf/ui/widgets/steria_sheet.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/ui/glass/glass_tab_bar.dart';
@@ -152,6 +153,10 @@ void main() {
             expect(session.current!.settled.value,isTrue);
             expect(reads(),hasLength(1));
             expect(tab('Поиск').hitTestable(),findsNothing);
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+            await tester.pumpAndSettle();
+            expect(session.active,isTrue);
+            expect(session.sheet.detent,SteriaSheetDetent.medium);
             await tester.sendKeyEvent(LogicalKeyboardKey.escape);
             await tester.pumpAndSettle();
             expect(session.active,isFalse);

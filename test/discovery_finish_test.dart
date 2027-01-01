@@ -285,8 +285,8 @@ void main() {
             expect(find.byKey(const ValueKey('map-list-$newId')), findsNothing);
             await tester.tap(oldRow);
             await tester.pumpAndSettle();
-            expect(find.text('Old snapshot fixture'), findsOneWidget);
-            expect(find.text('Подробнее'), findsOneWidget);
+            expect(tester.widget<Text>(find.byKey(const ValueKey('map-building-title'))).data, 'Old snapshot fixture');
+            expect(find.byKey(const ValueKey('map-preview-details')), findsOneWidget);
             expect(
               find.byKey(const ValueKey('map-loaded-objects-list')),
               findsNothing,
@@ -399,13 +399,17 @@ void main() {
             // Real list selection -> exact partial read -> same root full sheet -> Back.
             await tester.tap(target);
             await tester.pumpAndSettle();
-            expect(find.text(name(25)), findsOneWidget);
-            await tester.tap(find.text('Подробнее'));
+            expect(tester.widget<Text>(find.byKey(const ValueKey('map-building-title'))).data, name(25));
+            await tester.tap(find.byKey(const ValueKey('map-preview-details')));
             await tester.pumpAndSettle();
             final card = find.byType(
               design == 'glass' ? GlassHousePage : HousePage,
             );
             expect(card, findsOneWidget);
+            await tester.binding.handlePopRoute();
+            await tester.pumpAndSettle();
+            // The full screen returns to the card over the map first.
+            expect(find.byKey(const ValueKey('map-building-title')).hitTestable(), findsOneWidget);
             await tester.binding.handlePopRoute();
             await tester.pumpAndSettle();
             expect(card,findsNothing);

@@ -21,6 +21,7 @@ import 'package:steriaf/ui/widgets/house_map.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
 import 'package:steriaf/ui/widgets/fact_accuracy_badge.dart';
 import 'package:steriaf/ui/widgets/house_surroundings.dart';
+import 'package:steriaf/ui/widgets/sheet_nearby_list.dart';
 import 'package:steriaf/ui/widgets/steria_bottom_app_bar.dart';
 
 class HousePage extends StatefulWidget {
@@ -256,19 +257,18 @@ class _Surroundings extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (located != null) ...[
-              SizedBox(height: 10),
-              Text('На карте', style: heading),
-              SizedBox(height: 10),
+              if (sheetOpen != null) const SheetNearbyTitle() else const Padding(
+                padding: EdgeInsets.symmetric(vertical: 10), child: Text('На карте', style: heading)),
               HouseMap(
                 house: located,
                 nearby: nearby,
                 accent: accent,
                 onOpen: open,
+                sheet: sheetOpen != null,
               ),
             ] else if (!snapshot.hasError) ...[
-              const SizedBox(height: 10),
-              const Text('На карте', style: heading),
-              const SizedBox(height: 10),
+              if (sheetOpen != null) const SheetNearbyTitle() else const Padding(
+                padding: EdgeInsets.symmetric(vertical: 10), child: Text('На карте', style: heading)),
               Text(
                 'Местоположение пока неизвестно.',
                 style: TextStyle(
@@ -281,7 +281,9 @@ class _Surroundings extends StatelessWidget {
                 onPressed: retry,
                 child: Text('Не удалось загрузить соседние здания. Повторить'),
               ),
-            if (nearby.isNotEmpty)
+            if (nearby.isNotEmpty && sheetOpen != null)
+              SheetNearbyList(nearby: nearby, accent: accent, onOpen: open)
+            else if (nearby.isNotEmpty)
               ClassicNearbyList(
                 nearby: nearby,
                 onOpen: open,

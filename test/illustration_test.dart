@@ -1037,13 +1037,13 @@ void main() {
       final full=ValueNotifier<bool>(false);
       final request=ValueNotifier<int>(0);
       addTearDown(full.dispose);addTearDown(request.dispose);
-      var posts=0,gets=0;
+      var posts=0,gets=0;var shown=const SheetPicture();
       await http.runWithClient(()async{
         await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
           home:Scaffold(body:ValueListenableBuilder<bool>(valueListenable:full,builder:(_,expanded,child)=>
             expanded?BuildingSheetNavigator(rootTitle:'Дом',fullSettled:full,
               root:(_)=>HousePicture(house:_house(photo:true),height:260,sheetMode:true,
-                sheetDrawRequest:request,sheetFullSettled:full)):const Text('Среднее'))),
+                sheetDrawRequest:request,sheetFullSettled:full,onSheetPicture:(value)=>shown=value)):const Text('Среднее'))),
         )));
         request.value=1;await tester.pumpAndSettle();
         expect(gets,0);expect(posts,0);expect(find.byType(HousePicture),findsNothing);
@@ -1051,14 +1051,14 @@ void main() {
         expect(gets,greaterThanOrEqualTo(1));expect(posts,0);
         if(existing){
           expect(find.byKey(const ValueKey('draw-classic')),findsNothing);
-          expect(find.text(_label),findsOneWidget);
+          expect(shown.path,isNotNull);expect(shown.caption,contains('ИИ'));
         }else{
           expect(find.byKey(const ValueKey('draw-classic')),findsOneWidget);
           expect(find.byType(BottomSheet),findsNothing);
           await tester.tap(find.byKey(const ValueKey('draw-classic')));
           await tester.pumpAndSettle();
           expect(posts,1);
-          expect(find.text(_label),findsOneWidget);
+          expect(shown.path,isNotNull);expect(shown.caption,contains('ИИ'));
         }
         expect(tester.takeException(),isNull);
         await tester.pumpWidget(const SizedBox.shrink());
@@ -1077,7 +1077,7 @@ void main() {
     final gate=ValueNotifier<bool>(true),replacement=ValueNotifier<bool>(false);
     final gates=ValueNotifier<ValueNotifier<bool>>(gate);
     final request=ValueNotifier<int>(1);
-    final drawing=<bool>[];
+    final drawing=<SheetPicture>[];
     addTearDown(gate.dispose);addTearDown(replacement.dispose);addTearDown(gates.dispose);addTearDown(request.dispose);
     var gets=0,posts=0;
     await http.runWithClient(()async{
@@ -1085,9 +1085,9 @@ void main() {
         home:Scaffold(body:ValueListenableBuilder<ValueNotifier<bool>>(valueListenable:gates,
           builder:(_,active,child)=>BuildingSheetNavigator(rootTitle:'Дом',fullSettled:active,
           root:(_)=>HousePicture(house:_house(photo:true),height:260,sheetMode:true,
-              sheetDrawRequest:request,sheetFullSettled:active,sheetDrawingChanged:drawing.add)))))));
+              sheetDrawRequest:request,sheetFullSettled:active,onSheetPicture:drawing.add)))))));
       await tester.pump();await tester.pump(const Duration(milliseconds:350));
-      expect(gets,greaterThan(0));expect(posts,0);expect(drawing,contains(true));
+      expect(gets,greaterThan(0));expect(posts,0);
       expect(find.byType(HousePictureSwitch),findsNothing,reason:'Running cat stage is never obscured by the sheet media selector');
       gate.value=false;await tester.pump();final paused=gets;
       await tester.pump(const Duration(seconds:12));expect(gets,paused);
@@ -1111,18 +1111,18 @@ void main() {
     final full=ValueNotifier<bool>(true),request=ValueNotifier<int>(1);
     final pending=Completer<http.Response>();
     addTearDown(full.dispose);addTearDown(request.dispose);
-    var reads=0;final posts=<http.Request>[];
+    var reads=0;var shown=const SheetPicture();final posts=<http.Request>[];
     await http.runWithClient(()async{
       await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
         home:Scaffold(body:BuildingSheetNavigator(rootTitle:'Дом',fullSettled:full,
           root:(_)=>HousePicture(house:_house(photo:true),height:260,sheetMode:true,
-            sheetDrawRequest:request,sheetFullSettled:full))))));
+            sheetDrawRequest:request,sheetFullSettled:full,onSheetPicture:(value)=>shown=value))))));
       await tester.pump();expect(reads,1);
       full.value=false;pending.complete(http.Response.bytes(_png,200));await tester.pump();
-      expect(find.textContaining('Создано ИИ'),findsNothing);
+      expect(shown.path,isNull);
       await tester.pump(const Duration(seconds:12));expect(reads,1);expect(posts,isEmpty);
       full.value=true;await tester.pumpAndSettle();
-      expect(find.textContaining('Создано ИИ'),findsOneWidget);expect(reads,1);
+      expect(shown.caption,contains('Создано ИИ'));expect(reads,1);
       expect(posts,isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
     },()=>MockClient((r)async{
@@ -1158,17 +1158,17 @@ void main() {
     final gate=ValueNotifier<bool>(true),first=ValueNotifier<int>(0),second=ValueNotifier<int>(0);
     final intents=ValueNotifier<ValueNotifier<int>>(first);
     addTearDown(gate.dispose);addTearDown(first.dispose);addTearDown(second.dispose);addTearDown(intents.dispose);
-    final calls=<http.Request>[];
+    final calls=<http.Request>[];var shown=const SheetPicture();
     await http.runWithClient(()async{
       await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
         home:Scaffold(body:ValueListenableBuilder<ValueNotifier<int>>(valueListenable:intents,
           builder:(_,signal,child)=>BuildingSheetNavigator(rootTitle:'Дом',fullSettled:gate,
             root:(_)=>HousePicture(house:_house(photo:true),height:260,sheetMode:true,
-              sheetDrawRequest:signal,sheetFullSettled:gate)))))));
+              sheetDrawRequest:signal,sheetFullSettled:gate,onSheetPicture:(value)=>shown=value)))))));
       await tester.pumpAndSettle();
       intents.value=second;await tester.pumpAndSettle();
       expect(tester.widget<HousePicture>(find.byType(HousePicture)).sheetDrawRequest,same(second));
-      expect(find.byKey(const ValueKey('picture-choice-more')),findsOneWidget);
+      expect(shown.canDraw,isTrue);expect(find.byType(HousePictureSwitch),findsNothing);
       first.value=1;await tester.pumpAndSettle();expect(find.byKey(const ValueKey('draw-classic')),findsNothing);
       second.value=1;expect(tester.binding.hasScheduledFrame,isTrue,reason:'New draw intent schedules its own real frame');
       await tester.pump();await tester.pumpAndSettle();expect(find.byKey(const ValueKey('draw-classic')),findsOneWidget);
@@ -1178,20 +1178,20 @@ void main() {
     },()=>MockClient((r)async{calls.add(r);return r.url.path=='/v1/illustration/0a1b'?http.Response('',204):http.Response('',404);}));
   });
 
-  testWidgets('no-photo running sheet uses unobstructed compact cat media, ready restores full selector', (tester) async {
+  testWidgets('no-photo running sheet uses unobstructed cat media of a constant height, ready restores full selector', (tester) async {
     final gate=ValueNotifier<bool>(true),request=ValueNotifier<int>(1);
     addTearDown(gate.dispose);addTearDown(request.dispose);
-    var ready=false;
+    var ready=false;var shown=const SheetPicture();
     await http.runWithClient(()async{
       await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
         home:Scaffold(body:BuildingSheetNavigator(rootTitle:'Дом',fullSettled:gate,
           root:(_)=>SingleChildScrollView(child:HousePicture(house:_house(),height:303,emptyHeight:194,sheetMode:true,
-            sheetDrawRequest:request,sheetFullSettled:gate)))))));
+            sheetDrawRequest:request,sheetFullSettled:gate,onSheetPicture:(value)=>shown=value)))))));
       await tester.pump();await tester.pump();await tester.pump(SteriaMotion.transition);await tester.pump(SteriaMotion.transition);
       expect(find.byType(HousePictureSwitch),findsNothing);
-      expect(tester.getSize(find.byType(HousePicture)).height,closeTo(224,1));
+      expect(tester.getSize(find.byType(HousePicture)).height,closeTo(303,1));
       ready=true;await tester.pump(const Duration(seconds:3));await tester.pumpAndSettle();
-      expect(find.textContaining('Создано ИИ'),findsOneWidget);
+      expect(shown.caption,contains('Создано ИИ'));
       expect(tester.getSize(find.byType(HousePicture)).height,greaterThanOrEqualTo(303));
       expect(tester.takeException(),isNull);await tester.pumpWidget(const SizedBox.shrink());
     },()=>MockClient((r)async{
@@ -1203,16 +1203,16 @@ void main() {
 
   testWidgets('retained exact known-absent drawing status is not requested again on full reentry', (tester)async{
     final full=ValueNotifier<bool>(true);addTearDown(full.dispose);
-    var reads=0;
+    var reads=0;var shown=const SheetPicture();
     await http.runWithClient(()async{
       await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
         home:Scaffold(body:BuildingSheetNavigator(rootTitle:'Дом',fullSettled:full,
-          root:(_)=>SingleChildScrollView(child:HousePicture(house:_house(photo:true),height:260,sheetMode:true,sheetFullSettled:full)))))));
+          root:(_)=>SingleChildScrollView(child:HousePicture(house:_house(photo:true),height:260,sheetMode:true,sheetFullSettled:full,onSheetPicture:(value)=>shown=value)))))));
       await tester.pumpAndSettle();
-      expect(reads,1);expect(find.byKey(const ValueKey('picture-choice-more')),findsOneWidget);
+      expect(reads,1);expect(shown.canDraw,isTrue);expect(find.byType(HousePictureSwitch),findsNothing);
       for(var i=0;i<3;i++){full.value=false;await tester.pump();full.value=true;await tester.pumpAndSettle();}
       expect(reads,1,reason:'Unchanged available/absent status stays cached until an actual revision');
-      expect(find.byKey(const ValueKey('picture-choice-more')),findsOneWidget);
+      expect(shown.canDraw,isTrue);expect(find.byType(HousePictureSwitch),findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());expect(tester.takeException(),isNull);
     },()=>MockClient((r)async{
       expect(r.method,'GET');
@@ -1223,18 +1223,18 @@ void main() {
 
   testWidgets('sheet media cache survives lazy full-card scroll away and back', (tester)async{
     final full=ValueNotifier<bool>(true),scroll=ScrollController();
-    addTearDown(full.dispose);addTearDown(scroll.dispose);var reads=0;
+    addTearDown(full.dispose);addTearDown(scroll.dispose);var reads=0;var shown=const SheetPicture();
     await http.runWithClient(()async{
       await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
         home:Scaffold(body:BuildingSheetNavigator(rootTitle:'Дом',fullSettled:full,
           root:(_)=>ListView(controller:scroll,cacheExtent:0,children:[
-            HousePicture(house:_house(photo:true),height:260,sheetMode:true,sheetFullSettled:full),
+            HousePicture(house:_house(photo:true),height:260,sheetMode:true,sheetFullSettled:full,onSheetPicture:(value)=>shown=value),
             const SizedBox(height:1200,child:Text('Сведения')),
           ]))))));
       await tester.pumpAndSettle();expect(reads,1);
       scroll.jumpTo(800);await tester.pumpAndSettle();
       scroll.jumpTo(0);await tester.pumpAndSettle();expect(reads,1);
-      expect(find.byKey(const ValueKey('picture-choice-more')).hitTestable(),findsOneWidget);
+      expect(shown.canDraw,isTrue);
       await tester.pumpWidget(const SizedBox.shrink());expect(tester.takeException(),isNull);
     },()=>MockClient((r)async{
       expect(r.method,'GET');if(r.url.path=='/v1/illustration/0a1b'){reads++;return http.Response('',204);}
@@ -1242,4 +1242,20 @@ void main() {
     }));
   });
 
+  testWidgets('a drawing already read by the floating card is shown in full at once without another read', (tester) async {
+    final full=ValueNotifier<bool>(true);addTearDown(full.dispose);
+    final calls=<http.Request>[];var shown=const SheetPicture();
+    await http.runWithClient(()async{
+      await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
+        home:Scaffold(body:BuildingSheetNavigator(rootTitle:'Дом',fullSettled:full,
+          root:(_)=>HousePicture(house:_house(),height:303,sheetMode:true,sheetFullSettled:full,
+            readyDrawings:{PictureChoice.classic:_png},onSheetPicture:(value)=>shown=value))))));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('decoded-drawing-frame')).evaluate().length+find.byType(Image).evaluate().length,greaterThan(0));
+      expect(shown.caption,contains('Создано ИИ'));expect(shown.path,isNotNull);
+      expect(calls.where((r)=>r.url.path=='/v1/illustration/0a1b'),isEmpty);
+      expect(calls.where((r)=>r.method!='GET'),isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());expect(tester.takeException(),isNull);
+    },()=>MockClient((r)async{calls.add(r);return http.Response('',404);}));
+  });
 }

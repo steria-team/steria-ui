@@ -632,8 +632,8 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
       for (final fact in facts.where((fact) => fact.known)) fact.accuracy,
     ].any((fact) => fact != null && fact.displayConfidence.unchecked);
     if(widget.centeredSheetYear){
-      // Shared canonical facts, but the owner's sheet mock has actions
-      // before the grouped rows, followed by reliability and completion.
+      // Shared canonical facts in the order of the owner's mock-up, followed
+      // by reliability and completion in the same list.
       final sheetFacts=[if(address!=null)address,...known];
       return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         if(beforePrimary!=null)beforePrimary,
@@ -644,17 +644,15 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
             if(evidence.displayConfidence!=BuildingFactConfidence.verified)FactStatusText(fact:evidence),
           ]else if(year.provenance?.needsLabel==true)ResearchProvenance(fact:year.provenance),
         ]))),
-        if(afterPrimary!=null)...[const SizedBox(height:6),afterPrimary],
-        if(sheetFacts.isNotEmpty)SheetFactGroup(children:[
-          for(final (index,fact) in sheetFacts.indexed)_factRow(index,fact),
-        ]),
-        const SizedBox(height:10),
+        ?afterPrimary,
+        const SizedBox(height:14),
         SheetFactGroup(children:[
+          for(final (index,fact) in sheetFacts.indexed)_factRow(index,fact),
           _anchored('reliability',BuildingReliabilitySummary(fields:buildingReliabilityFields(house,facts,filteredFields:filteredFields),
             mode:mode,photo:house.photo,sheetMode:true)),
           if(widget.sheetSupplement!=null)ListTile(key:const ValueKey('building-sheet-completion'),
-            title:const Text('Дополнить карточку'),trailing:const Icon(Icons.chevron_right,size:18),
-            contentPadding:const EdgeInsets.symmetric(horizontal:15),minTileHeight:48,onTap:widget.sheetSupplement),
+            title:const Text('Дополнить карточку'),trailing:const Icon(Icons.chevron_right,size:20),
+            contentPadding:const EdgeInsets.symmetric(horizontal:2),minTileHeight:48,onTap:widget.sheetSupplement),
         ]),
         if(unchecked)Padding(padding:const EdgeInsets.only(top:8),child:Text(
           'Непроверенные сведения отмечены отдельно. Источники и проверка — в надёжности сведений.',

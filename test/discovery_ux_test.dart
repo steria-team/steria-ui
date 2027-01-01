@@ -177,8 +177,8 @@ void main() {
             await tester.pump(const Duration(milliseconds: 350));
             await tester.pumpAndSettle();
             expect(list, findsNothing);
-            expect(find.text('Подробнее'), findsOneWidget);
-            expect(find.text('Named fixture'), findsOneWidget);
+            expect(find.byKey(const ValueKey('map-preview-details')), findsOneWidget);
+            expect(tester.widget<Text>(find.byKey(const ValueKey('map-building-title'))).data, 'Named fixture');
             expect(
               requests.where((r) => r.url.path == '/v1/map/features').length,
               inInclusiveRange(before, before + (controller.camera.center == oldCenter ? 0 : 1)),

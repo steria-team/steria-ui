@@ -25,6 +25,7 @@ import 'package:steriaf/bloc/map/city_features.dart';
 import 'package:steriaf/bloc/map/map_filter_model.dart';
 
 import 'map_basemap.dart';
+import 'map_credits.dart';
 import 'map_contour_layer.dart';
 import 'map_style_visuals.dart';
 import 'map_filter_controls.dart';
@@ -36,6 +37,7 @@ import 'city_sheet_shell.dart';
 import 'map_building_sheet.dart';
 import 'map_building_read.dart';
 import 'press_feedback.dart';
+import 'selected_building_pin.dart';
 
 // CityCubit outlives either map tab and the Classic/Glass presentation.
 // Listen even while the map is unmounted so a committed fact from Search
@@ -122,16 +124,6 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   CitySheetCoordinator? _citySheet;
   final _mapLayoutKey = GlobalKey();
   final _statusPaneKey = GlobalKey();
-  final _creditsPaneKey = GlobalKey();
-  double _creditsHeight = 0;
-
-  void _measureCredits() {
-    if (!mounted) return;
-    final pane = _creditsPaneKey.currentContext?.findRenderObject();
-    if (pane is RenderBox && pane.hasSize && pane.size.height != _creditsHeight) {
-      setState(() => _creditsHeight = pane.size.height);
-    }
-  }
   /// On a low screen the risen sheet leaves no room between the attribution and
   /// the panel above: a secondary control hides there instead of overlapping.
   Widget _whereRoom(double fromBottom, Widget child) {
@@ -143,6 +135,17 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
             pane.localToGlobal(Offset(0, pane.size.height), ancestor: map).dy;
     return Visibility(visible: shown, maintainState: true, maintainAnimation: true,
       maintainSize: true, child: child);
+  }
+  /// The card of a building leaves only the map and its credit above it: the
+  /// zoom buttons go away as it rises from the short position, secondary
+  /// controls are hidden as long as any building is open.
+  Widget _quietOverCard(Widget child, {bool short = false}) {
+    final layout = _citySheet == null || !_building.active ? null : _building.layout;
+    final shown = layout == null ? 1.0
+        : short ? (_building.sheet.heightFraction > 0 ? 0.0 : 1.0)
+        : (layout.tabVisibility(_building.sheet.heightFraction) * 2 - 1).clamp(0.0, 1.0);
+    return IgnorePointer(ignoring: shown < 1, child: ExcludeFocus(excluding: shown < 1,
+      child: ExcludeSemantics(excluding: shown < 1, child: Opacity(opacity: shown, child: child))));
   }
   CityFeature? _selected;
   List<CityFeature> _ambiguous = const [];
@@ -881,16 +884,21 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
               constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
               style: IconButton.styleFrom(
                 minimumSize: const Size(44,44),
-                backgroundColor: feature.id == selected?.id ? look(feature).color.withValues(alpha:.28) : null,
-                side: feature.id == selected?.id ? BorderSide(color:look(feature).color,width:2) : null,
               ),
               icon: Icon(
                 look(feature).icon,
-                color: look(feature).color,
+                // The blue pin stands here instead.
+                color: feature.id == selected?.id ? Colors.transparent : look(feature).color,
               ),
               onPressed: () => _markerTap(feature),
             ),
           ),
+      // One clear mark for the building of the open card, over the others.
+      if (selected != null && _filter.includes(selected))
+        if (_anchor(selected) case final point?)
+          Marker(point: point, width: SelectedBuildingPin.size.width, height: SelectedBuildingPin.size.height,
+            alignment: Alignment.topCenter,
+            child: const SelectedBuildingPin(key: ValueKey('map-selected-pin'))),
     ],
     );
   }
@@ -924,8 +932,6 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     final vectorReady = basemapReady(_basemapSnapshot, mapStyle, dark);
     final mapFailed = basemapFailed(_basemapSnapshot, mapStyle, dark);
     final effectiveMapStyle = vectorReady ? mapStyle : SteriaMapStyle.osm;
-    // At narrow widths keep the map canvas usable with enlarged text.
-    final compactControls = size.width < 380;
     final visibleFeatures = _features;
     final selected = _selected;
     final drawing = _drawingFor(selected, effectiveMapStyle, dark, vectorReady);
@@ -1008,11 +1014,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
           }
           _viewport = nextViewport;
           _sheetBottom = bottom;
-          // A vector credit Wrap can occupy several rows in NYC, on a
-          // narrow screen or at larger text sizes. Reserve its measured
-          // height, preserving legacy OSM offsets and sheet movement.
-          WidgetsBinding.instance.addPostFrameCallback((_) => _measureCredits());
-          final creditClearance = vectorReady || compactControls && _selected!=null ? _creditsHeight + 14 : 0.0;
+          const creditClearance = MapCredits.height + 6;
           // A tall full-width status panel at 320pt/large text can cover
           // the upper raised vertical zoom target. Keep the controls on one
           // row for narrow partial building sheets, independently of style.
@@ -1107,14 +1109,14 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
               right: right + 12,
               // Beside the attribution; on Samui above the row of districts.
               bottom: bottom + bottomOffset() + (compactWide || city.id != 'samui' ? 8.0
-                  : math.max(130.0, creditClearance + (vectorReady ? 72 : 0))),
-              child: compactWide || narrowBuildingZoom() ? horizontalZoom : verticalZoom)),
+                  : 130.0),
+              child: _quietOverCard(compactWide || narrowBuildingZoom() ? horizontalZoom : verticalZoom))),
             if (city.metropolis)
               AnimatedBuilder(animation: sheetExtent, builder: (context, controls) => Positioned(
                 left: left + 12,
                 right: right + (narrowBuildingZoom()?112:68),
-                bottom: bottom + bottomOffset() + math.max(city.id == 'nyc' ? 56.0 : 48.0, creditClearance),
-                child: _whereRoom(bottom + bottomOffset() + math.max(city.id == 'nyc' ? 56.0 : 48.0, creditClearance), controls!),
+                bottom: bottom + bottomOffset() + creditClearance,
+                child: _quietOverCard(_whereRoom(bottom + bottomOffset() + creditClearance, controls!), short: true),
               ), child: Align(
                   alignment: Alignment.centerLeft,
                   child: _MapPane(
@@ -1142,10 +1144,10 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
               ),
             if (city.id == 'samui')
               AnimatedBuilder(animation: sheetExtent, builder: (context, controls) => Positioned(
-                bottom: bottom + bottomOffset() + math.max(58.0, creditClearance),
+                bottom: bottom + bottomOffset() + creditClearance,
                 left: left + 10,
                 right: right + 10,
-                child: _whereRoom(bottom + bottomOffset() + math.max(58.0, creditClearance), controls!),
+                child: _quietOverCard(_whereRoom(bottom + bottomOffset() + creditClearance, controls!), short: true),
               ), child: _MapPane(
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
@@ -1256,7 +1258,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
             AnimatedBuilder(
               animation: sheetExtent,
               builder: (context, credits) => Positioned(
-                bottom: bottom + 8 + bottomOffset(),
+                bottom: bottom + 2 + bottomOffset(),
                 left: left + 12,
                 child: ConstrainedBox(
                   // Room for the zoom beside it, standing or lying.
@@ -1264,88 +1266,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                       (compactWide || narrowBuildingZoom() ? 128 : 80))),
                   child: credits!),
               ),
-              child: _MapPane(
-                  key: _creditsPaneKey,
-                child: Wrap(
-                  children: [
-                    if (_allFeatures.any(
-                      (feature) =>
-                          feature.source.contains('how-old-is-this.house'),
-                    ))
-                      TextButton(
-                        key: const ValueKey('map-credit-dataset'),
-                        onPressed: () => launchUrl(
-                          Uri.parse('https://how-old-is-this.house/'),
-                        ),
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(44,44),
-                          visualDensity: vectorReady ? VisualDensity.standard : null,
-                          tapTargetSize: vectorReady ? MaterialTapTargetSize.padded : null,
-                        ),
-                        child: const Text('© how-old-is-this.house · ODbL'),
-                      ),
-                    if (city.id == 'nyc')
-                      TextButton(
-                        key: const ValueKey('map-credit-nyc'),
-                        onPressed: () => launchUrl(NycSources.footprints),
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(44, 44),
-                          visualDensity: vectorReady ? VisualDensity.standard : null,
-                          tapTargetSize: vectorReady ? MaterialTapTargetSize.padded : null,
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          textStyle: const TextStyle(fontSize: 11),
-                        ),
-                        child: const Text('NYC Open Data · OTI / LPC'),
-                      ),
-                    if (vectorReady) ...[
-                      TextButton(
-                        key: const ValueKey('map-credit-openfreemap'),
-                        onPressed: () => launchUrl(Uri.parse('https://openfreemap.org/')),
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(44, 44),
-                          visualDensity: VisualDensity.standard,
-                          tapTargetSize: MaterialTapTargetSize.padded,
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          textStyle: const TextStyle(fontSize: 11),
-                        ),
-                        child: const Text('OpenFreeMap'),
-                      ),
-                      TextButton(
-                        key: const ValueKey('map-credit-openmaptiles'),
-                        onPressed: () => launchUrl(Uri.parse('https://www.openmaptiles.org/')),
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(44, 44),
-                          visualDensity: VisualDensity.standard,
-                          tapTargetSize: MaterialTapTargetSize.padded,
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          textStyle: const TextStyle(fontSize: 11),
-                        ),
-                        child: const Text('© OpenMapTiles'),
-                      ),
-                    ],
-                    KeyedSubtree(
-                      key: ValueKey('map-credit-osm-mode-${city.id == 'nyc' || vectorReady}'),
-                      child: TextButton(
-                      key: const ValueKey('map-credit-osm'),
-                      onPressed: () => launchUrl(
-                        Uri.parse('https://www.openstreetmap.org/copyright'),
-                      ),
-                      style: city.id == 'nyc' || vectorReady
-                          ? TextButton.styleFrom(
-                              minimumSize: const Size(44, 44),
-                              visualDensity: vectorReady ? VisualDensity.standard : null,
-                              tapTargetSize: vectorReady ? MaterialTapTargetSize.padded : null,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                              textStyle: const TextStyle(fontSize: 11),
-                            )
-                          : TextButton.styleFrom(minimumSize: const Size(44,44)),
-                      child: const Text('© OpenStreetMap'),
-                    )),
-                  ],
-                ),
-              ),
+              child: MapCredits(city: city.id, vector: vectorReady,
+                dataset: _allFeatures.any((feature) => feature.source.contains('how-old-is-this.house'))),
             ),
           ],
         ); }),
@@ -1472,7 +1394,7 @@ class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
 }
 
 class _MapPane extends StatelessWidget {
-  const _MapPane({super.key, required this.child});
+  const _MapPane({required this.child});
   final Widget child;
   @override
   Widget build(BuildContext context) =>

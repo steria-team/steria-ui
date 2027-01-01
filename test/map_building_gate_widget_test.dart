@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -9,10 +8,7 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/widgets/building_sheet_card_presentation.dart';
 import 'package:steriaf/ui/widgets/building_sheet_navigation.dart';
-import 'package:steriaf/ui/widgets/copy_address.dart';
 import 'package:steriaf/ui/widgets/house_surroundings.dart';
-import 'package:steriaf/ui/widgets/map_building_preview.dart';
-import 'package:steriaf/ui/widgets/map_building_read.dart';
 import 'launch.dart';
 import 'metropolises_test.dart' as fixture;
 
@@ -67,47 +63,6 @@ void main(){
       calls.add(r);return _json(_answer,fail?500:200);}));
     first.dispose();second.dispose();
   });
-
-  for(final design in ['glass','classic']){
-    testWidgets('$design medium address heading is part of one exact copy target and adapts to large text', (tester) async {
-      SharedPreferences.setMockInitialValues({'appearance.design':design,'appearance.animations':false});
-      final scroll=ScrollController();
-      final copied=<String>[];
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform,(call)async{
-        if(call.method=='Clipboard.setData')copied.add((call.arguments as Map)['text'] as String);
-        return null;
-      });
-      addTearDown(()=>tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform,null));
-      const house=HouseData(name:'Отдельное название',address:'Очень длинный адрес, дом 6, строение 1',cityId:'msk',year:'1912');
-      await http.runWithClient(()async{
-        await launch(tester,width:320);
-        final ctx=tester.element(find.byType(Scaffold).first);
-        Navigator.of(ctx).push(MaterialPageRoute(builder:(context)=>MediaQuery(
-          data:MediaQuery.of(context).copyWith(textScaler:const TextScaler.linear(1.5)),
-          child:Scaffold(body:MapBuildingPreview(snapshot:const MapBuildingReadSnapshot(seed:house,status:MapBuildingReadStatus.ready),
-            compact:false,scroll:scroll,expand:(){},retry:(){})))));
-        await tester.pumpAndSettle();
-        final copy=find.byKey(const ValueKey('house-copy-address'));
-        final label=find.text('Адрес'),address=find.text(house.fullAddress);
-        expect(find.byType(CopyAddressValue),findsOneWidget);
-        expect(label,findsOneWidget);expect(address,findsOneWidget);
-        expect(find.descendant(of:copy,matching:label),findsOneWidget);
-        expect(find.descendant(of:copy,matching:address),findsOneWidget);
-        final target=tester.getRect(copy),heading=tester.getRect(label),value=tester.getRect(address);
-        expect(target.width,greaterThanOrEqualTo(44));expect(target.height,greaterThanOrEqualTo(44));
-        expect(heading.bottom,lessThanOrEqualTo(value.top+1));
-        expect(target.contains(heading.center),isTrue);expect(target.contains(value.center),isTrue);
-        expect(heading.left,closeTo(value.left,1));
-        final icon=find.descendant(of:copy,matching:find.byIcon(Icons.copy));
-        expect(tester.getCenter(icon).dy,closeTo((heading.top+value.bottom)/2,1));
-        await tester.tap(label);await tester.pump();expect(copied,[house.fullAddress]);
-        await tester.pump(const Duration(seconds:2));
-        expect(tester.takeException(),isNull);
-        Navigator.of(ctx).pop();await tester.pumpAndSettle();
-      },()=>MockClient((r)async=>fixture.response(r)));
-      scroll.dispose();
-    });
-  }
 
   testWidgets('Classic full sheet nearby opens exact house through sheet callback not another page route', (tester) async {
     SharedPreferences.setMockInitialValues({'appearance.design':'classic','appearance.animations':false,

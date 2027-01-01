@@ -16,7 +16,6 @@ class HousePictureSwitch extends StatelessWidget {
     this.onMore,
     this.horizontalScroll = false,
     this.moreLabel = 'Ещё',
-    this.moreIcon,
   });
 
   final List<PictureChoice> choices;
@@ -27,7 +26,6 @@ class HousePictureSwitch extends StatelessWidget {
   final VoidCallback? onMore;
   final bool horizontalScroll;
   final String moreLabel;
-  final IconData? moreIcon;
 
   static String title(PictureChoice value) => switch (value) {
     PictureChoice.photo => 'Фото',
@@ -105,7 +103,6 @@ class HousePictureSwitch extends StatelessWidget {
         foregroundColor:colors?.label??Colors.white,
         textStyle:const TextStyle(fontSize:15,fontWeight:FontWeight.w600)),
       child:Row(mainAxisSize:MainAxisSize.min,children:[
-        if(moreIcon case final icon?)...[Icon(icon,size:18),const SizedBox(width:4)],
         Text(moreLabel),
       ]));
     final segments=[

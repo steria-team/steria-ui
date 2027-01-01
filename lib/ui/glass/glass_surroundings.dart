@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/widgets/house_map.dart';
 import 'package:steriaf/ui/widgets/house_surroundings.dart';
+import 'package:steriaf/ui/widgets/sheet_nearby_list.dart';
 
 import 'glass_house_page.dart';
 import 'glass_surface.dart';
@@ -39,7 +40,7 @@ class GlassSurroundings extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (loading || located != null) ...[
-              const _Title('На карте'),
+              if (sheetOpen != null) const SheetNearbyTitle() else const _Title('На карте'),
               GlassSurface(
                 radius: 28,
                 blur: false,
@@ -58,10 +59,11 @@ class GlassSurroundings extends StatelessWidget {
                         nearby: nearby,
                         accent: colors.accent,
                         onOpen: open,
+                        sheet: sheetOpen != null,
                       ),
               ),
             ] else if (!snapshot.hasError) ...[
-              const _Title('На карте'),
+              if (sheetOpen != null) const SheetNearbyTitle() else const _Title('На карте'),
               GlassSurface(
                 radius: 24,
                 blur: false,
@@ -84,7 +86,9 @@ class GlassSurroundings extends StatelessWidget {
                   ),
                 ),
               ),
-            if (nearby.isNotEmpty)
+            if (nearby.isNotEmpty && sheetOpen != null)
+              SheetNearbyList(nearby: nearby, accent: colors.accent, onOpen: open)
+            else if (nearby.isNotEmpty)
               GlassNearbyList(
                 nearby: nearby,
                 onOpen: open,
