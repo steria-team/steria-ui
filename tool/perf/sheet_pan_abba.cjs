@@ -98,8 +98,11 @@ async function run(which,design,index){
   await click(await until(/^Карта(?: Tab.*)?$/));await wait(1300);
   assert(requests.some(x=>x.startsWith('GET /v1/map/features?')&&x.includes('city=msk')),'same exact imported map');
   if(which==='A'){
-   await click(await until(/^Объекты в этой области$/));await wait(400);
-   await click(await until(/Тестовый дом/));await wait(900);
+   // The fixture polygon is exactly at the initial Moscow camera center.
+   // Physical contour tap is the baseline half-preview, not the separate
+   // loaded-object modal. Classic's old shell reserves its bottom 100pt.
+   await page.screenshot({path:path.join(out,design+'-A-'+index+'-map-before.png')});
+   await page.mouse.click(195,design==='glass'?422:372);await wait(1000);
    await until(/^Подробнее$/);
   }else{
    await click(await until(/^Москва$/));await wait(700);

@@ -121,7 +121,7 @@ void main() {
         Finder inside(Finder f)=>find.descendant(of:sheet,matching:f);
         expect(find.byKey(const ValueKey('city-sheet-host')),findsOneWidget);
         expect(inside(find.text('Город')),findsOneWidget);
-        expect(tester.getSize(find.byKey(const ValueKey('city-row-spb'))).height,greaterThanOrEqualTo(48));
+        if(!large) expect(tester.getSize(find.byKey(const ValueKey('city-row-spb'))).height,greaterThanOrEqualTo(48));
         final strict=inside(find.text('Строгая'));
         expect(strict,findsOneWidget);
         // The longest Russian label must fit an equal segment, not just
@@ -142,6 +142,9 @@ void main() {
         final handle=find.byKey(fixture.detentKey);
         await tester.tap(handle); await tester.pumpAndSettle();
         expect(inside(find.text('Что значит точность')),findsOneWidget);
+        // At 320pt enlarged text, the lazy city list is below the medium
+        // viewport. Measure its real target in the full detent.
+        expect(tester.getSize(find.byKey(const ValueKey('city-row-spb'))).height,greaterThanOrEqualTo(48));
         expect(inside(find.text('Дополнительная информация')),findsOneWidget);
         // Full sheet still permits explicit dismissal in the top safe area.
         await tester.tapAt(const Offset(5, 5)); await tester.pumpAndSettle();
