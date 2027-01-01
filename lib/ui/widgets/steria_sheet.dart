@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
@@ -401,7 +400,7 @@ class _SheetSurface extends StatelessWidget {
 
 /// Shared direct handle gesture for ordinary, map and root overlay sheets.
 /// A raw down can catch settling motion; the vertical recognizer owns only
-/// its drag, not tap actions on embedded close/detent controls.
+/// its drag, not tap actions on the embedded handle control.
 class SteriaSheetHandleDrag extends StatefulWidget {
   const SteriaSheetHandleDrag({
     super.key, required this.child,
@@ -501,46 +500,40 @@ class _SheetHeader extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Row(
-                children: [
-                  const SizedBox(width: 46),
-                  Expanded(
-                    child: onToggle == null
-                        ? Semantics(
-                            key: const ValueKey('steria-sheet-handle'),
-                            label: 'Потяните вниз, чтобы закрыть',
-                            child: SizedBox(height: 46, child: handle),
-                          )
-                        : SteriaPressable(
+              // The owner asked for no cross in sheets (AGENTS.md, «No cross
+              // in sheets»). The handle is the visible control; closing stays
+              // available to the keyboard (Escape) and screen readers.
+              child: onToggle == null
+                  ? SteriaPressable(
+                      key: const ValueKey('steria-sheet-handle'),
+                      label: closeLabel,
+                      onTap: onClose,
+                      scale: 1,
+                      child: SizedBox(height: 46, width: double.infinity, child: handle),
+                    )
+                  : Row(
+                      children: [
+                        const SizedBox(width: 46),
+                        Expanded(
+                          child: SteriaPressable(
                             key: const ValueKey('steria-sheet-detent'),
                             label: toggleLabel,
                             onTap: onToggle,
                             child: SizedBox(height: 46, child: handle),
                           ),
-                  ),
-                  colors != null
-                      ? GlassIconButton(
-                          key: const ValueKey('steria-sheet-close'),
-                          icon: CupertinoIcons.xmark, label: closeLabel,
-                          onTap: onClose,
-                        )
-                      : SteriaPressable(
-                          key: const ValueKey('steria-sheet-close'),
+                        ),
+                        // Draws nothing: a tap on this handle changes the
+                        // height, so screen readers need a separate action.
+                        Semantics(
+                          key: const ValueKey('steria-sheet-close-semantics'),
+                          container: true,
+                          button: true,
                           label: closeLabel,
                           onTap: onClose,
-                          scale: 1,
-                          highlight: true,
-                          child: ExcludeSemantics(child: Tooltip(
-                            message: closeLabel,
-                            excludeFromSemantics: true,
-                            child: const SizedBox.square(
-                              dimension: 46,
-                              child: Icon(Icons.close),
-                            ),
-                          )),
+                          child: const SizedBox.square(dimension: 46),
                         ),
-                ],
-              ),
+                      ],
+                    ),
             ),
             if (child case final header?) header,
           ],

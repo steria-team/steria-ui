@@ -143,18 +143,6 @@ class _ReleaseSheetState extends State<_ReleaseSheet>
               ),
             ),
           ),
-          Positioned(
-            right: 8,
-            child: Semantics(
-              label: 'Закрыть',
-              child: IconButton(
-                key: const ValueKey('release-close'),
-                color: label,
-                onPressed: _close,
-                icon: const Icon(Icons.close),
-              ),
-            ),
-          ),
         ],
       ),
     );

@@ -439,10 +439,7 @@ void main() {
         final sheet = find.byKey(const ValueKey('release-sheet'));
         expect(sheet, findsOneWidget);
         expect(find.text('Отлично').hitTestable(), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('release-close')).hitTestable(),
-          findsOneWidget,
-        );
+        expect(find.byIcon(Icons.close), findsNothing);
         final all = find.byKey(const ValueKey('release-all-notes'));
         expect(all.hitTestable(), findsOneWidget);
         await tester.tap(all);
@@ -744,7 +741,7 @@ void main() {
     expect(sheet, findsOneWidget);
     expect(tester.widget<Transform>(transform).transform.getTranslation().y, closeTo(0, 1));
     expect((await SharedPreferences.getInstance()).getString(ReleaseCubit.seenKey), '5.2.2');
-    await tester.tap(find.byKey(const ValueKey('release-close')));
+    await tester.tap(find.text('Отлично'));
     await tester.pumpAndSettle();
     expect(sheet, findsNothing);
     expect((await SharedPreferences.getInstance()).getString(ReleaseCubit.seenKey), appVersion);

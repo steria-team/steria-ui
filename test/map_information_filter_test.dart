@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -118,7 +119,7 @@ void main() {
         expect(find.text('Дом 1'), findsOneWidget);
         expect(find.text('Подробнее'), findsOneWidget);
         final selectedCenter = controller.camera.center;
-        await tester.tap(find.byKey(const ValueKey('steria-sheet-close')));
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
         await tester.pump(const Duration(milliseconds: 350));
         await tester.pumpAndSettle();

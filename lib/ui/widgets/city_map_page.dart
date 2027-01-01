@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/glass/adaptive_sheet.dart';
 import 'package:steriaf/ui/widgets/house_map.dart' show darkMapFilter;
@@ -625,6 +626,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     }
     if (best.length > 1) _chooseAmbiguous(best);
     else if (best.isNotEmpty) _select(best.single.id, anchor: point);
+    // The preview has no cross: an empty place on the map closes it.
+    else _dismissSelection();
   }
 
   @override
@@ -688,7 +691,17 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
       child: PopScope(
         canPop: _selected == null && _ambiguous.isEmpty,
         onPopInvokedWithResult: (didPop, _) { if (!didPop) _dismissSelection(); },
-        child: Scaffold(
+        // Escape closes the preview wherever the focus is on this page.
+        child: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: (_, event) {
+            if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.escape ||
+                (_selected == null && _ambiguous.isEmpty)) return KeyEventResult.ignored;
+            _dismissSelection();
+            return KeyEventResult.handled;
+          },
+          child: Scaffold(
         appBar: glassColors == null && !widget.embedded
             ? AppBar(title: Text(city.name))
             : null,
@@ -1114,7 +1127,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
             ),
           ],
         ); }),
-      )),
+      ))),
     );
   }
 }
