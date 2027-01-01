@@ -1,6 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:steriaf/api/owner_http.dart';
+import 'owner_access_gate_test.dart' as gate;
+import 'metropolises_test.dart' as fixture;
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/building_fact.dart';
@@ -117,4 +123,76 @@ void main() {
     expect(find.textContaining('Совпадение названия публичного места и точки внутри контура'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  for (final design in ['glass', 'classic']) {
+    for (final owner in [true, false]) {
+      testWidgets('actual $design ${owner ? 'owner' : 'guest'} Samui card toggles probable address locally', (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'appearance.design': design, 'appearance.animations': false,
+          'location.city': 'samui', 'location.research_accuracy': 'expanded',
+          'account.session': owner ? 'fixture-owner' : 'fixture-guest',
+        });
+        final requests = <http.Request>[];
+        final address = gate.publicSite.replace(queryParameters: {'city': 'samui', 'building': id});
+        await http.runWithClient(() async {
+          final (account, policy) = await gate.mount(tester, address: address, design: design);
+          await tester.pumpAndSettle();
+          expect(policy.isOpen, owner);
+          expect(policy.isGuest, !owner);
+          final cardFinder = find.byType(BuildingCardFacts);
+          expect(cardFinder, findsOneWidget);
+          final cubit = tester.element(cardFinder).read<CityCubit>();
+          BuildingCardFacts card() => tester.widget<BuildingCardFacts>(cardFinder);
+          ReliabilityField field() => tester.widget<BuildingReliabilitySummary>(
+            find.byType(BuildingReliabilitySummary)).fields.singleWhere((f) => f.field == 'site_address');
+          void expanded() {
+            expect(card().house.address, isEmpty);
+            expect(card().facts.singleWhere((f) => f.field == 'site_address').value, value);
+            expect(field().fact.sources.single.sourceId, gers);
+            expect(find.byType(EvidenceCat), findsOneWidget);
+          }
+          expanded();
+          final row = find.textContaining('Адрес места (не здания)');
+          await tester.ensureVisible(row.first);
+          expect(row, findsWidgets);
+          expect(find.text(value), findsWidgets);
+          await cubit.setResearchAccuracy(ResearchAccuracy.strict);
+          await tester.pumpAndSettle();
+          expect(card().house.address, isEmpty);
+          expect(card().facts.any((f) => f.field == 'site_address'), isFalse);
+          expect(field().filtered, isTrue);
+          expect(field().fact.value, isNull);
+          expect(field().fact.sources, isEmpty);
+          expect(find.text(value), findsNothing);
+          await cubit.setResearchAccuracy(ResearchAccuracy.expanded);
+          await tester.pumpAndSettle();
+          expanded();
+          expect(requests.every((r) => r.method == 'GET'), isTrue);
+          expect(requests.where((r) => r.url.path == '/v1/feature/$id'), isNotEmpty);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+          await account.close();
+          OwnerAccessTransport.active = null;
+        }, () => MockClient((r) async {
+          requests.add(r);
+          if (r.url.path == '/v1/auth') return fixture.jsonResponse({'providers': ['yandex'], 'guest_read_only': true});
+          if (r.url.path == '/v1/auth/owner') return owner ? fixture.jsonResponse({'owner': true}) : http.Response('{}', 403);
+          if (r.url.path == '/v1/cities') return fixture.jsonResponse(fixture.catalog());
+          if (r.url.path == '/v1/city/houses') return fixture.jsonResponse({'houses': [], 'total': 0});
+          if (r.url.path == '/v1/feature/$id') return fixture.jsonResponse({
+            ...fixture.detail('samui'), 'id': id, 'name': '', 'address': '',
+            'house': houseJson(), 'info': {}, 'site_scope': 'site', 'site_info': {'address': claim()},
+            'building_facts': houseJson()['building_facts'], 'status': 'metadata_only',
+          });
+          if (r.url.path == '/v1/building-research/$id') return fixture.jsonResponse({
+            'city': 'samui', 'id': id, 'requested_id': id, 'status': 'partial',
+            'accuracy': r.url.queryParameters['accuracy'], 'reason': 'public_read_only',
+            'building_facts': houseJson()['building_facts'], 'filtered_fields': [], 'missing_fields': [],
+          });
+          return http.Response('', 404);
+        }));
+      });
+    }
+  }
+
 }
