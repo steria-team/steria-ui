@@ -5,6 +5,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:steriaf/ui/widgets/map_contour_layer.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -481,9 +482,9 @@ void main() {
         () async {
           await launch(tester, width: 390, loadCities: true);
           await tester.tap(find.text('Карта').last);
-          final layer = find.byType(PolygonLayer<String>);
+          final layer = find.byType(MapContourLayer);
           String? outline() => tester
-              .widget<PolygonLayer<String>>(layer)
+              .widget<MapContourLayer>(layer)
               .polygons
               .single
               .hitValue;
@@ -618,9 +619,9 @@ void main() {
           await tester.pumpAndSettle();
           await tester.pump(const Duration(milliseconds: 400));
           await tester.pumpAndSettle();
-          final layer = find.byType(PolygonLayer<String>);
+          final layer = find.byType(MapContourLayer);
           expect(
-            tester.widget<PolygonLayer<String>>(layer).polygons,
+            tester.widget<MapContourLayer>(layer).polygons,
             hasLength(2),
           );
           final camera = MapCamera.of(tester.element(layer));
@@ -691,7 +692,7 @@ void main() {
           );
           expect(
             tester
-                .widget<PolygonLayer<String>>(find.byType(PolygonLayer<String>))
+                .widget<MapContourLayer>(find.byType(MapContourLayer))
                 .polygons,
             isNotEmpty,
           );

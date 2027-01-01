@@ -315,12 +315,24 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
       onClose: widget.controller.dismiss,
       child: _SheetSurface(
         transparent: widget.layout != null,
-        child: LayoutBuilder(builder: (context, bounds) {
-          final cityCompact = widget.cityMockup && _target == SteriaSheetDetent.compact;
+        // The city sheet needs no measured height: a LayoutBuilder would build
+        // its whole content anew in every frame of the movement.
+        child: widget.cityMockup ? _content(context, BoxConstraints(maxHeight: widget.maxHeight))
+          : LayoutBuilder(builder: _content),
+      ),
+    ),
+  );
+
+  Widget _content(BuildContext context, BoxConstraints bounds) {
           final header = _SheetHeader(
             onClose: widget.controller.dismiss,
             handleHeight: widget.cityMockup ? 44 : widget.layout == null ? 46 : 28,
-            barAlignment: widget.cityMockup && !cityCompact ? const Alignment(0, -.6) : Alignment.center,
+            // The bar of the capsule lies inside the glass, below the part of
+            // the grip that only widens the target above it.
+            barAlignment: !widget.cityMockup ? const AlwaysStoppedAnimation(Alignment.center)
+                : Animation.fromValueListenable(widget.controller.height).drive(
+                    Animatable.fromCallback((extent) =>
+                        Alignment(0, -.6 + .8 * (widget.layout?.tabVisibility(extent) ?? 0)))),
             closeLabel: widget.closeLabel,
             onToggle: widget.layout == null ? widget.controller.toggle : () => widget.controller._request(widget.layout!.cycle(_target)),
             toggleLabel: widget.layout == null ? (widget.controller.detent == SteriaSheetDetent.full
@@ -351,7 +363,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
           if (widget.cityMockup) return Stack(children: [
             // Medium/full title is noninteractive; the 44pt grip can cover
             // its upper blank area without overlapping a row/button.
-            Positioned.fill(top: cityCompact ? 44 : 26, child: body),
+            Positioned.fill(top: citySheetBodyTop, child: body),
             Align(alignment: Alignment.topCenter, child: SizedBox(width: 176, child: header)),
           ]);
           return Column(children: [
@@ -361,10 +373,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
               ConstrainedBox(constraints: BoxConstraints(maxHeight: bounds.maxHeight * .3),
                 child: SingleChildScrollView(child: widget.footer!)),
           ]);
-        }),
-      ),
-    ),
-  );
+  }
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
@@ -379,24 +388,31 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
         return const SizedBox.shrink();
       }
       if (widget.layout case final layout?) {
-        final height = layout.visibleHeight(extent);
+        // Below the short position the finished capsule slides behind the
+        // edge of the screen instead of being squeezed into a line.
+        final short = layout.positions.contains(SteriaSheetDetent.compact)
+            ? layout.fraction(SteriaSheetDetent.compact) : 0.0;
+        final shape = math.max(extent, short);
+        final sunk = (shape - extent) * layout.available;
+        final height = layout.visibleHeight(shape);
         if (height <= 0) return const SizedBox.shrink();
-        final bottom = layout.bottom(extent);
+        final bottom = layout.bottom(shape);
         final inset = layout.horizontalInset(extent);
         final full = layout.fullProgress(extent);
         final compactness = widget.cityMockup ? layout.tabVisibility(extent) : 0.0;
-        // The first 12pt are invisible hit slop above the capsule. It is
-        // only actionable at the central grip, and never covers a chip.
-        final materialTop = compactness * 12;
+        // An invisible strip above the capsule widens the target of the
+        // central grip, so that it never covers a chip.
+        final materialTop = compactness * steriaCapsuleGripSlop;
         final radius = BorderRadius.vertical(
           top: Radius.circular(math.min(38 + compactness * 12, math.max(0, height - materialTop) / 2)),
           bottom: Radius.circular(math.min(38 + compactness * 12, math.max(0, height - materialTop) / 2) * (1 - full)),
         );
-        return Align(alignment: Alignment.bottomCenter, child: Padding(
+        return Transform.translate(offset: Offset(0, sunk),
+          child: Align(alignment: Alignment.bottomCenter, child: Padding(
           padding: EdgeInsets.fromLTRB(inset, 0, inset, bottom),
           child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640),
             child: SizedBox(height: height, width: double.infinity,
-              child: ClipRect(child: OverflowBox(alignment: Alignment.topCenter,
+              child: ClipRect(clipper: const _SheetShadowClipper(), child: OverflowBox(alignment: Alignment.topCenter,
                 minHeight: math.max(height, layout.compactHeight),
                 maxHeight: math.max(height, layout.compactHeight),
                 child: widget.cityMockup ? Stack(fit: StackFit.expand, children: [
@@ -408,7 +424,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
               )),
             ),
           ),
-        ));
+        )));
       }
       final height = extent * widget.maxHeight;
       final layoutHeight = math.max(widget.maxHeight * .5, height);
@@ -485,6 +501,62 @@ class _SheetSurface extends StatelessWidget {
   }
 }
 
+/// Height of the invisible part of the grip above the short city sheet.
+const steriaCapsuleGripSlop = 16.0;
+
+/// Where the content of the city sheet starts, in every position. The last
+/// points of the 44pt grip lie over its empty top.
+const citySheetBodyTop = 26.0;
+
+/// Leaves room for the shadow around the sheet.
+class _SheetShadowClipper extends CustomClipper<Rect> {
+  const _SheetShadowClipper();
+  @override
+  Rect getClip(Size size) => (Offset.zero & size).inflate(40);
+  @override
+  bool shouldReclip(_SheetShadowClipper oldClipper) => false;
+}
+
+/// The light rim and the soft shadow of the glass. Both fade out as the sheet
+/// becomes an opaque page at the edges of the screen.
+class _SheetEdgePainter extends CustomPainter {
+  const _SheetEdgePainter(this.radius, this.colors, this.strength);
+  final BorderRadius radius;
+  final GlassColors colors;
+  final double strength;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (strength <= 0 || size.isEmpty) return;
+    final shape = radius.toRRect(Offset.zero & size);
+    Color faded(Color color) => color.withValues(alpha: color.a * strength);
+    canvas
+      ..save()
+      ..clipPath(Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect((Offset.zero & size).inflate(40))
+        ..addRRect(shape))
+      ..drawRRect(shape.shift(const Offset(0, 4)), Paint()
+        ..color = faded(colors.shadow)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10))
+      ..restore()
+      ..drawRRect(shape.inflate(.25), Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = .75
+        ..color = faded(colors.edge))
+      ..drawRRect(shape.deflate(.75), Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.25
+        ..shader = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+          colors: [for (final part in const [1.0, .2, .2, .7]) faded(colors.highlight.withValues(alpha: colors.highlight.a * part))],
+          stops: const [0, .35, .7, 1]).createShader(Offset.zero & size));
+  }
+
+  @override
+  bool shouldRepaint(_SheetEdgePainter old) =>
+      old.radius != radius || old.colors != colors || old.strength != strength;
+}
+
 /// Paint and hit-test the content inside the real rounded capsule while
 /// retaining only the central handle's invisible extension above the glass.
 /// This prevents the scrolling list bleeding through rounded bottom corners.
@@ -509,6 +581,8 @@ class _AdaptiveSheetMaterial extends StatelessWidget {
   final double progress, compactness;
   final bool cityMockup;
   final Widget child;
+  /// The same glass as the bars: diffused and with livelier colours.
+  static final _cityGlass = glassFilter(14);
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -518,14 +592,19 @@ class _AdaptiveSheetMaterial extends StatelessWidget {
       child: ColoredBox(color: solid, child: child));
     final preference = context.select((AppearanceCubit c)=>c.state.glassTint);
     final highContrast = MediaQuery.highContrastOf(context);
-    final tint = highContrast ? 1.0 : math.max(cityMockup ? .83 - compactness*.05 : .78, preference);
+    // Thin enough to see the map, dense enough for 4.5:1 text on any of it.
+    final thin = theme.brightness == Brightness.dark ? .78 : .72;
+    final tint = highContrast ? 1.0 : math.max(cityMockup ? thin - compactness*.04 : .78, preference);
     final base = glass.glass.withValues(alpha: tint);
     final color = Color.lerp(base, solid, progress)!;
     Widget surface = ColoredBox(color: color, child: child);
     if (!highContrast && progress < 1 && tint < 1) {
-      surface = BackdropFilter(filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8), child: surface);
+      surface = BackdropFilter(filter: cityMockup ? _cityGlass
+          : ImageFilter.blur(sigmaX: 8, sigmaY: 8), child: surface);
     }
-    return ClipRRect(borderRadius: radius, child: surface);
+    surface = ClipRRect(borderRadius: radius, child: surface);
+    return cityMockup ? CustomPaint(
+      foregroundPainter: _SheetEdgePainter(radius, glass, 1 - progress), child: surface) : surface;
   }
 }
 
@@ -605,14 +684,14 @@ class _SheetHeader extends StatelessWidget {
     required this.onCatch, required this.onResume,
     required this.onStart, required this.onDelta, required this.onEnd,
     required this.onCancel, this.onToggle, this.toggleLabel, this.child, this.handleHeight = 46,
-    this.barAlignment = Alignment.center,
+    this.barAlignment = const AlwaysStoppedAnimation(Alignment.center),
   });
   final VoidCallback onClose, onResume, onStart, onCancel;
   final bool Function() onCatch;
   final ValueChanged<double> onDelta, onEnd;
   final String closeLabel;
   final double handleHeight;
-  final Alignment barAlignment;
+  final Animation<AlignmentGeometry> barAlignment;
   final VoidCallback? onToggle;
   final String? toggleLabel;
   final Widget? child;
@@ -621,7 +700,7 @@ class _SheetHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<GlassColors>();
     final bar = (colors?.secondaryLabel ?? Theme.of(context).colorScheme.onSurfaceVariant);
-    final handle = Align(alignment: barAlignment, child: Container(
+    final handle = AlignTransition(alignment: barAlignment, child: Container(
       width: 36, height: 5,
       decoration: BoxDecoration(color: bar.withValues(alpha: .55), borderRadius: BorderRadius.circular(3)),
     ));

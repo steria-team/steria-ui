@@ -7,6 +7,7 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'dart:convert';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
+import 'package:steriaf/ui/widgets/map_contour_layer.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
@@ -121,7 +122,7 @@ void main() {
         await tester.tap(find.descendant(of:bar,matching:find.text('Карта'))); await tester.pumpAndSettle();
         final map=find.byType(FlutterMap);
         final controller=tester.widget<FlutterMap>(map).mapController!;
-        List<Polygon<String>> polygons()=>tester.widget<PolygonLayer<String>>(find.byType(PolygonLayer<String>)).polygons;
+        List<Polygon<String>> polygons()=>tester.widget<MapContourLayer>(find.byType(MapContourLayer)).polygons;
         Polygon<String> poly(String id)=>polygons().singleWhere((p)=>p.hitValue==id);
         int reads()=>requests.where((r)=>r.url.path=='/v1/map/features').length;
         Future<void> settle() async { await tester.pumpAndSettle(); await tester.pump(const Duration(milliseconds:350)); await tester.pumpAndSettle(); }
@@ -158,7 +159,6 @@ void main() {
         ).evaluate(), isEmpty, reason:'No anonymous action covers the coordinate canvas');
         // Polygon paint is not a second gesture owner. An absent layer-hit
         // result must not consume the canonical map pointer tap.
-        expect(tester.widget<PolygonLayer<String>>(find.byType(PolygonLayer<String>)).hitNotifier, isNull);
         final contourTap = tester.widget<GestureDetector>(find.byKey(const ValueKey('map-contour-tap')));
         expect(contourTap.excludeFromSemantics, isTrue);
         expect(contourTap.onTapUp, isNotNull);

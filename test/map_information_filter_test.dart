@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:steriaf/ui/widgets/map_contour_layer.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -156,8 +157,8 @@ void main() {
         await tester.pumpAndSettle();
         final originalZoom = controller.camera.zoom;
         final originalCenter = controller.camera.center;
-        List<Polygon<String>> polygons() => tester.widget<PolygonLayer<String>>(
-          find.byType(PolygonLayer<String>)).polygons;
+        List<Polygon<String>> polygons() => tester.widget<MapContourLayer>(
+          find.byType(MapContourLayer)).polygons;
         List<Marker> markers() => tester.widget<MarkerLayer>(find.byType(MarkerLayer)).markers;
         final rows = find.byKey(const ValueKey('map-loaded-objects-list'));
         final filter = find.byKey(const ValueKey('map-information-filter'));
