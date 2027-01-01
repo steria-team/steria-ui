@@ -710,7 +710,7 @@ class _DrawingInvitation extends StatelessWidget {
             if(onDraw case final draw?)...[
               const SizedBox(height:12),FilledButton.icon(key:const ValueKey('draw-building'),onPressed:draw,
                 style:FilledButton.styleFrom(backgroundColor:accent,foregroundColor:dark?Colors.black:Colors.white,
-                  minimumSize:const Size(44,44),shape:const StadiumBorder()),
+                  minimumSize:const Size(44,44),visualDensity:VisualDensity.standard,tapTargetSize:MaterialTapTargetSize.padded,shape:const StadiumBorder()),
                 icon:const Icon(Icons.brush_outlined,size:18),label:const Text('Нарисовать')),
             ]else if(checking)const Padding(padding:EdgeInsets.all(10),child:CupertinoActivityIndicator())
             else if(notice case final reason?)Padding(padding:const EdgeInsets.only(top:8),child:Text(reason,textAlign:TextAlign.center)),

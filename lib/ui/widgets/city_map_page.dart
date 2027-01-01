@@ -162,10 +162,12 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _cities = context.read<CityCubit>();
     _filter = _MapInfoFilter.values.asNameMap()[_cities.mapFilter(widget.city.id)] ?? _MapInfoFilter.all;
     _factChanges = _cities.committedBuildingFacts.listen(_onCommittedFacts);
-    final account=context.read<AccountCubit>();_readSession=account.state.session;
-    _accountChanges=account.stream.listen((next){
+    final account=context.read<AccountCubit?>();_readSession=account?.state.session;
+    _accountChanges=account?.stream.listen((next){
       if(!mounted||next.session==_readSession)return;
-      _readSession=next.session;_dismissSelection();_building.read.resetScope();
+      _readSession=next.session;
+      if(_citySheet!=null)_building.forceClose();else _dismissSelection();
+      _building.read.resetScope();
     });
   }
 
@@ -215,7 +217,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     super.didUpdateWidget(oldWidget);
     if (oldWidget.city.id != widget.city.id) {
       _filter = _MapInfoFilter.all;
-      _dismissSelection();_building.read.resetScope();
+      if(_citySheet!=null)_building.forceClose();else _dismissSelection();
+      _building.read.resetScope();
       _stopCamera();
       _debounce?.cancel();
       _loadedListScroll = null;

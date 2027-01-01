@@ -9,6 +9,8 @@ import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/city/city.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/ui/widgets/architect_works.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
 import 'package:steriaf/ui/widgets/city_sheet_shell.dart';
@@ -149,4 +151,27 @@ void main(){
       if(r.url.path=='/v1/house/nearby')return _json({'house':_house(_a,_nameA,point),'nearby':[]});
       return fixture.response(r);}));
   });
+  testWidgets('account expiry removes retained card immediately and rejects old in-flight scope', (tester)async{
+    SharedPreferences.setMockInitialValues({'appearance.design':'glass','appearance.animations':false,
+      'location.city':'spb','location.cities':jsonEncode(fixture.catalog()),'account.session':'fixture-owner'});
+    var point=_center;final pending=Completer<http.Response>();var reads=0;
+    await http.runWithClient(()async{
+      final controller=await _openMap(tester);point=_safePoint(tester,controller);await _reloadMap(tester,controller);
+      final target=find.byKey(const ValueKey('feature-$_a'));
+      await tester.tap(target);await tester.pump(const Duration(milliseconds:151));await tester.pump();
+      expect(reads,1);expect(find.byType(MapBuildingSheetHost),findsOneWidget);
+      final account=tester.element(find.byType(CityMapPage)).read<AccountCubit>();
+      await account.expired();await tester.pumpAndSettle();
+      expect(find.byType(MapBuildingSheetHost),findsNothing);
+      pending.complete(_json({'city':'spb','id':_a,'status':'known','house':_house(_a,_nameA,point)}));
+      await tester.pumpAndSettle();
+      expect(find.byType(MapBuildingSheetHost),findsNothing);
+      expect(reads,1);expect(tester.takeException(),isNull);
+    },()=>MockClient((r)async{
+      if(r.url.path=='/v1/map/features')return _json({'features':[_point(_a,_nameA,point)]});
+      if(r.url.path=='/v1/feature/$_a'){reads++;return pending.future;}
+      expect(r.method,'GET');return fixture.response(r);
+    }));
+  });
+
 }

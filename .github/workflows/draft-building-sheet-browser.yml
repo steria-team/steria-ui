@@ -25,6 +25,12 @@ jobs:
           export CHROME="$(command -v google-chrome || command -v chromium)"
           test -n "$CHROME"
           node tool/perf/map_building_sheet_browser.cjs build/web building-sheet-browser
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: building-sheet-initial-browser-evidence
+          path: building-sheet-browser/
+          if-no-files-found: error
       - name: City sheet visual and root regression
         if: always()
         run: |

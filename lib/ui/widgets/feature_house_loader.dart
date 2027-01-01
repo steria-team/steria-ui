@@ -289,7 +289,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
       _error = null;
       _pilotLimitHit = false;
     });
-    if (firstRead && _researching) _revealDesk(onOpen: true);
+    if (firstRead && _researching && widget.settledEntry==null) _revealDesk(onOpen: true);
     if (session != null || completed && !_researching) {
       _refreshQuota(
         supplied: context.read<AccountCubit>().state.session == session

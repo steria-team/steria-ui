@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -1127,6 +1128,28 @@ void main() {
       if(r.url.path=='/v1/illustration/0a1b'){reads++;return pending.future;}
       return http.Response('',404);
     }));
+  });
+
+  testWidgets('sheet no-photo placeholder has accessible draw chooser and no charge on Back', (tester) async {
+    final gate=ValueNotifier<bool>(true);addTearDown(gate.dispose);
+    final reads=<http.Request>[];
+    final first=Completer<http.Response>();
+    await http.runWithClient(()async{
+      await tester.pumpWidget(BlocProvider(create:(_)=>AccountCubit(),child:MaterialApp(
+        home:Scaffold(body:BuildingSheetNavigator(rootTitle:'Дом',fullSettled:gate,
+           root:(_)=>HousePicture(house:_house(),height:260,emptyHeight:194,sheetMode:true,sheetFullSettled:gate))))));
+      await tester.pump();expect(find.text('Фото пока нет'),findsOneWidget);
+      expect(find.byType(CupertinoActivityIndicator),findsWidgets);
+      first.complete(http.Response('',204));await tester.pumpAndSettle();
+      final draw=find.byKey(const ValueKey('draw-building'));
+      expect(draw.hitTestable(),findsOneWidget);
+      expect(tester.getSize(draw).height,greaterThanOrEqualTo(44));
+      await tester.tap(draw);await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('draw-classic')),findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('building-sheet-step-back')));await tester.pumpAndSettle();
+      expect(draw.hitTestable(),findsOneWidget);expect(reads.every((r)=>r.method=='GET'),isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },()=>MockClient((r)async{reads.add(r);return r.url.path=='/v1/illustration/0a1b'?first.future:http.Response('',404);}));
   });
 
 }
