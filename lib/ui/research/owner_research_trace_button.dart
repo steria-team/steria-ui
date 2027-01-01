@@ -93,19 +93,26 @@ class _OwnerResearchTraceButtonState extends State<OwnerResearchTraceButton> {
       listener: (_, __) => _check(),
       child: session == null || session != _authorizedSession
           ? const SizedBox.shrink()
-          : Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
+          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const Divider(height: 1),
+              TextButton(
                 key: const ValueKey('owner-research-trace'),
                 onPressed: open,
-                icon: const Icon(Icons.manage_search, size: 19),
-                label: const Text('Как найдено · Ход поиска'),
                 style: TextButton.styleFrom(
                   minimumSize: const Size(44, 44),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  // Desktop adaptive compact density would otherwise shrink
+                  // the actual semantic/hit target to 36 logical pixels.
+                  visualDensity: VisualDensity.standard,
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 ),
+                child: const Row(children: [
+                  Expanded(child: Text('Ход поиска')),
+                  Icon(Icons.chevron_right, size: 22),
+                ]),
               ),
-            ),
+            ]),
+
     );
   }
 }

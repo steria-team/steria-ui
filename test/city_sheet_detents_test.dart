@@ -121,6 +121,7 @@ void main() {
         Finder inside(Finder f)=>find.descendant(of:sheet,matching:f);
         expect(find.byKey(const ValueKey('city-sheet-host')),findsOneWidget);
         expect(inside(find.text('Город')),findsOneWidget);
+        expect(tester.getSize(find.byKey(const ValueKey('city-row-spb'))).height,greaterThanOrEqualTo(48));
         final strict=inside(find.text('Строгая'));
         expect(strict,findsOneWidget);
         // The longest Russian label must fit an equal segment, not just
@@ -149,6 +150,7 @@ void main() {
         await tester.tap(handle); await tester.pumpAndSettle();
         await tester.tap(handle); await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('city-compact-spb')),findsOneWidget);
+        expect(tester.getSize(find.byKey(const ValueKey('city-compact-spb'))).height,greaterThanOrEqualTo(44));
         expect(find.byKey(const ValueKey('city-compact-samui')),findsOneWidget);
         expect(inside(find.text('Город')),findsNothing);
         expect(inside(find.text('Точность поиска сведений')),findsNothing);
@@ -214,4 +216,38 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+
+  test('sheet primary labels exceed 4.5:1 even over black/white extreme map backgrounds',(){
+    double contrast(Color a,Color b){
+      final x=a.computeLuminance(),y=b.computeLuminance();
+      return (x>y?x+.05:y+.05)/(x>y?y+.05:x+.05);
+    }
+    for(final brightness in [Brightness.light,Brightness.dark]){
+      final theme=glassThemeData(brightness);
+      final colors=theme.extension<GlassColors>()!;
+      for(final backdrop in [Colors.black,Colors.white]){
+        final surface=Color.alphaBlend(colors.glass.withValues(alpha:.78),backdrop);
+        final inner=Color.alphaBlend(theme.colorScheme.surfaceContainerHighest.withValues(alpha:.65),surface);
+        expect(contrast(colors.label,surface),greaterThanOrEqualTo(4.5));
+        expect(contrast(colors.label,inner),greaterThanOrEqualTo(4.5));
+      }
+    }
+  });
+  testWidgets('one constant glass blur in partial, none at high contrast or full', (tester) async {
+    final controller=SteriaSheetController();
+    addTearDown(controller.dispose);
+    await fixture.mount(tester,glass:true,dark:false,reduced:false,
+      child:SteriaSheetHost(controller:controller,maxHeight:geometry.available,layout:geometry,
+        builder:(_,c)=>ListView(controller:c,children:const [Text('Содержание')])));
+    controller.showMedium();await tester.pumpAndSettle();
+    expect(find.byType(BackdropFilter),findsOneWidget);
+    tester.platformDispatcher.accessibilityFeaturesTestValue=const FakeAccessibilityFeatures(highContrast:true);
+    await tester.pumpAndSettle();
+    expect(find.byType(BackdropFilter),findsNothing);
+    tester.platformDispatcher.accessibilityFeaturesTestValue=const FakeAccessibilityFeatures();
+    controller.showFull();await tester.pumpAndSettle();
+    expect(find.byType(BackdropFilter),findsNothing);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

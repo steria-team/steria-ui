@@ -31,18 +31,18 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
   const browser=await chromium.launch({executablePath:process.env.CHROME,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const report=[];
   try {
-    for (const design of ['glass','classic']) {
-      const network=[], errors=[];
+    for (const [design,theme] of [['glass','light'],['glass','dark'],['classic','light'],['classic','dark']]) {
+      const network=[], errors=[],targets=[];
       const context=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:1,
         locale:'ru-RU',reducedMotion:'reduce',serviceWorkers:'block'});
       try {
-        await context.addInitScript(({design,cities})=>{
-          const prefs={'appearance.design':design,'appearance.themeMode':'dark','appearance.animations':false,
+        await context.addInitScript(({design,theme,cities})=>{
+          const prefs={'appearance.design':design,'appearance.themeMode':theme,'appearance.animations':false,'appearance.mapStyle':'osm',
             'account.session':'local-fixture-owner','account.provider':'yandex','onboarding.seen':true,
             'release.seenVersion':'99.99.99','location.city':'spb','location.cities':JSON.stringify(cities)};
           for(const [key,value] of Object.entries(prefs)) if(localStorage.getItem('flutter.'+key)===null)
             localStorage.setItem('flutter.'+key,JSON.stringify(value));
-        },{design,cities});
+        },{design,theme,cities});
         await context.route('**/*',async route=>{
           const req=route.request(), u=new URL(req.url()), method=req.method();
           if(u.origin===origin) {
@@ -77,15 +77,20 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           }
           throw new Error('AX label not found: '+regex);
         };
-        const clickAX=async(node)=>{
+        const rectAX=async(node)=>{
           const {model}=await cdp.send('DOM.getBoxModel',{backendNodeId:node.backendDOMNodeId});
           const q=model.border;
+          return {q,height:Math.max(q[1],q[3],q[5],q[7])-Math.min(q[1],q[3],q[5],q[7]),width:Math.max(q[0],q[2],q[4],q[6])-Math.min(q[0],q[2],q[4],q[6])};
+        };
+        const target=async(node,minimum,label)=>{const box=await rectAX(node);targets.push({label,width:box.width,height:box.height,minimum});assert(box.height>=minimum-.5,label+' actual hit height '+box.height);};
+        const clickAX=async(node)=>{
+          const {q}=await rectAX(node);
           const point={x:(q[0]+q[2]+q[4]+q[6])/4,y:(q[1]+q[3]+q[5]+q[7])/4};
           await page.mouse.click(point.x,point.y);
           return point;
         };
         page.on('pageerror',e=>errors.push(e.message));
-        const shot=async(name)=>page.screenshot({path:path.join(out,design+'-'+name+'.png')});
+        const shot=async(name)=>page.screenshot({path:path.join(out,design+'-'+theme+'-'+name+'.png')});
         try {
           await page.goto(url);
           // Flutter Web accessibility is enabled by the stock accessibility
@@ -117,10 +122,13 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
             const handles=(await findAX(positions)).filter(n=>n.role?.value==='button');
             assert.equal(handles.length,1,'exactly one actionable sheet handle');
             assert.match(handles[0].name.value,expected);
+            await target(handles[0],44,'handle '+expected);
             return handles[0];
           };
           let handle=await uniqueHandle(/Среднее положение/);
           assert((await findAX(/Москва/)).some(n=>n.role?.value==='button'),'city list actionable in medium');
+          await target(await waitAX(/^Москва$/),48,'medium city row');
+          await target(await waitAX(/^Строгая$/),48,'medium accuracy row');
           await clickAX(await waitAX(/^Строгая$/)); await wait(400);
           assert((await findAX(/Видны только независимо проверенные сведения/)).length>0,'strict explanation updates without search');
           assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('flutter.location.research_accuracy'))),'strict');
@@ -133,6 +141,7 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           handle=await uniqueHandle(/Короткое положение/);
           assert.equal((await findAX(/Точность поиска сведений/)).length,0,'compact has no accuracy or long content');
           assert((await findAX(/Санкт-Петербург/)).length>0,'active city visible in compact');
+          await target(await waitAX(/^Санкт-Петербург$/),44,'compact city chip');
           await shot('compact');
           await clickAX(handle); await wait(500);
           await uniqueHandle(/Среднее положение/);
@@ -184,15 +193,16 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
           await clickAX(await waitAX(/^Москва$/)); await wait(500);
           await uniqueHandle(/Среднее положение/);
           assert((await findAX(/^Сбалансированная$/)).length>0);
+          for(const name of ['Строгая','Сбалансированная','Расширенная'])await target(await waitAX(new RegExp('^'+name+'$')),44,'wide '+name);
           await shot('wide-medium');
           await page.keyboard.press('Escape'); await wait(500);
           assert.equal((await findAX(positions)).length,0);
           assert.equal(network.filter(x=>/^POST |^PUT |^PATCH |^DELETE /.test(x)).length,0,'zero paid or mutation requests');
           assert.equal(errors.length,0,'browser uncaught errors');
-          report.push({design,pass:true,requests:network,errors});
+          report.push({design,theme,pass:true,requests:network,errors,targets});
         } catch(error) {
           await shot('failure');
-          report.push({design,pass:false,error:String(error),requests:network,errors,
+          report.push({design,theme,pass:false,error:String(error),requests:network,errors,targets,
             ax:(await ax()).map(n=>({role:n.role?.value,name:n.name.value})),
             sample:await page.locator('flt-semantics').evaluateAll(els=>els.slice(0,8).map(e=>e.outerHTML.slice(0,2000))),
             placeholder:await page.locator('flt-semantics-placeholder').evaluateAll(els=>els.map(e=>({html:e.outerHTML,rect:e.getBoundingClientRect().toJSON()}))),
@@ -205,5 +215,5 @@ const wait = ms=>new Promise(r=>setTimeout(r,ms));
     fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2));
     console.log(JSON.stringify(report,null,2));
   }
-  assert(report.length===2&&report.every(r=>r.pass),'city sheet Chromium checks failed');
+  assert(report.length===4&&report.every(r=>r.pass),'city sheet Chromium checks failed');
 })().catch(error=>{console.error(error);process.exit(1)});

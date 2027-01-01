@@ -36,7 +36,15 @@ class CardAction extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: colors == null
-          ? OutlinedButton(onPressed: onTap, child: Text(title))
+          ? OutlinedButton(
+              onPressed: onTap,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(44, 44),
+                visualDensity: VisualDensity.standard,
+                tapTargetSize: MaterialTapTargetSize.padded,
+              ),
+              child: Text(title),
+            )
           : Pressable(
               onTap: onTap,
               child: GlassSurface(
@@ -65,9 +73,10 @@ class CardAction extends StatelessWidget {
 
 /// One invitation for a guest, however many searches the card offers.
 class CardSignIn extends StatelessWidget {
-  const CardSignIn({super.key, required this.house});
+  const CardSignIn({super.key, required this.house, this.showMessage = true});
 
   final HouseData house;
+  final bool showMessage;
 
   @override
   Widget build(BuildContext context) {
@@ -78,7 +87,7 @@ class CardSignIn extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 6),
-        const Text('Войдите, чтобы искать недостающие сведения.'),
+        if (showMessage) const Text('Войдите, чтобы искать недостающие сведения.'),
         for (final provider in account.state.providers)
           CardAction(
             'Войти через ${provider.title}',

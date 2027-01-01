@@ -106,3 +106,34 @@ jobs:
           name: city-sheet-real-chromium-fixture
           path: city-sheet-browser/
           if-no-files-found: warn
+  sheet_pan_abba:
+    if: github.head_ref == 'draft/sheets-city-20270101' || github.ref_name == 'draft/sheets-city-20270101'
+    timeout-minutes: 25
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/flutter
+        with:
+          version: 3.50.4
+      - name: Build candidate and exact 7.9.1 comparator with same toolchain and invalid fixture backend
+        run: |
+          flutter build web --release --no-wasm-dry-run --dart-define=STERIA_API_URL=https://steria-fixture.invalid
+          mv build/web "$RUNNER_TEMP/sheet-candidate-web"
+          git worktree add --detach "$RUNNER_TEMP/sheet-baseline" 10da5fc44eb4952b76a931fc27eb7f5c7094739b
+          cd "$RUNNER_TEMP/sheet-baseline"
+          flutter pub get
+          flutter build web --release --no-wasm-dry-run --dart-define=STERIA_API_URL=https://steria-fixture.invalid
+      - run: npm install --no-save playwright@1.51.1
+      - name: Same-machine original half preview vs city medium ABBA
+        run: |
+          export CHROME="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME"
+          node tool/perf/sheet_pan_abba.cjs "$RUNNER_TEMP/sheet-baseline/build/web" "$RUNNER_TEMP/sheet-candidate-web" sheet-pan-abba
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: city-sheet-pan-abba-7.9.1
+          path: sheet-pan-abba/
+          if-no-files-found: warn

@@ -391,7 +391,7 @@ void main() {
             expect(calls.where((r) => r.method == 'POST'), hasLength(1));
             expect(action, findsNothing);
             if (city != 'nyc') {
-              final missing = find.text('Не нашлись: год постройки.');
+              final missing = find.byKey(const ValueKey('building-search-result'));
               if (missing.evaluate().isEmpty)
                 await tester.scrollUntilVisible(
                   missing,
@@ -467,7 +467,7 @@ void main() {
         await launch(tester, loadCities: true);
         GlassHousePage.open(tester.element(find.byType(Scaffold).first), ambiguous);
         await tester.pumpAndSettle();
-        expect(find.text('Здание пока не определено однозначно. Поиск сведений недоступен.'), findsOneWidget);
+        expect(find.text('Не можем точно определить здание'), findsOneWidget);
         expect(find.byKey(const ValueKey('unified-research-start')), findsNothing);
         expect(find.text('Найти назначение'), findsNothing);
         expect(calls.where((r) => r.url.path.startsWith('/v1/building-research/')), isEmpty);
@@ -592,10 +592,10 @@ void main() {
   );
 
   for (final (status, reason, expected) in [
-    ('not_found', null, 'Новых сведений пока не найдено.'),
-    ('failed', 'research_failed', 'Поиск не завершился. Сохранённые сведения видны.'),
-    ('unknown', 'unknown_outcome', 'Результат пока не подтверждён.'),
-    ('not_tried', 'quota_exhausted', 'Лимит поиска на сегодня исчерпан.'),
+    ('not_found', null, 'Искали, но ничего не нашли'),
+    ('failed', 'research_failed', 'Поиск прервался из-за сбоя'),
+    ('unknown', 'unknown_outcome', 'Не знаем, чем закончился поиск'),
+    ('not_tried', 'quota_exhausted', 'Лимит на сегодня исчерпан'),
   ]) {
     testWidgets('terminal/admission state $status/$reason is read-only', (tester) async {
       SharedPreferences.setMockInitialValues({
@@ -668,6 +668,70 @@ void main() {
       }),
     );
   });
+  for (final signedIn in [false, true]) {
+    testWidgets('unified auth-required state preserves the existing sign-in action signedIn=$signedIn', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'appearance.design': 'classic', 'appearance.animations': false,
+        'location.cities': json.encode(catalog()),
+        if (signedIn) 'account.session': 'owner',
+      });
+      final calls = <http.Request>[];
+      await http.runWithClient(() async {
+        await launch(tester, loadCities: true);
+        await _open(tester, 'spb', 'classic');
+        final result = find.text('Чтобы искать сведения, войдите');
+        if (result.evaluate().isEmpty) await tester.scrollUntilVisible(result, 120, scrollable:find.byType(Scrollable).first);
+        expect(result, findsOneWidget);
+        if (signedIn) {
+          expect(find.text('Войти снова'), findsOneWidget);
+        } else {
+          expect(find.byKey(const ValueKey('card-sign-in')), findsOneWidget);
+          expect(find.text('Войдите, чтобы искать недостающие сведения.'), findsOneWidget);
+        }
+        expect(find.byKey(const ValueKey('unified-research-start')), findsNothing);
+        expect(calls.where((r)=>r.method!='GET'),isEmpty);
+      }, () => MockClient((r) async {
+        calls.add(r);
+        if (r.url.path == '/v1/cities') return fixture.jsonResponse(catalog());
+        if (r.url.path == '/v1/auth') return fixture.jsonResponse({'providers':['yandex']});
+        if (r.url.path == '/v1/building-research/$_spbId') {
+          return fixture.jsonResponse(answer('spb',_spbId,'not_tried',available:true,reason:'auth_required'));
+        }
+        return http.Response('',404);
+      }));
+    });
+  }
+  testWidgets('photo still pending keeps GET-only check without inventing a retry or losing authorized search', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'appearance.design':'classic','appearance.animations':false,
+      'location.cities':json.encode(catalog()),'account.session':'owner',
+    });
+    final calls=<http.Request>[];
+    final path='/v1/building-research/$_spbId';
+    await http.runWithClient(() async {
+      await launch(tester,loadCities:true);
+      await _open(tester,'spb','classic');
+      expect(find.text('Фото ещё проверяется.'),findsOneWidget);
+      expect(find.byKey(const ValueKey('unified-research-start')),findsOneWidget);
+      final check=find.byKey(const ValueKey('unified-research-check'));
+      await tester.ensureVisible(check); await tester.pumpAndSettle();
+      final before=calls.where((r)=>r.url.path==path).length;
+      await tester.tap(check); await tester.pumpAndSettle();
+      expect(calls.where((r)=>r.url.path==path).length,greaterThan(before));
+      expect(calls.where((r)=>r.method!='GET'),isEmpty);
+      expect(find.byKey(const ValueKey('unified-research-start')),findsOneWidget);
+    },()=>MockClient((r) async {
+      calls.add(r);
+      if(r.url.path=='/v1/cities')return fixture.jsonResponse(catalog());
+      if(r.url.path==path)return fixture.jsonResponse({
+        ...answer('spb',_spbId,'not_tried',available:true),
+        'entry_available':false,'auto_image_status':'photo_lookup_pending',
+        'quota':{'owner':true,'remaining':3,'global_remaining':10},
+      });
+      return http.Response('',404);
+    }));
+  });
+
   // The real card route, in both designs and every city; HTTP is intercepted
   // and the only automatically writable path is the server entry contract.
   for (final city in ['spb', 'samui', 'msk', 'bangkok', 'nyc']) {

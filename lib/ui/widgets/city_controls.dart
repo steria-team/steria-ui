@@ -663,6 +663,7 @@ class CitySheetContent extends StatelessWidget {
                   label: Text(city.name),
                   selected: city.id == current, showCheckmark: true,
                   materialTapTargetSize: MaterialTapTargetSize.padded,
+                  visualDensity: VisualDensity.standard,
                   onSelected: (_) => onChoose(city),
                 ),
               ),
@@ -691,6 +692,9 @@ class CitySheetContent extends StatelessWidget {
                   ListTile(
                     key: ValueKey('city-accuracy-${mode.name}'),
                     title: Text(mode.title), minTileHeight: 48,
+                    visualDensity: VisualDensity.standard,
+                    textColor: glass?.label ?? theme.colorScheme.onSurface,
+                    selectedColor: glass?.label ?? theme.colorScheme.onSurface,
                     selected: cubit.accuracy == mode,
                     trailing: cubit.accuracy == mode ? const Icon(Icons.check) : null,
                     onTap: () => cubit.setResearchAccuracy(mode),
@@ -699,7 +703,12 @@ class CitySheetContent extends StatelessWidget {
             }
             if (glass == null) return SegmentedButton<ResearchAccuracy>(
               showSelectedIcon: false,
-              style: const ButtonStyle(padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6))),
+              style: const ButtonStyle(
+                padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6)),
+                minimumSize:WidgetStatePropertyAll(Size(44,44)),
+                visualDensity:VisualDensity.standard,
+                tapTargetSize:MaterialTapTargetSize.padded,
+              ),
               segments: [for (final mode in ResearchAccuracy.values)
                 ButtonSegment(value: mode, label: Text(mode.title, style: const TextStyle(fontSize: 12)))],
               selected: {cubit.accuracy},
@@ -708,8 +717,10 @@ class CitySheetContent extends StatelessWidget {
             return SizedBox(width: double.infinity, child: CupertinoSlidingSegmentedControl<ResearchAccuracy>(
               groupValue: cubit.accuracy,
               children: {for (final mode in ResearchAccuracy.values)
-                mode: Padding(padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Text(mode.title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12)))},
+                mode: ConstrainedBox(constraints:const BoxConstraints(minHeight:44),
+                  child:Center(widthFactor:1,heightFactor:1,
+                    child:Padding(padding:const EdgeInsets.symmetric(vertical:10,horizontal:2),
+                      child:Text(mode.title,textAlign:TextAlign.center,style:const TextStyle(fontSize:12)))))},
               onValueChanged: (mode) { if (mode != null) cubit.setResearchAccuracy(mode); },
             ));
           }),
@@ -723,6 +734,9 @@ class CitySheetContent extends StatelessWidget {
               ListTile(
                 key: ValueKey('city-row-${city.id}'), minTileHeight: 48,
                 title: Text(city.name), selected: city.id == current,
+                visualDensity:VisualDensity.standard,
+                textColor:glass?.label ?? theme.colorScheme.onSurface,
+                selectedColor:glass?.label ?? theme.colorScheme.onSurface,
                 trailing: city.id == current ? const Icon(Icons.check) : null,
                 onTap: () => onChoose(city),
               ),

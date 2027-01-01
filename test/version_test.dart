@@ -404,12 +404,16 @@ void main() {
 
         await open('Настройки');
         expect(requests, 1);
+        await tester.scrollUntilVisible(find.textContaining('не удалось узнать версию'), 160, scrollable: find.byType(Scrollable).last);
+        await tester.pumpAndSettle();
         expect(find.textContaining('не удалось узнать версию'), findsOneWidget);
 
         online = true;
         await open('Поиск');
         await open('Настройки');
         expect(requests, 2);
+        await tester.scrollUntilVisible(find.textContaining('7.8.9'), 160, scrollable: find.byType(Scrollable).last);
+        await tester.pumpAndSettle();
         expect(find.textContaining(appVersion), findsOneWidget);
         expect(find.textContaining('7.8.9'), findsOneWidget);
         expect(find.textContaining('обновлён 3 часа назад'), findsOneWidget);

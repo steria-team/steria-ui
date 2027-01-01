@@ -134,12 +134,12 @@ void main() {
             expect(calls.where((r) => r.method != 'GET'), isEmpty);
             return;
           }
-          final message = find.text(locality ? _search : 'Новый поиск пока недоступен.');
+          final message = find.text(locality ? _search : 'Поиск сейчас недоступен');
           if (message.evaluate().isEmpty) {
             await tester.scrollUntilVisible(message, 120, scrollable: find.byType(Scrollable).first);
           }
           expect(message, findsOneWidget);
-          expect(find.text(locality ? 'Новый поиск пока недоступен.' : _search), findsNothing);
+          if (!locality) expect(find.text(_search), findsNothing);
           expect(find.text('Бесплатная проверка сейчас недоступна.'), explicitlyBlocked ? findsNothing : findsOneWidget);
           expect(find.byKey(const ValueKey('unified-research-start')), findsNothing);
           final site = find.text('2ГИС');
