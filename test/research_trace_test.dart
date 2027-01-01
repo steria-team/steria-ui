@@ -295,6 +295,13 @@ void main() {
         isNot(contains('PRIVATE_TRACE_SECRET')),
       );
       expect(parsed.retrieval.first.results.last.url, isNull);
+      String link(String url) =>
+          ResearchTraceRetrievalResult.fromJson({'url': url}).url.toString();
+      const house =
+          'https://prawdom.ru/dom.php?hm=772750_9%2F1%20%F1%F2%F0.1';
+      expect(link(house), house);
+      expect(link('$house&token=1'), 'https://prawdom.ru/dom.php');
+      expect(link('https://example.org/a?b=1#c'), 'https://example.org/a');
       expect(parsed.facts.last.decision, 'rejected');
       expect(parsed.facts.last.strictReason, 'identity_mismatch');
       expect(parsed.savedFacts!.single.evidence, 'Construction evidence');

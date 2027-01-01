@@ -42,8 +42,13 @@ String? _choice(Object? value, List<String> allowed) =>
 Uri? _retrievalLink(Object? value) {
   final uri = _link(value);
   if (uri == null || uri.userInfo.isNotEmpty) return null;
+  // On prawdom.ru the query is the house itself, and the server sends no other.
+  if (uri.host == 'prawdom.ru' &&
+      uri.path == '/dom.php' &&
+      !uri.hasFragment &&
+      RegExp(r'^hm=[A-Za-z0-9_.%-]+$').hasMatch(uri.query)) return uri;
   // Never show session/query parameters or fragments in the managed trace.
-  return uri.replace(query: '', fragment: '');
+  return Uri(scheme: uri.scheme, host: uri.host, path: uri.path);
 }
 
 /// Redacted origin is a public host label, never a URI to open. Reject

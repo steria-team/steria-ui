@@ -1206,7 +1206,9 @@ class _ResearchTracePageState extends State<ResearchTracePage>
     'free_source_literal' || 'literal_public_page' =>
       'запись с точным адресом на странице',
     'search_title' =>
-      'заголовок в поиске Яндекса с точным адресом, саму страницу не открывали',
+      'заголовок или описание в поиске Яндекса с точным адресом, саму страницу не открывали',
+    'volunteer_directory' =>
+      'страница дома в справочнике, который заполняют добровольцы',
     _ => null,
   };
 
