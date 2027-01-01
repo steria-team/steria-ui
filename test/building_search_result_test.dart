@@ -5,6 +5,7 @@ import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/building_research.dart';
 import 'package:steriaf/bloc/house/house.dart';
+import 'package:steriaf/bloc/theme/theme_data.dart' as classic;
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/widgets/building_card_facts.dart';
 import 'package:steriaf/ui/widgets/building_search_result.dart';
@@ -163,6 +164,61 @@ void main() {
     expect(find.byKey(const ValueKey('building-search-result')),findsNothing);
     expect(find.text('Фото проверить не получилось.'),findsOneWidget);
     expect(find.text('Искали, карточку дополнили'),findsNothing);
+  });
+
+  test('result text contrast is at least 4.5:1 in both actual themes', () {
+    double ratio(Color foreground, Color background) {
+      final a = foreground.computeLuminance(), b = background.computeLuminance();
+      return a > b ? (a + .05) / (b + .05) : (b + .05) / (a + .05);
+    }
+    for (final theme in [classic.ThemeBlack().themeData, classic.classicDarkThemeData()]) {
+      expect(ratio(theme.colorScheme.onSurface, theme.colorScheme.surfaceContainer),
+        greaterThanOrEqualTo(4.5));
+    }
+    // The result pane has minTint .8; even the least opaque bottom of
+    // GlassSurface (0.10 + (0.88-0.10)*.8) over the worst possible backdrop
+    // retains sufficient contrast for its primary text color.
+    const minAlpha = .10 + (.88 - .10) * .8;
+    for (final (colors, backdrop) in [
+      (GlassColors.light, Colors.black), (GlassColors.dark, Colors.white),
+    ]) {
+      final bg = Color.alphaBlend(colors.glass.withValues(alpha: minAlpha), backdrop);
+      expect(ratio(colors.label, bg), greaterThanOrEqualTo(4.5));
+    }
+  });
+
+  testWidgets('shared-card screen-reader result has natural sentence boundaries', (tester) async {
+    final handle = tester.ensureSemantics();
+    Future<void> show(SearchOutcome outcome) async {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: BuildingSearchResult(
+        missing: missing, outcome: outcome,
+      ))));
+      await tester.pumpAndSettle();
+    }
+    // Exact terminal state of «2-я Квесисская улица, 24 к3» in production.
+    await show(result(a(BuildingResearchStatus.notFound,
+      owner: true, searchedAt: DateTime(2027, 1, 1),
+      autoImageStatus: 'photo_lookup_failed')));
+    const expected = 'Искали, но ничего не нашли. Поиск в интернете был 1 января. '
+        'Каждый дом ищем один раз, чтобы не платить дважды. '
+        'Когда поиск года улучшится, здесь вернётся «Найти сведения». '
+        'Фото проверить не получилось.';
+    final live = find.bySemanticsLabel(expected);
+    expect(live, findsOneWidget);
+    expect(tester.getSemantics(live).getSemanticsData().flagsCollection.isLiveRegion, isTrue);
+    expect(find.bySemanticsLabel(RegExp(r'\.\.')), findsNothing);
+
+    // Optional quota lines have no visual punctuation; they still need pauses.
+    await show(result(a(BuildingResearchStatus.notTried,
+      remaining: 7, globalRemaining: 12), canStart: true));
+    expect(find.bySemanticsLabel('Можно поискать в интернете. Этот поиск может быть платным. '
+        'Осталось сегодня: 7. Общий лимит: 12.'), findsOneWidget);
+
+    // An outcome without a title must not acquire a leading period.
+    await show(const SearchOutcome(SearchResultState.idle, '',
+      ['Фото ещё проверяется.'], SearchResultAction.none));
+    expect(find.bySemanticsLabel('Фото ещё проверяется.'), findsOneWidget);
+    handle.dispose();
   });
 
   testWidgets('cat-to-result transition has one live result, reduced motion immediate', (tester) async {

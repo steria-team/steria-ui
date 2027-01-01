@@ -218,7 +218,8 @@ class BuildingSearchResult extends StatelessWidget {
     };
     final text = outcome.title.isEmpty && outcome.lines.isEmpty ? null :
       Semantics(container: true, liveRegion: true,
-        label: [if (outcome.title.isNotEmpty) outcome.title, ...outcome.lines].join('. '),
+        label: [if (outcome.title.isNotEmpty) outcome.title, ...outcome.lines]
+            .map((line) => line.endsWith('.') ? line : '$line.').join(' '),
         child: ExcludeSemantics(child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
