@@ -24,7 +24,8 @@ void main() {
     void close() => previousClosed++;
     coordinator.registerMapPreview(close);
     expect(coordinator.beginSelection(), isFalse);
-    expect(coordinator.open(), isTrue);
+    expect(coordinator.open(openerBounds: const Rect.fromLTWH(10,10,44,44)), isTrue);
+    coordinator.outsideTap(const Offset(20,20));
     expect(previousClosed, 1);
     expect(coordinator.sheet.detent, SteriaSheetDetent.medium);
     expect(coordinator.open(), isFalse);
@@ -32,7 +33,7 @@ void main() {
     expect(coordinator.beginSelection(), isFalse);
     coordinator.settledClosed();
     expect(coordinator.active, isTrue);
-    coordinator.dismiss();
+    coordinator.outsideTap(const Offset(80,80));
     expect(coordinator.active, isTrue);
     expect(coordinator.open(), isFalse);
     coordinator.settledClosed();
@@ -139,6 +140,9 @@ void main() {
         expect(sheet,findsNothing);
         expect(cubit.state.id,'spb');
         if (!large) {
+          await tester.tap(opener); await tester.pumpAndSettle();
+          await tester.tapAt(const Offset(5, 5)); await tester.pumpAndSettle();
+          expect(sheet,findsNothing);
           await tester.tap(opener); await tester.pumpAndSettle();
           await tester.binding.handlePopRoute(); await tester.pumpAndSettle();
           expect(sheet,findsNothing);
