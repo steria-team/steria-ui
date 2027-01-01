@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -10,7 +12,8 @@ import 'package:steriaf/app_version.dart';
 import 'package:steriaf/bloc/city/city_identity.dart';
 import 'package:steriaf/bloc/house/house.dart';
 
-import 'osm_tiles.dart';
+import 'map_basemap.dart';
+export 'osm_tiles.dart' show darkMapFilter;
 import 'map_hit_target.dart';
 import 'press_feedback.dart';
 import 'steria_feedback.dart';
@@ -48,6 +51,10 @@ class _HouseMapState extends State<HouseMap> {
   static const _margin = 44.0;
 
   final _map = MapController();
+  BasemapSnapshot? _basemapSnapshot;
+  void _onBasemapSnapshot(BasemapSnapshot value) {
+    if (mounted && _basemapSnapshot != value) setState(() => _basemapSnapshot = value);
+  }
   final _mapKey = GlobalKey();
   Offset? _markerTapOffset;
   int _pointerRevision = 0;
@@ -118,9 +125,9 @@ class _HouseMapState extends State<HouseMap> {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final tiles = OsmTiles(
-      retinaMode: MediaQuery.devicePixelRatioOf(context) > 1,
-    );
+    final style = context.watch<AppearanceCubit?>()?.state.mapStyle ?? SteriaMapStyle.osm;
+    final vectorReady = basemapReady(_basemapSnapshot, style, dark);
+    final mapFailed = basemapFailed(_basemapSnapshot, style, dark);
     return RepaintBoundary(
       child: SizedBox(
         height: HouseMap.height,
@@ -158,10 +165,10 @@ class _HouseMapState extends State<HouseMap> {
                 ),
               ),
               children: [
-                if (dark)
-                  ColorFiltered(colorFilter: darkMapFilter, child: tiles)
-                else
-                  tiles,
+                MapBasemap(style: style, dark: dark, legacyDark: dark,
+                  retinaMode: MediaQuery.devicePixelRatioOf(context) > 1,
+                  onSnapshot: _onBasemapSnapshot,
+                ),
                 MarkerLayer(
                   markers: [
                     // The nearest one is on top of the others.
@@ -200,9 +207,11 @@ class _HouseMapState extends State<HouseMap> {
                     ),
                   ],
                 ),
+                if (mapFailed) const Align(alignment: Alignment.topCenter,
+                  child: Material(child: Text(mapStyleUnavailable, textAlign: TextAlign.center))),
                 Align(
                   alignment: Alignment.bottomRight,
-                  child: _MapCredit(nyc: widget.house.cityId == 'nyc'),
+                  child: _MapCredit(nyc: widget.house.cityId == 'nyc', vector: vectorReady),
                 ),
               ],
             )),
@@ -213,13 +222,6 @@ class _HouseMapState extends State<HouseMap> {
   }
 }
 
-/// Inverts the light tiles and turns the hues back.
-const darkMapFilter = ColorFilter.matrix([
-  0.51, -1.29, -0.13, 0, 235, //
-  -0.38, -0.40, -0.13, 0, 235, //
-  -0.38, -1.29, 0.76, 0, 235, //
-  0, 0, 0, 1, 0,
-]);
 
 /// Links a neighbour on the map with its line in the list.
 class HouseNumber extends StatelessWidget {
@@ -255,8 +257,8 @@ class HouseNumber extends StatelessWidget {
 
 /// The licence of the map requires this on the map itself.
 class _MapCredit extends StatelessWidget {
-  const _MapCredit({this.nyc = false});
-  final bool nyc;
+  const _MapCredit({this.nyc = false, this.vector = false});
+  final bool nyc, vector;
 
   @override
   Widget build(BuildContext context) {
@@ -273,11 +275,13 @@ class _MapCredit extends StatelessWidget {
         )),
       ),
     );
-    return nyc
+    return nyc || vector
         ? Wrap(
             alignment: WrapAlignment.end,
             children: [
-              credit(NycSources.credit, NycSources.footprints),
+              if (nyc) credit(NycSources.credit, NycSources.footprints),
+              if (vector) credit('OpenFreeMap', Uri.parse('https://openfreemap.org/')),
+              if (vector) credit('© OpenMapTiles', Uri.parse('https://www.openmaptiles.org/')),
               credit(mapCredit, mapCreditPage),
             ],
           )

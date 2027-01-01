@@ -24,3 +24,11 @@ class _OsmTilesState extends State<OsmTiles> {
     panBuffer: 0,
   );
 }
+
+/// Inverts the light tiles and turns the hues back.
+const darkMapFilter = ColorFilter.matrix([
+  0.51, -1.29, -0.13, 0, 235, //
+  -0.38, -0.40, -0.13, 0, 235, //
+  -0.38, -1.29, 0.76, 0, 235, //
+  0, 0, 0, 1, 0,
+]);

@@ -23,6 +23,7 @@ Future<void> launch(
   Uri? address,
   bool loadCities = false,
   bool precacheFeaturedPhotos = true,
+  Widget Function(Widget)? wrap,
 }) async {
   tester.view.physicalSize = Size(width, 844);
   tester.view.devicePixelRatio = 1;
@@ -39,6 +40,7 @@ Future<void> launch(
   final cities = await CityCubit.load();
   if (loadCities && cities.enabled) await cities.refresh();
   await account.start(Uri.parse('http://localhost/'));
+  final app = SteriaApp(shared: address == null ? null : SharedBuildingLaunch.fromUri(address));
   await tester.pumpWidget(
     MultiBlocProvider(
       key: UniqueKey(),
@@ -52,9 +54,7 @@ Future<void> launch(
         BlocProvider.value(value: account),
         BlocProvider.value(value: cities),
       ],
-      child: SteriaApp(
-        shared: address == null ? null : SharedBuildingLaunch.fromUri(address),
-      ),
+      child: wrap?.call(app) ?? app,
     ),
   );
   // Tests decode images only on request, and the loading indicators never stop

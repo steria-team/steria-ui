@@ -12,6 +12,7 @@ class AppearanceCubit extends Cubit<AppearanceState> {
   static const _themeKey = 'appearance.themeMode';
   static const _tintKey = 'appearance.glassTint';
   static const _motionKey = 'appearance.animations';
+  static const _mapStyleKey = 'appearance.mapStyle';
 
   /// Null when the storage is unavailable; the choice then lasts until exit.
   final SharedPreferences? _prefs;
@@ -32,8 +33,10 @@ class AppearanceCubit extends Cubit<AppearanceState> {
     final theme = prefs.get(_themeKey);
     final tint = prefs.get(_tintKey);
     final animations = prefs.get(_motionKey);
+    final mapStyle = prefs.get(_mapStyleKey);
     return AppearanceState(
       design: AppDesign.values.asNameMap()[design] ?? defaults.design,
+      mapStyle: SteriaMapStyle.values.asNameMap()[mapStyle] ?? defaults.mapStyle,
       animations: animations is bool ? animations : defaults.animations,
       themeMode: ThemeMode.values.asNameMap()[theme] ?? defaults.themeMode,
       glassTint: tint is num
@@ -45,6 +48,12 @@ class AppearanceCubit extends Cubit<AppearanceState> {
   void setDesign(AppDesign design) {
     emit(state.copyWith(design: design));
     _save((prefs) => prefs.setString(_designKey, design.name));
+  }
+
+  Future<void> setMapStyle(SteriaMapStyle style) async {
+    if (state.mapStyle == style) return;
+    emit(state.copyWith(mapStyle: style));
+    await _save((prefs) => prefs.setString(_mapStyleKey, style.name));
   }
 
   void setThemeMode(ThemeMode mode) {

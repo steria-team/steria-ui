@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/app_version.dart';
 import 'package:steriaf/ui/widgets/motion_settings.dart';
+import 'package:steriaf/ui/widgets/map_style_settings.dart';
 import 'package:steriaf/ui/widgets/owner_expense_settings.dart';
 import 'package:steriaf/ui/widgets/night_pilot_panel.dart';
 import 'package:steriaf/ui/widgets/city_controls.dart';
@@ -54,6 +55,7 @@ class GlassSettingsPage extends StatelessWidget {
               ),
             ),
           ),
+          _Group(title: 'Стиль карты', child: MapStyleSettings()),
           _Group(
             title: 'Стекло',
             child: Padding(
