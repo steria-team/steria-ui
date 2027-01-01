@@ -30,6 +30,7 @@ typedef CityCardBuilder = Widget Function(
   HouseData house,
   Widget completion,
   bool loading,
+  Widget? history,
 );
 
 /// Wraps the ordinary house page for a city-scoped feature. Reading and
@@ -62,6 +63,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
   bool _awaitingStatus = false;
   bool _pollPaused = false;
   final _deskKey = GlobalKey();
+  final _historyKey = GlobalKey();
   String? _error;
   bool _pilotLimitHit = false;
   ResearchQuota? _quota;
@@ -522,6 +524,14 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
         widget.seed.cityId == 'samui' &&
         widget.seed.featureId != null &&
         (!widget.deferInitialLoad || _initialLoadStarted);
+    // Existing first-read timing and authorization; preserve state during reparent.
+    final history = widget.seed.cityId == 'samui' &&
+            widget.seed.featureId != null &&
+            (!widget.deferInitialLoad || _initialLoadStarted)
+        ? OwnerResearchTraceButton(
+            key: _historyKey, city: widget.seed.cityId,
+            feature: widget.seed.featureId!, title: _house.name)
+        : null;
     final panel = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -545,16 +555,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
             accuracyLabel: city.accuracy.title,
           ),
         if (offers && unified == null) const CardCompletionTitle(),
-        if (widget.seed.cityId == 'samui' &&
-            widget.seed.featureId != null &&
-            (!widget.deferInitialLoad || _initialLoadStarted))
-          OwnerResearchTraceButton(
-            // Keeps its answer when what is above it changes.
-            key: const ValueKey('owner-trace-check'),
-            city: widget.seed.cityId,
-            feature: widget.seed.featureId!,
-            title: _house.name,
-          ),
+        if (unified == null && history != null) history,
         if (unified == null &&
             _quota != null &&
             widget.seed.cityId == 'samui' &&
@@ -798,7 +799,7 @@ class _FeatureHouseLoaderState extends State<FeatureHouseLoader> {
                     _generation > 0 &&
                     _busy &&
                     _detail == null;
-                return widget.builder(context, _house, panel, reading);
+                return widget.builder(context, _house, panel, reading, unified == null ? null : history);
               },
             ),
         ),
