@@ -29,6 +29,7 @@ import 'map_hit_target.dart';
 import 'steria_motion.dart';
 import 'steria_sheet.dart';
 import 'city_sheet_shell.dart';
+import 'map_building_sheet.dart';
 import 'press_feedback.dart';
 
 class CityMapPage extends StatefulWidget {
@@ -92,7 +93,13 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   FeaturePage? _page;
   final _status = ValueNotifier(_MapLoadStatus.ready);
   bool _showing = false;
-  final _sheet = SteriaSheetController();
+  final _legacySheet = SteriaSheetController();
+  late final MapBuildingSheetSession _building=MapBuildingSheetSession(
+    read:_repository.detail,onClose:_clearSelection,onChoose:_chooseBuildingInside,
+    onPartialSettled:(){if(mounted&&_selected!=null)_revealSelection(_selected!,_selectionAnchor);});
+  SteriaSheetController get _sheet=>_citySheet==null?_legacySheet:_building.sheet;
+  LatLng? _selectionAnchor;
+
   CitySheetCoordinator? _citySheet;
   final _mapLayoutKey = GlobalKey();
   final _statusPaneKey = GlobalKey();
@@ -157,6 +164,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   // viewport that included it. Ordinary navigation and filter changes do not.
   void _onCommittedFacts(({String city, String id, String revision}) event) {
     if (!mounted || event.city != widget.city.id) return;
+    _building.read.invalidate(event.city,event.id,event.revision);
     _cache.removeWhere((key, page) => key.startsWith('${event.city}|') &&
         page.features.any((it) => it.id == event.id));
     if (_activeGeneration != null || _allFeatures.any((it) => it.id == event.id)) {
@@ -186,8 +194,10 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     final scope = CitySheetScope.maybeOf(context);
     if (_citySheet != scope?.coordinator) {
       _citySheet?.unregisterMapPreview(_dismissSelection);
+      _citySheet?.unregisterBuilding(_building);
       _citySheet = scope?.coordinator;
       _citySheet?.registerMapPreview(_dismissSelection);
+      _citySheet?.registerBuilding(_building);
     }
   }
 
@@ -212,11 +222,13 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   @override
   void dispose() {
     _citySheet?.unregisterMapPreview(_dismissSelection);
+    _citySheet?.unregisterBuilding(_building);
     _debounce?.cancel();
     _factDebounce?.cancel();
     _factChanges?.cancel();
     _cameraMotion.dispose();
-    _sheet.dispose();
+    _legacySheet.dispose();
+    _building.dispose();
     _status.dispose();
     _controller.dispose();
     super.dispose();
@@ -407,8 +419,18 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
       _opening = false;
       _previewError = null;
     });
-    if (_sheet.detent == SteriaSheetDetent.closed) _sheet.showHalf();
-    _revealSelection(feature, anchor);
+    _selectionAnchor=anchor;
+    if(_citySheet!=null){
+      final settled=_sheet.detent!=SteriaSheetDetent.closed &&
+        _building.layout!=null && (_sheet.heightFraction-_building.layout!.fraction(_sheet.detent)).abs()<.001;
+      _building.select(_seed(feature));
+      if(settled && _sheet.detent!=SteriaSheetDetent.full)WidgetsBinding.instance.addPostFrameCallback((_) {
+        if(mounted&&_selected?.id==feature.id)_revealSelection(feature,anchor);
+      });
+    }else{
+      if (_sheet.detent == SteriaSheetDetent.closed) _sheet.showHalf();
+      _revealSelection(feature, anchor);
+    }
   }
 
   void _chooseAmbiguous(List<CityFeature> features) {
@@ -426,7 +448,26 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
       _opening = false;
       _previewError = null;
     });
-    if (_sheet.detent == SteriaSheetDetent.closed) _sheet.showHalf();
+    if(_citySheet!=null)_building.showChoices(valid.map(_seed).toList(growable:false));
+    else if (_sheet.detent == SteriaSheetDetent.closed) _sheet.showHalf();
+  }
+
+  HouseData _seed(CityFeature feature){
+    final point=_anchor(feature);
+    return HouseData(name:feature.name,address:feature.address,cityId:widget.city.id,
+      featureId:feature.id,districtId:feature.districtId,lat:point?.latitude,lon:point?.longitude);
+  }
+  void _chooseBuildingInside(HouseData house){
+    if(!mounted||house.cityId!=widget.city.id||!CityIdentity.acceptsFeature(widget.city.id,house.featureId))return;
+    final feature=_allFeatures.where((item)=>item.id==house.featureId).firstOrNull ??
+      _ambiguous.where((item)=>item.id==house.featureId).firstOrNull;
+    if(feature!=null){_select(feature.id,snapshot:feature,snapshotCity:widget.city.id);return;}
+    // A nearby or architect result can be outside the current viewport.
+    // Only its own exact identity and known coordinate may be represented.
+    final point=house.lat!=null&&house.lon!=null?LatLng(house.lat!,house.lon!):null;
+    final target=CityFeature(id:house.featureId!,name:house.name,address:house.fullAddress,
+      districtId:house.districtId,source:'',hasInfo:false,rings:const [],point:point);
+    _select(target.id,snapshot:target,snapshotCity:widget.city.id);
   }
 
   static LatLng? _anchor(CityFeature feature) {
@@ -442,9 +483,13 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     if (point == null) return;
     final camera = _controller.camera;
     final screen = camera.latLngToScreenOffset(point);
-    final sheetTop = _viewport.height - _sheetBottom - _sheetHeight * .5;
-    final left = (_viewport.width - _sheetWidth) / 2;
-    final sheet = Rect.fromLTWH(left, sheetTop, _sheetWidth, _sheetHeight * .5);
+    final buildingLayout=_citySheet==null?null:_building.layout;
+    final reserved=widget.embedded&&Theme.of(context).extension<GlassColors>()==null?100.0:0.0;
+    final occupied=buildingLayout==null?_sheetBottom+_sheetHeight*.5:
+      math.max(0.0,buildingLayout.available*buildingLayout.fraction(_sheet.detent)-reserved);
+    final sheetTop=_viewport.height-occupied;
+    final left=(_viewport.width-_sheetWidth)/2;
+    final sheet=Rect.fromLTWH(left,sheetTop,_sheetWidth,occupied);
     final pane = _statusPaneKey.currentContext?.findRenderObject();
     final map = _mapLayoutKey.currentContext?.findRenderObject();
     Rect? topControls;
@@ -469,7 +514,10 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
       _previewError = null;
     });
   }
-  void _dismissSelection() { _clearSelection(); _sheet.dismiss(); }
+  void _dismissSelection(){
+    if(_citySheet!=null){_building.dismiss();return;}
+    _clearSelection();_sheet.dismiss();
+  }
 
   Future<void> _openSelected() async {
     final feature = _selected;
@@ -712,10 +760,14 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
       final reserved = widget.embedded && glassColors == null ? 100.0 : bottom;
       return math.max(0.0, occupied - reserved);
     }
-    double bottomOffset() => math.max(
-      _sheetHeight * math.min(.5, _sheet.heightFraction),
-      cityOffset(),
-    );
+    double buildingOffset(){
+      final buildingLayout=_citySheet==null?null:_building.layout;
+      if(buildingLayout==null)return _sheetHeight*math.min(.5,_sheet.heightFraction);
+      final limited=math.min(_sheet.heightFraction,buildingLayout.fraction(SteriaSheetDetent.medium));
+      final reserved=widget.embedded&&glassColors==null?100.0:bottom;
+      return math.max(0.0,limited*buildingLayout.available-reserved);
+    }
+    double bottomOffset()=>math.max(buildingOffset(),cityOffset());
     return BlocListener<CityCubit, City>(
       listener: (context, value) {
         if (!widget.embedded &&
@@ -732,8 +784,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
         }
       },
       child: PopScope(
-        canPop: _selected == null && _ambiguous.isEmpty,
-        onPopInvokedWithResult: (didPop, _) { if (!didPop) _dismissSelection(); },
+        canPop: _citySheet!=null||(_selected == null && _ambiguous.isEmpty),
+        onPopInvokedWithResult: (didPop, _) { if (!didPop && _citySheet==null) _dismissSelection(); },
         // Escape closes the preview wherever the focus is on this page.
         child: Focus(
           canRequestFocus: false,
@@ -741,6 +793,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
           onKeyEvent: (_, event) {
             if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.escape ||
                 (_selected == null && _ambiguous.isEmpty)) return KeyEventResult.ignored;
+            if(_citySheet!=null)return KeyEventResult.ignored;
             _dismissSelection();
             return KeyEventResult.handled;
           },
@@ -750,7 +803,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
             : null,
         body: LayoutBuilder(builder: (context, constraints) {
           final nextViewport = constraints.biggest;
-          if (_viewport != nextViewport && _selected != null) {
+          if (_citySheet==null && _viewport != nextViewport && _selected != null) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted) { if (_selected case final current?) _revealSelection(current, null); }
             });
@@ -1092,7 +1145,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 ),
               ))),
             ),
-            Positioned.fill(child: Offstage(offstage: citySheet?.active == true, child: Align(alignment: Alignment.bottomCenter,
+            if(citySheet==null) Positioned.fill(child: Offstage(offstage: citySheet?.active == true, child: Align(alignment: Alignment.bottomCenter,
               child: SizedBox(width: _sheetWidth, height: _viewport.height,
                 child: SteriaSheetHost(
                   key: const ValueKey('map-feature-preview'),

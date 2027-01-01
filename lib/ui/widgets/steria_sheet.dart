@@ -126,6 +126,8 @@ class SteriaSheetHost extends StatefulWidget {
     this.onSettled,
     this.footer,
     this.cityMockup = false,
+    this.buildingMockup = false,
+    this.onMoving, this.onBack, this.atTopOverride,
     this.closeLabel = 'Закрыть',
     this.expandLabel = 'Развернуть шторку',
     this.collapseLabel = 'Свернуть шторку',
@@ -141,7 +143,9 @@ class SteriaSheetHost extends StatefulWidget {
   final SteriaSheetLayout? layout;
   final Widget? footer;
   /// City mockup uses a visually small capsule with independent real targets.
-  final bool cityMockup;
+  final bool cityMockup, buildingMockup;
+  final VoidCallback? onMoving;
+  final bool Function()? onBack, atTopOverride;
   final Object? contentIdentity;
   final String closeLabel, expandLabel, collapseLabel;
 
@@ -270,6 +274,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
   bool _catch() {
     if (!_motion.isAnimating) return false;
     _stop();
+    widget.onMoving?.call();
     return true;
   }
 
@@ -279,6 +284,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
 
   void _startDrag() {
     _beforeDrag = widget.layout == null ? widget.controller.detent : _lastSettled ?? _target;
+    if(widget.buildingMockup){_lastSettled=null;widget.onMoving?.call();}
     _stop();
     _raw = _motion.value;
     _dragging = true;
@@ -309,18 +315,23 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
     widget.controller._request(_beforeDrag);
   }
 
+  void _back(){if(widget.onBack?.call()!=true)widget.controller.dismiss();}
+
   Widget _panel(BuildContext context) => ListenableBuilder(
     listenable: widget.controller,
     builder: (context, _) => _SheetFocus(
-      onClose: widget.controller.dismiss,
+      onClose: _back,
       child: _SheetSurface(
         transparent: widget.layout != null,
         child: LayoutBuilder(builder: (context, bounds) {
           final cityCompact = widget.cityMockup && _target == SteriaSheetDetent.compact;
+          final mock = widget.cityMockup || widget.buildingMockup;
+          final buildingFull = widget.buildingMockup && _target == SteriaSheetDetent.full;
           final header = _SheetHeader(
-            onClose: widget.controller.dismiss,
-            handleHeight: widget.cityMockup ? 44 : widget.layout == null ? 46 : 28,
-            barAlignment: widget.cityMockup && !cityCompact ? const Alignment(0, -.6) : Alignment.center,
+            onClose: _back,
+            handleHeight: mock ? 44 : widget.layout == null ? 46 : 28,
+            barAlignment: mock && !cityCompact ? const Alignment(0, -.6) : Alignment.center,
+            overPhoto: buildingFull,
             closeLabel: widget.closeLabel,
             onToggle: widget.layout == null ? widget.controller.toggle : () => widget.controller._request(widget.layout!.cycle(_target)),
             toggleLabel: widget.layout == null ? (widget.controller.detent == SteriaSheetDetent.full
@@ -342,16 +353,16 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
           );
           final body = SteriaSheetBodyDrag(
             expandOnUp: () => widget.layout != null && _target != SteriaSheetDetent.full,
-            atTop: () => !_scroll.hasClients || _scroll.offset <= .5,
+            atTop: widget.atTopOverride ?? (() => !_scroll.hasClients || _scroll.offset <= .5),
             onCatch: _catch, onResume: _resume,
             onStart: _startDrag, onDelta: _moveDrag,
             onEnd: _endDrag, onCancel: _cancelDrag,
             child: widget.builder(context, _scroll),
           );
-          if (widget.cityMockup) return Stack(children: [
+          if (mock) return Stack(children: [
             // Medium/full title is noninteractive; the 44pt grip can cover
             // its upper blank area without overlapping a row/button.
-            Positioned.fill(top: cityCompact ? 44 : 26, child: body),
+            Positioned.fill(top: buildingFull ? 0 : cityCompact ? 44 : 26, child: body),
             Align(alignment: Alignment.topCenter, child: SizedBox(width: 176, child: header)),
           ]);
           return Column(children: [
@@ -384,7 +395,8 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
         final bottom = layout.bottom(extent);
         final inset = layout.horizontalInset(extent);
         final full = layout.fullProgress(extent);
-        final compactness = widget.cityMockup ? layout.tabVisibility(extent) : 0.0;
+        final mock=widget.cityMockup||widget.buildingMockup;
+        final compactness = mock ? layout.tabVisibility(extent) : 0.0;
         // The first 12pt are invisible hit slop above the capsule. It is
         // only actionable at the central grip, and never covers a chip.
         final materialTop = compactness * 12;
@@ -399,7 +411,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
               child: ClipRect(child: OverflowBox(alignment: Alignment.topCenter,
                 minHeight: math.max(height, layout.compactHeight),
                 maxHeight: math.max(height, layout.compactHeight),
-                child: widget.cityMockup ? Stack(fit: StackFit.expand, children: [
+                child: mock ? Stack(fit: StackFit.expand, children: [
                   Positioned.fill(top: materialTop, child: _AdaptiveSheetMaterial(
                     radius: radius, progress: full, compactness: compactness, cityMockup: true,
                     child: const SizedBox.expand())),
@@ -605,7 +617,7 @@ class _SheetHeader extends StatelessWidget {
     required this.onCatch, required this.onResume,
     required this.onStart, required this.onDelta, required this.onEnd,
     required this.onCancel, this.onToggle, this.toggleLabel, this.child, this.handleHeight = 46,
-    this.barAlignment = Alignment.center,
+    this.barAlignment = Alignment.center, this.overPhoto = false,
   });
   final VoidCallback onClose, onResume, onStart, onCancel;
   final bool Function() onCatch;
@@ -613,6 +625,7 @@ class _SheetHeader extends StatelessWidget {
   final String closeLabel;
   final double handleHeight;
   final Alignment barAlignment;
+  final bool overPhoto;
   final VoidCallback? onToggle;
   final String? toggleLabel;
   final Widget? child;
@@ -623,7 +636,8 @@ class _SheetHeader extends StatelessWidget {
     final bar = (colors?.secondaryLabel ?? Theme.of(context).colorScheme.onSurfaceVariant);
     final handle = Align(alignment: barAlignment, child: Container(
       width: 36, height: 5,
-      decoration: BoxDecoration(color: bar.withValues(alpha: .55), borderRadius: BorderRadius.circular(3)),
+      decoration: BoxDecoration(color: overPhoto?Colors.white:bar.withValues(alpha: .55), borderRadius: BorderRadius.circular(3),
+        boxShadow:overPhoto?const [BoxShadow(color:Colors.black54,blurRadius:2)]:null),
     ));
     return SteriaSheetHandleDrag(
       onCatch: onCatch, onResume: onResume,
