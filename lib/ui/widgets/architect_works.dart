@@ -113,12 +113,16 @@ String workTitle(HouseData house) =>
     house.name == house.address ? house.shortAddress : house.name;
 
 /// «Невский проспект, 28 · 1902-1904», without what the title already says.
-String workSubtitle(HouseData house, {ResearchAccuracy? accuracy}) => [
+String workSubtitle(
+  HouseData house, {
+  ResearchAccuracy? accuracy,
+  String separator = ' · ',
+}) => [
   if (house.name != house.address) house.shortAddress,
   if (discoveryYear(house, accuracy: accuracy) case final year
       when year.isNotEmpty)
     year,
-].join(' · ');
+].join(separator);
 
 /// A small photo of a building, or an icon. A drawing is shown only if it is
 /// known to be ready, since a list must not start new ones.

@@ -54,10 +54,10 @@ class Release {
 /// A release of the server alone has an entry without `app`.
 const List<Release> releases = [
   Release(
-    app: '7.23.0',
-    date: '2027-01-01',
+    app: '7.24.0',
+    date: '2027-01-02',
     headline: 'От здания к архитектору',
-    artwork: 'lib/data/release_art/7.23.0.webp',
+    artwork: 'lib/data/release_art/7.24.0.webp',
     highlights: [
       'Откройте здание из поиска или на карте: фото, год и сведения теперь расположены одинаково.',
       'Нажмите на архитектора: прочитайте биографию с источниками, посмотрите работы и вернитесь к исходному зданию.',

@@ -1,6 +1,7 @@
 import 'package:steriaf/ui/widgets/press_feedback.dart';
 
 import 'dart:convert';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,8 @@ import 'package:steriaf/ui/glass/glass_architect_page.dart';
 import 'package:steriaf/ui/pages/architect_page.dart';
 import 'package:steriaf/ui/widgets/architect_biography.dart';
 import 'package:steriaf/ui/widgets/research_desk.dart';
+import 'package:url_launcher_platform_interface/link.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 import 'launch.dart';
 
@@ -377,4 +380,176 @@ void main() {
       },
     );
   });
+
+  testWidgets(
+    'a legacy biography source opens only its vetted exact URL without starting research',
+    (tester) async {
+      final launcher = _BiographySourceLauncher(),
+          oldLauncher = UrlLauncherPlatform.instance;
+      UrlLauncherPlatform.instance = launcher;
+      addTearDown(() => UrlLauncherPlatform.instance = oldLauncher);
+      final account = AccountCubit();
+      addTearDown(account.close);
+      final requests = <http.Request>[];
+      await http.runWithClient(
+        () async {
+          await tester.pumpWidget(
+            BlocProvider.value(
+              value: account,
+              child: MaterialApp(
+                home: Scaffold(
+                  body: ArchitectBiography(
+                    architect: 'Монферран О.',
+                    house: null,
+                    frame: (child) => child,
+                    color: Colors.black,
+                    secondary: Colors.grey,
+                    accent: Colors.blue,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.textContaining('javascript:'), findsNothing);
+          await tester.tap(find.text('a.example'));
+          await tester.pumpAndSettle();
+          expect(launcher.urls, ['https://www.a.example/page']);
+          expect(requests, hasLength(1));
+          expect(requests.single.method, 'GET');
+        },
+        () => MockClient((r) async {
+          requests.add(r);
+          return _ready;
+        }),
+      );
+    },
+  );
+
+  testWidgets(
+    'replacement biography read gate detaches the previous host and rejects an old architect reply',
+    (tester) async {
+      final firstGate = ValueNotifier(true), nextGate = ValueNotifier(false);
+      addTearDown(firstGate.dispose);
+      addTearDown(nextGate.dispose);
+      final account = AccountCubit();
+      addTearDown(account.close);
+      final first = Completer<http.Response>(),
+          late = Completer<http.Response>();
+      final requests = <http.Request>[];
+      var gate = firstGate, architect = 'Первый архитектор';
+      late StateSetter change;
+      await http.runWithClient(
+        () async {
+          await tester.pumpWidget(
+            BlocProvider.value(
+              value: account,
+              child: MaterialApp(
+                home: MediaQuery(
+                  data: const MediaQueryData(disableAnimations: true),
+                  child: Scaffold(
+                    body: StatefulBuilder(
+                      builder: (context, setState) {
+                        change = setState;
+                        return ArchitectBiography(
+                          key: const ValueKey('retained-biography'),
+                          architect: architect,
+                          house: null,
+                          readGate: gate,
+                          detailPresentation: true,
+                          frame: (child) => child,
+                          color: Colors.black,
+                          secondary: Colors.grey,
+                          accent: Colors.blue,
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          final retained = tester.state(find.byType(ArchitectBiography));
+          expect(requests, hasLength(1));
+          firstGate.value = false;
+          change(() => gate = nextGate);
+          await tester.pump();
+          firstGate.value = true;
+          await tester.pump(const Duration(seconds: 4));
+          expect(
+            requests,
+            hasLength(1),
+            reason: 'The detached gate cannot resume the current host',
+          );
+          nextGate.value = true;
+          await tester.pump();
+          expect(
+            requests,
+            hasLength(1),
+            reason: 'Returning while a GET is pending never duplicates it',
+          );
+          first.complete(http.Response('', 202));
+          await tester.pump();
+          await tester.pump();
+          expect(find.byType(ResearchDesk), findsOneWidget);
+          nextGate.value = false;
+          firstGate.value = false;
+          firstGate.value = true;
+          await tester.pump(const Duration(seconds: 4));
+          expect(requests, hasLength(1));
+          nextGate.value = true;
+          await tester.pump();
+          await tester.pump();
+          expect(requests, hasLength(2));
+          change(() => architect = 'Второй архитектор');
+          await tester.pump();
+          await tester.pump();
+          expect(requests, hasLength(3));
+          expect(find.text('Подтверждённое второе имя'), findsOneWidget);
+          late.complete(_ready);
+          await tester.pumpAndSettle();
+          expect(tester.state(find.byType(ArchitectBiography)), same(retained));
+          expect(find.text('Подтверждённое второе имя'), findsOneWidget);
+          expect(find.text('Огюст Монферран'), findsNothing);
+          expect(requests.map((r) => r.url.queryParameters['name']), [
+            'Первый архитектор',
+            'Первый архитектор',
+            'Второй архитектор',
+          ]);
+          expect(requests.every((r) => r.method == 'GET'), isTrue);
+          await tester.pump(const Duration(seconds: 10));
+          expect(requests, hasLength(3));
+          expect(tester.takeException(), isNull);
+        },
+        () => MockClient((r) async {
+          requests.add(r);
+          if (requests.length == 1) return first.future;
+          if (requests.length == 2) return late.future;
+          return http.Response.bytes(
+            utf8.encode(
+              json.encode({
+                'full_name': 'Подтверждённое второе имя',
+                'text': 'Другая биография',
+                'sources': [],
+              }),
+            ),
+            200,
+            headers: _json,
+          );
+        }),
+      );
+    },
+  );
+}
+
+class _BiographySourceLauncher extends UrlLauncherPlatform {
+  final urls = <String>[];
+  @override
+  LinkDelegate? get linkDelegate => null;
+  @override
+  Future<bool> launchUrl(String url, LaunchOptions options) async {
+    urls.add(url);
+    return true;
+  }
 }

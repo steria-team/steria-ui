@@ -392,6 +392,84 @@ void main() {
     });
   }
 
+  testWidgets('enabling Reduce Motion stops an in-flight media return', (tester) async {
+    SharedPreferences.setMockInitialValues({'appearance.design': 'glass'});
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final requests = <http.Request>[];
+    await http.runWithClient(() async {
+      await launch(tester);
+      await tester.tap(find.text('Исаакиевский собор'));
+      await tester.pumpAndSettle();
+      final scale = tester.widget<CardMediaStretch>(find.byType(CardMediaStretch)).scale;
+      final pull = await tester.startGesture(const Offset(150, 160));
+      await pull.moveBy(const Offset(0, 110));
+      await tester.pump(const Duration(milliseconds: 16));
+      await pull.moveBy(const Offset(0, 40));
+      await tester.pump(const Duration(milliseconds: 16));
+      final stretched = scale.value;
+      expect(stretched, greaterThan(1));
+      await pull.cancel();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(scale.value, greaterThan(1));
+      expect(scale.value, lessThan(stretched));
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      await tester.pump();
+      expect(scale.value, 1);
+      await tester.pumpAndSettle();
+      expect(scale.value, 1);
+      expect(requests.where((request) => request.method != 'GET'), isEmpty);
+      expect(tester.takeException(), isNull);
+    }, () => MockClient((request) async {
+      requests.add(request);
+      return http.Response('', 404);
+    }));
+  });
+
+  testWidgets('a new touch interrupts media return and reverse drag releases the stretch', (tester) async {
+    SharedPreferences.setMockInitialValues({'appearance.design': 'glass'});
+    final requests = <http.Request>[];
+    await http.runWithClient(() async {
+      await launch(tester);
+      await tester.tap(find.text('Исаакиевский собор'));
+      await tester.pumpAndSettle();
+      final media = find.byType(CardMediaStretch);
+      final scale = tester.widget<CardMediaStretch>(media).scale;
+      final list = tester.widget<ListView>(
+        find.ancestor(of: media, matching: find.byType(ListView)).first,
+      );
+      final pull = await tester.startGesture(const Offset(150, 160));
+      await pull.moveBy(const Offset(0, 110));
+      await tester.pump(const Duration(milliseconds: 16));
+      await pull.moveBy(const Offset(0, 40));
+      await tester.pump(const Duration(milliseconds: 16));
+      await pull.cancel();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      final returning = scale.value;
+      expect(returning, greaterThan(1));
+      final reverse = await tester.startGesture(const Offset(150, 160));
+      await tester.pump(const Duration(milliseconds: 260));
+      expect(scale.value, closeTo(returning, .0001),
+          reason: 'The new contact owns the still-stretched picture');
+      await reverse.moveBy(const Offset(0, -30));
+      await tester.pump(const Duration(milliseconds: 16));
+      await reverse.moveBy(const Offset(0, -20));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(list.controller!.offset, greaterThan(0));
+      expect(scale.value, lessThan(returning));
+      await reverse.cancel();
+      await tester.pumpAndSettle();
+      expect(scale.value, 1);
+      expect(requests.where((request) => request.method != 'GET'), isEmpty);
+      expect(tester.takeException(), isNull);
+    }, () => MockClient((request) async {
+      requests.add(request);
+      return http.Response('', 404);
+    }));
+  });
+
   for (final glass in [false, true]) {
     testWidgets('copy has two-second accessible confirmation, glass=$glass', (tester) async {
       tester.view.physicalSize = const Size(320, 844);

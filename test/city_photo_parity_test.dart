@@ -12,7 +12,6 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/main.dart' show restoreFeatureSignInTarget;
 import 'package:steriaf/ui/widgets/house_picture_switch.dart';
-import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/picture_viewer.dart';
 import 'package:steriaf/ui/widgets/press_feedback.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';

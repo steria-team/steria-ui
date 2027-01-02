@@ -231,7 +231,11 @@ class ArchitectDetailBody extends StatelessWidget {
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          if (workSubtitle(work, accuracy: cities?.accuracy)
+                          if (workSubtitle(
+                                work,
+                                accuracy: cities?.accuracy,
+                                separator: '\n',
+                              )
                               case final subtitle when subtitle.isNotEmpty)
                             Padding(
                               padding: const EdgeInsets.only(top: 6),

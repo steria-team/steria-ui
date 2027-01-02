@@ -13,6 +13,11 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/widgets/architect_detail_body.dart';
 import 'package:steriaf/ui/widgets/architect_works.dart';
+import 'package:steriaf/ui/widgets/architect_biography.dart';
+import 'package:steriaf/ui/widgets/building_sheet_navigation.dart';
+import 'package:steriaf/ui/widgets/press_feedback.dart';
+import 'package:url_launcher_platform_interface/link.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 http.Response _json(Object value) => http.Response.bytes(
   utf8.encode(json.encode(value)),
@@ -46,6 +51,8 @@ Future<void> _mount(
   ValueChanged<HouseData>? choose,
   ValueNotifier<bool>? readGate,
   GlobalKey<NavigatorState>? navigatorKey,
+  HouseData? origin,
+  Widget Function(Widget)? host,
 }) async {
   tester.view.physicalSize = Size(width, 844);
   tester.view.devicePixelRatio = 1;
@@ -54,6 +61,14 @@ Future<void> _mount(
   final cities = CityCubit();
   addTearDown(account.close);
   addTearDown(cities.close);
+  final body = ArchitectDetailBody(
+    architect: name,
+    city: city,
+    origin: origin,
+    scrollController: scroll,
+    readGate: readGate,
+    onChoose: choose ?? (_) {},
+  );
   await tester.pumpWidget(
     MultiBlocProvider(
       providers: [
@@ -72,15 +87,7 @@ Future<void> _mount(
           ),
           child: child!,
         ),
-        home: Scaffold(
-          body: ArchitectDetailBody(
-            architect: name,
-            city: city,
-            scrollController: scroll,
-            readGate: readGate,
-            onChoose: choose ?? (_) {},
-          ),
-        ),
+        home: Scaffold(body: host?.call(body) ?? body),
       ),
     ),
   );
@@ -285,6 +292,271 @@ void main() {
     },
   );
 
+  for (final feature in [true, false]) {
+    testWidgets(
+      '${feature ? 'feature' : 'legacy'} origin marker follows exact identity rather than a matching address',
+      (tester) async {
+        final city = feature ? 'msk' : 'spb';
+        final exact = {
+          ..._work,
+          'city_id': city,
+          if (feature) 'feature_id': 'msk-osm-way-42',
+        };
+        final other = {
+          ...exact,
+          'r_name': 'Другое здание по тому же адресу',
+          if (feature) 'feature_id': 'msk-osm-way-43',
+          'lat': 59.91,
+        };
+        final origin = HouseData.fromJson(exact, cityId: city);
+        HouseData? selected;
+        final calls = <http.Request>[];
+        await http.runWithClient(
+          () async {
+            await _mount(
+              tester,
+              city: city,
+              name: _work['r_architect']! as String,
+              origin: origin,
+              choose: (house) => selected = house,
+            );
+            await tester.pumpAndSettle();
+            final label = find.text('Исходное здание');
+            await tester.scrollUntilVisible(label, 120);
+            expect(label, findsOneWidget);
+            final marked = find.ancestor(
+              of: label,
+              matching: find.byType(SteriaPressable),
+            );
+            expect(
+              find.descendant(
+                of: marked,
+                matching: find.text('Единственная работа'),
+              ),
+              findsOneWidget,
+            );
+            expect(
+              find.descendant(
+                of: marked,
+                matching: find.text('Другое здание по тому же адресу'),
+              ),
+              findsNothing,
+            );
+            await tester.tap(marked);
+            expect(selected?.cityId, origin.cityId);
+            expect(
+              feature ? selected?.featureId : selected?.legacyId,
+              feature ? origin.featureId : origin.legacyId,
+            );
+            expect(calls.every((r) => r.method == 'GET'), isTrue);
+          },
+          () => MockClient((r) async {
+            calls.add(r);
+            return r.url.path.endsWith('biography')
+                ? _json(_bio)
+                : _json({
+                    'identity_status': 'unresolved_source_label',
+                    'biography_status': 'unavailable',
+                    'attribution': 'source_reported_labels',
+                    'works': [exact, other],
+                  });
+          }),
+        );
+      },
+    );
+  }
+
+  testWidgets(
+    'same textual address without an exact same-city identity receives no origin marker',
+    (tester) async {
+      await http.runWithClient(
+        () async {
+          for (final origin in [
+            const HouseData(name: 'Исходный дом', address: 'Улица, дом 1'),
+            HouseData(
+              name: 'Исходный дом',
+              address: 'Улица, дом 1',
+              cityId: 'msk',
+              legacyId: HouseData.fromJson(_work).legacyId,
+            ),
+          ]) {
+            await _mount(tester, origin: origin);
+            await tester.pumpAndSettle();
+            expect(find.text('Единственная работа'), findsOneWidget);
+            expect(find.text('Исходное здание'), findsNothing);
+            await tester.pumpWidget(const SizedBox.shrink());
+          }
+        },
+        () => MockClient(
+          (r) async => r.url.path.endsWith('biography')
+              ? _json(_bio)
+              : _json({
+                  'works': [_work],
+                }),
+        ),
+      );
+    },
+  );
+
+  testWidgets(
+    'map architect opens its real nested Sources, launches the exact URL and returns with retained scroll',
+    (tester) async {
+      final launcher = _ArchitectSourceLauncher();
+      final oldLauncher = UrlLauncherPlatform.instance;
+      UrlLauncherPlatform.instance = launcher;
+      addTearDown(() => UrlLauncherPlatform.instance = oldLauncher);
+      final sheet = GlobalKey<BuildingSheetNavigatorState>();
+      final outer = GlobalKey<NavigatorState>();
+      final full = ValueNotifier(true), scroll = ScrollController();
+      addTearDown(full.dispose);
+      addTearDown(scroll.dispose);
+      final calls = <http.Request>[];
+      await http.runWithClient(
+        () async {
+          await _mount(
+            tester,
+            navigatorKey: outer,
+            readGate: full,
+            scroll: scroll,
+            host: (architect) => BuildingSheetNavigator(
+              key: sheet,
+              rootTitle: 'Исходный дом',
+              fullSettled: full,
+              root: (context) => Center(
+                child: TextButton(
+                  onPressed: () =>
+                      BuildingSheetNavigationScope.maybeOf(context)!.step<void>(
+                        context,
+                        (_) => architect,
+                        title: 'Архитектор',
+                        compactHeader: true,
+                      ),
+                  child: const Text('Открыть архитектора'),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Открыть архитектора'));
+          await tester.pumpAndSettle();
+          final biography = tester.state(find.byType(ArchitectBiography));
+          scroll.jumpTo(40);
+          await tester.pumpAndSettle();
+          final before = scroll.offset;
+          await tester.tap(find.text('Источники'));
+          await tester.pumpAndSettle();
+          expect(sheet.currentState!.activeTitle, 'Источники биографии');
+          expect(outer.currentState!.canPop(), isFalse);
+          expect(
+            Navigator.of(tester.element(find.text('a.example'))),
+            isNot(same(outer.currentState)),
+          );
+          await tester.tap(find.text('a.example'));
+          await tester.pumpAndSettle();
+          expect(launcher.urls, ['https://a.example/bio']);
+          expect(
+            calls.where((r) => r.url.path.endsWith('biography')),
+            hasLength(1),
+          );
+          expect(calls.every((r) => r.method == 'GET'), isTrue);
+          await tester.tap(
+            find.byKey(const ValueKey('building-sheet-step-back')),
+          );
+          await tester.pumpAndSettle();
+          expect(sheet.currentState!.activeTitle, 'Архитектор');
+          expect(
+            tester.state(find.byType(ArchitectBiography)),
+            same(biography),
+          );
+          expect(scroll.offset, before);
+          await tester.tap(
+            find.byKey(const ValueKey('building-sheet-step-back')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Открыть архитектора'), findsOneWidget);
+          expect(calls.where((r) => r.method == 'POST'), isEmpty);
+        },
+        () => MockClient((r) async {
+          calls.add(r);
+          return r.url.path.endsWith('biography')
+              ? _json(_bio)
+              : _json({
+                  'works': [
+                    for (var i = 0; i < 12; i++)
+                      {..._work, 'r_name': 'Работа $i'},
+                  ],
+                });
+        }),
+      );
+    },
+  );
+
+  for (final glass in [true, false]) {
+    testWidgets(
+      '${glass ? 'glass' : 'classic'} collapsed biography shows only its introduction and retains a separate work year',
+      (tester) async {
+        const introduction = 'Архитектор родом из Франции.';
+        const details =
+            'Подтверждённые проекты.';
+        const finalParagraph =
+            'Дополнительные сведения.';
+        const complete = '$introduction\n\n$details\n\n$finalParagraph';
+        final requests = <http.Request>[];
+        await http.runWithClient(
+          () async {
+            await _mount(tester, glass: glass);
+            await tester.pumpAndSettle();
+            expect(find.text(introduction), findsOneWidget);
+            expect(tester.widget<Text>(find.text(introduction)).maxLines, 5);
+            expect(find.textContaining(details), findsNothing);
+            expect(find.textContaining(finalParagraph), findsNothing);
+            expect(
+              find.text('Читать полностью'),
+              findsOneWidget,
+              reason: 'Several short paragraphs still require a disclosure even when their total fits five lines',
+            );
+            final subtitle = find.text('Улица, 1\n1858');
+            expect(subtitle, findsOneWidget);
+            expect(find.text('Улица, 1 · 1858'), findsNothing);
+            expect(
+              tester.widget<Text>(subtitle).maxLines,
+              isNull,
+              reason: 'The address and construction year remain independently readable',
+            );
+            await tester.tap(find.text('Читать полностью'));
+            await tester.pumpAndSettle();
+            expect(find.text(complete), findsOneWidget);
+            expect(tester.widget<Text>(find.text(complete)).maxLines, isNull);
+            final collapse = find.text('Свернуть');
+            await tester.ensureVisible(collapse);
+            await tester.pumpAndSettle();
+            await tester.tap(collapse);
+            await tester.pumpAndSettle();
+            expect(find.text(introduction), findsOneWidget);
+            expect(find.textContaining(details), findsNothing);
+            expect(find.textContaining(finalParagraph), findsNothing);
+            expect(find.text('Читать полностью'), findsOneWidget);
+            expect(subtitle, findsOneWidget);
+            expect(
+              requests.where((r) => r.url.path.endsWith('biography')),
+              hasLength(1),
+            );
+            expect(requests.every((r) => r.method == 'GET'), isTrue);
+            expect(tester.takeException(), isNull);
+          },
+          () => MockClient((r) async {
+            requests.add(r);
+            return r.url.path.endsWith('biography')
+                ? _json({..._bio, 'text': '  $complete  '})
+                : _json({
+                    'works': [_work],
+                  });
+          }),
+        );
+      },
+    );
+  }
+
   for (final brightness in Brightness.values) {
     testWidgets(
       '320px enlarged text ${brightness.name} expands biography and scrolls without overflow',
@@ -335,5 +607,16 @@ void main() {
         );
       },
     );
+  }
+}
+
+class _ArchitectSourceLauncher extends UrlLauncherPlatform {
+  final urls = <String>[];
+  @override
+  LinkDelegate? get linkDelegate => null;
+  @override
+  Future<bool> launchUrl(String url, LaunchOptions options) async {
+    urls.add(url);
+    return true;
   }
 }

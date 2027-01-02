@@ -92,7 +92,7 @@ void main() {
         {'name': 'Монферран О.'},
       );
       expect(find.text('Зданий в базе: 60'), findsOneWidget);
-      expect(find.text('Улица, 1 · 1801'), findsOneWidget);
+      expect(find.text('Улица, 1\n1801'), findsOneWidget);
       // Without a name the address is the title.
       expect(find.text('Улица, 2'), findsOneWidget);
       expect(find.text('1802'), findsOneWidget);
@@ -145,6 +145,21 @@ void main() {
         tester.widget<HousePage>(find.byType(HousePage)).houseData.name,
         'Работа 1',
       );
+      await tester.tap(find.byKey(const ValueKey('building-sheet-back')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ArchitectPage), findsOneWidget);
+      await tester.tap(find.byIcon(CupertinoIcons.chevron_back));
+      await tester.pumpAndSettle();
+      expect(find.byType(ArchitectPage), findsNothing);
+      expect(
+        tester.widget<HousePage>(find.byType(HousePage)).houseData.name,
+        'Исаакиевский собор',
+      );
+      expect(
+        requests.where((r) => r.url.path == '/v1/architect'),
+        hasLength(1),
+      );
+      expect(requests.where((r) => r.method == 'POST'), isEmpty);
     });
   });
 

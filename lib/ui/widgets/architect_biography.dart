@@ -453,14 +453,19 @@ class ArchitectDetailHeading extends StatelessWidget {
         ),
       Semantics(
         header: true,
-        child: Text(
-          name,
-          style: TextStyle(
-            color: color,
-            fontSize: 28,
-            height: 1.12,
-            letterSpacing: -.6,
-            fontWeight: FontWeight.w700,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.textScalerOf(context).scale(220),
+          ),
+          child: Text(
+            name,
+            style: TextStyle(
+              color: color,
+              fontSize: 28,
+              height: 1.12,
+              letterSpacing: -.6,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
       ),
@@ -532,21 +537,23 @@ class _DetailBiographyTextState extends State<_DetailBiographyText> {
   Widget build(BuildContext context) {
     final look = widget.look;
     final style = TextStyle(color: look.color, fontSize: 16, height: 1.52);
+    final text = widget.biography.text.trim();
+    final introduction = text.split(RegExp(r'\n\s*\n')).first;
     return LayoutBuilder(
       builder: (context, constraints) {
         final painter = TextPainter(
-          text: TextSpan(text: widget.biography.text, style: style),
+          text: TextSpan(text: introduction, style: style),
           textDirection: Directionality.of(context),
           textScaler: MediaQuery.textScalerOf(context),
           maxLines: 5,
         )..layout(maxWidth: constraints.maxWidth);
-        final long = painter.didExceedMaxLines;
+        final long = introduction != text || painter.didExceedMaxLines;
         painter.dispose();
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              widget.biography.text,
+              _expanded ? text : introduction,
               style: style,
               maxLines: _expanded ? null : 5,
               overflow: _expanded ? null : TextOverflow.ellipsis,
@@ -561,6 +568,10 @@ class _DetailBiographyTextState extends State<_DetailBiographyText> {
                     foregroundColor: look.accent,
                     minimumSize: const Size(44, 44),
                     alignment: Alignment.centerLeft,
+                    textStyle: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                   label: Text(_expanded ? 'Свернуть' : 'Читать полностью'),
                   icon: Icon(
