@@ -1,0 +1,84 @@
+name: Bird guide acceptance
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'lib/bloc/birds/**'
+      - 'lib/ui/widgets/bird*.dart'
+      - 'lib/ui/widgets/city_map_page.dart'
+      - 'test/bird*_test.dart'
+      - 'tool/perf/birds_browser.*'
+      - 'tool/perf/samui_banner_browser.*'
+      - '.github/workflows/bird-ui-acceptance.yml'
+permissions:
+  contents: read
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/flutter
+        with:
+          version: '3.50.4'
+      - run: flutter pub get --enforce-lockfile
+      - name: Measure full native suite and changed logic
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          args=(--no-pub --coverage)
+          flutter test --help > /tmp/steria-test-help
+          if grep -q -- '--branch-coverage' /tmp/steria-test-help; then
+            args+=(--branch-coverage)
+          else
+            echo 'Branch coverage not instrumented by this runner'
+          fi
+          flutter test "${args[@]}"
+          python tool/search_result_coverage.py coverage/lcov.info "$BASE" | tee coverage/bird-summary.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: bird-coverage
+          path: coverage/
+          if-no-files-found: warn
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [birds, samui_banner]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/flutter
+        with:
+          version: '3.50.4'
+      - name: Compile actual app host (isolated, no production traffic)
+        env:
+          FIXTURE: ${{ matrix.fixture }}
+        run: |
+          git -C "$FLUTTER_ROOT" archive HEAD engine/src/flutter/txt/third_party/fonts | tar -xf - -C "$FLUTTER_ROOT"
+          flutter build web --no-pub --release --no-web-resources-cdn --no-wasm-dry-run --dart-define=STERIA_API_URL=https://steria-fixture.invalid --target="tool/perf/${FIXTURE}_browser.dart" --output="build/${FIXTURE}-qa"
+      - name: Actual browser screens, mock API
+        working-directory: tool/perf
+        env:
+          FIXTURE: ${{ matrix.fixture }}
+        run: |
+          npm install --no-save playwright@1.51.1
+          export CHROME="$(command -v google-chrome || command -v chromium)"
+          node "${FIXTURE}_browser.cjs" "../../build/${FIXTURE}-qa" "${FIXTURE}-evidence"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ matrix.fixture }}-evidence
+          path: tool/perf/${{ matrix.fixture }}-evidence/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ matrix.fixture }}-fixture-web
+          path: build/${{ matrix.fixture }}-qa/
+          if-no-files-found: warn

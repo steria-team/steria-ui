@@ -8,6 +8,7 @@ import 'package:steriaf/ui/widgets/bird_player.dart';
 
 class _Player implements AudioPlayer {
   final calls = <String>[];
+  final seeks = <Duration?>[];
   final states = StreamController<PlayerState>.broadcast(sync: true);
   final errors = StreamController<PlayerException>.broadcast(sync: true);
   Completer<Duration?>? pending;
@@ -37,7 +38,7 @@ class _Player implements AudioPlayer {
 
   @override
   Future<void> seek(Duration? position, {int? index}) async {
-    expect(position, Duration.zero);
+    seeks.add(position);
     calls.add('seek');
     processingState = ProcessingState.ready;
   }
@@ -105,6 +106,7 @@ void main() {
       expect(voice.playing, isFalse);
       await voice.toggle(a);
       await voice.toggle(b);
+      expect(player.seeks, [Duration.zero]);
       expect(player.calls, [
         'stop',
         a.url,
@@ -125,6 +127,41 @@ void main() {
       await t.pumpWidget(const SizedBox());
       voice.dispose();
       expect(player.calls.last, 'dispose');
+    },
+  );
+  testWidgets(
+    'seek existing audio without loading or playing, including paused and closed',
+    (t) async {
+      final player = _Player();
+      final voice = BirdVoice(player: player);
+      addTearDown(voice.dispose);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BirdPlayerRow(voice: voice, item: a),
+          ),
+        ),
+      );
+      final progress = find.byKey(const ValueKey('bird-voice-progress'));
+      await t.tapAt(t.getCenter(progress));
+      expect(player.calls, isEmpty);
+      await voice.toggle(a);
+      await voice.toggle(a); // pause
+      await t.pumpAndSettle();
+      await t.tapAt(t.getCenter(progress));
+      await t.pumpAndSettle();
+      expect(player.seeks, [const Duration(milliseconds: 9500)]);
+      expect(player.calls.where((e) => e == 'play'), hasLength(1));
+      expect(voice.playing, isFalse);
+      await voice.seekFraction(b, .5); // wrong clip
+      await voice.seekFraction(a, double.nan);
+      expect(player.seeks, hasLength(1));
+      await voice.seekFraction(a, 2); // boundary
+      expect(player.seeks.last, const Duration(seconds: 19));
+      voice.stop();
+      await voice.seekFraction(a, .2);
+      expect(player.seeks, hasLength(2));
+      await t.pumpWidget(const SizedBox.shrink());
     },
   );
   testWidgets(

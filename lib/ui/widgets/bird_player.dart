@@ -73,6 +73,34 @@ class BirdVoice extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  // Scrubbing never loads a recording or starts playback. Only the current
+  // already-loaded clip is seekable, even if it is paused.
+  Future<void> seekFraction(BirdMedia item, double fraction) async {
+    final p = _player;
+    final generation = _epoch;
+    if (p == null ||
+        current?.url != item.url ||
+        busy ||
+        failed ||
+        duration.inMilliseconds <= 0 ||
+        !fraction.isFinite)
+      return;
+    try {
+      if (p.processingState == ProcessingState.completed) {
+        await p.pause();
+        if (generation != _epoch) return;
+      }
+      await p.seek(
+        Duration(
+          milliseconds: (duration.inMilliseconds * fraction.clamp(0.0, 1.0))
+              .round(),
+        ),
+      );
+    } catch (_) {
+      _failed(generation);
+    }
+  }
+
   void stop({bool notify = true}) {
     _epoch++;
     current = null;
@@ -157,46 +185,67 @@ class BirdPlayerRow extends StatelessWidget {
                         final now = active
                             ? snapshot.data ?? Duration.zero
                             : Duration.zero;
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Wrap(
-                              alignment: WrapAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  voiceKind(item.type),
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    color: color,
+                        final total = duration.inMilliseconds;
+                        final fraction = total <= 0
+                            ? 0.0
+                            : (now.inMilliseconds / total).clamp(0.0, 1.0);
+                        final seekable =
+                            active && !voice.busy && !voice.failed && total > 0;
+                        void seek(double value) =>
+                            unawaited(voice.seekFraction(item, value));
+                        return LayoutBuilder(
+                          builder: (context, bounds) => Semantics(
+                            label: 'Воспроизведение',
+                            value: active && voice.busy
+                                ? 'Загрузка'
+                                : _time(now),
+                            onDecrease: seekable
+                                ? () => seek(fraction - 5000 / total)
+                                : null,
+                            onIncrease: seekable
+                                ? () => seek(fraction + 5000 / total)
+                                : null,
+                            child: GestureDetector(
+                              key: const ValueKey('bird-voice-progress'),
+                              behavior: HitTestBehavior.opaque,
+                              onTapUp: seekable && bounds.maxWidth > 0
+                                  ? (event) => seek(
+                                      event.localPosition.dx / bounds.maxWidth,
+                                    )
+                                  : null,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Wrap(
+                                    alignment: WrapAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        voiceKind(item.type),
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          color: color,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${_time(now)} / ${_time(duration)}',
+                                        style: TextStyle(
+                                          color: color,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ),
-                                Text(
-                                  '${_time(now)} / ${_time(duration)}',
-                                  style: TextStyle(color: color, fontSize: 13),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Semantics(
-                              label: 'Воспроизведение',
-                              value: active && voice.busy
-                                  ? 'Загрузка'
-                                  : _time(now),
-                              child: SizedBox(
-                                height: 22,
-                                child: CustomPaint(
-                                  painter: _VoiceProgress(
-                                    color,
-                                    duration.inMilliseconds <= 0
-                                        ? 0
-                                        : (now.inMilliseconds /
-                                                  duration.inMilliseconds)
-                                              .clamp(0.0, 1.0),
+                                  const SizedBox(height: 6),
+                                  SizedBox(
+                                    height: 22,
+                                    child: CustomPaint(
+                                      painter: _VoiceProgress(color, fraction),
+                                    ),
                                   ),
-                                ),
+                                ],
                               ),
                             ),
-                          ],
+                          ),
                         );
                       },
                     ),

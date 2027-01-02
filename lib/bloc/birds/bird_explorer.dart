@@ -76,9 +76,9 @@ class BirdExplorer extends ChangeNotifier {
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
-  // The API can reuse a 24h signature during its first hour. Leave another
-  // hour for the user to open a photo. The source updatedAt is independent.
-  static const _mediaLifetime = Duration(hours: 22);
+  // Species responses include newly synced media, latest encounters and
+  // frequency as well as slower taxonomic data. Refresh the visible response
+  // at the observation interval; the server still reuses signed media URLs.
   static const _observationsLifetime = Duration(minutes: 30);
   static const _placesLifetime = Duration(days: 1);
   final DateTime Function() _clock;
@@ -200,7 +200,7 @@ class BirdExplorer extends ChangeNotifier {
     String key,
     Future<BirdData> Function() request, {
     bool retry = false,
-    Duration lifetime = _mediaLifetime,
+    Duration lifetime = _observationsLifetime,
   }) async {
     final started = _begin(key, lifetime, retry: retry);
     if (started == null) return;

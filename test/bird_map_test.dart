@@ -247,7 +247,7 @@ BirdFlow _resumeFlow(BirdExplorer data) => BirdFlow(
 
 void main() {
   testWidgets(
-    'PWA resume renews observations at 30 minutes without moving the panel or fetching extra sources',
+    'PWA resume renews visible species and observations at 30 minutes without moving the panel',
     (t) async {
       var now = DateTime.utc(2027, 1, 2);
       final api = _Fixture();
@@ -273,7 +273,7 @@ void main() {
       flow.didChangeAppLifecycleState(AppLifecycleState.resumed);
       flow.didChangeAppLifecycleState(AppLifecycleState.resumed);
       await t.pump();
-      expect(api.requested, ['obs/TH-84/false']);
+      expect(api.requested, ['species/TH-84', 'obs/TH-84/false']);
       expect(data.observations, same(old));
       expect(data.failed(), isTrue);
       expect(data.stale(), isNotNull);
@@ -284,7 +284,11 @@ void main() {
       api.observationError = false;
       data.retryVisible();
       await t.pump();
-      expect(api.requested, ['obs/TH-84/false', 'obs/TH-84/false']);
+      expect(api.requested, [
+        'species/TH-84',
+        'obs/TH-84/false',
+        'obs/TH-84/false',
+      ]);
       expect(data.observations, isNot(same(old)));
       expect(data.failed(), isFalse);
       flow.dispose();
@@ -292,12 +296,12 @@ void main() {
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await t.pump();
-      expect(api.requested, hasLength(2));
+      expect(api.requested, hasLength(3));
     },
   );
 
   testWidgets(
-    'PWA catalogues refresh active media before expiry and hidden regions lazily',
+    'PWA catalogues refresh newly synced media and encounters after 30 minutes, hidden regions lazily',
     (t) async {
       var now = DateTime.utc(2027, 1, 2);
       final api = _Fixture()..artwork = 'https://example.invalid/first.png';
@@ -312,7 +316,7 @@ void main() {
       final detent = flow.sheet.detent;
       api.requested.clear();
       api.artwork = 'https://example.invalid/second.png';
-      now = now.add(const Duration(hours: 22));
+      now = now.add(const Duration(minutes: 30));
       flow.didChangeAppLifecycleState(AppLifecycleState.resumed);
       await t.pump();
       expect(
@@ -365,11 +369,11 @@ void main() {
       final flow = _resumeFlow(data);
       addTearDown(flow.dispose);
       await t.pump();
-      now = now.add(const Duration(hours: 21, minutes: 59));
+      now = now.add(const Duration(minutes: 29, seconds: 59));
       flow.didChangeAppLifecycleState(AppLifecycleState.resumed);
       await t.pump();
       expect(api.catalogues, hasLength(1));
-      now = now.add(const Duration(minutes: 1));
+      now = now.add(const Duration(seconds: 1));
       flow.didChangeAppLifecycleState(AppLifecycleState.resumed);
       await t.pump();
       expect(api.catalogues, hasLength(2));
@@ -388,10 +392,10 @@ void main() {
       expect(data.local.single.code, 'current');
       expect(data.loading(), isFalse);
       expect(data.failed(), isFalse);
-      now = now.add(const Duration(hours: 22));
+      now = now.add(const Duration(minutes: 30));
       flow.didChangeAppLifecycleState(AppLifecycleState.resumed);
       await t.pump();
-      now = now.add(const Duration(hours: 22));
+      now = now.add(const Duration(minutes: 30));
       api.catalogues[2].complete(const BirdData());
       await t.pump();
       flow.didChangeAppLifecycleState(AppLifecycleState.resumed);
