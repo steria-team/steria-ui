@@ -210,9 +210,9 @@ void main() {
       },
       // Explicitly deferred by the owner; retain the failing regression body.
       // Re-enable after docs/samui-banner-followup.md is completed.
-      skip: config.design == 'classic' && config.width == 320 && config.scale == 1.7
-          ? 'Owner deferred Classic320/170% fallback banner fix; see docs/samui-banner-followup.md'
-          : false,
+      skip: config.design == 'classic' &&
+          config.width == 320 &&
+          config.scale == 1.7,
     );
   }
 
