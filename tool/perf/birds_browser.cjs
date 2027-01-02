@@ -36,9 +36,16 @@ const overlaps=(a,b)=>a&&b&&a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
     const players=new Set();window.fixtureAudio=players;window.fixtureAudioSeen=new Set();
     // Local fixture-only editable DOM evidence. No app/model state is written.
     const inputEvents=[];window.fixtureInputEvents=inputEvents;
-    const editorInfo=el=>({tag:el?.tagName||'',type:el?.type||'',role:el?.getAttribute?.('role')||'',
-      value:typeof el?.value==='string'?el.value:el?.isContentEditable?el.textContent:'',
-      start:el?.selectionStart??null,end:el?.selectionEnd??null});
+    const ids=new WeakMap();let nextId=1;
+    const editorInfo=el=>{
+      if(!el)return null;if(!ids.has(el))ids.set(el,nextId++);
+      const parents=[];let current=el;
+      for(let i=0;i<7&&current;i++,current=current.parentElement)
+        parents.push({tag:current.tagName||'',id:current.id||'',role:current.getAttribute?.('role')||''});
+      return {identity:ids.get(el),tag:el?.tagName||'',type:el?.type||'',role:el?.getAttribute?.('role')||'',
+      connected:el.isConnected,parents,value:typeof el?.value==='string'?el.value:el?.isContentEditable?el.textContent:'',
+      start:el?.selectionStart??null,end:el?.selectionEnd??null};
+    };
     window.fixtureEditors=()=>{
       const active=[];let scope=document;
       while(scope?.activeElement){const el=scope.activeElement;active.push(editorInfo(el));scope=el.shadowRoot;}
@@ -47,7 +54,7 @@ const overlaps=(a,b)=>a&&b&&a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
     for(const type of ['focusin','focusout','beforeinput','input','keydown']){
       window.addEventListener(type,e=>{
        const el=e.composedPath().find(n=>n?.tagName==='INPUT'||n?.tagName==='TEXTAREA'||n?.isContentEditable)||e.target;
-       inputEvents.push({type,key:e.key||'',data:e.data||'',inputType:e.inputType||'',editor:editorInfo(el)});
+       inputEvents.push({type,key:e.key||'',data:e.data||'',inputType:e.inputType||'',editor:editorInfo(el),related:editorInfo(e.relatedTarget)});
        if(inputEvents.length>80)inputEvents.shift();
       },true);
     }
@@ -104,12 +111,13 @@ const overlaps=(a,b)=>a&&b&&a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
    const clearing=Boolean((await sample()).state.searchText);
    if(clearing&&!replace){
     await click('bird-clear');
-    await settle(s=>s.state.searchText===''&&s.state.query==='','actual clear');
+    await settle(s=>s.state.searchText===''&&s.state.query===''&&!s.state.searchFocused,'actual clear ends Web editing session');
    }
    if(value){
-    if(!clearing)await click('bird-search-input');
-    if(replace)await page.keyboard.press('ControlOrMeta+a');
+    if(!replace)await click('bird-search-input');
     await settle(s=>s.state.searchFocused,'search focus');
+    await page.waitForFunction(()=>['INPUT','TEXTAREA'].includes(window.fixtureEditors().active.at(-1)?.tag),null,{timeout:4000});
+    if(replace)await page.keyboard.press('ControlOrMeta+a');
     await wait(400);
     const attempt={value,incremental,before:await page.evaluate(()=>window.fixtureEditors())};
     if(incremental)await page.keyboard.type(value,{delay:130});
@@ -164,7 +172,7 @@ const overlaps=(a,b)=>a&&b&&a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
    await snapshot('search-scientific',r=>r.state.searchText==='Alcedo'&&r.texts.includes('1 вид')&&!r.boxes['bird-species-egret']&&clippedIn(r.boxes['bird-species-king'],r.boxes['bird-list-search']));
    await query('Common Kingfisher','bird-species-king',false,true);
    await snapshot('search-english',r=>r.state.searchText==='Common Kingfisher'&&r.texts.includes('1 вид')&&!r.boxes['bird-species-egret']&&clippedIn(r.boxes['bird-species-king'],r.boxes['bird-list-search']));
-   await query('зимородок');
+   await query('зимородок','bird-species-king',true);
    await snapshot('search-russian',r=>r.state.searchText==='зимородок'&&r.texts.includes('1 вид')&&!r.boxes['bird-species-egret']&&clippedIn(r.boxes['bird-species-king'],r.boxes['bird-list-search']));
    if(audioSmoke){
     await query('Alcedo','bird-species-king',true);

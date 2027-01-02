@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
@@ -111,9 +112,17 @@ class BirdFlow extends ChangeNotifier with WidgetsBindingObserver {
     if (_disposed ||
         (!showBar && panel != BirdPanel.search && panel != BirdPanel.catalogue))
       return;
+    // In Web semantics mode, activating the clear control can leave the DOM
+    // editor unbound although Flutter reports the FocusNode focused. End that
+    // editing session explicitly; the still-visible empty field can be tapped
+    // once to start a fresh session. Native apps retain focus and their IME.
+    if (kIsWeb) {
+      focus.unfocus();
+      FocusManager.instance.applyFocusChangesIfNeeded();
+    }
     input.clear();
     setQuery('');
-    requestSearchKeyboard();
+    if (!kIsWeb) requestSearchKeyboard();
   }
 
   void setQuery(String value) {
