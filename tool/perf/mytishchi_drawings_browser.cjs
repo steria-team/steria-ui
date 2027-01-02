@@ -96,7 +96,58 @@ const captions = {
       const placeholder=page.locator('flt-semantics-placeholder');await placeholder.waitFor({state:'attached',timeout:15000}).catch(()=>{});
       if(await placeholder.count())await placeholder.evaluate(e=>{const r=e.getBoundingClientRect();e.dispatchEvent(new MouseEvent('click',{bubbles:true,composed:true,cancelable:true,clientX:r.left+r.width/2,clientY:r.top+r.height/2}));});
       await get(/Локальная QA-проверка · Мытищи/);
-      if(mode.endsWith('-reviewed')){
+      if(mode.endsWith('-cityyear')){
+        const guest=mode.startsWith('guest-');
+        await get(/^Мытищи, Тенистый бульвар, 3$/);
+        await get(/Пока неизвестно/);
+        await settled(0);
+        const unknownCard=async expanded=>{
+          await get(/Пока неизвестно/);
+          const n=await names();
+          assert.equal(n.some(s=>s.includes('2022')),expanded,'candidate mode mismatch');
+          assert(!n.some(s=>s.includes('2023-01-10')),'raw date escaped the cat');
+          assert(!n.some(s=>/Искали, карточку дополнили|Нашли:/.test(s)),'contextual date counted as a found year');
+          assert.equal(n.some(s=>s.includes('Можно поискать в интернете')),!guest,'raw date suppressed missing-year search or exposed guest search');
+        };
+        await unknownCard(true);
+        await shot('cityyear-unknown-main-expanded');
+        await click(/Надёжность сведений:/);
+        await click(/Дата из OpenStreetMap \(start_date\)/);
+        await get(/2023-01-10/);
+        await get(/OpenStreetMap: дата start_date, не год постройки/);
+        await get(/Область: исходная дата контура OpenStreetMap/);
+        await get(/Точность: Исходная дата start_date из OpenStreetMap, не год постройки/);
+        await shot('cityyear-raw-osm-evidence');
+        await page.mouse.move(width*.5,height*.71);await page.mouse.wheel(0,560);await wait(300);
+        await get(/ODbL/);await shot('cityyear-osm-license');
+        await page.keyboard.press('Escape');await wait(350);
+        await page.keyboard.press('Escape');await wait(350);
+        for(const label of ['Сбалансированная','Строгая']){
+          await top();await click(new RegExp('^'+label));
+          await unknownCard(false);
+          await click(/Надёжность сведений:/);
+          await page.mouse.move(width*.5,height*.71);
+          for(let i=0;i<4;i++){await page.mouse.wheel(0,360);await wait(180);}
+          await get(/Дата из OpenStreetMap \(start_date\)/);
+          assert(!(await names()).some(s=>s.includes('2023-01-10')),'hidden source leaked through cat');
+          await get(/Скрыто точностью/);
+          await shot('cityyear-hidden-'+label);
+          await click(/^Закрыть$/);await wait(350);
+        }
+        await top();await click(/^Расширенная/);await unknownCard(true);
+        await top();await click(/^Улица Мира, 37$/);
+        await get(/^Мытищи, улица Мира, 37$/);
+        await get(/^2020$/);
+        assert(!(await names()).some(s=>s.includes('2020-01-15')),'raw date duplicated primary year');
+        await click(/Надёжность сведений:/);
+        await click(/Дата из OpenStreetMap \(start_date\)/);
+        await get(/2020-01-15/);await get(/не год постройки/);
+        await shot('cityyear-known-main-raw-evidence');
+        await page.keyboard.press('Escape');await wait(350);
+        await page.keyboard.press('Escape');await wait(350);await top();
+        const count=await counters();assert(count.get>=1 && count.post===0 && count.blocked===0,'citywide evidence must only read synthetic auth');
+        checks.push('exact reviewed examples; contextual OSM literal and source only inside cat; expanded→balanced→strict→expanded; real primary year separate; missing-year search preserved; synthetic guest/owner auth only');
+      } else if(mode.endsWith('-reviewed')){
         const expanded=accuracy==='expanded', guest=mode.startsWith('guest-');
         await get(/^Мытищи, улица Веры Волошиной, 68$/);
         await get(/Пока неизвестно/);
@@ -193,5 +244,7 @@ const captions = {
     for(const design of ['glass','classic'])
       for(const mode of ['owner-reviewed','guest-reviewed'])
         for(const accuracy of ['strict','balanced','expanded'])await run(design,mode,accuracy);
+    for(const design of ['glass','classic'])
+      for(const mode of ['owner-cityyear','guest-cityyear'])await run(design,mode,'expanded');
   } finally { await browser.close();await new Promise(resolve=>server.close(resolve)); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

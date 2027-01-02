@@ -246,6 +246,23 @@ List<ReliabilityField> buildingReliabilityFields(
       filtered: filteredFields.contains(fact.field),
       note: fact.note,
     ),
+  // Raw OSM start_date metadata is contextual evidence only: do not add
+  // a CardFact, change the prominent year, or count it as a search result.
+  if (!filteredFields.contains('osm_start_date_milestone'))
+    if (house.accuracy('osm_start_date_milestone') case final fact? when fact.displayConfidence != BuildingFactConfidence.unknown)
+      ReliabilityField(
+        field: 'osm_start_date_milestone',
+        title: 'Дата из OpenStreetMap (start_date)',
+        fact: fact,
+        note: 'Не год постройки: исходная дата OpenStreetMap, её смысл не подтверждён.',
+      ),
+  if (filteredFields.contains('osm_start_date_milestone'))
+    const ReliabilityField(
+      field: 'osm_start_date_milestone',
+      title: 'Дата из OpenStreetMap (start_date)',
+      fact: BuildingFact(),
+      filtered: true,
+    ),
   for (final (field,title) in const [('year_candidate','Возможный год постройки'),('opened','Торговый центр открыт'),('heritage_status','Реестр памятников'),('condominium_registered','Регистрация кондоминиума'),('floors','Этажей'),('series','Серия дома'),('site_address','Адрес места (не здания)')])
     if (filteredFields.contains(field) && !facts.any((fact)=>fact.field==field))
       ReliabilityField(field:field,title:title,fact:const BuildingFact(),filtered:true),
@@ -397,6 +414,13 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
     accuracy: h.accuracy('name'), provenance: h.fact('name'),
   );
 
+  CardFact _milestoneFact(HouseData h) => CardFact(
+    field: 'osm_start_date_milestone',
+    title: 'Дата из OpenStreetMap (start_date)',
+    value: h.accuracy('osm_start_date_milestone')?.value ?? '',
+    accuracy: h.accuracy('osm_start_date_milestone'),
+  );
+
   bool get _readingActive => widget.activeContact?.value == true ||
       _position?.isScrollingNotifier.value == true;
 
@@ -426,6 +450,8 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
     if (!_sameIdentity || _shownMode != widget.mode ||
         !setEquals(_shownFiltered, widget.filteredFields) ||
         !_sameReadingFact(_nameFact(_shownHouse), _nameFact(widget.house)) ||
+        (_milestoneFact(_shownHouse).known &&
+          !_sameFact(_milestoneFact(_shownHouse), _milestoneFact(widget.house))) ||
         _photoSignature(_shownHouse.photo) != _photoSignature(widget.house.photo)) return false;
     final old = _byField(_shownFacts);
     final next = _byField(widget.facts);
@@ -524,6 +550,7 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
     final sameMode = _shownMode == widget.mode;
     final changed = !_sameFacts(_shownFacts, widget.facts) ||
         !_sameFact(_nameFact(_shownHouse), _nameFact(widget.house)) ||
+        !_sameFact(_milestoneFact(_shownHouse), _milestoneFact(widget.house)) ||
         _photoSignature(_shownHouse.photo) != _photoSignature(widget.house.photo) ||
         _shownLoading != widget.loading ||
         !setEquals(_shownFiltered, widget.filteredFields);

@@ -114,7 +114,7 @@ void main() {
     )))));
     await tester.tap(find.text('Посмотреть источник'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('точка в 1,9 м'), findsOneWidget);
+    expect(find.textContaining('Точка рядом с контуром; вероятное соответствие'), findsOneWidget);
     expect(find.textContaining('Год постройки по источнику'), findsOneWidget);
     expect(find.textContaining('исторический факт не подтверждён независимо'), findsOneWidget);
   });

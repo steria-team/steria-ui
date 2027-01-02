@@ -241,14 +241,15 @@ class _FactSheet extends StatelessWidget {
     'bin_bbl_geometry' => 'Идентификаторы BIN, BBL и контур',
     'exact_address_bbl_geometry' => 'Адрес, BBL и контур',
     'unique_bin_and_containment' => 'Уникальный BIN и попадание в контур',
-    'building_footprint' => 'Контур здания',
+    'building_footprint' || 'exact building footprint' => 'Контур здания',
     'exact_name_geometry' => 'Название и контур',
     'thai_register_osm_id' => 'Название и идентификатор контура OSM; независимо не подтверждено',
     'thai_register_point_name' => 'Координата реестра и название контура OSM; независимо не подтверждено',
     'thai_register_probable_id' => 'Возможное соответствие: идентификатор OSM, название или территория требуют проверки',
     'thai_register_probable_point' => 'Возможное соответствие: точка внутри контура, тождество здания не подтверждено',
     'thai_register_condo_name' => 'Название, район и один зарегистрированный корпус; независимо не подтверждено',
-    'mytishchi_register_near' => 'Вероятное соответствие реестра: точка в 1,9 м от контура; год совпадает с OSM',
+    'mytishchi_register_near' => 'Точка рядом с контуром; вероятное соответствие',
+    'mytishchi_register_unaddressed' => 'Вероятное соответствие: точка в контуре, адрес контура не подтверждён',
     'mytishchi_review_literal' => 'Точный адрес и этажность, год из волонтёрского справочника',
     'mytishchi_review_probable_building' => 'Возможное соответствие: адрес дублирован; совпадают девять этажей и размер корпуса',
     'mytishchi_review_floor_mismatch' => 'Возможное соответствие: адрес совпадает, этажность в источниках расходится',
@@ -269,6 +270,7 @@ class _FactSheet extends StatelessWidget {
     'source_text' => 'Как указано источником',
     'source_year_candidate' => 'Кандидат для проверки, не установленный год постройки',
     'source_building_year' => 'Год постройки по источнику',
+    'source_osm_start_date_literal' => 'Исходная дата start_date из OpenStreetMap, не год постройки',
     'source_qualified_period' => 'Период в формулировке источника',
     'heritage_register_notice' => 'Статус и дата публикации записи, не год постройки',
     'condominium_registration_notice' => 'Дата или номер регистрации, не год постройки',
@@ -287,7 +289,7 @@ class _FactSheet extends StatelessWidget {
     _ => null,
   };
   String? _evidence(String? evidence) => switch (evidence) {
-    'mytishchi_reviewed_year' => 'Сведения открытого источника; исторический факт не подтверждён независимо',
+    'mytishchi_reviewed_year' || 'mytishchi_city_year_review' => 'Сведения открытого источника; исторический факт не подтверждён независимо',
     'source_dataset' => 'Из набора данных источника',
     'thai_reviewed_register' => 'Сведения реестра; источник и привязка проверены, исторический факт не подтверждён независимо',
     'exact_excerpt' => 'Подтверждающий фрагмент источника',
@@ -348,7 +350,9 @@ class _FactSheet extends StatelessWidget {
                     'Найдено в выдаче Яндекса, страница источника не проверена.',
                   ),
                 Text(
-                  fact.sources.any((source) => source.precision == 'source_year_candidate')
+                  fact.sources.any((source) => source.precision == 'source_osm_start_date_literal')
+                      ? 'Область: исходная дата контура OpenStreetMap, назначение даты неизвестно.'
+                      : fact.sources.any((source) => source.precision == 'source_year_candidate')
                       ? 'Область: возможный год, не установленный факт.'
                       : fact.sources.any((source) => source.precision == 'associated_site_address')
                       ? 'Область: публичное место или территория, не отдельное здание.'
