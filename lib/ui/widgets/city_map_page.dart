@@ -227,6 +227,28 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   CitySheetCoordinator? _citySheet;
   final _mapLayoutKey = GlobalKey();
   final _statusPaneKey = GlobalKey();
+  final _statusBottom = ValueNotifier<double>(0);
+  bool _statusMeasurementQueued = false;
+
+  // The pane is independently rebuilt by the status notifier. Measure after
+  // layout so text scale, actual fonts, headers and changing status all count.
+  // Only the marker layout reads this value: the controller and camera stay.
+  void _measureStatusPane() {
+    if (_statusMeasurementQueued) return;
+    _statusMeasurementQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _statusMeasurementQueued = false;
+      if (!mounted) return;
+      final pane = _statusPaneKey.currentContext?.findRenderObject();
+      final map = _mapLayoutKey.currentContext?.findRenderObject();
+      if (pane is RenderBox && pane.hasSize && map is RenderBox && map.hasSize) {
+        _statusBottom.value = map.globalToLocal(
+          pane.localToGlobal(Offset(0, pane.size.height)),
+        ).dy;
+      }
+    });
+  }
+
   /// On a low screen the risen sheet leaves no room between the attribution and
   /// the panel above: a secondary control hides there instead of overlapping.
   Widget _whereRoom(double fromBottom, Widget child) {
@@ -469,6 +491,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     if (widget.mapHome) _building.read.removeListener(_focusSearchResult);
     _building.dispose();
     _status.dispose();
+    _statusBottom.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -1315,6 +1338,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
             : null,
         body: LayoutBuilder(builder: (context, constraints) {
           final nextViewport = constraints.biggest;
+          if (widget.mapHome) _measureStatusPane();
           if (_citySheet==null && _viewport != nextViewport && _selected != null) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted) { if (_selected case final current?) _revealSelection(current, null); }
@@ -1412,12 +1436,14 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                   ),
                 ),
                 if (widget.mapHome)
-                  MapHomeMarkerLayer(
+                  ValueListenableBuilder<double>(
+                    valueListenable: _statusBottom,
+                    builder: (context, statusBottom, _) => MapHomeMarkerLayer(
                     cityId: city.id,
                     features: _drawn?.features ?? const [],
                     overviewLandmarks: overview,
                     onOverviewSelected: _openOverviewLandmark,
-                    markerPadding: EdgeInsets.fromLTRB(left + 8, top + (mapFailed || _basemapRetrying ? 136 : 68), right + 8, bottom + 78),
+                    markerPadding: EdgeInsets.fromLTRB(left + 8, math.max(top, statusBottom) + 8, right + 8, bottom + 78),
                     selection: _filter,
                     selectedId: selected?.id,
                     selectedPoint: selected == null ? null : _anchor(selected),
@@ -1430,7 +1456,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                         _select(feature.id);
                       }
                     },
-                  ),
+                  )),
                 MarkerLayer(
                   markers: drawing.markers,
                 ),
@@ -1516,7 +1542,9 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
               child: Align(alignment:Alignment.topLeft,child:ConstrainedBox(
                 key:const ValueKey('map-status-pane'),
                 constraints:BoxConstraints(maxWidth:widget.mapHome ? double.infinity : 640),
-                child: Column(key:_statusPaneKey,mainAxisSize:MainAxisSize.min,
+                child: NotificationListener<SizeChangedLayoutNotification>(
+                onNotification: (_) { if (widget.mapHome) _measureStatusPane(); return false; },
+                child: SizeChangedLayoutNotifier(child: Column(key:_statusPaneKey,mainAxisSize:MainAxisSize.min,
                   crossAxisAlignment:CrossAxisAlignment.stretch,children:[
                     if (widget.mapHome)
                       Padding(
@@ -1557,19 +1585,27 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                         child:Align(alignment:Alignment.centerLeft,child:_MapPane(
                           child:Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:7),
                             child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-                              if(mapFailed||_basemapRetrying)Row(mainAxisSize:MainAxisSize.min,children:[
-                                Flexible(child:Text(_basemapRetrying?'Восстанавливаем стиль карты…':mapStyleUnavailable,
-                                  style:Theme.of(context).textTheme.bodySmall)),
-                                TextButton(key:const ValueKey('map-basemap-retry'),
-                                  onPressed:_basemapRetrying?null:_retryBasemap,child:const Text('Повторить')),
-                              ]),
-                              if(message!=null)Row(mainAxisSize:MainAxisSize.min,children:[
-                                Flexible(child:Text(message,style:Theme.of(context).textTheme.bodySmall)),
-                                if(status==_MapLoadStatus.failed)TextButton(onPressed:()=>_load(retry:true),child:const Text('Повторить')),
-                              ]),
+                              if(mapFailed||_basemapRetrying)
+                                _MapStatusAction(
+                                  message: _basemapRetrying?'Восстанавливаем стиль карты…':mapStyleUnavailable,
+                                  action: TextButton(key:const ValueKey('map-basemap-retry'),
+                                    style: TextButton.styleFrom(
+                                      minimumSize: const Size(44, 44),
+                                      visualDensity: VisualDensity.standard,
+                                      tapTargetSize: MaterialTapTargetSize.padded,
+                                    ),
+                                    onPressed:_basemapRetrying?null:_retryBasemap,child:const Text('Повторить')),
+                                ),
+                              if(message!=null)
+                                _MapStatusAction(
+                                  message: message,
+                                  action: status==_MapLoadStatus.failed
+                                      ? TextButton(onPressed:()=>_load(retry:true),child:const Text('Повторить'))
+                                      : null,
+                                ),
                             ])))));
                     }),
-                  ]),
+                  ]))),
               )),
             ),
             if(citySheet==null) Positioned.fill(child: Offstage(offstage: citySheet?.active == true, child: Align(alignment: Alignment.bottomCenter,
@@ -1777,6 +1813,29 @@ class _LoadedMapObjectsState extends State<_LoadedMapObjects> {
         ],
       ),
     );
+  }
+}
+
+/// Keep the message readable before allocating room for a wide retry target.
+class _MapStatusAction extends StatelessWidget {
+  const _MapStatusAction({required this.message, this.action});
+  final String message;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = Text(message, style: Theme.of(context).textTheme.bodySmall);
+    if (action == null) return label;
+    return LayoutBuilder(builder: (context, constraints) {
+      final stacked = constraints.maxWidth < 300 ||
+          MediaQuery.textScalerOf(context).scale(16) > 20;
+      return stacked
+          ? Column(mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [label, action!])
+          : Row(mainAxisSize: MainAxisSize.min,
+              children: [Flexible(child: label), action!]);
+    });
   }
 }
 

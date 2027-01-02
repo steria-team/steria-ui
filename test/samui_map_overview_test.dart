@@ -164,11 +164,14 @@ Future<void> _openPlace(
 
 void main() {
   for (final config in [
-    (design: 'glass', width: 390.0, theme: 'light', scale: 1.0),
-    (design: 'classic', width: 320.0, theme: 'dark', scale: 1.7),
+    for (final design in ['glass', 'classic'])
+      for (final width in [320.0, 390.0])
+        for (final theme in ['light', 'dark'])
+          for (final scale in [1.0, 1.7])
+            (design: design, width: width, theme: theme, scale: scale),
   ]) {
     testWidgets(
-      '${config.design} fallback banner clears all five icons and labels',
+      '${config.design} ${config.width} ${config.theme} ${config.scale} fallback banner clears all five icons and labels',
       (tester) async {
         final s = _Scenario();
         await s.run(
@@ -176,6 +179,23 @@ void main() {
           () async {
             final status = tester.getRect(_key('map-status-pane'));
             expect(_key('map-basemap-retry'), findsOneWidget);
+            final retry = tester.getRect(_key('map-basemap-retry'));
+            final message = tester.getRect(find.text(mapStyleUnavailable));
+            final screen = Rect.fromLTWH(0, 0, config.width, 844);
+            expect(screen.contains(status.topLeft), isTrue);
+            expect(status.bottom, lessThan(screen.bottom));
+            expect(message.width, greaterThan(150));
+            expect(retry.height, greaterThanOrEqualTo(44));
+            expect(_key('map-basemap-retry').hitTestable(), findsOneWidget);
+            if (config.width == 320 || config.scale == 1.7) {
+              expect(retry.top, greaterThanOrEqualTo(message.bottom));
+            }
+            for (final key in ['map-home-search', 'geo-nearby', 'geo-locate', 'map-credits']) {
+              final control = _key(key);
+              expect(control, findsWidgets);
+              expect(tester.getRect(control.first).overlaps(status), isFalse, reason: key);
+              expect(control.first.hitTestable(), findsOneWidget, reason: key);
+            }
             for (final place in samuiOverviewLandmarks) {
               final marker = _key('map-overview-marker-${place.id}');
               expect(marker, findsOneWidget, reason: place.title);
@@ -195,6 +215,12 @@ void main() {
                 isFalse,
                 reason: '${place.title} label overlaps $status',
               );
+              for (final rect in [tester.getRect(icon), tester.getRect(label)]) {
+                expect(rect.left, greaterThanOrEqualTo(0), reason: place.title);
+                expect(rect.top, greaterThanOrEqualTo(0), reason: place.title);
+                expect(rect.right, lessThanOrEqualTo(config.width), reason: place.title);
+                expect(rect.bottom, lessThanOrEqualTo(844), reason: place.title);
+              }
             }
           },
           design: config.design,
@@ -208,11 +234,6 @@ void main() {
           ),
         );
       },
-      // Explicitly deferred by the owner; retain the failing regression body.
-      // Re-enable after docs/samui-banner-followup.md is completed.
-      skip: config.design == 'classic' &&
-          config.width == 320 &&
-          config.scale == 1.7,
     );
   }
 
@@ -418,6 +439,58 @@ void main() {
       });
     });
   }
+
+  testWidgets('fallback retry preserves a selected exact building and filter', (tester) async {
+    final s = _Scenario()..buildings = true;
+    final recovery = Completer<vt.Style>();
+    var loads = 0;
+    await s.run(tester, () async {
+      await _openPlace(tester);
+      await tester.tap(find.text('Приблизить на карте'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('map-home-filters'));
+      await tester.pumpAndSettle();
+      final filter = _key('map-filter-switch-withInfo');
+      await tester.ensureVisible(filter);
+      await tester.tap(filter);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(_key('map-filter-show'));
+      await tester.tap(_key('map-filter-show'));
+      await tester.pumpAndSettle();
+      final beforeFilter = _cities(tester).mapFilter('samui');
+      expect(beforeFilter, isNot('all'));
+      final map = _controller(tester);
+      await tester.tapAt(tester.getTopLeft(_map()) + map.camera.latLngToScreenOffset(_buildingPoint));
+      await tester.pump(const Duration(milliseconds: 151));
+      await tester.pumpAndSettle();
+      final session = CitySheetScope.maybeOf(tester.element(_map()))!.coordinator.building!;
+      expect(session.current!.seed.featureId, _buildingId);
+      final before = map.camera;
+      final retry = _key('map-basemap-retry');
+      expect(retry.hitTestable(), findsOneWidget);
+      await tester.tap(retry);
+      await tester.pump();
+      expect(tester.widget<TextButton>(retry).onPressed, isNull);
+      expect(loads, 2);
+      expect(find.byType(TileLayer), findsOneWidget);
+      recovery.complete(vt.Style(theme: const vt.ThemeReader().read({'version': 8, 'layers': []}),
+          providers: vt.TileProviders({'o': vt.MemoryVectorTileProvider(tiles: {})})));
+      await tester.pumpAndSettle();
+      expect(retry, findsNothing);
+      expect(map.camera.center, before.center);
+      expect(map.camera.zoom, before.zoom);
+      expect(_cities(tester).mapFilter('samui'), beforeFilter);
+      expect(session.current!.seed.featureId, _buildingId);
+      expect(session.active, isTrue);
+      expect(tester.element(_map()).read<AppearanceCubit>().state.mapStyle, SteriaMapStyle.calm);
+      expect(s.requests.where((r) => r.url.path == '/v1/feature/$_buildingId'), hasLength(1));
+    }, style: 'calm', wrap: (child) => MapBasemapSources(
+      loader: (_) {loads++; return loads == 1 ? Future.error(StateError('fixture outage')) : recovery.future;},
+      child: child,
+    ));
+  });
 
   testWidgets(
     'root basemap retry retains overview camera and loading is single-flight',

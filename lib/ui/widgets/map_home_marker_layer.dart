@@ -220,7 +220,13 @@ class _MapHomeMarkerLayerState extends State<MapHomeMarkerLayer> {
         if (place.cityId != widget.cityId || !identities.add(place.id))
           continue;
         final point = camera.latLngToScreenOffset(place.point);
-        if (!viewport.contains(point)) continue;
+        // A newly taller status pane may cover a genuine overview anchor.
+        // Keep the true point/leader and try the existing bounded vertical
+        // displacement before dropping its visible icon and label.
+        if (!viewport.contains(point) &&
+            !(point.dx >= viewport.left && point.dx <= viewport.right &&
+              point.dy >= 0 && point.dy < viewport.top &&
+              viewport.top - point.dy <= 112)) continue;
         Rect? iconRect, labelRect;
         var displacement = 0.0;
         // True place anchors can be closer than a 44-point touch target.

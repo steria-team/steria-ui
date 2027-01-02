@@ -373,4 +373,9 @@ const captions = {
     for(const design of ['glass','classic'])
       for(const mode of ['owner-samuioperator','guest-samuioperator'])await run(design,mode,'expanded');
   } finally { await browser.close();await new Promise(resolve=>server.close(resolve)); }
+  // Additional isolated actual-browser banner matrix uses the same already
+  // compiled test entry and does not alter or skip any preceding case.
+  require('node:child_process').execFileSync(process.execPath, [
+    path.join(__dirname,'samui_banner_browser.cjs'), root, path.join(out,'samui-banner'),
+  ], {stdio:'inherit'});
 })().catch(e=>{console.error(e);process.exitCode=1;});
