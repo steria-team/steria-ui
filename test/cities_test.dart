@@ -1,3 +1,4 @@
+import 'building_detail_navigation.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' show PointerDeviceKind;
@@ -636,11 +637,8 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.byType(HousePage), findsOneWidget);
           expect(find.text('Test building'), findsWidgets);
-          await tester.scrollUntilVisible(
-            find.text('Найти сведения'),
-            180,
-            scrollable: find.byType(Scrollable).last,
-          );
+          await openBuildingSupplement(tester);
+          await revealBuildingFact(tester, find.text('Найти сведения'));
           expect(find.text('Найти сведения'), findsOneWidget);
           expect(requests.where((r) => r.method == 'POST'), isEmpty);
           await Scrollable.ensureVisible(
@@ -660,11 +658,8 @@ void main() {
           finished = true;
           await tester.pump(const Duration(seconds: 3));
           await tester.pumpAndSettle();
-          await tester.scrollUntilVisible(
-            find.text('Подтверждённый архитектор'),
-            -180,
-            scrollable: find.byType(Scrollable).last,
-          );
+          await closeBuildingSupplement(tester);
+          await revealBuildingFact(tester, find.text('Подтверждённый архитектор'));
           expect(find.text('Подтверждённый архитектор'), findsOneWidget);
           await _openBuildingSources(tester);
           await tester.scrollUntilVisible(
@@ -957,11 +952,8 @@ void main() {
             if (fixture == _named) {
               expect(find.byType(HousePage), findsOneWidget);
               expect(find.text('Bonny hotel'), findsWidgets);
-              await tester.scrollUntilVisible(
-                find.text('Найти сведения'),
-                180,
-                scrollable: find.byType(Scrollable).last,
-              );
+              await openBuildingSupplement(tester);
+              await revealBuildingFact(tester, find.text('Найти сведения'));
               expect(find.text('Найти сведения'), findsOneWidget);
             } else {
               expect(find.byType(HousePage), findsOneWidget);
@@ -976,7 +968,8 @@ void main() {
               scrollable: find.byType(Scrollable).last,
             );
             expect(find.text('OpenStreetMap'), findsOneWidget);
-            Navigator.of(tester.element(find.text('OpenStreetMap'))).pop();
+            await closeBuildingSupplement(tester);
+            Navigator.of(tester.element(find.byType(HousePage))).pop();
             await tester.pumpAndSettle();
           }
           expect(calls.where((r) => r.method != 'GET'), isEmpty);
@@ -1006,14 +999,9 @@ void main() {
 }
 
 Future<void> _openBuildingSources(WidgetTester tester) async {
+  await openBuildingSupplement(tester);
   final disclosure = find.byKey(const ValueKey('building-data-disclosure'));
-  await tester.scrollUntilVisible(
-    disclosure,
-    180,
-    scrollable: find.byType(Scrollable).last,
-  );
-  await tester.ensureVisible(disclosure);
-  await tester.pumpAndSettle();
+  await revealBuildingFact(tester, disclosure);
   await tester.tap(
     find.descendant(
       of: disclosure,

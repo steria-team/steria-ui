@@ -1,3 +1,4 @@
+import 'building_detail_navigation.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -174,7 +175,7 @@ void main(){
           }
           expanded();
           final cat=find.byKey(const ValueKey('building-reliability-summary'));
-          await tester.ensureVisible(cat);await tester.pumpAndSettle();
+          await revealBuildingFact(tester, cat);
           final before=requests.length;
           await tester.tap(cat);await tester.pumpAndSettle();
           expect(find.text('Точность сведений: Расширенная'),findsOneWidget);
@@ -203,7 +204,7 @@ void main(){
             'filtered_fields':['style','purpose','floors'],'missing_fields':['style','purpose'],
           }));
           await tester.pumpAndSettle();strict();
-          await tester.ensureVisible(cat);await tester.pumpAndSettle();
+          await revealBuildingFact(tester, cat);
           final strictBefore=requests.length;
           await tester.tap(cat);await tester.pumpAndSettle();
           expect(find.text('Точность сведений: Строгая'),findsOneWidget);

@@ -20,12 +20,11 @@ import 'package:steriaf/ui/widgets/feature_house_loader.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/widgets/research_desk.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
-import 'package:steriaf/ui/glass/glass_house_detail_row.dart';
-import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
-import 'package:steriaf/ui/widgets/house_picture_switch.dart';
+import 'package:steriaf/ui/widgets/sheet_fact_group.dart';
 import 'package:steriaf/ui/widgets/house_image.dart';
 
 import 'launch.dart';
+import 'building_detail_navigation.dart';
 import 'settings_navigation.dart';
 
 const _city = {
@@ -122,34 +121,31 @@ void main() {
     },
   );
 
-  test(
-    'Samui accepts only a proxied photo with a named licence and matching drawing IDs',
-    () {
-      final verified = HouseData.fromJson(_house(image: true), cityId: 'samui');
-      expect(verified.photo?.credit, contains('CC BY-SA'));
-      expect(houseMorphIdentity(verified), 'samui:feature:$_id');
-      expect(verified.illustration, '/v1/illustration/$_drawing?v=2');
-      expect(verified.illustrationBeta, '/v1/illustration/$_drawing/beta?v=1');
-      expect(verified.purposeUrl, isNull);
-      final wrong = HouseData.fromJson({
-        ..._house(image: true),
-        'illustration': '/v1/illustration/spb-id',
-        'illustration_beta': 'https://evil.invalid/x',
-      }, cityId: 'samui');
-      expect(wrong.illustration, isNull);
-      expect(wrong.illustrationBeta, isNull);
-      final unlicensed = HouseData.fromJson({
-        ..._house(image: true),
-        'photo': {..._photo, 'license': ''},
-      }, cityId: 'samui');
-      expect(unlicensed.photo, isNull);
-      expect(houseMorphIdentity(unlicensed), isNull);
-      // The drawings do not depend on the photo or its licence.
-      expect(unlicensed.illustration, verified.illustration);
-      expect(unlicensed.illustrationBeta, verified.illustrationBeta);
-      expect(verified.signInTarget, 'steria-feature://samui/$_id');
-    },
-  );
+  test('Samui accepts only a proxied photo with a named licence and matching drawing IDs', () {
+    final verified = HouseData.fromJson(_house(image: true), cityId: 'samui');
+    expect(verified.photo?.credit, contains('CC BY-SA'));
+    expect(houseMorphIdentity(verified), 'samui:feature:$_id');
+    expect(verified.illustration, '/v1/illustration/$_drawing?v=2');
+    expect(verified.illustrationBeta, '/v1/illustration/$_drawing/beta?v=1');
+    expect(verified.purposeUrl, isNull);
+    final wrong = HouseData.fromJson({
+      ..._house(image: true),
+      'illustration': '/v1/illustration/spb-id',
+      'illustration_beta': 'https://evil.invalid/x',
+    }, cityId: 'samui');
+    expect(wrong.illustration, isNull);
+    expect(wrong.illustrationBeta, isNull);
+    final unlicensed = HouseData.fromJson({
+      ..._house(image: true),
+      'photo': {..._photo, 'license': ''},
+    }, cityId: 'samui');
+    expect(unlicensed.photo, isNull);
+    expect(houseMorphIdentity(unlicensed), isNull);
+    // The drawings do not depend on the photo or its licence.
+    expect(unlicensed.illustration, verified.illustration);
+    expect(unlicensed.illustrationBeta, verified.illustrationBeta);
+    expect(verified.signInTarget, 'steria-feature://samui/$_id');
+  });
   test('City feed accepts only same-city IDs and forward pagination', () async {
     await http.runWithClient(
       () async {
@@ -210,7 +206,9 @@ void main() {
           expect(find.text('Fixture Research Hotel'), findsOneWidget);
           expect(find.text('Second fixture'), findsOneWidget);
           failingOffset = 0;
-          final city = tester.element(find.text('Second fixture')).read<CityCubit>();
+          final city = tester
+              .element(find.text('Second fixture'))
+              .read<CityCubit>();
           // Two actual notifications in the same turn (photo and fact commit)
           // must share one refresh, and a repeated revision is ignored.
           city.notifyFeedChanged();
@@ -293,6 +291,7 @@ void main() {
             expect(find.text('1950'), findsWidgets);
             expect(requests.where((r) => r.method == 'POST'), isEmpty);
             expect(find.text('Найти фото'), findsNothing);
+            await openBuildingSupplement(tester);
             final action = find.text('Дополнить сведения');
             await tester.scrollUntilVisible(
               action,
@@ -316,44 +315,30 @@ void main() {
             await tester.pumpAndSettle();
             expect(find.byType(ResearchDesk), findsNothing);
             expect(requests.where((r) => r.method == 'POST'), hasLength(1));
-            final photoChoice = find.byKey(
-              const ValueKey('picture-choice-photo'),
+            await closeBuildingSupplement(tester);
+            final photo = find.byWidgetPredicate(
+              (w) => w is HouseImage && w.photo?.url == _photo['url'],
             );
             await tester.scrollUntilVisible(
-              photoChoice,
+              photo,
               -220,
-              scrollable: find.byType(Scrollable).last,
+              scrollable: buildingDetailScrollable(),
             );
             await tester.pumpAndSettle();
-            expect(
-              tester
-                  .widget<HousePictureSwitch>(find.byType(HousePictureSwitch))
-                  .selected,
-              PictureChoice.photo,
-            );
-            expect(
-              find.byKey(const ValueKey('picture-choice-beta')),
-              findsOneWidget,
-            );
-            expect(
-              // The owner trace gate may read old public statistics. Never
-              // confuse that GET with touching a drawing's endpoint.
-              requests.where((r) => r.url.path.startsWith('/v1/illustration/')),
-              isEmpty,
-            );
-            await tester.tap(find.byKey(const ValueKey('picture-choice-beta')));
-            await tester.pumpAndSettle();
+            expect(photo, findsOneWidget);
+            // Stored variants are read-only; generating still needs the explicit chooser.
             expect(
               requests.where(
                 (r) =>
                     r.method == 'POST' &&
-                    r.url.path == '/v1/illustration/$_drawing/beta',
+                    r.url.path.startsWith('/v1/illustration/'),
               ),
               isEmpty,
             );
-            final create = find.byKey(const ValueKey('explicit-drawing-start'));
-            await tester.ensureVisible(create);
-            await tester.tap(create);
+            await tester.tap(find.byKey(const ValueKey('map-building-draw')));
+            await tester.pumpAndSettle();
+            expect(requests.where((r) => r.method == 'POST'), hasLength(1));
+            await tester.tap(find.byKey(const ValueKey('draw-beta')));
             await tester.pumpAndSettle();
             expect(
               requests.where(
@@ -372,7 +357,7 @@ void main() {
               ),
               isEmpty,
             );
-            Navigator.of(tester.element(find.byType(HousePictureSwitch))).pop();
+            await tester.tap(find.byKey(const ValueKey('building-sheet-back')));
             await tester.pumpAndSettle();
             expect(
               requests.where((r) => r.url.path == '/v1/city/houses').length,
@@ -394,16 +379,20 @@ void main() {
               expect(r.method, 'POST');
               expect(r.headers['Authorization'], 'Bearer signed-in');
               researching = true;
-              return _json({..._detail(status: 'researching'), 'stage': 'research', 'photo_status': 'not_tried'}, 202);
+              return _json({
+                ..._detail(status: 'researching'),
+                'stage': 'research',
+                'photo_status': 'not_tried',
+              }, 202);
             }
             if (path == '/v1/feature/$_id')
-              return _json(
-                {..._detail(
+              return _json({
+                ..._detail(
                   status: researching && !finished ? 'researching' : 'partial',
                   image: published,
-                ), 'research_refresh_available': true},
-                researching && !finished ? 202 : 200,
-              );
+                ),
+                'research_refresh_available': true,
+              }, researching && !finished ? 202 : 200);
             if (path == '/v1/illustration/$_drawing/beta')
               return http.Response('', r.method == 'POST' ? 429 : 204);
             return http.Response('', 404);
@@ -733,6 +722,7 @@ void main() {
             await launch(tester, width: 600, loadCities: true);
             await tester.tap(find.text('Fixture Research Hotel').first);
             await tester.pumpAndSettle();
+            await openBuildingSupplement(tester);
             final button = find.text('Повторить поиск сведений');
             await tester.scrollUntilVisible(
               button,
@@ -777,15 +767,13 @@ void main() {
             expect(find.byType(ResearchDesk), findsNothing);
             expect(calls.where((r) => r.method == 'POST'), hasLength(1));
             expect(find.text('Дополнить сведения'), findsNothing);
+            await closeBuildingSupplement(tester);
             // Not just one global disclaimer: adjacent field-specific provenance.
-            final rowType = design == 'glass'
-                ? GlassHouseDetailRow
-                : ClassicHouseDetailRow;
-            Finder field(String title) => find.byWidgetPredicate(
-              (w) =>
-                  (w is GlassHouseDetailRow && w.title == title) ||
-                  (w is ClassicHouseDetailRow && w.title == '$title:'),
-            );
+            Finder field(String title) => title == 'Год постройки'
+                ? find.byKey(const ValueKey('building-primary-year'))
+                : find.byWidgetPredicate(
+                    (w) => w is SheetFactRow && w.fact.title == title,
+                  );
             for (final (label, expected) in [
               ('Назначение', true),
               ('Год постройки', true),
@@ -799,7 +787,7 @@ void main() {
                 expected ? findsOneWidget : findsNothing,
               );
             }
-            expect(find.byType(rowType), findsWidgets);
+            expect(find.byType(SheetFactRow), findsWidgets);
             final yearRow = field('Год постройки');
             await reveal(yearRow);
             expect(
@@ -866,6 +854,7 @@ void main() {
           await launch(tester, width: 600, loadCities: true);
           await tester.tap(find.text('Fixture Research Hotel').first);
           await tester.pumpAndSettle();
+          await openBuildingSupplement(tester);
           final action = find.text('Повторить поиск сведений');
           await tester.scrollUntilVisible(
             action,
@@ -958,12 +947,17 @@ void main() {
           await tester.pumpAndSettle();
           expect(gets, 1);
           expect(posts, 0);
-          final quotaLabel = find.text(owner
-              ? 'Лимит поиска для администратора не установлен'
-              : 'Осталось сегодня: 2');
+          await openBuildingSupplement(tester);
+          final quotaLabel = find.text(
+            owner
+                ? 'Лимит поиска для администратора не установлен'
+                : 'Осталось сегодня: 2',
+          );
           if (quotaLabel.evaluate().isEmpty)
             await tester.scrollUntilVisible(
-              quotaLabel, 120, scrollable: find.byType(Scrollable).first,
+              quotaLabel,
+              120,
+              scrollable: find.byType(Scrollable).first,
             );
           await tester.ensureVisible(quotaLabel);
           await tester.pumpAndSettle();
@@ -1084,6 +1078,7 @@ void main() {
           await launch(tester, width: 600, loadCities: true);
           await tester.tap(find.text('Fixture Research Hotel').first);
           await tester.pumpAndSettle();
+          await openBuildingSupplement(tester);
           expect(
             find.text('Войдите, чтобы искать недостающие сведения.'),
             findsOneWidget,
@@ -1212,9 +1207,10 @@ void main() {
             await tester.pumpAndSettle();
             await tester.tap(find.text('Fixture Research Hotel').first);
             await tester.pumpAndSettle();
-            // Verify the building fact before scrolling to the separate
-            // site-evidence panel; virtualized card rows needn't remain built.
+            // Keep the building fact on its own card and inspect site evidence
+            // through the canonical supplement surface.
             expect(find.text('Гостиница'), findsOneWidget);
+            await openBuildingSupplement(tester);
             await tester.scrollUntilVisible(
               find.text('Объект в здании'),
               120,
@@ -1243,6 +1239,7 @@ void main() {
               findsNothing,
             );
             expect(find.text('Public Cafe Fixture'), findsNothing);
+            await closeBuildingSupplement(tester);
             await tester.scrollUntilVisible(
               find.text('Гостиница'),
               -120,
@@ -1365,6 +1362,7 @@ void main() {
               expect(find.text('Fixture Research Hotel'), findsWidgets);
               expect(find.text('Гостиница'), findsOneWidget);
               expect(find.text('1950'), findsOneWidget);
+              await openBuildingSupplement(tester);
               await tester.scrollUntilVisible(
                 find.text('Public Cafe Fixture'),
                 120,
@@ -1563,7 +1561,10 @@ void main() {
               final sources = find.text('Источники места');
               // With the primary year/address above this section, align the
               // source control away from the Classic floating bottom bar.
-              await Scrollable.ensureVisible(tester.element(sources), alignment: .25);
+              await Scrollable.ensureVisible(
+                tester.element(sources),
+                alignment: .25,
+              );
               await tester.pumpAndSettle();
               expect(sources.hitTestable(), findsOneWidget);
               await tester.tap(sources);
@@ -1578,6 +1579,7 @@ void main() {
                 findsOneWidget,
               );
               expect(find.text('Источник адреса'), findsOneWidget);
+              await openBuildingSupplement(tester);
               final mapData = find.text('Подпись и данные карты');
               await tester.scrollUntilVisible(
                 mapData,
@@ -1692,7 +1694,7 @@ void main() {
                 const ValueKey('reviewed-site-evidence'),
               );
               final unknown = find.byKey(
-                const ValueKey('unknown-building-disclosure'),
+                const ValueKey('building-sheet-completion'),
               );
               expect(summary, findsOneWidget);
               final siteTitle = find.descendant(
@@ -1736,8 +1738,17 @@ void main() {
                 );
               }
               expect(unknown, findsOneWidget);
-              expect(find.byKey(const ValueKey('building-primary-year')), findsOneWidget);
-              expect(find.descendant(of: find.byKey(const ValueKey('building-primary-year')), matching: find.text('Пока неизвестно')), findsOneWidget);
+              expect(
+                find.byKey(const ValueKey('building-primary-year')),
+                findsOneWidget,
+              );
+              expect(
+                find.descendant(
+                  of: find.byKey(const ValueKey('building-primary-year')),
+                  matching: find.text('Год неизвестен'),
+                ),
+                findsOneWidget,
+              );
               expect(find.textContaining('Архитекторы'), findsNothing);
               expect(find.text('Официальный сайт'), findsNothing);
               expect(
@@ -1771,29 +1782,28 @@ void main() {
               await tester.pumpAndSettle();
               await tester.tap(sources);
               await tester.pumpAndSettle();
-              await tester.scrollUntilVisible(
-                unknown,
-                120,
-                scrollable: find.byType(Scrollable).last,
-              );
-              await tester.tap(find.text('О здании · пока нет сведений'));
-              await tester.pumpAndSettle();
+              await openBuildingSupplement(tester);
               expect(find.textContaining('Год постройки'), findsOneWidget);
               expect(find.textContaining('Архитекторы'), findsOneWidget);
               expect(find.text('Пока неизвестно'), findsWidgets);
-              await tester.ensureVisible(
-                find.text('О здании · пока нет сведений'),
-              );
-              await tester.pumpAndSettle();
-              await tester.tap(find.text('О здании · пока нет сведений'));
-              await tester.pumpAndSettle();
-              expect(find.byKey(const ValueKey('building-primary-year')), findsOneWidget);
-              expect(find.descendant(of: find.byKey(const ValueKey('building-primary-year')), matching: find.text('Пока неизвестно')), findsOneWidget);
+              await closeBuildingSupplement(tester);
               expect(
-                find.byKey(const ValueKey('house-jump-nearby')),
+                find.byKey(const ValueKey('building-primary-year')),
                 findsOneWidget,
               );
+              expect(
+                find.descendant(
+                  of: find.byKey(const ValueKey('building-primary-year')),
+                  matching: find.text('Год неизвестен'),
+                ),
+                findsOneWidget,
+              );
+              expect(
+                find.byKey(const ValueKey('house-jump-nearby')),
+                findsNothing,
+              );
               if (width == 390) {
+                await openBuildingSupplement(tester);
                 final action = find.text('Исследовать объект в здании · Бета');
                 await tester.scrollUntilVisible(
                   action,
@@ -1812,6 +1822,7 @@ void main() {
                   scrollable: find.byType(Scrollable).last,
                 );
                 expect(trace, findsOneWidget);
+                await closeBuildingSupplement(tester);
               }
               expect(
                 calls.where((r) => r.url.path == '/v1/feature/$id/osm'),
@@ -1828,7 +1839,9 @@ void main() {
               } else if (design == 'glass') {
                 await tester.tap(find.byIcon(CupertinoIcons.chevron_back));
               } else {
-                await tester.tap(find.byType(BackButton));
+                await tester.tap(
+                  find.byKey(const ValueKey('building-sheet-back')),
+                );
               }
               await tester.pumpAndSettle();
               expect(find.byType(FeatureHouseLoader), findsNothing);
@@ -1906,10 +1919,21 @@ void main() {
               scrollable: find.byType(Scrollable).last,
             );
             expect(style, findsOneWidget);
-            // Only what is not known is folded.
-            expect(find.byKey(const ValueKey('building-primary-year')), findsOneWidget);
-            expect(find.descendant(of: find.byKey(const ValueKey('building-primary-year')), matching: find.text('Пока неизвестно')), findsOneWidget);
-            expect(find.textContaining('Пока не знаем:'), findsOneWidget);
+            // Known facts remain on the card; unknown facts are in its supplement.
+            expect(
+              find.byKey(const ValueKey('building-primary-year')),
+              findsOneWidget,
+            );
+            expect(
+              find.descendant(
+                of: find.byKey(const ValueKey('building-primary-year')),
+                matching: find.text('Год неизвестен'),
+              ),
+              findsOneWidget,
+            );
+            await openBuildingSupplement(tester);
+            expect(find.text('Год постройки'), findsOneWidget);
+            expect(find.text('Пока неизвестно'), findsWidgets);
             expect(
               find.byKey(const ValueKey('reviewed-site-evidence')),
               findsNothing,
@@ -2018,6 +2042,7 @@ void main() {
               await tester.pumpAndSettle();
               expect(find.text('1950'), findsOneWidget);
               expect(find.text('Гостиница'), findsOneWidget);
+              await openBuildingSupplement(tester);
               await tester.scrollUntilVisible(
                 find.textContaining(
                   'Название места на карте требует уточнения',
@@ -2117,6 +2142,7 @@ void main() {
             await tester.pumpAndSettle();
             expect(find.text('Public Cafe Fixture'), findsNothing);
             expect(find.text('Гостиница'), findsOneWidget);
+            await openBuildingSupplement(tester);
             expect(
               find.textContaining(switch (response.statusCode) {
                 200 => 'Однозначное совпадение не найдено',
@@ -2180,6 +2206,7 @@ void main() {
             await launch(tester, width: 600, loadCities: true);
             await tester.tap(find.text('Fixture Research Hotel').first);
             await tester.pumpAndSettle();
+            await openBuildingSupplement(tester);
             final action = find.text('Управляемый поиск · Бета');
             expect(action, owner ? findsOneWidget : findsNothing);
             expect(find.text('Повторить поиск сведений'), findsOneWidget);
@@ -2310,6 +2337,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.byType(FeatureHouseLoader), findsOneWidget);
           expect(find.text('Здание без названия'), findsWidgets);
+          await openBuildingSupplement(tester);
           expect(find.text('Public Cafe Fixture'), findsOneWidget);
           expect(find.text('Найти сведения'), findsNothing);
           final action = find.text('Исследовать объект в здании · Бета');
@@ -2406,6 +2434,7 @@ void main() {
             await launch(tester, width: 600, loadCities: true);
             await tester.tap(find.text('Fixture Research Hotel').first);
             await tester.pumpAndSettle();
+            await openBuildingSupplement(tester);
             expect(
               find.text(
                 'Осталось запусков экспериментального пилота: $remaining',
@@ -2486,6 +2515,7 @@ void main() {
           await launch(tester, width: 390, loadCities: true);
           await tester.tap(find.text('Fixture Research Hotel').first);
           await tester.pumpAndSettle();
+          await openBuildingSupplement(tester);
           final action = find.text('Найти сведения');
           await tester.scrollUntilVisible(
             action,
@@ -2499,6 +2529,7 @@ void main() {
           expect(find.text('Ищу сведения'), findsOneWidget);
           expect(find.text('Карточку можно закрыть'), findsOneWidget);
           expect(posts, 1);
+          await closeBuildingSupplement(tester);
           Navigator.of(tester.element(find.byType(FeatureHouseLoader))).pop();
           await tester.pumpAndSettle();
           final before = detailGets;
@@ -2507,6 +2538,7 @@ void main() {
           expect(detailGets, before);
           await tester.tap(find.text('Fixture Research Hotel').first);
           await tester.pumpAndSettle();
+          await openBuildingSupplement(tester);
           expect(find.text('Сверяю источники'), findsOneWidget);
           expect(posts, 1);
           expect(detailGets, before + 1);

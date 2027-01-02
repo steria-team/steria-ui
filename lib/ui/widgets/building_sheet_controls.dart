@@ -194,3 +194,21 @@ class BuildingSheetButton extends StatelessWidget {
         )));
   }
 }
+
+/// Shared single navigation row for architect pages and their in-card step.
+class BuildingDetailHeader extends StatelessWidget {
+  const BuildingDetailHeader({super.key,required this.title,required this.backLabel,required this.onBack,this.backKey});
+  final String title,backLabel;
+  final VoidCallback onBack;
+  final Key? backKey;
+  @override Widget build(BuildContext context){
+    final theme=Theme.of(context);final glass=theme.extension<GlassColors>();
+    return Padding(padding:EdgeInsets.fromLTRB(14,BuildingSheetMetrics.headerTop(context),14,14),
+      child:Row(children:[
+        BuildingSheetButton(key:backKey,label:backLabel,icon:CupertinoIcons.chevron_back,onTap:onBack,onGlass:true),
+        const SizedBox(width:13),
+        Expanded(child:Text(title,style:TextStyle(fontSize:14,fontWeight:FontWeight.w500,
+          color:glass?.secondaryLabel??theme.colorScheme.onSurfaceVariant))),
+      ]));
+  }
+}

@@ -85,38 +85,28 @@ void main() {
             await tester.pumpAndSettle();
             expect(posts(), isEmpty);
             if (photo) {
-              final view = tester.widget<HousePictureSwitch>(
-                find.byType(HousePictureSwitch),
-              );
-              expect(view.selected, PictureChoice.photo);
-              await tester.tap(
-                find.byKey(const ValueKey('picture-choice-classic')),
-              );
-              await tester.pumpAndSettle();
-              // Choosing a variant only reads.
-              expect(posts(), isEmpty);
-              expect(
-                calls.any((r) => r.url.path.startsWith('/v1/illustration/')),
-                isTrue,
-              );
+              // An absent variant is offered in the explicit drawing chooser;
+              // the canonical card switches only between already-ready media.
+              expect(find.byType(HousePictureSwitch), findsNothing);
+              await tester.tap(find.byKey(const ValueKey('map-building-draw')));
             } else {
               await tester.tap(find.text('Нарисовать').first);
-              await tester.pumpAndSettle();
-              expect(posts(), isEmpty);
-              await tester.tap(find.text('ИИ').last);
-              await tester.pump();
-              await tester.pump(const Duration(seconds: 1));
-              expect(posts(), hasLength(1));
-              expect(posts().single.url.queryParameters, {
-                'v': '2',
-                'city': 'msk',
-                'feature_id': fixture.id('msk'),
-              });
-              expect(
-                posts().single.headers['X-Steria-Intent'],
-                'explicit-search',
-              );
             }
+            await tester.pumpAndSettle();
+            expect(posts(), isEmpty);
+            expect(calls.any((r) => r.url.path.startsWith('/v1/illustration/')), isTrue);
+            await tester.tap(find.byKey(const ValueKey('draw-classic')));
+            await tester.pump();
+            await tester.pump(const Duration(seconds: 1));
+            expect(posts(), hasLength(1));
+            expect(posts().single.url.path,
+                '/v1/illustration/${parity.imageId('msk', fixture.id('msk'))}');
+            expect(posts().single.url.queryParameters, {
+              'v': '2',
+              if (!photo) 'city': 'msk',
+              if (!photo) 'feature_id': fixture.id('msk'),
+            });
+            expect(posts().single.headers['X-Steria-Intent'], 'explicit-search');
             expect(find.textContaining('недоступен для этой'), findsNothing);
             expect(tester.takeException(), isNull);
             await tester.pumpWidget(const SizedBox());

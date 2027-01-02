@@ -80,6 +80,7 @@ void main() {
     expect(primaryYearText(buildingCardFacts(balanced, null).singleWhere((r) => r.field == 'years')), '1964');
     final strict = applyBuildingResearch(raw, null, raw.buildingFacts, strict: true);
     expect(primaryYearText(buildingCardFacts(strict, null).singleWhere((r) => r.field == 'years')), isEmpty);
+    expect(SearchMissingFacts(buildingCardFacts(strict, null), {'years'}).hiddenNames, 'год постройки');
   });
 
   testWidgets('candidate evidence explains matching scope and uncertainty', (tester) async {
@@ -104,4 +105,18 @@ void main() {
       await tester.pumpAndSettle();
     }
   });
+
+  testWidgets('near register explains precise match and construction year semantics', (tester) async {
+    final fact = BuildingFact.fromJson(candidate([claim('1964', 'mytishchi_register_near', precision: 'source_building_year')]));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) => TextButton(
+      onPressed: () => openFactEvidence(context, field: 'Год постройки', fact: fact),
+      child: const Text('Посмотреть источник'),
+    )))));
+    await tester.tap(find.text('Посмотреть источник'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('точка в 1,9 м'), findsOneWidget);
+    expect(find.textContaining('Год постройки по источнику'), findsOneWidget);
+    expect(find.textContaining('исторический факт не подтверждён независимо'), findsOneWidget);
+  });
+
 }

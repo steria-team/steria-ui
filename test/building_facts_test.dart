@@ -1,3 +1,4 @@
+import 'building_detail_navigation.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -276,18 +277,7 @@ void main() {
             'location.cities': json.encode(photo.catalog()),
           });
           final calls = <http.Request>[];
-          Future<void> reveal(Finder target, {double delta = 150}) async {
-            if (target.evaluate().isEmpty) {
-              await tester.scrollUntilVisible(
-                target,
-                delta,
-                scrollable: find.byType(Scrollable).first,
-                maxScrolls: 60,
-              );
-            }
-            await tester.ensureVisible(target.first);
-            await tester.pumpAndSettle();
-          }
+          Future<void> reveal(Finder target, {double delta = 150}) => revealBuildingFact(tester, target);
 
           await http.runWithClient(
             () async {
@@ -386,6 +376,7 @@ void main() {
               await tester.pumpAndSettle();
               expect(copied, ['Новая улица, 1']);
               if (city != 'spb') {
+                await openBuildingSupplement(tester);
                 final disclosure = find.byKey(
                   const ValueKey('building-data-disclosure'),
                 );

@@ -16,9 +16,9 @@ class BuildingSheetNavigationScope extends InheritedWidget {
       context.dependOnInheritedWidgetOfExactType<BuildingSheetNavigationScope>();
 
   Future<T?> step<T>(BuildContext context,WidgetBuilder builder,
-    {String title='Подробнее',bool showTitle=true}) {
+    {String title='Подробнее',bool showTitle=true,bool compactHeader=false}) {
     final previous=ModalRoute.of(context)?.settings.name;
-    return state.step<T>(builder,title:title,showTitle:showTitle,
+    return state.step<T>(builder,title:title,showTitle:showTitle,compactHeader:compactHeader,
       previousTitle:previous==null||previous==BuildingSheetNavigator.rootRoute
         ?rootTitle:previous);
   }
@@ -42,6 +42,10 @@ class BuildingSheetNavigator extends StatefulWidget {
 class BuildingSheetNavigatorState extends State<BuildingSheetNavigator> {
   final _navigator=GlobalKey<NavigatorState>();
   final _observer=_BuildingStepObserver();
+  final _stepAtTop=<Route<dynamic>,bool>{};
+  /// Scroll arbitration follows the currently visible step, not the root
+  /// building left underneath the architect/source page.
+  bool? get activeAtTop=>_observer.routes.length>1?(_stepAtTop[_observer.routes.last]??true):null;
   String get activeTitle=>_observer.names.lastOrNull==null||_observer.names.lastOrNull==BuildingSheetNavigator.rootRoute?widget.rootTitle:_observer.names.last!;
   late final _root=ValueNotifier<WidgetBuilder>(widget.root);
 
@@ -52,19 +56,22 @@ class BuildingSheetNavigatorState extends State<BuildingSheetNavigator> {
   }
 
   Future<T?> step<T>(WidgetBuilder builder,{required String title,
-    required String previousTitle,bool showTitle=true}){
+    required String previousTitle,bool showTitle=true,bool compactHeader=false}){
     final navigator=_navigator.currentState;
     // No hidden partial sheet can launch an internal action. The root
     // building remains mounted while a step is presented or collapsed.
     if(!mounted||navigator==null||!widget.fullSettled.value)return Future<T?>.value(null);
-    return navigator.push<T>(PageRouteBuilder<T>(
+    late final PageRouteBuilder<T> route;
+    route=PageRouteBuilder<T>(
       settings:RouteSettings(name:title),
       transitionDuration:SteriaMotion.fade(context),
       reverseTransitionDuration:SteriaMotion.fade(context),
       pageBuilder:(context,_,__)=>_BuildingSheetStep(
-        previousTitle:previousTitle,title:title,builder:builder,showTitle:showTitle),
+        previousTitle:previousTitle,title:title,builder:builder,showTitle:showTitle,compactHeader:compactHeader,
+        onScroll:(atTop)=>_stepAtTop[route]=atTop),
       transitionsBuilder:(_,animation,__,child)=>FadeTransition(opacity:animation,child:child),
-    ));
+    );
+    return navigator.push<T>(route).whenComplete(()=>_stepAtTop.remove(route));
   }
 
   @override
@@ -95,21 +102,26 @@ class BuildingSheetNavigatorState extends State<BuildingSheetNavigator> {
 
 class _BuildingStepObserver extends NavigatorObserver{
   final names=<String?>[];
-  @override void didPush(Route<dynamic> route,Route<dynamic>? previousRoute){names.add(route.settings.name);}
-  @override void didPop(Route<dynamic> route,Route<dynamic>? previousRoute){if(names.isNotEmpty)names.removeLast();}
+  final routes=<Route<dynamic>>[];
+  @override void didPush(Route<dynamic> route,Route<dynamic>? previousRoute){names.add(route.settings.name);routes.add(route);}
+  @override void didPop(Route<dynamic> route,Route<dynamic>? previousRoute){if(names.isNotEmpty)names.removeLast();routes.remove(route);}
 }
 
 /// The user asked for step back, never a close cross. A step lives in the
 /// same full sheet and its content can still return any existing typed value.
 class _BuildingSheetStep extends StatelessWidget{
   const _BuildingSheetStep({required this.previousTitle,required this.title,
-    required this.builder,required this.showTitle});
+    required this.builder,required this.showTitle,required this.compactHeader,required this.onScroll});
   final String previousTitle,title;
-  final WidgetBuilder builder;final bool showTitle;
+  final WidgetBuilder builder;final bool showTitle,compactHeader;
+  final ValueChanged<bool> onScroll;
   @override
   Widget build(BuildContext context)=>Material(
     color:BuildingSheetMetrics.page(context),
     child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(compactHeader)BuildingDetailHeader(title:title,backLabel:'Назад · $previousTitle',
+        backKey:const ValueKey('building-sheet-step-back'),onBack:()=>Navigator.of(context).pop())
+      else ...[
       SizedBox(height:BuildingSheetMetrics.headerTop(context)),
       Align(alignment:Alignment.centerLeft,child:TextButton.icon(
         key:const ValueKey('building-sheet-step-back'),
@@ -122,7 +134,12 @@ class _BuildingSheetStep extends StatelessWidget{
         padding:const EdgeInsets.symmetric(horizontal:16,vertical:4),
         child:Text(title,style:Theme.of(context).textTheme.titleLarge,
           textAlign:TextAlign.start))),
-      Expanded(child:Builder(builder:builder)),
+      ],
+      Expanded(child:NotificationListener<ScrollNotification>(onNotification:(notification){
+        if(notification.depth==0&&notification.metrics.axis==Axis.vertical)
+          onScroll(notification.metrics.pixels<=notification.metrics.minScrollExtent+.5);
+        return false;
+      },child:Builder(builder:builder))),
     ]),
   );
 }

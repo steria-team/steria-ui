@@ -135,6 +135,8 @@ const captions = {
         await get(/Текущий внешний вид не подтверждён/);
         await get(/Условия лицензии/);
         await shot('historic-attribution');
+        // The modal intentionally hides the background accessibility tree.
+        await click(/^Закрыть$/);await wait(350);await top();
         const count=await counters();assert(count.get>=1 && count.post===0 && count.blocked===0, 'reviewed evidence must read only synthetic authentication');
         checks.push('synthetic role only; candidate and conflict stay contextual; primary year missing; strict filtering; dated construction photo and attribution; GET synthetic auth only');
       } else {

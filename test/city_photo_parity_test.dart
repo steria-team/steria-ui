@@ -1,3 +1,4 @@
+import 'building_detail_navigation.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -11,8 +12,8 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/main.dart' show restoreFeatureSignInTarget;
 import 'package:steriaf/ui/widgets/house_picture_switch.dart';
-import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/picture_viewer.dart';
+import 'package:steriaf/ui/widgets/press_feedback.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/ui/widgets/house_map.dart';
 import 'package:steriaf/ui/widgets/metropolis_house_loader.dart';
@@ -289,17 +290,7 @@ void main() {
             'photo_search_available': photoStatus == 'not_tried',
             if (photoStatus == 'searching') 'photo_stage': 'photos',
           };
-          Future<void> reveal(Finder target) async {
-            if (target.evaluate().isEmpty) {
-              await tester.scrollUntilVisible(
-                target,
-                200,
-                scrollable: find.byType(Scrollable).last,
-              );
-            }
-            await tester.ensureVisible(target.first);
-            await tester.pumpAndSettle();
-          }
+          Future<void> reveal(Finder target) => revealBuildingFact(tester, target);
 
           await http.runWithClient(
             () async {
@@ -321,26 +312,22 @@ void main() {
                   .first;
               tester.state<ScrollableState>(list).position.jumpTo(0);
               await tester.pumpAndSettle();
-              final switcher = find.byType(HousePictureSwitch);
-              await reveal(switcher);
-              expect(switcher, findsOneWidget);
-              // Both styles use the same existing viewer and attribution.
-              expect(
-                find.descendant(of: switcher, matching: find.text('ИИ Бета')),
-                findsOneWidget,
-              );
-              await tester.tap(
-                find.descendant(of: switcher, matching: find.text('ИИ Бета')),
-              );
+              // The canonical full card offers only ready variants in the
+              // switch. Opening the drawing-kind chooser remains read-only.
+              expect(find.byType(HousePictureSwitch), findsNothing);
+              await tester.tap(find.byKey(const ValueKey('map-building-draw')));
               await tester.pumpAndSettle();
               expect(draws, 0);
-              final create = find.byKey(
-                const ValueKey('explicit-drawing-start'),
-              );
-              if (create.hitTestable().evaluate().isEmpty) await reveal(create);
-              await tester.tap(create);
+              expect(calls.where((r) => r.method == 'POST'), isEmpty);
+              final beta = find.byKey(const ValueKey('draw-beta'));
+              expect(beta, findsOneWidget);
+              await tester.tap(beta);
               await tester.pumpAndSettle();
               expect(draws, 1);
+              final switcher = find.byType(HousePictureSwitch);
+              expect(switcher, findsOneWidget);
+              expect(tester.widget<HousePictureSwitch>(switcher).selected, PictureChoice.beta);
+              expect(find.descendant(of: switcher, matching: find.text('ИИ Бета')), findsOneWidget);
               // The new separate action may be lower in the header. Return
               // to the image before testing the viewer's actual tap.
               tester.state<ScrollableState>(list).position.jumpTo(0);
@@ -348,8 +335,11 @@ void main() {
               final photoCredit = find.textContaining(
                 'Фото карточки: Fixture author',
               );
-              expect(photoCredit, findsOneWidget);
-              final open = find.byKey(const ValueKey('open-drawing-viewer'));
+              // Photo credit remains in the full drawing viewer; the card
+              // keeps its ordinary PhotoAttribution below the facts.
+              expect(find.text('Создано ИИ Бета · примерный вид'), findsOneWidget);
+              final open = find.byWidgetPredicate((widget) =>
+                widget is SteriaPressable && widget.label == 'Открыть целиком').hitTestable();
               // Align below the fixed Glass back button, not at y=0.
               await Scrollable.ensureVisible(
                 tester.element(open),

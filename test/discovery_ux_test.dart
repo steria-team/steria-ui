@@ -15,6 +15,7 @@ import 'package:steriaf/ui/widgets/house_map.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
 
 import 'launch.dart';
+import 'building_detail_navigation.dart';
 import 'map_tab_test.dart' as fixture;
 import 'city_photo_parity_test.dart' as photo;
 import 'metropolises_test.dart' as metro;
@@ -351,7 +352,7 @@ void main() {
     );
 
     testWidgets(
-      '$design sticky map jump uses the existing detail section and one read',
+      '$design nearby section reuses its existing content and one read',
       (tester) async {
         SharedPreferences.setMockInitialValues({
           'appearance.design': design,
@@ -364,14 +365,13 @@ void main() {
             await tester.tap(find.text(featuredHouses.first.name).first);
             await tester.pumpAndSettle();
             final jump = find.byKey(const ValueKey('house-jump-nearby'));
-            expect(jump, findsOneWidget);
-            await tester.tap(jump);
-            await tester.pumpAndSettle();
+            expect(jump, findsNothing);
+            await revealBuildingFact(tester, find.byType(HouseMap));
             expect(find.byType(HouseMap).hitTestable(), findsOneWidget);
             expect(find.text('Расстояния по прямой'), findsOneWidget);
             expect(reads, 1);
-            await tester.tap(jump);
-            await tester.pumpAndSettle();
+            await revealBuildingFact(tester, find.byKey(const ValueKey('building-primary-year')));
+            await revealBuildingFact(tester, find.byType(HouseMap));
             expect(reads, 1);
             expect(tester.takeException(), isNull);
           },

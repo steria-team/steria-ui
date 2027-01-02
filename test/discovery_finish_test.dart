@@ -24,6 +24,7 @@ import 'package:steriaf/ui/widgets/house_map.dart';
 import 'package:steriaf/ui/widgets/research_provenance.dart';
 
 import 'launch.dart';
+import 'building_detail_navigation.dart';
 import 'map_tab_test.dart' as fixture;
 
 const longName =
@@ -533,7 +534,7 @@ void main() {
     );
 
     testWidgets(
-      '$design sticky jump shows unknown location on a successful empty response',
+      '$design nearby section shows unknown location on a successful empty response',
       (tester) async {
         SharedPreferences.setMockInitialValues({
           'appearance.design': design,
@@ -564,9 +565,8 @@ void main() {
             }
             await tester.pumpAndSettle();
             final jump = find.byKey(const ValueKey('house-jump-nearby'));
-            expect(jump, findsOneWidget);
-            await tester.tap(jump);
-            await tester.pumpAndSettle();
+            expect(jump, findsNothing);
+            await revealBuildingFact(tester, find.text('Местоположение пока неизвестно.'));
             expect(
               find.text('Местоположение пока неизвестно.').hitTestable(),
               findsOneWidget,

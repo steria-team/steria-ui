@@ -109,7 +109,7 @@ void main() {
     final name = tester.widget<Text>(
       find.descendant(of: hero('title'), matching: find.text(house.name)),
     );
-    expect(name.style?.fontSize, 28);
+    expect(name.style?.fontSize, 24);
     await tester.tap(find.byIcon(CupertinoIcons.chevron_back));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -232,12 +232,23 @@ void main() {
       expect(
         requests.where(
           (r) =>
-              r.url.path.contains('illustration') ||
               r.url.path.contains('/auth') ||
               r.url.path.contains('purpose'),
         ),
         isEmpty,
       );
+      final storedDrawings = [
+        featuredHouses.first.illustration,
+        featuredHouses.first.illustrationBeta,
+        featuredHouses.first.illustrationApproximate,
+      ].nonNulls.map(Uri.parse).toList();
+      for (final request in requests.where(
+        (request) => request.url.path.contains('illustration'),
+      )) {
+        expect(storedDrawings.any((path) =>
+          path.path == request.url.path && path.query == request.url.query),
+          isTrue, reason: 'Only exact supplied stored drawings may be read');
+      }
     }, () => client);
   });
 

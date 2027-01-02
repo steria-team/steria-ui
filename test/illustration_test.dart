@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_map/flutter_map.dart' show BuiltInMapCachingProvider;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -25,6 +26,7 @@ import 'package:steriaf/ui/widgets/house_image.dart';
 import 'package:steriaf/ui/widgets/reset_illustrations.dart';
 
 import 'launch.dart';
+import 'building_detail_navigation.dart';
 import 'draw_building.dart';
 
 /// A PNG of one pixel.
@@ -803,6 +805,9 @@ void main() {
     testWidgets('$design: classic and beta stay independent while switching', (
       tester,
     ) async {
+      BuiltInMapCachingProvider.getOrCreateInstance(
+        cacheDirectory: '.dart_tool/illustration_page_tiles', readOnly: true,
+      );
       SharedPreferences.setMockInitialValues({'appearance.design': design});
       const old = '/v1/illustration/46c21a0ced64be76';
       const beta = '$old/beta';
@@ -859,52 +864,61 @@ void main() {
         await launch(tester, width: design == 'glass' ? 390 : 600);
         await tester.tap(find.text('Исаакиевский собор'));
         await tester.pumpAndSettle();
-        expect(calls, isEmpty);
-        for (final choice in ['photo','classic']) {
+        expect(calls, ['GET $old']);
+        expect(calls.where((call) => call.startsWith('POST')), isEmpty);
+        final draw = find.byKey(const ValueKey('map-building-draw'));
+        expect(tester.getSize(draw).height, greaterThanOrEqualTo(44));
+        expect(tester.getSize(draw).width, greaterThanOrEqualTo(44));
+        await tester.tap(draw);
+        await tester.pumpAndSettle();
+        final classicChoice = find.byKey(const ValueKey('draw-classic'));
+        expect(tester.getSize(classicChoice).height, greaterThanOrEqualTo(44));
+        expect(tester.getSize(classicChoice).width, greaterThanOrEqualTo(44));
+        expect(calls.where((call) => call.startsWith('POST')), isEmpty);
+        await tester.tap(classicChoice);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump();
+        expect(calls.where((call) => call.startsWith('POST')), ['POST $old']);
+        expect(calls, contains('GET $beta'));
+        // The running drawing has a clear progress scene; ready variants
+        // regain the switch without starting another drawing.
+        expect(find.byType(ConstructionSite), findsWidgets);
+        ready = true;
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+        Future<void> choose(String choice) async {
+          final target = find.byKey(ValueKey('picture-choice-$choice'));
+          await revealBuildingFact(tester,target);
+          await tester.tap(target);
+          await tester.pumpAndSettle();
+        }
+        for (final choice in ['photo','classic','beta']) {
           final target = find.byKey(ValueKey('picture-choice-$choice'));
           expect(tester.getSize(target).height, greaterThanOrEqualTo(44));
           expect(tester.getSize(target).width, greaterThanOrEqualTo(44));
         }
-        await tester.tap(find.text('ИИ'));
-        await tester.pump();
-        await tester.pump();
-        expect(calls, ['GET $old']);
-        expect(find.text('ИИ Бета'), findsOneWidget);
-        final betaTarget = find.byKey(const ValueKey('picture-choice-beta'));
-        expect(tester.getRect(betaTarget).height, greaterThanOrEqualTo(44));
-        expect(tester.getRect(betaTarget).width, greaterThanOrEqualTo(44));
-        await _create(tester);
-        expect(calls, ['GET $old', 'POST $old']);
-        await tester.ensureVisible(find.text('ИИ Бета'));
-        await tester.pump(const Duration(milliseconds: 250));
-        await tester.tap(find.text('ИИ Бета'));
-        await tester.pump();
-        await tester.pump();
-        expect(calls, contains('GET $beta'));
-        ready = true;
-        await tester.pump(const Duration(seconds: 3));
-        await tester.pumpAndSettle();
+        await choose('beta');
         expect(find.text('Создано ИИ Бета · примерный вид'), findsOneWidget);
-        final promptTarget = find.ancestor(of: find.text('Промпт'), matching: find.byType(SteriaPressable));
+        final promptTarget = find.ancestor(of: find.text('Промпт'), matching: find.byType(TextButton));
         expect(tester.getSize(promptTarget).height, greaterThanOrEqualTo(44));
         expect(tester.getSize(promptTarget).width, greaterThanOrEqualTo(44));
+        await revealBuildingFact(tester,find.text('Промпт'));
         await tester.tap(find.text('Промпт'));
         await tester.pumpAndSettle();
         expect(find.text('Новый промпт'), findsOneWidget);
         Navigator.of(tester.element(find.text('Новый промпт'))).pop();
         await tester.pumpAndSettle();
-        await tester.tap(find.text('ИИ'));
-        await tester.pumpAndSettle();
+        await choose('classic');
         expect(find.text(_label), findsOneWidget);
+        await revealBuildingFact(tester,find.text('Промпт'));
         await tester.tap(find.text('Промпт'));
         await tester.pumpAndSettle();
         expect(find.text('Старый промпт'), findsOneWidget);
         Navigator.of(tester.element(find.text('Старый промпт'))).pop();
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('picture-choice-photo')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('ИИ Бета'));
-        await tester.pumpAndSettle();
+        await choose('photo');
+        await choose('beta');
         expect(find.text('Создано ИИ Бета · примерный вид'), findsOneWidget);
         expect(calls.where((call) => call.startsWith('POST')), ['POST $old']);
         if(design=='glass') {
@@ -916,6 +930,8 @@ void main() {
             await tester.pump(); await tester.pumpAndSettle();
           }
           expect(swipe,findsOneWidget);
+          await Scrollable.ensureVisible(tester.element(find.byType(HousePicture)),alignment:0);
+          await tester.pumpAndSettle();
           final before=List<String>.of(calls);
           final center=tester.getTopLeft(find.byType(HousePicture))+const Offset(195,180);
           await tester.dragFrom(center,const Offset(115,0)); await tester.pumpAndSettle();

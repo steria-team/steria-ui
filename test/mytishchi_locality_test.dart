@@ -11,6 +11,7 @@ import 'package:steriaf/ui/widgets/building_card_facts.dart';
 import 'package:steriaf/ui/widgets/external_sites.dart';
 
 import 'building_facts_test.dart' as facts;
+import 'building_detail_navigation.dart';
 import 'city_photo_parity_test.dart' as pictures;
 import 'launch.dart';
 import 'metropolises_test.dart' as fixture;
@@ -202,10 +203,11 @@ void main() {
           expect(find.text(_oldLocalityBlock), findsNothing);
           expect(find.textContaining('2016'), findsWidgets);
           expect(find.byKey(const ValueKey('draw-building')), findsNothing);
+          await openBuildingSupplement(tester);
           if (reason.isEmpty) {
             final start = find.byKey(const ValueKey('unified-research-start'));
             if (start.evaluate().isEmpty) {
-              await tester.scrollUntilVisible(start, 120, scrollable: find.byType(Scrollable).first);
+              await tester.scrollUntilVisible(start, 120, scrollable: buildingDetailScrollable());
             }
             expect(start, findsOneWidget);
             expect(find.text(_search), findsNothing);
@@ -214,7 +216,7 @@ void main() {
           }
           final message = find.text(locality ? _search : 'Поиск сейчас недоступен');
           if (message.evaluate().isEmpty) {
-            await tester.scrollUntilVisible(message, 120, scrollable: find.byType(Scrollable).first);
+            await tester.scrollUntilVisible(message, 120, scrollable: buildingDetailScrollable());
           }
           expect(message, findsOneWidget);
           if (!locality) expect(find.text(_search), findsNothing);
@@ -222,7 +224,7 @@ void main() {
           expect(find.byKey(const ValueKey('unified-research-start')), findsNothing);
           final site = find.text('2ГИС');
           if (site.evaluate().isEmpty) {
-            await tester.scrollUntilVisible(site, 120, scrollable: find.byType(Scrollable).first);
+            await tester.scrollUntilVisible(site, 120, scrollable: buildingDetailScrollable());
           }
           expect(site, findsOneWidget);
           expect(calls.where((r) => r.url.path == '/v1/building-research/$_id'), isNotEmpty);

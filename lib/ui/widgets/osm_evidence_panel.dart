@@ -40,6 +40,11 @@ class _OsmEvidenceData extends InheritedWidget {
   final bool loading, error;
   final VoidCallback retry;
 
+  /// Reparent the same read-only evidence into a building's detail step.
+  /// This does not create a second loader or change the selected feature.
+  Widget wrap(Widget child)=>_OsmEvidenceData(evidence:evidence,loading:loading,
+    error:error,retry:retry,child:child);
+
   @override
   bool updateShouldNotify(_OsmEvidenceData oldWidget) =>
       evidence != oldWidget.evidence ||

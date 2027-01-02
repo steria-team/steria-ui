@@ -11,7 +11,9 @@ import 'package:steriaf/ui/widgets/metropolis_house_loader.dart';
 import 'package:steriaf/ui/widgets/moscow_research_panel.dart';
 import 'package:steriaf/ui/widgets/research_desk.dart';
 import 'package:steriaf/ui/widgets/building_reliability.dart';
+import 'package:steriaf/ui/widgets/building_card_facts.dart';
 
+import 'building_detail_navigation.dart';
 import 'launch.dart';
 import 'metropolises_test.dart' as fixture;
 import 'city_photo_parity_test.dart' as photo;
@@ -163,7 +165,7 @@ void main() {
             await tester.scrollUntilVisible(
               target,
               180,
-              scrollable: find.byType(Scrollable).first,
+              scrollable: buildingDetailScrollable(),
             );
           await tester.ensureVisible(target.first);
           await tester.pumpAndSettle();
@@ -180,15 +182,17 @@ void main() {
             await tester.pumpAndSettle();
             expect(posted, 0);
             await reveal(find.text('1920'));
-            expect(find.text('1920'), findsOneWidget);
+            expect(find.descendant(of: find.byType(BuildingCardFacts), matching: find.text('1920')), findsOneWidget);
+            await openBuildingSupplement(tester);
             final button = find.text('Поиск сведений');
             await reveal(button);
             expect(find.text('Осталось объектов в пилоте: 2'), findsOneWidget);
             await tester.tap(button);
-            await tester.pump(const Duration(milliseconds: 100));
+            await tester.pumpAndSettle();
             expect(posted, 1);
             expect(find.byType(ResearchDesk), findsOneWidget);
             expect(find.text('Читаю источники'), findsOneWidget);
+            await closeBuildingSupplement(tester);
             final loader = find.byType(MetropolisHouseLoader);
             Navigator.of(tester.element(loader)).pop();
             await tester.pumpAndSettle();
@@ -224,6 +228,7 @@ void main() {
             await tester.pumpAndSettle();
             Navigator.of(tester.element(year)).pop();
             await tester.pumpAndSettle();
+            await openBuildingSupplement(tester);
             await reveal(find.byType(MoscowResearchPanel));
             expect(find.text('Поиск сведений'), findsNothing);
             expect(posted, 1);
@@ -285,12 +290,13 @@ void main() {
           await launch(tester, width: 390, loadCities: true);
           await tester.tap(find.text('Parity msk').first);
           await tester.pumpAndSettle();
+          await openBuildingSupplement(tester);
           final start = find.text('Поиск сведений');
           if (start.evaluate().isEmpty)
             await tester.scrollUntilVisible(
               start,
               180,
-              scrollable: find.byType(Scrollable).first,
+              scrollable: buildingDetailScrollable(),
             );
           await tester.ensureVisible(start);
           await tester.pumpAndSettle();
@@ -373,6 +379,7 @@ void main() {
             await launch(tester, width: 390, loadCities: true);
             await tester.tap(find.text('Parity msk').first);
             await tester.pumpAndSettle();
+            await openBuildingSupplement(tester);
             expect(calls.where((r) => r.method == 'POST'), isEmpty);
             expect(calls.where((r) => r.url.queryParameters.containsKey('auto_photo')), isEmpty);
             expect(find.text('Поиск Яндекса'), findsNothing);
@@ -454,6 +461,7 @@ void main() {
           await launch(tester, width: 390, loadCities: true);
           await tester.tap(find.text('Parity msk').first);
           await tester.pumpAndSettle();
+          await openBuildingSupplement(tester);
           expect(find.text('Поиск сведений'), findsNothing);
           if (mode == 'disabled') {
             expect(find.byType(MoscowResearchPanel), findsNothing);

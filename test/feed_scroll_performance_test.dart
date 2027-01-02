@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -72,6 +73,10 @@ void main() {
       testWidgets('$design $count loaded rows: scroll, return, append', (
         tester,
       ) async {
+        BuiltInMapCachingProvider.getOrCreateInstance(
+          cacheDirectory: '.dart_tool/feed_scroll_tiles',
+          readOnly: true,
+        );
         SharedPreferences.setMockInitialValues({
           'appearance.design': design,
           'appearance.animations': true,

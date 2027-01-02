@@ -161,6 +161,7 @@ class GlassHouseMorphPanel extends StatelessWidget {
     this.shadow = true,
     this.blur = true,
     this.backdrop,
+    this.solidColor,
   });
 
   final String? identity;
@@ -171,10 +172,15 @@ class GlassHouseMorphPanel extends StatelessWidget {
   final bool shadow;
   final bool blur;
   final Widget? backdrop;
+  /// Full building pages end on an opaque, top-rounded facts page.
+  final Color? solidColor;
 
   @override
   Widget build(BuildContext context) {
     if (!houseMorphEnabled(context, identity)) {
+      if(solidColor case final color?)return DecoratedBox(
+        decoration:BoxDecoration(color:color,borderRadius:BorderRadius.vertical(top:Radius.circular(radius))),
+        child:Padding(padding:padding,child:child));
       return GlassSurface(
         radius: radius,
         minTint: minTint,
@@ -216,6 +222,14 @@ class GlassHouseMorphPanel extends StatelessWidget {
                 animation: animation,
                 builder: (context, child) {
                   final t = _progress(animation, direction);
+                  if(old.solidColor!=null||next.solidColor!=null)return DecoratedBox(
+                    key:const ValueKey('house-morph-panel-flight'),
+                    decoration:BoxDecoration(
+                      color:Color.lerp(old.solidColor??GlassColors.of(context).glass,next.solidColor??GlassColors.of(context).glass,t),
+                      borderRadius:BorderRadius.lerp(
+                        old.solidColor==null?BorderRadius.circular(old.radius):BorderRadius.vertical(top:Radius.circular(old.radius)),
+                        next.solidColor==null?BorderRadius.circular(next.radius):BorderRadius.vertical(top:Radius.circular(next.radius)),t)),
+                    child:const SizedBox.expand());
                   return GlassSurface(
                     key: const ValueKey('house-morph-panel-flight'),
                     radius: lerpDouble(old.radius, next.radius, t)!,
@@ -235,6 +249,7 @@ class GlassHouseMorphPanel extends StatelessWidget {
               minTint: minTint,
               shadow: shadow,
               blur: !cachedBackdrop && blur,
+              solidColor:solidColor,
             ),
           ),
         ),
@@ -250,15 +265,19 @@ class _PanelEndpoint extends StatelessWidget {
     required this.minTint,
     required this.shadow,
     required this.blur,
+    this.solidColor,
   });
 
   final double radius;
   final double minTint;
   final bool shadow;
   final bool blur;
+  final Color? solidColor;
 
   @override
-  Widget build(BuildContext context) => GlassSurface(
+  Widget build(BuildContext context) => solidColor!=null?DecoratedBox(
+    decoration:BoxDecoration(color:solidColor,borderRadius:BorderRadius.vertical(top:Radius.circular(radius))),
+    child:const SizedBox.expand()):GlassSurface(
     radius: radius,
     minTint: minTint,
     shadow: shadow,
@@ -278,6 +297,7 @@ class GlassHouseMorphText extends StatelessWidget {
     required this.style,
     this.maxLines,
     this.overflow,
+    this.textAlign,
   });
 
   final String? identity;
@@ -286,6 +306,7 @@ class GlassHouseMorphText extends StatelessWidget {
   final TextStyle style;
   final int? maxLines;
   final TextOverflow? overflow;
+  final TextAlign? textAlign;
 
   @override
   Widget build(BuildContext context) {
@@ -294,6 +315,7 @@ class GlassHouseMorphText extends StatelessWidget {
       style: style,
       maxLines: maxLines,
       overflow: overflow,
+      textAlign:textAlign,
     );
     if (!houseMorphEnabled(context, identity) || text.isEmpty) return endpoint;
     return Hero(
@@ -318,6 +340,7 @@ class GlassHouseMorphText extends StatelessWidget {
               overflow: part == 'year'
                   ? TextOverflow.visible
                   : TextOverflow.ellipsis,
+              textAlign:t<.5?old.textAlign:next.textAlign,
             );
             return Material(
               key: ValueKey('house-morph-$part-flight'),
@@ -346,16 +369,18 @@ class _TextEndpoint extends StatelessWidget {
     required this.style,
     required this.maxLines,
     required this.overflow,
+    this.textAlign,
   });
 
   final String text;
   final TextStyle style;
   final int? maxLines;
   final TextOverflow? overflow;
+  final TextAlign? textAlign;
 
   @override
   Widget build(BuildContext context) =>
-      Text(text, style: style, maxLines: maxLines, overflow: overflow);
+      Text(text, style: style, maxLines: maxLines, overflow: overflow,textAlign:textAlign);
 }
 
 /// Non-shared content stays put in its normal layout, but leaves the moving
