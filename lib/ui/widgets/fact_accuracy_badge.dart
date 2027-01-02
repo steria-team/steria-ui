@@ -243,6 +243,7 @@ class _FactSheet extends StatelessWidget {
     'unique_bin_and_containment' => 'Уникальный BIN и попадание в контур',
     'building_footprint' || 'exact building footprint' => 'Контур здания',
     'exact_name_geometry' => 'Название и контур',
+    'reviewed_exact_subject' => 'Точный объект по сопоставлению контура и источника',
     'thai_register_osm_id' => 'Название и идентификатор контура OSM; независимо не подтверждено',
     'thai_register_point_name' => 'Координата реестра и название контура OSM; независимо не подтверждено',
     'thai_register_probable_id' => 'Возможное соответствие: идентификатор OSM, название или территория требуют проверки',
@@ -270,6 +271,8 @@ class _FactSheet extends StatelessWidget {
     'source_text' => 'Как указано источником',
     'source_year_candidate' => 'Кандидат для проверки, не установленный год постройки',
     'source_building_year' => 'Год постройки по источнику',
+    'source_construction_period_current_building' => 'Период строительства по источнику, не точный год',
+    'source_building_address_candidate' => 'Отдельный адрес по источнику; адрес на карте не заменён',
     'source_osm_start_date_literal' => 'Исходная дата start_date из OpenStreetMap, не год постройки',
     'source_qualified_period' => 'Период в формулировке источника',
     'heritage_register_notice' => 'Статус и дата публикации записи, не год постройки',
@@ -289,7 +292,7 @@ class _FactSheet extends StatelessWidget {
     _ => null,
   };
   String? _evidence(String? evidence) => switch (evidence) {
-    'mytishchi_reviewed_year' || 'mytishchi_city_year_review' => 'Сведения открытого источника; исторический факт не подтверждён независимо',
+    'mytishchi_reviewed_year' || 'mytishchi_city_year_review' || 'mytishchi_supplemental_review' => 'Сведения открытого источника; исторический факт не подтверждён независимо',
     'source_dataset' => 'Из набора данных источника',
     'thai_reviewed_register' => 'Сведения реестра; источник и привязка проверены, исторический факт не подтверждён независимо',
     'exact_excerpt' => 'Подтверждающий фрагмент источника',
@@ -350,7 +353,9 @@ class _FactSheet extends StatelessWidget {
                     'Найдено в выдаче Яндекса, страница источника не проверена.',
                   ),
                 Text(
-                  fact.sources.any((source) => source.precision == 'source_osm_start_date_literal')
+                  fact.sources.any((source) => source.precision == 'source_building_address_candidate')
+                      ? 'Область: адрес из источника для этого здания; исходный адрес на карте не изменён.'
+                      : fact.sources.any((source) => source.precision == 'source_osm_start_date_literal')
                       ? 'Область: исходная дата контура OpenStreetMap, назначение даты неизвестно.'
                       : fact.sources.any((source) => source.precision == 'source_year_candidate')
                       ? 'Область: возможный год, не установленный факт.'

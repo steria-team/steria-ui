@@ -18,14 +18,15 @@ String? houseMorphIdentity(HouseData house) {
   if (photo == null) return null;
   final feature = house.featureId?.trim();
   if (CityIdentity.featureCities.contains(house.cityId)) {
-    // Match the verified, backend-proxied Commons contract of the city feed.
+    // Match the exact, backend-proxied published photo contract of the city feed.
     // Local examples and textual search results must not invent a flight.
     if (feature == null ||
         !CityIdentity.acceptsFeature(house.cityId, feature) ||
         photo.url !=
             '/v1/photo/${house.cityId}-${sha256.convert(utf8.encode('${house.cityId}/$feature')).toString().substring(0, 16)}' ||
-        photo.page.scheme != 'https' ||
-        photo.page.host != 'commons.wikimedia.org' ||
+        !(photo.page.scheme == 'https' && photo.page.host == 'commons.wikimedia.org' ||
+          house.cityId == 'msk' && house.districtId == 'mytishchi' &&
+              photo.isReviewedDomofoto) ||
         photo.author.trim().isEmpty ||
         photo.license.trim().isEmpty) {
       return null;

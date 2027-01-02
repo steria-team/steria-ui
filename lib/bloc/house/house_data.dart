@@ -65,7 +65,7 @@ class HouseData {
     final name = value('name', 'r_name');
     final address = value('address', 'r_adress');
     // A newly supported city must never reuse a legacy SPB drawing. City
-    // features supply a backend-proxied Commons photo and drawings with a
+    // features supply backend-proxied published photos and drawings with a
     // matching, city-prefixed identity.
     HousePhoto? photo;
     HousePhotoReference? photoReference;
@@ -95,11 +95,16 @@ class HouseData {
         final match = url == '/v1/photo/$exactId';
         if (match) photoReference ??= HousePhotoReference.unverifiedPhoto(raw);
         final page = Uri.tryParse(raw['page']?.toString() ?? '');
-        if (match &&
-            page != null &&
-            page.scheme == 'https' &&
-            page.host == 'commons.wikimedia.org' &&
-            page.userInfo.isEmpty &&
+        final commons = page != null && page.scheme == 'https' &&
+            page.host == 'commons.wikimedia.org' && page.userInfo.isEmpty;
+        // Only the reviewed Mytishchi pack may publish an individual
+        // Domofoto source page. The image itself remains our exact proxy.
+        final domofoto = cityId == 'msk' &&
+            json['district_id'] == 'mytishchi' &&
+            CityIdentity.isExactFeature(cityId, featureId) &&
+            HousePhoto.isReviewedDomofotoMetadata(
+              page, raw['license'], raw['license_url']);
+        if (match && (commons || domofoto) &&
             raw['author'] is String &&
             (raw['author'] as String).trim().isNotEmpty &&
             raw['license'] is String &&
@@ -878,7 +883,7 @@ class HousePhotoReference {
       licenseStatus == 'recorded' && !discoveryOnly;
 }
 
-/// A photo from Wikimedia Commons.
+/// A published photo with its original source attribution.
 class HousePhoto {
   /// A copy kept in the app; [file] is its percent-encoded name on Commons.
   const HousePhoto({
@@ -893,7 +898,7 @@ class HousePhoto {
        visualScope = null,
        currentAppearanceVerified = null;
 
-  /// A photo that the backend loads from Commons.
+  /// A published photo served by the backend's exact media proxy.
   HousePhoto.fromJson(Map<String, dynamic> json)
     : asset = null,
       url = json['url'] as String,
@@ -921,6 +926,16 @@ class HousePhoto {
   /// Which part or historical context of the subject is actually visible.
   final String? visualScope;
   final bool? currentAppearanceVerified;
+
+  /// The source can give a date of an uploaded file rather than capture.
+  /// New reviewed entries explicitly mark this ambiguity in their scope.
+  /// Preserve the old capture label where the source actually states it.
+  String? get captureDateLabel {
+    final date = captureDate;
+    if (date == null) return null;
+    final uncertain = visualScope?.contains('может быть датой загрузки') == true;
+    return '${uncertain ? 'Дата по источнику' : 'Дата съёмки по источнику'}: $date';
+  }
   static String? _safeCaptureDate(Object? raw) => _safeMetadataText(raw, 100);
 
   static String? _safeMetadataText(Object? raw, int maxLength) {
@@ -952,5 +967,22 @@ class HousePhoto {
   /// Describes the photo and links to the text of its licence.
   Uri get page => Uri.parse(_page);
 
-  String get credit => '$author, $license, Викисклад';
+  /// Individual, publicly attributed Domofoto page. This does not accept
+  /// a raw image URL, catalogue page or external discovery candidate.
+  static bool isReviewedDomofotoPage(Uri? uri) => uri != null &&
+      uri.scheme == 'https' && const {'domophoto.ru', 'xn--d1aqfbaa1ao.xn--p1ai'}.contains(uri.host) &&
+      uri.userInfo.isEmpty && !uri.hasPort && !uri.hasQuery && !uri.hasFragment &&
+      RegExp(r'^/photo/[1-9][0-9]{0,9}/$').hasMatch(uri.path);
+
+  // The only newly approved source contract is the reviewed, attributed
+  // Domofoto wave with this recorded license. Leave every existing Commons
+  // publication and its separate discovery rules unchanged.
+  static bool isReviewedDomofotoMetadata(Uri? page, Object? license, Object? licenseUrl) =>
+      isReviewedDomofotoPage(page) && license == 'CC BY-SA 4.0' &&
+      licenseUrl == 'https://creativecommons.org/licenses/by-sa/4.0/';
+
+  bool get isReviewedDomofoto => isReviewedDomofotoMetadata(
+      Uri.tryParse(_page), license, licenseUrl?.toString());
+
+  String get credit => '$author, $license, ${isReviewedDomofotoPage(Uri.tryParse(_page)) ? 'Домофото' : 'Викисклад'}';
 }
