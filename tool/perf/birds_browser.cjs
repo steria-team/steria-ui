@@ -34,6 +34,23 @@ const overlaps=(a,b)=>a&&b&&a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
   // Real audio element evidence, scoped exclusively to synthetic fixture URLs.
   await context.addInitScript(()=>{
     const players=new Set();window.fixtureAudio=players;window.fixtureAudioSeen=new Set();
+    // Local fixture-only editable DOM evidence. No app/model state is written.
+    const inputEvents=[];window.fixtureInputEvents=inputEvents;
+    const editorInfo=el=>({tag:el?.tagName||'',type:el?.type||'',role:el?.getAttribute?.('role')||'',
+      value:typeof el?.value==='string'?el.value:el?.isContentEditable?el.textContent:'',
+      start:el?.selectionStart??null,end:el?.selectionEnd??null});
+    window.fixtureEditors=()=>{
+      const active=[];let scope=document;
+      while(scope?.activeElement){const el=scope.activeElement;active.push(editorInfo(el));scope=el.shadowRoot;}
+      return {active,events:inputEvents.slice(-40)};
+    };
+    for(const type of ['focusin','focusout','beforeinput','input','keydown']){
+      window.addEventListener(type,e=>{
+       const el=e.composedPath().find(n=>n?.tagName==='INPUT'||n?.tagName==='TEXTAREA'||n?.isContentEditable)||e.target;
+       inputEvents.push({type,key:e.key||'',data:e.data||'',inputType:e.inputType||'',editor:editorInfo(el)});
+       if(inputEvents.length>80)inputEvents.shift();
+      },true);
+    }
     for(const name of ['play','pause','load']){
       const original=HTMLMediaElement.prototype[name];
       HTMLMediaElement.prototype[name]=function(...args){players.add(this);return original.apply(this,args);};
@@ -77,28 +94,33 @@ const overlaps=(a,b)=>a&&b&&a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
    throw Error(k+' not accessible within actual '+listKey+' '+JSON.stringify((await sample())?.boxes));
   };
   const click=async(k,listKey)=>{const b=listKey?await getRow(k,listKey):await get(k);await page.mouse.click(...center(b));await wait(250);return b};
-  const query=async(value,target='bird-species-king')=>{
-   // Opening a panel may relocate the editable field. Wait for its settled
-   // position and focus, then click that actual field again if needed.
-   if(!(await sample()).state.searchFocused){
-    await click('bird-search-input');await settle(s=>s.state.panel==='search','search panel');
-    if(!(await sample()).state.searchFocused)await click('bird-search-input');
-    await settle(s=>s.state.searchFocused,'search focus');
+  const query=async(value,target='bird-species-king',incremental=false)=>{
+   // Use the real clear affordance (the mobile editing path), wait for the
+   // panel/input to settle, and send an atomic composition, like an IME paste.
+   // The reference run additionally types at a human rate to catch dropped
+   // key events. No direct controller/model/fixture state writes.
+   if((await sample()).state.panel!=='search')await click('bird-search-input');
+   await settle(s=>s.state.panel==='search'&&s.state.panelSettled,'settled search panel');
+   if((await sample()).state.searchText){
+    await click('bird-clear');
+    await settle(s=>s.state.searchText===''&&s.state.query==='','actual clear');
    }
-   await page.keyboard.press('ControlOrMeta+a');
-   if(value)await page.keyboard.type(value,{delay:20});else await page.keyboard.press('Backspace');
-   await wait(300);
-   if((await sample()).state.searchText!==value){
-    // The web engine can relocate its DOM text input on a sheet transition;
-    // refocus the real visible field. Drive the focused DOM input only (no
-    // writes to Flutter controller or fixture model).
-    await click('bird-search-input');
-    await settle(s=>s.state.searchFocused,'re-focused search field');
-    const editor=page.locator('input:focus,textarea:focus,[contenteditable="true"]:focus');
-    if(await editor.count()===1)await editor.fill(value);
-    else{
-     await page.keyboard.press('ControlOrMeta+a');
-     if(value)await page.keyboard.type(value,{delay:20});else await page.keyboard.press('Backspace');
+   if(value){
+    await click('bird-search-input');await settle(s=>s.state.searchFocused,'search focus');
+    await wait(400);
+    const attempt={value,incremental,before:await page.evaluate(()=>window.fixtureEditors())};
+    if(incremental)await page.keyboard.type(value,{delay:130});
+    else await page.keyboard.insertText(value);
+    await wait(500);
+    attempt.after=await page.evaluate(()=>window.fixtureEditors());
+    attempt.model=(await sample()).state.searchText;reportRow.inputAttempts.push(attempt);
+    if(attempt.model!==value&&!incremental){
+     // Re-focus the visible field, not an unrelated semantic editor.
+     await click('bird-search-input');await wait(250);
+     const editor=page.locator('input:focus,textarea:focus,[contenteditable="true"]:focus');
+     if(await editor.count()===1){await editor.fill(value);await wait(350);}
+     else{await page.keyboard.press('ControlOrMeta+a');await page.keyboard.insertText(value);await wait(350);}
+     attempt.retry=await page.evaluate(()=>window.fixtureEditors());
     }
    }
    await settle(s=>s.state.searchText===value&&s.state.query===value,'actual search input/model '+value);
@@ -107,7 +129,7 @@ const overlaps=(a,b)=>a&&b&&a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
   const contains=(r,t)=>r.texts.some(s=>s.includes(t));
   const shot=async label=>{await page.mouse.move(1,1);await wait(200);await page.screenshot({path:path.join(out,name+'-'+label+'.png')});};
   const check=r=>{assert.deepEqual(r.bad,[]);assert.deepEqual(r.errors,[]);assert.deepEqual(bad,[]);assert.deepEqual(pageErrors,[]);assert.equal(r.state.scale,scale)};
-  const reportRow={name,states:{},media,bad,pageErrors};
+  const reportRow={name,states:{},media,bad,pageErrors,inputAttempts:[]};
   const audioSmoke=design==='glass'&&theme==='light'&&width===384&&scale===1;
   const audioState=()=>page.evaluate(()=>{
    for(const el of window.fixtureAudio)if((el.currentSrc||el.src).includes('media-fixture.invalid/audio.wav'))window.fixtureAudioSeen.add(el);
@@ -141,6 +163,10 @@ const overlaps=(a,b)=>a&&b&&a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
    await snapshot('search-english',r=>r.state.searchText==='Common Kingfisher'&&!r.boxes['bird-species-egret']&&clippedIn(r.boxes['bird-species-king'],r.boxes['bird-list-search']));
    await query('зимородок');
    await snapshot('search-russian',r=>r.state.searchText==='зимородок'&&!r.boxes['bird-species-egret']&&clippedIn(r.boxes['bird-species-king'],r.boxes['bird-list-search']));
+   if(audioSmoke){
+    await query('Alcedo','bird-species-king',true);
+    await snapshot('search-typed',r=>r.state.query==='Alcedo'&&!r.boxes['bird-species-egret']&&clippedIn(r.boxes['bird-species-king'],r.boxes['bird-list-search']));
+   }
    await click('bird-species-king','bird-list-search');
    const medium=await snapshot('medium',r=>r.state.detent==='medium'&&r.state.settled&&inside(r.boxes['bird-cover'])&&contains(r,'Обыкновенный зимородок'));
    if(audioSmoke){

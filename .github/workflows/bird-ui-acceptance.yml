@@ -69,6 +69,12 @@ jobs:
         run: |
           npm install --no-save playwright@1.51.1
           export CHROME="$(command -v google-chrome || command -v chromium)"
+          if [ "$FIXTURE" = birds ]; then
+            # A failing reference screen fails the job immediately instead of
+            # repeating the identical blocker in 20 viewports. Green smoke
+            # never substitutes for the complete adaptive browser matrix.
+            node "${FIXTURE}_browser.cjs" "../../build/${FIXTURE}-qa" "${FIXTURE}-evidence" --smoke
+          fi
           node "${FIXTURE}_browser.cjs" "../../build/${FIXTURE}-qa" "${FIXTURE}-evidence"
       - uses: actions/upload-artifact@v7
         if: always()

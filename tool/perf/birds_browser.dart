@@ -352,6 +352,16 @@ void measure() {
     }
     if (w is SteriaSheetHost &&
         k is ValueKey<String> &&
+        k.value == 'bird-panel' &&
+        w.layout != null) {
+      state['panelSettled'] =
+          (w.controller.heightFraction -
+                  w.layout!.fraction(w.controller.detent))
+              .abs() <
+          .002;
+    }
+    if (w is SteriaSheetHost &&
+        k is ValueKey<String> &&
         k.value == 'bird-detail') {
       state['detent'] = w.controller.detent.name;
       if (w.layout case final layout?) {
