@@ -47,8 +47,8 @@ class PhotoAttribution extends StatelessWidget {
             child: const Text('Условия лицензии'),
           ),
         ),
-      if (photo.captureDate case final captureDate?)
-        Text('Дата съёмки по источнику: $captureDate',
+      if (photo.captureDateLabel case final label?)
+        Text(label,
             style: Theme.of(context).textTheme.bodySmall),
       if (photo.visualScope case final scope?)
         Text(scope,
