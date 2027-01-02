@@ -262,40 +262,60 @@ class BirdPanels extends StatelessWidget {
       ),
       style: TextStyle(color: theme.colorScheme.onSurface, fontSize: 17),
       decoration: null,
+      padding: EdgeInsets.fromLTRB(7, 7, flow.input.text.isEmpty ? 7 : 51, 7),
     );
     // Keep the native web editor's semantic role stable while typing. A
     // conditional CupertinoTextField suffix adds an actionable descendant to
     // its merging Semantics node, which can replace the focused HTML input.
-    // The clear target is an identical-sized sibling in the same tap region.
+    // Keep the sibling's semantic identity when it becomes empty, too. The
+    // hidden disabled slot reserves no space in the empty placeholder; padding
+    // keeps text out of the visible 44px target when there is a query.
     field = TextFieldTapRegion(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Stack(
         children: [
-          Expanded(
+          Positioned.fill(
             child: Semantics(
               container: true,
               explicitChildNodes: true,
               child: field,
             ),
           ),
-          ValueListenableBuilder<TextEditingValue>(
-            valueListenable: flow.input,
-            builder: (context, value, child) =>
-                value.text.isEmpty ? const SizedBox.shrink() : child!,
-            child: SizedBox(
-              width: 44,
-              child: SteriaPressable(
-                key: const ValueKey('bird-clear'),
-                label: 'Очистить поиск',
-                onTap: flow.clearSearch,
-                child: const Center(
-                  child: Icon(
-                    CupertinoIcons.xmark_circle_fill,
-                    color: Color(0xff808b9a),
-                    size: 21,
+          Positioned(
+            top: 0,
+            bottom: 0,
+            right: 0,
+            width: 44,
+            child: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: flow.input,
+              builder: (context, value, _) {
+                final enabled = value.text.isNotEmpty;
+                return Semantics(
+                  container: true,
+                  button: true,
+                  enabled: enabled,
+                  label: 'Очистить поиск',
+                  onTap: enabled ? flow.clearSearch : null,
+                  child: ExcludeSemantics(
+                    child: IgnorePointer(
+                      ignoring: !enabled,
+                      child: Opacity(
+                        opacity: enabled ? 1 : 0,
+                        child: SteriaPressable(
+                          key: enabled ? const ValueKey('bird-clear') : null,
+                          onTap: enabled ? flow.clearSearch : null,
+                          child: const Center(
+                            child: Icon(
+                              CupertinoIcons.xmark_circle_fill,
+                              color: Color(0xff808b9a),
+                              size: 21,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
           ),
         ],

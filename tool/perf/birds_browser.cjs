@@ -94,7 +94,7 @@ const overlaps=(a,b)=>a&&b&&a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
    throw Error(k+' not accessible within actual '+listKey+' '+JSON.stringify((await sample())?.boxes));
   };
   const click=async(k,listKey)=>{const b=listKey?await getRow(k,listKey):await get(k);await page.mouse.click(...center(b));await wait(250);return b};
-  const query=async(value,target='bird-species-king',incremental=false)=>{
+  const query=async(value,target='bird-species-king',incremental=false,replace=false)=>{
    // Use the real clear affordance (the mobile editing path), wait for the
    // panel/input to settle, and send an atomic composition, like an IME paste.
    // The reference run additionally types at a human rate to catch dropped
@@ -102,12 +102,13 @@ const overlaps=(a,b)=>a&&b&&a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
    if((await sample()).state.panel!=='search')await click('bird-search-input');
    await settle(s=>s.state.panel==='search'&&s.state.panelSettled,'settled search panel');
    const clearing=Boolean((await sample()).state.searchText);
-   if(clearing){
+   if(clearing&&!replace){
     await click('bird-clear');
     await settle(s=>s.state.searchText===''&&s.state.query==='','actual clear');
    }
    if(value){
     if(!clearing)await click('bird-search-input');
+    if(replace)await page.keyboard.press('ControlOrMeta+a');
     await settle(s=>s.state.searchFocused,'search focus');
     await wait(400);
     const attempt={value,incremental,before:await page.evaluate(()=>window.fixtureEditors())};
@@ -161,7 +162,7 @@ const overlaps=(a,b)=>a&&b&&a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
    }
    await query('Alcedo','bird-species-king',audioSmoke);
    await snapshot('search-scientific',r=>r.state.searchText==='Alcedo'&&r.texts.includes('1 вид')&&!r.boxes['bird-species-egret']&&clippedIn(r.boxes['bird-species-king'],r.boxes['bird-list-search']));
-   await query('Common Kingfisher');
+   await query('Common Kingfisher','bird-species-king',false,true);
    await snapshot('search-english',r=>r.state.searchText==='Common Kingfisher'&&r.texts.includes('1 вид')&&!r.boxes['bird-species-egret']&&clippedIn(r.boxes['bird-species-king'],r.boxes['bird-list-search']));
    await query('зимородок');
    await snapshot('search-russian',r=>r.state.searchText==='зимородок'&&r.texts.includes('1 вид')&&!r.boxes['bird-species-egret']&&clippedIn(r.boxes['bird-species-king'],r.boxes['bird-list-search']));

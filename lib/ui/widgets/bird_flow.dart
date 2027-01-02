@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
@@ -98,7 +97,7 @@ class BirdFlow extends ChangeNotifier with WidgetsBindingObserver {
   /// the user explicitly opens or clears search.
   void requestSearchKeyboard() {
     if (_disposed ||
-        (panel != BirdPanel.search && panel != BirdPanel.catalogue))
+        (!showBar && panel != BirdPanel.search && panel != BirdPanel.catalogue))
       return;
     final editor = focus.context?.findAncestorStateOfType<EditableTextState>();
     if (editor != null && editor.mounted) {
@@ -110,20 +109,11 @@ class BirdFlow extends ChangeNotifier with WidgetsBindingObserver {
 
   void clearSearch() {
     if (_disposed ||
-        (panel != BirdPanel.search && panel != BirdPanel.catalogue))
+        (!showBar && panel != BirdPanel.search && panel != BirdPanel.catalogue))
       return;
-    // A native DOM input can retain browser focus while the underlying Web
-    // editing strategy loses the old connection after its clear action. Close
-    // and reopen that connection in the same explicit user gesture instead
-    // of merely refocusing a detached proxy. Native apps retain their IME.
-    if (kIsWeb) {
-      focus.unfocus();
-      FocusManager.instance.applyFocusChangesIfNeeded();
-    }
     input.clear();
     setQuery('');
     requestSearchKeyboard();
-    if (kIsWeb) FocusManager.instance.applyFocusChangesIfNeeded();
   }
 
   void setQuery(String value) {
