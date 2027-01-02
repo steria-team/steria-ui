@@ -241,6 +241,8 @@ class FeatureDetail {
       ...raw,
       if (json['building_facts'] is Map)
         'building_facts': json['building_facts'],
+      if (json['site_info'] is Map)
+        'site_info': json['site_info'],
       if (json.containsKey('photo_reference'))
         'photo_reference': json['photo_reference'],
     }, cityId: city);
@@ -284,6 +286,8 @@ class FeatureDetail {
         'district_id': seed.districtId,
       if (json['building_facts'] is Map)
         'building_facts': json['building_facts'],
+      if (json['site_info'] is Map)
+        'site_info': json['site_info'],
       if (json.containsKey('photo_reference'))
         'photo_reference': json['photo_reference'],
       'research_info': {
