@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -71,6 +72,14 @@ LatLng? mapHomeAnchor(CityFeature feature) {
   }
   return best;
 }
+
+typedef _OverviewAnchor = ({MapOverviewLandmark place, Offset point});
+typedef _OverviewPlacement = ({
+  _OverviewAnchor anchor,
+  Rect icon,
+  Rect? label,
+  double displacement,
+});
 
 typedef _Candidate = ({
   CityFeature feature,
@@ -216,36 +225,35 @@ class _MapHomeMarkerLayerState extends State<MapHomeMarkerLayer> {
     // Explicit no-markers/only-photos preferences still apply to both layers.
     if (!prefs.homePhotosOnly && widget.onOverviewSelected != null) {
       final iconWidth = size.width < 360 ? 44.0 : 56.0;
+      final anchors = <_OverviewAnchor>[];
       for (final place in widget.overviewLandmarks) {
         if (place.cityId != widget.cityId || !identities.add(place.id))
           continue;
         final point = camera.latLngToScreenOffset(place.point);
-        // A newly taller status pane may cover a genuine overview anchor.
-        // Keep the true point/leader and try the existing bounded vertical
-        // displacement before dropping its visible icon and label.
+        // At the island overview let an anchor behind a status/bottom control
+        // remain eligible for a displaced illustration. Its true point stays.
         if (!viewport.contains(point) &&
-            !(point.dx >= viewport.left && point.dx <= viewport.right &&
-              point.dy >= 0 && point.dy < viewport.top &&
-              viewport.top - point.dy <= 112)) continue;
-        Rect? iconRect, labelRect;
-        var displacement = 0.0;
-        // True place anchors can be closer than a 44-point touch target.
-        // Only then lift/lower the illustration and connect it to the real
-        // anchor. Label placement never changes the place's coordinates.
-        for (final shift in [0.0, -56.0, 56.0, -112.0, 112.0]) {
+            !(camera.zoom < 15 &&
+              point.dx >= viewport.left && point.dx <= viewport.right &&
+              point.dy >= 0 && point.dy < size.height)) continue;
+        anchors.add((place: place, point: point));
+      }
+
+      const normalShifts = [0.0, -56.0, 56.0, -112.0, 112.0];
+      const extraShifts = [
+        ...normalShifts, -28.0, 28.0, -84.0, 84.0, -140.0, 140.0,
+        -168.0, 168.0, -196.0, 196.0, -224.0, 224.0,
+      ];
+      List<_OverviewPlacement> choices(_OverviewAnchor anchor, List<double> shifts) {
+        final result = <_OverviewPlacement>[];
+        for (final shift in shifts) {
           final icon = Rect.fromCenter(
-            center: point + Offset(0, shift),
-            width: iconWidth,
-            height: 48,
+            center: anchor.point + Offset(0, shift), width: iconWidth, height: 48,
           );
-          if (!viewport.contains(icon.topLeft) ||
-              !viewport.contains(icon.bottomRight) ||
-              occupied.any(icon.overlaps))
-            continue;
+          if (!viewport.contains(icon.topLeft) || !viewport.contains(icon.bottomRight)) continue;
           if (!prefs.homeLabels) {
-            iconRect = icon;
-            displacement = shift;
-            break;
+            result.add((anchor: anchor, icon: icon, label: null, displacement: shift));
+            continue;
           }
           for (final offset in [
             Offset(0, 24 + labelHeight / 2),
@@ -253,27 +261,69 @@ class _MapHomeMarkerLayerState extends State<MapHomeMarkerLayer> {
             Offset(-iconWidth / 2 - 64, 0),
             Offset(iconWidth / 2 + 64, 0),
           ]) {
-            final rect = Rect.fromCenter(
-              center: icon.center + offset,
-              width: 120,
-              height: labelHeight,
-            );
-            if (viewport.contains(rect.topLeft) &&
-                viewport.contains(rect.bottomRight) &&
-                !occupied.any(rect.overlaps)) {
-              iconRect = icon;
-              labelRect = rect;
-              displacement = shift;
-              break;
+            final label = Rect.fromCenter(center: icon.center + offset,
+              width: 120, height: labelHeight);
+            if (viewport.contains(label.topLeft) && viewport.contains(label.bottomRight)) {
+              result.add((anchor: anchor, icon: icon, label: label, displacement: shift));
             }
           }
-          if (iconRect != null) break;
         }
-        if (iconRect == null) continue;
-        occupied.add(iconRect);
-        if (labelRect != null) occupied.add(labelRect.inflate(3));
+        return result;
+      }
+      bool fits(_OverviewPlacement placement, List<Rect> used) =>
+          !used.any(placement.icon.overlaps) &&
+          (placement.label == null || !used.any(placement.label!.overlaps));
+      void reserve(_OverviewPlacement placement, List<Rect> used) {
+        used.add(placement.icon);
+        if (placement.label != null) used.add(placement.label!.inflate(3));
+      }
+
+      // Retain the old placement order on a normal screen. Only when the
+      // measured status/control area leaves too little room for an overview,
+      // try a bounded non-greedy arrangement of the same real five points.
+      var placements = <_OverviewPlacement>[];
+      final greedyUsed = [...occupied];
+      for (final anchor in anchors) {
+        for (final placement in choices(anchor, normalShifts)) {
+          if (!fits(placement, greedyUsed)) continue;
+          placements.add(placement);
+          reserve(placement, greedyUsed);
+          break;
+        }
+      }
+      if (camera.zoom < 15 && placements.length < anchors.length) {
+        final candidates = [
+          for (final anchor in anchors) choices(anchor, extraShifts),
+        ]..sort((a, b) => a.length.compareTo(b.length));
+        final used = [...occupied], alternative = <_OverviewPlacement>[];
+        var budget = 12000;
+        bool placeNext(int index) {
+          if (index == candidates.length) return true;
+          for (final placement in candidates[index]) {
+            if (--budget < 0) return false;
+            if (!fits(placement, used)) continue;
+            final before = used.length;
+            alternative.add(placement);
+            reserve(placement, used);
+            if (placeNext(index + 1)) return true;
+            alternative.removeLast();
+            used.removeRange(before, used.length);
+          }
+          return false;
+        }
+        if (placeNext(0)) {
+          placements = [
+            for (final anchor in anchors)
+              alternative.firstWhere((placement) => placement.anchor == anchor),
+          ];
+        }
+      }
+      for (final placement in placements) {
+        final place = placement.anchor.place, point = placement.anchor.point;
+        final labelRect = placement.label, displacement = placement.displacement;
+        reserve(placement, occupied);
         void select() => widget.onOverviewSelected!(place);
-        final markerHeight = 48 + 2 * labelHeight + 224;
+        final markerHeight = 48 + 2 * labelHeight + 2 * math.max(112.0, displacement.abs());
         final middle = markerHeight / 2;
         const markerWidth = 304.0;
         const middleX = markerWidth / 2;

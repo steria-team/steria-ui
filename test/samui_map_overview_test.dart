@@ -196,9 +196,12 @@ void main() {
               expect(tester.getRect(control.first).overlaps(status), isFalse, reason: key);
               expect(control.first.hitTestable(), findsOneWidget, reason: key);
             }
+            final placed = <Rect>[];
             for (final place in samuiOverviewLandmarks) {
               final marker = _key('map-overview-marker-${place.id}');
-              expect(marker, findsOneWidget, reason: place.title);
+              expect(marker, findsOneWidget, reason: '${place.title}; status=$status, '
+                'anchor=${_controller(tester).camera.latLngToScreenOffset(place.point)}, '
+                'screen=$screen');
               final icon = _key('map-overview-icon-${place.id}');
               final label = find.descendant(
                 of: marker,
@@ -215,12 +218,15 @@ void main() {
                 isFalse,
                 reason: '${place.title} label overlaps $status',
               );
-              for (final rect in [tester.getRect(icon), tester.getRect(label)]) {
+              final pair = [tester.getRect(icon), tester.getRect(label)];
+              for (final rect in pair) {
+                expect(placed.any(rect.overlaps), isFalse, reason: '${place.title} overlaps another place');
                 expect(rect.left, greaterThanOrEqualTo(0), reason: place.title);
                 expect(rect.top, greaterThanOrEqualTo(0), reason: place.title);
                 expect(rect.right, lessThanOrEqualTo(config.width), reason: place.title);
                 expect(rect.bottom, lessThanOrEqualTo(844), reason: place.title);
               }
+              placed.addAll(pair);
             }
           },
           design: config.design,

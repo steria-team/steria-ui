@@ -46,9 +46,17 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
    };
    inside(status,'status');
    for(const key of controls){inside(b[key],key);assert(!overlaps(b[key],status),key+' overlaps status');}
-   for(const id of ids) for(const prefix of ['map-overview-icon-','label-']){
-    const k=prefix+id;inside(b[k],k);assert(!overlaps(b[k],status),k+' overlaps status');
-    for(const control of controls)assert(!overlaps(b[k],b[control]),k+' overlaps '+control);
+   const placed=[];
+   assert.deepEqual(r.clippedLabels,[],'full label text in real browser fonts');
+   for(const id of ids){
+    const pair=[];
+    for(const prefix of ['map-overview-icon-','label-']){
+     const k=prefix+id;inside(b[k],k);assert(!overlaps(b[k],status),k+' overlaps status');
+     for(const control of controls)assert(!overlaps(b[k],b[control]),k+' overlaps '+control);
+     for(const rect of placed)assert(!overlaps(b[k],rect),k+' overlaps another place');
+     pair.push(b[k]);
+    }
+    placed.push(...pair);
    }
    assert(r.states.markerPaddingTop>=status[3]-2,'measured status clearance not reflected in markers');
    if(state!=='recovered'){

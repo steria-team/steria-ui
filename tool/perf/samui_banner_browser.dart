@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_map_vector_tiles/flutter_map_vector_tiles.dart' as vt;
 import 'package:http/http.dart' as http;
@@ -116,6 +117,7 @@ List<double>? _rect(Element element) {
 
 void _measure() {
   final boxes = <String, List<double>>{};
+  final clipped = <String>[];
   final states = <String, Object?>{};
   final titles = {for (final site in samuiOverviewLandmarks) site.title: site.id};
   final keys = <String>{
@@ -136,6 +138,8 @@ void _measure() {
     if (widget is Text && titles.containsKey(widget.data)) {
       final rect = _rect(element);
       if (rect != null) boxes['label-${titles[widget.data]}'] = rect;
+      final paragraph = element.findRenderObject();
+      if (paragraph is RenderParagraph && paragraph.didExceedMaxLines) clipped.add(widget.data!);
     }
     if (widget is Text && (widget.data == mapStyleUnavailable || widget.data == 'Восстанавливаем стиль карты…')) {
       final rect = _rect(element);
@@ -161,7 +165,7 @@ void _measure() {
   try {
     visit(root);
     web.window.setProperty('samuiBannerReport'.toJS, jsonEncode({
-      'boxes': boxes, 'states': states, 'loads': _loads,
+      'boxes': boxes, 'states': states, 'loads': _loads, 'clippedLabels': clipped,
       'bad': _bad, 'errors': _errors, 'reads': _reads,
     }).toJS);
   } catch (_) {
