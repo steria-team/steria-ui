@@ -110,6 +110,8 @@ class _FixtureServer extends ChangeNotifier {
       'owner-blocked',
       'owner-reviewed',
       'guest-reviewed',
+      'owner-cityyear',
+      'guest-cityyear',
     }.contains(mode))
       throw StateError('Unknown fixture mode');
   }
@@ -118,7 +120,8 @@ class _FixtureServer extends ChangeNotifier {
   bool get guest => mode.startsWith('guest-');
   bool get cached => mode.endsWith('-cached');
   bool get blocked => mode.endsWith('-blocked');
-  bool get reviewed => mode.endsWith('-reviewed');
+  bool get cityYears => mode.endsWith('-cityyear');
+  bool get reviewed => mode.endsWith('-reviewed') || cityYears;
   int gets = 0, posts = 0, denied = 0;
   final calls = <String>[];
   final admitted = <String>{};
@@ -478,6 +481,57 @@ HouseData _reviewedHouse(int number) {
   }, cityId: 'msk');
 }
 
+// Reviewed citywide examples preserve exactly the registry construction year
+// and the differently scoped OSM start_date literal. No real requests.
+HouseData _citywideHouse(bool knownYear) {
+  final id = knownYear ? 'msk-osm-relation-12511483' : 'msk-osm-relation-17368964';
+  final address = knownYear ? 'Мытищи, улица Мира, 37' : 'Мытищи, Тенистый бульвар, 3';
+  final year = knownYear ? '2020' : '2022';
+  final date = knownYear ? '2020-01-15' : '2023-01-10';
+  final registry = <String, dynamic>{
+    'value': year,
+    'confidence': 'source_reported',
+    'verified': false,
+    'precision': knownYear ? 'source_building_year' : 'source_year_candidate',
+    'evidence': 'mytishchi_city_year_review',
+    'source': {
+      'url': 'https://tochno.st/datasets/gisgkh',
+      'title': knownYear
+          ? 'Минстрой, ГИС ЖКХ; обработка «Если быть точным»'
+          : 'Минстрой, ГИС ЖКХ; обработка «Если быть точным» (ввод в эксплуатацию 2023; точка рядом с контуром)',
+      'match': knownYear ? 'exact_address_geometry' : 'mytishchi_register_near',
+      'license': 'CC BY 4.0',
+      'license_url': 'https://creativecommons.org/licenses/by/4.0/',
+    },
+  };
+  final osm = <String, dynamic>{
+    'value': date,
+    'confidence': 'source_reported',
+    'verified': false,
+    'precision': 'source_osm_start_date_literal',
+    'evidence': 'mytishchi_city_year_review',
+    'source': {
+      'url': 'https://www.openstreetmap.org/relation/${id.split('-').last}',
+      'title': 'OpenStreetMap: дата start_date, не год постройки',
+      'match': 'exact building footprint',
+      'license': 'ODbL',
+      'license_url': 'https://opendatacommons.org/licenses/odbl/1-0/',
+    },
+  };
+  return HouseData.fromJson({
+    'city_id': 'msk', 'feature_id': id, 'district_id': 'mytishchi',
+    'building_facts': {
+      'address': {'value': address, 'confidence': 'map_derived'},
+      'years': knownYear
+          ? {'value': year, 'confidence': 'source_reported', 'sources': [registry]}
+          : {'confidence': 'unknown'},
+      if (!knownYear)
+        'year_candidate': {'value': year, 'confidence': 'source_reported', 'sources': [registry]},
+      'osm_start_date_milestone': {'value': date, 'confidence': 'source_reported', 'sources': [osm]},
+    },
+  }, cityId: 'msk');
+}
+
 class _ReviewedPage extends StatefulWidget {
   const _ReviewedPage();
 
@@ -493,7 +547,7 @@ class _ReviewedPageState extends State<_ReviewedPage> {
   @override
   Widget build(BuildContext context) {
     final glass = context.watch<AppearanceCubit>().state.design == AppDesign.glass;
-    final raw = _reviewedHouse(number);
+    final raw = _server.cityYears ? _citywideHouse(number == 37) : _reviewedHouse(number);
     final strict = accuracy == ResearchAccuracy.strict;
     final balanced = accuracy == ResearchAccuracy.balanced;
     final filtered = filteredResearchFields(raw, raw.buildingFacts,
@@ -515,10 +569,10 @@ class _ReviewedPageState extends State<_ReviewedPage> {
                 Wrap(
                   spacing: 6,
                   children: [
-                    for (final n in [68, 37, 12])
+                    for (final n in _server.cityYears ? [68, 37] : [68, 37, 12])
                       ChoiceChip(
                         selected: number == n,
-                        label: Text('Дом № $n'),
+                        label: Text(_server.cityYears ? (n == 37 ? 'Улица Мира, 37' : 'Тенистый бульвар, 3') : 'Дом № $n'),
                         onSelected: (_) => setState(() => number = n),
                       ),
                     for (final mode in ResearchAccuracy.values)
@@ -529,7 +583,7 @@ class _ReviewedPageState extends State<_ReviewedPage> {
                       ),
                   ],
                 ),
-                Text('Мытищи, улица Веры Волошиной, $number',
+                Text(_server.cityYears ? raw.address : 'Мытищи, улица Веры Волошиной, $number',
                     style: Theme.of(context).textTheme.titleMedium),
                 BuildingCardFacts(
                   key: ValueKey((number, accuracy)),

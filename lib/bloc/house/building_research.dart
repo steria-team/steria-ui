@@ -131,10 +131,11 @@ class BuildingResearchAnswer {
         raw['reason'] is String && (raw['reason'] as String).isNotEmpty
         ? raw['reason'] as String
         : null;
-    List<String> fields(Object? value) => value is List
+    List<String> fields(Object? value, {bool searchTargetsOnly = false}) => value is List
         ? [
             for (final field in value)
-              if (field is String && BuildingFact.fields.contains(field)) field,
+              if (field is String && BuildingFact.fields.contains(field) &&
+                  (!searchTargetsOnly || field != 'osm_start_date_milestone')) field,
           ]
         : const [];
     int? count(Object? value) => value is int && value >= 0 ? value : null;
@@ -150,8 +151,8 @@ class BuildingResearchAnswer {
           ? raw['job_id'] as String
           : null,
       facts: BuildingFact.parseMap(raw['building_facts']),
-      found: fields(raw['found_fields']),
-      missing: fields(raw['missing_fields']),
+      found: fields(raw['found_fields'], searchTargetsOnly: true),
+      missing: fields(raw['missing_fields'], searchTargetsOnly: true),
       filtered: fields(raw['filtered_fields']),
       accuracy: accuracy as String?,
       remaining: count(quota['remaining']),
@@ -272,13 +273,13 @@ class BuildingResearchRepository {
 /// and physical coordinates, not the display address, identify a building.
 const researchProjectionFields = {
   'address', 'purpose', 'original_purpose', 'years', 'architect', 'style',
-  'heritage_status', 'year_candidate',
+  'heritage_status', 'year_candidate', 'osm_start_date_milestone',
 };
 
 /// Precision affects architectural evidence, not the exact physical
 /// identity used to find and route to a building.
 const historicalPrecisionFields = {
-  'purpose','original_purpose','years','architect','style','opened','floors','series','heritage_status','condominium_registered','year_candidate',
+  'purpose','original_purpose','years','architect','style','opened','floors','series','heritage_status','condominium_registered','year_candidate','osm_start_date_milestone',
 };
 bool _precisionField(String field, bool strict) => strict
     ? historicalPrecisionFields.contains(field)
@@ -287,6 +288,7 @@ bool _precisionField(String field, bool strict) => strict
 bool _probableHeritage(BuildingFactSource source) => const {
   'thai_register_probable_id', 'thai_register_probable_point',
   'mytishchi_register_near',
+  'mytishchi_register_unaddressed',
 }.contains(source.match);
 
 bool _expandedOnly(BuildingFactSource source) =>
@@ -390,7 +392,9 @@ BuildingFact projectResearchMode(BuildingFact fact, {
   bool serverFiltered = false,
 }) {
   if (!strict && !balanced && !serverFiltered) return fact;
-  if (field == 'year_candidate') return const BuildingFact();
+  if (field == 'year_candidate' || field == 'osm_start_date_milestone') {
+    return const BuildingFact();
+  }
   if (strict) {
     final verified = fact.sources.where((source) =>
       !_hideSource(source, strict: true, balanced: false)).toList(growable: false);
@@ -451,7 +455,7 @@ Set<String> filteredResearchFields(
     'site_address',
   for (final entry in [...house.buildingFacts.entries, ...incoming.entries])
     if (_precisionField(entry.key, strict) &&
-        ((entry.key == 'year_candidate' && (strict || balanced) &&
+        ((const {'year_candidate', 'osm_start_date_milestone'}.contains(entry.key) && (strict || balanced) &&
             entry.value.displayConfidence != BuildingFactConfidence.unknown) ||
         _hidePrimary(entry.value, strict: strict, balanced: balanced) ||
             entry.value.sources.any((source) =>
