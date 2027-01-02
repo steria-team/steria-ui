@@ -12,6 +12,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'samui_banner_browser.dart' as banner;
+
 import '../../test/fixtures/samui_operator_site.dart';
 
 import 'package:crypto/crypto.dart';
@@ -50,6 +52,7 @@ final _paths = {_basePath, '$_basePath/beta', '$_basePath/approximate'};
 late final _FixtureServer _server;
 
 Future<void> main() async {
+  if (Uri.base.queryParameters['mode'] == 'samui-banner') return banner.main();
   if (HouseRepository.baseUrl != _origin ||
       !const {'localhost', '127.0.0.1', '::1'}.contains(Uri.base.host)) {
     throw StateError(
