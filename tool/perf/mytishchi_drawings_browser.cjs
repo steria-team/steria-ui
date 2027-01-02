@@ -96,7 +96,89 @@ const captions = {
       const placeholder=page.locator('flt-semantics-placeholder');await placeholder.waitFor({state:'attached',timeout:15000}).catch(()=>{});
       if(await placeholder.count())await placeholder.evaluate(e=>{const r=e.getBoundingClientRect();e.dispatchEvent(new MouseEvent('click',{bubbles:true,composed:true,cancelable:true,clientX:r.left+r.width/2,clientY:r.top+r.height/2}));});
       await get(/Локальная QA-проверка · Мытищи/);
-      if(mode.endsWith('-cityyear')){
+      if(mode.endsWith('-photosupp')){
+        const guest=mode.startsWith('guest-');
+        const photoLoaded=async()=>{await get(/Прокси фото загружен/);await get(/Синтетическое изображение для проверки точного прокси/);};
+        const closeModal=async()=>{await click(/^Закрыть$/);await wait(350);await top();};
+        const scrollEvidence=async()=>{await page.mouse.move(width*.5,height*.72);for(let i=0;i<6;i++){await page.mouse.wheel(0,460);await wait(180);}};
+        await get(/^Мытищи, Юбилейная улица, 18$/);await photoLoaded();
+        await get(/Год неизвестен|Пока неизвестно/);
+        await click(/Надёжность сведений:/);await scrollEvidence();
+        await get(/scriper, CC BY-SA 4.0, Домофото/);
+        await get(/Дата по источнику: 25 декабря 2024 г./);
+        await get(/Историческое фото: здание в процессе строительства/);
+        await get(/Это не современный фасад/);await get(/центральная красная башня/);
+        await get(/Текущий внешний вид не подтверждён/);await get(/Условия лицензии/);
+        await shot('photosupp-domofoto-history');
+        await closeModal();
+        await click(/^Строгая/);await photoLoaded();
+        await click(/^Расширенная/);
+        if(design==='glass'&&guest){
+          await top();await click(/^Новомытищинский, 86 к4$/);await photoLoaded();
+          await click(/Надёжность сведений:/);await scrollEvidence();
+          await get(/scriper, CC BY-SA 4.0, Домофото/);
+          await get(/Дата по источнику: 18 марта 2026 г./);
+          await shot('photosupp-domofoto-rf-alias');await closeModal();
+        }
+        const [chip,year,candidate,periodLabel]=design==='glass'
+          ? (guest?['Дача Репневых','1910-е годы',null,'Период строительства по источнику, не точный год']
+                  :['Дом Стеженского','конец XIX – начало XX вв.',null,'Период строительства по источнику, не точный год'])
+          : (guest?['Водонапорная башня','1896–1898','Мытищи, улица Колонцова, строение 4/95','Диапазон лет постройки по источнику']
+                  :['Матросова, 3','1949','Мытищи, 1-й проезд Матросова, 3','Год постройки по источнику']);
+        await top();await click(new RegExp('^'+chip+'$'));await photoLoaded();
+        await eventually(async()=> (await names()).some(n=>n.includes(year)),year);
+        if(candidate){await get(/^Здание(?: без названия)?$/);await get(/Адрес по источнику/);await eventually(async()=> (await names()).some(n=>n.includes(candidate)),candidate);}
+        await shot('photosupp-period-expanded');
+        await click(/Надёжность сведений:/);await click(/Год постройки/);
+        await get(new RegExp(periodLabel));await get(/исторический факт не подтверждён независимо/);
+        if(chip==='Дом Стеженского')await get(/приложение 1 — конец XIX в\./);
+        await shot('photosupp-period-evidence');
+        await page.keyboard.press('Escape');await wait(350);
+        if(candidate){
+          await click(/Адрес по источнику/);await get(/исходный адрес на карте не изменён/);
+          await shot('photosupp-recovered-address-evidence');
+          await page.keyboard.press('Escape');await wait(350);
+        }
+        if(chip==='Матросова, 3'){
+          await scrollEvidence();await get(/salech hcelas, CC BY 3.0, Викисклад/);
+          await get(/дата первоначальной загрузки файла на вики/);
+          await get(/Дата съёмки не указана в источнике/);
+          assert(!(await names()).some(n=>n.includes('Дата съёмки по источнику: 18 марта')),'upload date mislabelled as capture');
+          await shot('photosupp-upload-not-capture');
+        }
+        await closeModal();
+        await click(/^Строгая/);await photoLoaded();
+        await get(/Год скрыт точностью|Год постройки: скрыто настройкой точности/);
+        if(candidate)assert(!(await names()).some(n=>n.includes(candidate)),'context address leaked in strict card');
+        await shot('photosupp-period-strict');
+        if(candidate){
+          await click(/Надёжность сведений:/);await scrollEvidence();
+          await get(/Оригинал фотографии/);
+          assert(!(await names()).some(n=>n.includes(candidate)),'hidden source address leaked through photo scope');
+          await shot('photosupp-strict-photo-candidate-hidden');await closeModal();
+        }
+        await top();await click(/^Сбалансированная/);
+        await eventually(async()=> (await names()).some(n=>n.includes(year)),year);
+        if(candidate)assert(!(await names()).some(n=>n.includes(candidate)),'context address leaked in balanced card');
+        await top();await click(/^Расширенная/);
+        if((design==='glass'&&!guest)||(design==='classic'&&guest)){
+          await top();await click(/^Дом Советов$/);await photoLoaded();
+          await get(/^Мытищи, улица Абрамова, 1\/15$/);await get(/Год неизвестен|Пока неизвестно/);
+          await get(/Мытищи, улица Колонцова, 15/);
+          assert.equal((await names()).some(n=>n.includes('Можно поискать в интернете')),!guest,'source address suppressed missing-year search or exposed guest search');
+          await shot('photosupp-court-two-addresses');
+          await top();await click(/^Строгая/);
+          await get(/^Мытищи, улица Абрамова, 1\/15$/);
+          assert(!(await names()).some(n=>n.includes('Мытищи, улица Колонцова, 15')),'alternate court address leaked in strict mode');
+          await shot('photosupp-court-strict');
+          await click(/Надёжность сведений:/);await scrollEvidence();await get(/Оригинал фотографии/);
+          assert(!(await names()).some(n=>n.includes('Колонцова, 15')),'alternate court address leaked via photo scope');
+          await shot('photosupp-court-strict-photo-scope');await closeModal();
+        }
+        await top();const count=await counters();
+        assert(count.get>=3 && count.post===0 && count.blocked===0,'only exact synthetic auth/media GETs permitted');
+        checks.push('actual exact-proxy synthetic image loaded; Domofoto historical attribution and source; year/period literal and evidence; contextual address only expanded; upload not capture when applicable; court year stays unknown; role parity; no POST, upstream, errors');
+      } else if(mode.endsWith('-cityyear')){
         const guest=mode.startsWith('guest-');
         await get(/^Мытищи, Тенистый бульвар, 3$/);
         await get(/Пока неизвестно/);
@@ -246,5 +328,7 @@ const captions = {
         for(const accuracy of ['strict','balanced','expanded'])await run(design,mode,accuracy);
     for(const design of ['glass','classic'])
       for(const mode of ['owner-cityyear','guest-cityyear'])await run(design,mode,'expanded');
+    for(const design of ['glass','classic'])
+      for(const mode of ['owner-photosupp','guest-photosupp'])await run(design,mode,'expanded');
   } finally { await browser.close();await new Promise(resolve=>server.close(resolve)); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

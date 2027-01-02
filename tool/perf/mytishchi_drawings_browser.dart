@@ -31,6 +31,8 @@ import 'package:steriaf/ui/widgets/building_card_facts.dart';
 import 'package:steriaf/ui/widgets/building_search_result.dart';
 import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
+import 'package:steriaf/ui/widgets/house_image.dart';
+import 'package:steriaf/ui/widgets/sheet_fact_group.dart';
 import 'package:steriaf/ui/widgets/motion_settings.dart';
 import 'package:steriaf/ui/widgets/press_feedback.dart';
 
@@ -112,6 +114,8 @@ class _FixtureServer extends ChangeNotifier {
       'guest-reviewed',
       'owner-cityyear',
       'guest-cityyear',
+      'owner-photosupp',
+      'guest-photosupp',
     }.contains(mode))
       throw StateError('Unknown fixture mode');
   }
@@ -121,7 +125,8 @@ class _FixtureServer extends ChangeNotifier {
   bool get cached => mode.endsWith('-cached');
   bool get blocked => mode.endsWith('-blocked');
   bool get cityYears => mode.endsWith('-cityyear');
-  bool get reviewed => mode.endsWith('-reviewed') || cityYears;
+  bool get photoSupplement => mode.endsWith('-photosupp');
+  bool get reviewed => mode.endsWith('-reviewed') || cityYears || photoSupplement;
   int gets = 0, posts = 0, denied = 0;
   final calls = <String>[];
   final admitted = <String>{};
@@ -154,7 +159,12 @@ class _FixtureServer extends ChangeNotifier {
     if (request.method == 'GET' && uri.path == '/v1/auth/owner') {
       return _json({'owner': !guest, 'guest_access': guest});
     }
-    if (reviewed) reject('Reviewed evidence fixture is read-only; only synthetic auth is allowed');
+    if (photoSupplement && request.method == 'GET' &&
+        _supplementPhotoPaths.contains(uri.path) && uri.queryParameters.isEmpty) {
+      // Only a synthetic image through the reviewed building's exact proxy.
+      return http.Response.bytes(_drawing, 200, headers: {'content-type': 'image/png'});
+    }
+    if (reviewed) reject('Reviewed evidence fixture is read-only; only synthetic auth or exact synthetic media is allowed');
     final story = uri.path.endsWith('/story');
     final path = story ? uri.path.substring(0, uri.path.length - 6) : uri.path;
     if (!_paths.contains(path) ||
@@ -532,6 +542,111 @@ HouseData _citywideHouse(bool knownYear) {
   }, cityId: 'msk');
 }
 
+// Exact reviewed photo-wave examples. These are source/identity fixtures;
+// the image response is deliberately synthetic and never an upstream photo.
+const _supplementIds = {
+  68: 'msk-osm-way-1424757398',
+  61: 'msk-osm-way-143812937',
+  62: 'msk-osm-way-995878022',
+  63: 'msk-osm-way-1555328948',
+  64: 'msk-osm-way-395004956',
+  65: 'msk-osm-way-127293015',
+  67: 'msk-osm-way-37516938',
+};
+const _supplementLabels = {
+  68: 'Юбилейная, 18', 61: 'Дом Стеженского', 62: 'Дача Репневых',
+  63: 'Матросова, 3', 64: 'Водонапорная башня', 65: 'Дом Советов', 67: 'Новомытищинский, 86 к4',
+};
+String _supplementMedia(String id) =>
+    'msk-${sha256.convert(utf8.encode('msk/$id')).toString().substring(0, 16)}';
+final _supplementPhotoPaths = {
+  for (final id in _supplementIds.values) '/v1/photo/${_supplementMedia(id)}',
+};
+
+HouseData _supplementHouse(int number) {
+  final id = _supplementIds[number]!;
+  final address = switch (number) {
+    68 => 'Мытищи, Юбилейная улица, 18',
+    61 => 'Мытищи, Ульяновская улица, 79',
+    62 => 'Мытищи, Железнодорожная улица, 55',
+    65 => 'Мытищи, улица Абрамова, 1/15',
+    67 => 'Мытищи, Новомытищинский проспект, 86 к4',
+    _ => '',
+  };
+  final recovered = switch (number) {
+    63 => 'Мытищи, 1-й проезд Матросова, 3',
+    64 => 'Мытищи, улица Колонцова, строение 4/95',
+    65 => 'Мытищи, улица Колонцова, 15',
+    _ => '',
+  };
+  final year = switch (number) {
+    61 => 'конец XIX – начало XX вв.',
+    62 => '1910-е годы',
+    63 => '1949',
+    64 => '1896–1898',
+    67 => '1996',
+    _ => '',
+  };
+  final precision = switch (number) {
+    61 || 62 => 'source_construction_period_current_building',
+    63 || 67 => 'source_building_year',
+    64 => 'construction_year_range',
+    _ => '',
+  };
+  final url = switch (number) {
+    61 => 'https://mosreg.ru/download/document/1361144',
+    62 => 'https://mosreg.ru/download/document/1361771',
+    63 || 67 => 'https://tochno.st/datasets/gisgkh',
+    64 => 'https://mosreg.ru/download/document/1133269',
+    65 => 'https://mitishy--mo.sudrf.ru/modules.php?name=info_court&rid=1',
+    _ => '',
+  };
+  final sourceTitle = switch (number) {
+    61 => 'ГУКН Московской области, 06РВ-431: название — конец XIX – начало XX вв.; приложение 1 — конец XIX в.; план с. 7, фото с. 15–16',
+    62 => 'ГУКН Московской области, 06РВ-457: дача Репневых, 1910-е; план с. 7, фото с. 15–16',
+    63 => 'Минстрой, ГИС ЖКХ; обработка «Если быть точным»; точка реестра внутри контура, дом подтверждён фотографией',
+    67 => 'Минстрой, ГИС ЖКХ; обработка «Если быть точным»',
+    64 => 'ГУКН Московской области, 34РВ-163: водонапорная башня; период 1896–1898; план с. 4',
+    65 => 'Мытищинский городской суд: почтовый адрес; физический контур подтверждён фото и точкой OSM 5144632570',
+    _ => '',
+  };
+  final supplementalSource = <int, Map<String, dynamic>>{
+    61: {"url": "https://mosreg.ru/download/document/1361144", "title": "ГУКН Московской области, 06РВ-431: название — конец XIX – начало XX вв.; приложение 1 — конец XIX в.; план с. 7, фото с. 15–16", "source_id": "06РВ-431/2026-06-03/pp.4,7,8,11,15,16", "snapshot": "2026-06-03", "match": "reviewed_exact_subject"},
+    62: {"url": "https://mosreg.ru/download/document/1361771", "title": "ГУКН Московской области, 06РВ-457: дача Репневых, 1910-е; план с. 7, фото с. 15–16", "source_id": "06РВ-457/2026-06-10/pp.4,7,8,11,15,16", "snapshot": "2026-06-10", "match": "reviewed_exact_subject"},
+    63: {"url": "https://tochno.st/datasets/gisgkh", "title": "Минстрой, ГИС ЖКХ; обработка «Если быть точным»; точка реестра внутри контура, дом подтверждён фотографией", "source_id": "082f14eb-ebab-40cc-a581-5ac7085c8344", "snapshot": "2026-08", "match": "reviewed_exact_subject", "license": "CC BY 4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/"},
+    64: {"url": "https://mosreg.ru/download/document/1133269", "title": "ГУКН Московской области, 34РВ-163: водонапорная башня; период 1896–1898; план с. 4", "source_id": "34РВ-163/2021/pp.1,3,4", "snapshot": "2021", "match": "reviewed_exact_subject"},
+    65: {"url": "https://mitishy--mo.sudrf.ru/modules.php?name=info_court&rid=1", "title": "Мытищинский городской суд: почтовый адрес; физический контур подтверждён фото и точкой OSM 5144632570", "source_id": "court-postal-address", "snapshot": "2027-01-02", "match": "reviewed_exact_subject"},
+  }[number];
+  Map<String,dynamic> fact(String value, String precision) => {
+    'value': value, 'confidence': 'source_reported',
+    'sources': [{
+      'value': value, 'confidence': 'source_reported', 'verified': false,
+      'precision': precision, 'evidence': number == 67 ? 'mytishchi_city_year_review' : 'mytishchi_supplemental_review',
+      'source': supplementalSource ?? {'url': url, 'title': sourceTitle, 'match': 'exact_address_geometry'},
+    }],
+  };
+  final metadata = <int, Map<String, dynamic>>{
+    68: {"page": "https://domophoto.ru/photo/329236/", "author": "scriper", "license": "CC BY-SA 4.0", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/", "capture_date": "25 декабря 2024 г.", "visual_scope": "Историческое фото: здание в процессе строительства. Это не современный фасад. Искомый корпус — центральная красная башня. Дата по источнику (может быть датой загрузки). Уменьшенная копия без кадрирования.", "current_appearance_verified": false},
+    61: {"page": "https://commons.wikimedia.org/wiki/File:%D0%94%D0%BE%D0%BC_%D0%A1%D1%82%D0%B5%D0%B6%D0%B5%D0%BD%D1%81%D0%BA%D0%BE%D0%B3%D0%BE_2021-10-23_%D1%844.jpg", "author": "Александр Сигачёв", "license": "CC BY-SA 4.0", "license_url": "https://creativecommons.org/licenses/by-sa/4.0", "capture_date": "2021-10-23 09:56:31", "visual_scope": "Датированный внешний вид здания. Современное состояние фасада не подтверждено. Дата по источнику (может быть датой загрузки). Уменьшенная копия без кадрирования.", "current_appearance_verified": false},
+    62: {"page": "https://commons.wikimedia.org/wiki/File:%D0%94%D0%BE%D0%BC_%D0%A0%D0%B5%D0%BF%D0%BD%D0%B5%D0%B2%D1%8B%D1%85_-_2021-10-23_-_%D1%842.jpg", "author": "Александр Сигачёв", "license": "CC BY-SA 4.0", "license_url": "https://creativecommons.org/licenses/by-sa/4.0", "capture_date": "2021-10-23 09:54:39", "visual_scope": "Датированный внешний вид здания. Современное состояние фасада не подтверждено. Дата по источнику (может быть датой загрузки). Уменьшенная копия без кадрирования.", "current_appearance_verified": false},
+    63: {"page": "https://commons.wikimedia.org/wiki/File:1-%D0%B9_%D0%BF%D1%80-%D0%B4_%D0%9C%D0%B0%D1%82%D1%80%D0%BE%D1%81%D0%BE%D0%B2%D0%B0_3,_%D0%B6%D0%B8%D0%BB%D0%BE%D0%B9_%D0%B4%D0%BE%D0%BC,_1949%D0%B3_-_panoramio.jpg", "author": "salech hcelas", "license": "CC BY 3.0", "license_url": "https://creativecommons.org/licenses/by/3.0", "visual_scope": "Двухэтажный жилой дом; адрес из источника хранится отдельно, в OSM отсутствует. Современное состояние фасада не подтверждено. Дата по источнику: 18 марта 2012 (дата первоначальной загрузки файла на вики); дата съёмки неизвестна. Уменьшенная копия без кадрирования.", "current_appearance_verified": false},
+    64: {"page": "https://commons.wikimedia.org/wiki/File:%D0%92%D0%BE%D0%B4%D0%BE%D0%BD%D0%B0%D0%BF%D0%BE%D1%80%D0%BD%D0%B0%D1%8F_%D0%B1%D0%B0%D1%88%D0%BD%D1%8F_%D0%9C%D0%9C%D0%97.jpg", "author": "Grishinia", "license": "CC BY-SA 4.0", "license_url": "https://creativecommons.org/licenses/by-sa/4.0", "capture_date": "2017-11-05 12:43:54", "visual_scope": "Водонапорная башня; адрес из источника хранится отдельно, в OSM отсутствует. Современное состояние фасада не подтверждено. Дата по источнику (может быть датой загрузки). Уменьшенная копия без кадрирования.", "current_appearance_verified": false},
+    65: {"page": "https://commons.wikimedia.org/wiki/File:15_Kolontsova_Street,_Mytishchi_(1).jpg", "author": "Artem Svetlov (Артём Светлов)", "license": "CC BY-SA 3.0", "license_url": "https://creativecommons.org/licenses/by-sa/3.0", "capture_date": "2011-10-16 15:28:32", "visual_scope": "Здание суда («Дом Советов»), именно этот физический контур. Адрес из источника хранится отдельно. Современное состояние фасада не подтверждено. Дата по источнику (может быть датой загрузки). Уменьшенная копия без кадрирования.", "current_appearance_verified": false},
+    67: {"page": "https://xn--d1aqfbaa1ao.xn--p1ai/photo/340594/", "author": "scriper", "license": "CC BY-SA 4.0", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/", "capture_date": "18 марта 2026 г.", "visual_scope": "Датированный внешний вид здания. Современное состояние фасада не подтверждено. Дата по источнику (может быть датой загрузки). Уменьшенная копия без кадрирования.", "current_appearance_verified": false},
+  }[number]!;
+  return HouseData.fromJson({
+    'city_id': 'msk', 'feature_id': id, 'district_id': 'mytishchi',
+    'building_facts': {
+      'address': address.isEmpty ? {'confidence': 'unknown'} : {'value': address, 'confidence': 'map_derived'},
+      'years': year.isEmpty ? {'confidence': 'unknown'} : fact(year, precision),
+      if (recovered.isNotEmpty) 'address_candidate': fact(recovered, 'source_building_address_candidate'),
+    },
+    'photo': {
+      'url': '/v1/photo/${_supplementMedia(id)}', ...metadata,
+    },
+  }, cityId: 'msk');
+}
+
 class _ReviewedPage extends StatefulWidget {
   const _ReviewedPage();
 
@@ -541,13 +656,15 @@ class _ReviewedPage extends StatefulWidget {
 
 class _ReviewedPageState extends State<_ReviewedPage> {
   int number = 68;
+  final _loadedPhotos = <String>{};
   late ResearchAccuracy accuracy = ResearchAccuracy.values.asNameMap()[
       Uri.base.queryParameters['accuracy']] ?? ResearchAccuracy.balanced;
 
   @override
   Widget build(BuildContext context) {
     final glass = context.watch<AppearanceCubit>().state.design == AppDesign.glass;
-    final raw = _server.cityYears ? _citywideHouse(number == 37) : _reviewedHouse(number);
+    final raw = _server.photoSupplement ? _supplementHouse(number)
+        : _server.cityYears ? _citywideHouse(number == 37) : _reviewedHouse(number);
     final strict = accuracy == ResearchAccuracy.strict;
     final balanced = accuracy == ResearchAccuracy.balanced;
     final filtered = filteredResearchFields(raw, raw.buildingFacts,
@@ -565,14 +682,15 @@ class _ReviewedPageState extends State<_ReviewedPage> {
               children: [
                 const Text('Локальная QA-проверка · Мытищи, источники'),
                 Text(_server.guest ? 'Гость' : 'Владелец'),
-                Text('GET: ${_server.gets} · POST: ${_server.posts} · blocked: ${_server.denied}'),
+                ListenableBuilder(listenable: _server, builder: (_, _) =>
+                  Text('GET: ${_server.gets} · POST: ${_server.posts} · blocked: ${_server.denied}')),
                 Wrap(
                   spacing: 6,
                   children: [
-                    for (final n in _server.cityYears ? [68, 37] : [68, 37, 12])
+                    for (final n in _server.photoSupplement ? _supplementIds.keys : _server.cityYears ? [68, 37] : [68, 37, 12])
                       ChoiceChip(
                         selected: number == n,
-                        label: Text(_server.cityYears ? (n == 37 ? 'Улица Мира, 37' : 'Тенистый бульвар, 3') : 'Дом № $n'),
+                        label: Text(_server.photoSupplement ? _supplementLabels[n]! : _server.cityYears ? (n == 37 ? 'Улица Мира, 37' : 'Тенистый бульвар, 3') : 'Дом № $n'),
                         onSelected: (_) => setState(() => number = n),
                       ),
                     for (final mode in ResearchAccuracy.values)
@@ -583,15 +701,25 @@ class _ReviewedPageState extends State<_ReviewedPage> {
                       ),
                   ],
                 ),
-                Text(_server.cityYears ? raw.address : 'Мытищи, улица Веры Волошиной, $number',
+                Text(_server.photoSupplement ? raw.name : _server.cityYears ? raw.address : 'Мытищи, улица Веры Волошиной, $number',
                     style: Theme.of(context).textTheme.titleMedium),
+                if (_server.photoSupplement && house.photo != null) ...[
+                  const Text('Синтетическое изображение для проверки точного прокси'),
+                  HouseImage(photo: house.photo, height: 92, onReady: () {
+                    final id = house.featureId!;
+                    if (mounted && _loadedPhotos.add(id)) setState(() {});
+                  }),
+                  if (_loadedPhotos.contains(house.featureId)) const Text('Прокси фото загружен'),
+                ],
                 BuildingCardFacts(
                   key: ValueKey((number, accuracy)),
                   house: house,
                   facts: rows,
+                  centeredSheetYear: _server.photoSupplement,
                   mode: accuracy,
                   filteredFields: filtered,
                   row: (_, fact) {
+                    if (_server.photoSupplement) return SheetFactRow(fact: fact);
                     final value = fact.field == 'years' ? primaryYearText(fact) : fact.value;
                     return glass
                         ? GlassHouseDetailRow(

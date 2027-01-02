@@ -37,7 +37,7 @@ List<String> _ordered(Iterable<String> fields) {
 }
 String _names(Iterable<String> fields) =>
     _ordered(fields).map((f) => _fieldNames[f] ?? f).join(', ');
-bool _searchField(CardFact f) => f.field != 'site_address' && f.field != 'year_candidate';
+bool _searchField(CardFact f) => f.field != 'site_address' && f.field != 'year_candidate' && f.field != 'address_candidate';
 bool _hasFact(CardFact f) => _searchField(f) && (f.field != 'years'
     ? f.known : f.accuracy?.conflict == true || primaryYearText(f).isNotEmpty);
 

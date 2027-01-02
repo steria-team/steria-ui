@@ -355,8 +355,10 @@ class CityFeatureRepository {
   // The server's curated manifest already verifies file-level rights.
   // Only display the existing proxied photo format and approved license
   // family here; never turn a candidate File/Category link into an image.
-  bool _isPublishedFeaturedPhoto(HousePhoto photo) {
-    return HousePhotoReference.safeSource(photo.page.toString()) != null &&
+  bool _isPublishedFeaturedPhoto(HouseData house, HousePhoto photo) {
+    return (HousePhotoReference.safeSource(photo.page.toString()) != null ||
+        house.cityId == 'msk' && house.districtId == 'mytishchi' &&
+            photo.isReviewedDomofoto) &&
         const {
           'CC0',
           'Public domain',
@@ -419,7 +421,7 @@ class CityFeatureRepository {
           if (house.name.trim().isNotEmpty &&
               BuildingShareTarget.forHouse(house) != null &&
               photo != null &&
-              _isPublishedFeaturedPhoto(photo)) {
+              _isPublishedFeaturedPhoto(house, photo)) {
             featured.putIfAbsent(house.featureId!, () => house);
           }
         } catch (_) {

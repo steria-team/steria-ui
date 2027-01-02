@@ -135,7 +135,7 @@ class BuildingResearchAnswer {
         ? [
             for (final field in value)
               if (field is String && BuildingFact.fields.contains(field) &&
-                  (!searchTargetsOnly || field != 'osm_start_date_milestone')) field,
+                  (!searchTargetsOnly || !const {'osm_start_date_milestone', 'address_candidate'}.contains(field))) field,
           ]
         : const [];
     int? count(Object? value) => value is int && value >= 0 ? value : null;
@@ -273,13 +273,13 @@ class BuildingResearchRepository {
 /// and physical coordinates, not the display address, identify a building.
 const researchProjectionFields = {
   'address', 'purpose', 'original_purpose', 'years', 'architect', 'style',
-  'heritage_status', 'year_candidate', 'osm_start_date_milestone',
+  'heritage_status', 'year_candidate', 'osm_start_date_milestone', 'address_candidate',
 };
 
 /// Precision affects architectural evidence, not the exact physical
 /// identity used to find and route to a building.
 const historicalPrecisionFields = {
-  'purpose','original_purpose','years','architect','style','opened','floors','series','heritage_status','condominium_registered','year_candidate','osm_start_date_milestone',
+  'purpose','original_purpose','years','architect','style','opened','floors','series','heritage_status','condominium_registered','year_candidate','osm_start_date_milestone','address_candidate',
 };
 bool _precisionField(String field, bool strict) => strict
     ? historicalPrecisionFields.contains(field)
@@ -392,7 +392,7 @@ BuildingFact projectResearchMode(BuildingFact fact, {
   bool serverFiltered = false,
 }) {
   if (!strict && !balanced && !serverFiltered) return fact;
-  if (field == 'year_candidate' || field == 'osm_start_date_milestone') {
+  if (const {'year_candidate', 'osm_start_date_milestone', 'address_candidate'}.contains(field)) {
     return const BuildingFact();
   }
   if (strict) {
@@ -455,7 +455,7 @@ Set<String> filteredResearchFields(
     'site_address',
   for (final entry in [...house.buildingFacts.entries, ...incoming.entries])
     if (_precisionField(entry.key, strict) &&
-        ((const {'year_candidate', 'osm_start_date_milestone'}.contains(entry.key) && (strict || balanced) &&
+        ((const {'year_candidate', 'osm_start_date_milestone', 'address_candidate'}.contains(entry.key) && (strict || balanced) &&
             entry.value.displayConfidence != BuildingFactConfidence.unknown) ||
         _hidePrimary(entry.value, strict: strict, balanced: balanced) ||
             entry.value.sources.any((source) =>
