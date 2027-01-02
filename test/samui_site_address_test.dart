@@ -83,30 +83,85 @@ void main() {
     }
   });
 
-  test('operator evidence is a closed set, rejects every malformed binding', () {
+  test('new hypothetical backend-reviewed operator record needs no client allowlist', () {
+    // Synthetic example only, never imported to the database or claimed real.
+    const newId = 'samui-osm-relation-991234567';
+    final observation = operatorClaim(0,
+      overrides: {'value': 'Fixture hotel · 1 Example Road', 'checked_at': '2027-02-01'},
+      sourceOverrides: {'url': 'https://hotel.example.org/contact?lang=en',
+        'title': 'Fixture hotel — официальный сайт', 'source_id': 'fixture-hotel-contact',
+        'match': 'operator_osm_named_footprint', 'snapshot': '2027-01-31'});
+    final json = {...operatorHouseJson(0, claim: observation), 'feature_id': newId};
+    final house = HouseData.fromJson(json, cityId: 'samui');
+    expect(house.address, isEmpty);
+    expect(house.year, isEmpty);
+    expect(house.name, 'Здание');
+    final row = buildingCardFacts(house, null).singleWhere((f) => f.field == 'site_address');
+    expect(row.value, 'Fixture hotel · 1 Example Road');
+    expect(row.accuracy!.sources.single.url.toString(), 'https://hotel.example.org/contact?lang=en');
+    expect(row.accuracy!.sources.single.evidence, 'reviewed_operator_site_address');
+    expect(SearchMissingFacts([row], {}).nothingKnown, isTrue);
+    for (final strict in [true, false]) {
+      final projected = applyBuildingResearch(house, null, {}, strict: strict, balanced: !strict);
+      expect(projected.fact('site_address'), isNull);
+      expect(projected.address, isEmpty);
+    }
+    expect(FeatureDetail({'city': 'samui', 'id': newId, 'site_scope': 'site',
+      'site_info': {'address': observation}}).displayHouse(house).fact('site_address')!.value, row.value);
+    expect(FeatureDetail({'city': 'samui', 'id': newId, 'site_scope': 'site',
+      'house': json}).house!.fact('site_address')!.value, row.value);
+    final defaultPort = operatorClaim(0, sourceOverrides: {'url': 'https://hotel.example.org:443/contact'});
+    expect(HouseData.fromJson({...json, 'site_info': {'address': defaultPort}}, cityId: 'samui').fact('site_address'), isNotNull);
+
+  });
+
+  test('operator evidence rejects malformed or unapproved typed claims and scopes', () {
     final invalid = [
       operatorClaim(0, overrides: {'confidence': 'verified'}),
+      operatorClaim(0, overrides: {'confidence': 'ai_found'}),
       operatorClaim(0, overrides: {'verified': true}),
-      operatorClaim(0, overrides: {'checked_at': '2027-01-03'}),
+      operatorClaim(0, overrides: {'verified': null}),
+      operatorClaim(0, overrides: {'checked_at': null}),
+      operatorClaim(0, overrides: {'checked_at': '2027-02-30'}),
       operatorClaim(0, overrides: {'precision': 'exact'}),
-      operatorClaim(0, overrides: {'value': 'Other address'}),
+      operatorClaim(0, overrides: {'value': ' '}),
+      operatorClaim(0, overrides: {'value': null}),
+      operatorClaim(0, overrides: {'value': String.fromCharCode(1)}),
       operatorClaim(0, overrides: {'source': null}),
       operatorClaim(0, overrides: {'evidence': 'source_dataset'}),
-      operatorClaim(0, sourceOverrides: {'url': 'https://www.chawengbliss.com/contact.php?other=1'}),
-      operatorClaim(0, sourceOverrides: {'title': 'Other hotel'}),
-      operatorClaim(0, sourceOverrides: {'source_id': 'other'}),
-      operatorClaim(0, sourceOverrides: {'match': 'operator_osm_poi_near'}),
-      operatorClaim(0, sourceOverrides: {'snapshot': '2027-01-03'}),
+      operatorClaim(0, overrides: {'evidence': 'ai_found'}),
+      operatorClaim(0, sourceOverrides: {'title': ' '}),
+      operatorClaim(0, sourceOverrides: {'source_id': null}),
+      operatorClaim(0, sourceOverrides: {'source_id': 'bad id'}),
+      operatorClaim(0, sourceOverrides: {'match': 'unknown'}),
+      operatorClaim(0, sourceOverrides: {'snapshot': ''}),
+      operatorClaim(0, sourceOverrides: {'snapshot': '2027-02-30'}),
       operatorClaim(0, sourceOverrides: {'license': 'CC BY 4.0'}),
       operatorClaim(0, sourceOverrides: {'license_url': 'https://example.org/'}),
-      operatorClaim(1), operatorClaim(2),
+      for (final url in [null, '', 'http://www.example.org/', 'javascript:alert(1)',
+          'https:///contact', 'https://user:password@hotel.example.org/',
+          'https://@hotel.example.org/', 'https://hotel.example.org:8080/',
+          'https://localhost/', 'https://hotel.local/', 'https://127.0.0.1/',
+          'https://[::1]/', 'https://hotel.example.org/has space',
+          'https://hotel.example.org:invalid/', 'https://-bad.example.org/', 'https://hotel.example.org/${String.fromCharCode(92)}contact'])
+        operatorClaim(0, sourceOverrides: {'url': url}),
     ];
     for (final claim in invalid) {
-      expect(HouseData.fromJson(operatorHouseJson(0, claim: claim), cityId: 'samui').fact('site_address'), isNull);
+      expect(HouseData.fromJson(operatorHouseJson(0, claim: claim), cityId: 'samui').fact('site_address'), isNull, reason: '$claim');
     }
-    expect(HouseData.fromJson({...operatorHouseJson(0), 'feature_id': 'samui-osm-way-1'}, cityId: 'samui').fact('site_address'), isNull);
-    expect(HouseData.fromJson(operatorHouseJson(0), cityId: 'msk').fact('site_address'), isNull);
-    expect(HouseData.fromJson({...operatorHouseJson(0), 'site_info': null,
+    final raw = operatorHouseJson(0);
+    for (final scope in [null, 'building', 'organization']) {
+      expect(HouseData.fromJson({...raw, 'site_scope': scope}, cityId: 'samui').fact('site_address'), isNull);
+      final d = FeatureDetail({'city': 'samui', 'id': samuiOperatorSites[0].id,
+        'site_scope': scope, 'house': raw});
+      expect(d.house!.fact('site_address'), isNull);
+      expect(d.displayHouse(HouseData.fromJson(raw, cityId: 'samui')).fact('site_address'), isNull);
+    }
+    for (final wrongId in ['samui-osm-way-0', 'samui-osm-way-01', 'samui-osm-node-1', 'msk-osm-way-1']) {
+      expect(HouseData.fromJson({...raw, 'feature_id': wrongId}, cityId: 'samui').fact('site_address'), isNull);
+    }
+    expect(HouseData.fromJson(raw, cityId: 'msk').fact('site_address'), isNull);
+    expect(HouseData.fromJson({...raw, 'site_info': null,
       'research_info': {'site_address': operatorClaim(0)}}, cityId: 'samui').fact('site_address'), isNull);
   });
 

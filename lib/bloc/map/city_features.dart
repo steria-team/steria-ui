@@ -248,6 +248,9 @@ class FeatureDetail {
         'building_facts': json['building_facts'],
       if (json['site_info'] is Map)
         'site_info': json['site_info'],
+      if (json.containsKey('site_scope'))
+        'site_scope': raw['site_scope'] != null && raw['site_scope'] != json['site_scope']
+            ? null : json['site_scope'],
       if (json.containsKey('photo_reference'))
         'photo_reference': json['photo_reference'],
     }, cityId: city);
@@ -293,6 +296,9 @@ class FeatureDetail {
         'building_facts': json['building_facts'],
       if (json['site_info'] is Map)
         'site_info': json['site_info'],
+      if (json.containsKey('site_scope'))
+        'site_scope': validated['site_scope'] != null && validated['site_scope'] != json['site_scope']
+            ? null : json['site_scope'],
       if (json.containsKey('photo_reference'))
         'photo_reference': json['photo_reference'],
       'research_info': {

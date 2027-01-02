@@ -201,7 +201,7 @@ class HouseData {
     // is eligible; an ordinary research_info key cannot create this row.
     final placeAddress = cityId == 'samui' && identityMatches &&
             CityIdentity.isExactFeature(cityId, featureId)
-        ? ResearchFact.samuiPlaceAddress(json['site_info'], featureId)
+        ? ResearchFact.samuiPlaceAddress(json['site_info'], featureId, json['site_scope'])
         : null;
     return HouseData(
       name: name.trim().isEmpty
@@ -505,62 +505,46 @@ class ResearchFact {
   // Keep the site evidence separate from the generic researcher parser.
   // The backend binds the observation to the exact frozen feature. A malformed
   // or unknown source must not gain a display-only address by parsing.
-  static ResearchFact? samuiPlaceAddress(dynamic raw, String? featureId) {
+  static ResearchFact? samuiPlaceAddress(dynamic raw, String? featureId, Object? scope) {
     if (raw is! Map || raw['address'] is! Map) return null;
     final claim = raw['address'] as Map;
     final source = claim['source'];
     if (claim['evidence'] == 'reviewed_operator_site_address') {
-      // These three individually reviewed public-place observations form a
-      // closed, immutable set. No arbitrary operator URL (or another contour)
-      // may become even a contextual address. No licence is inferred.
-      final record = const {
-        'samui-osm-way-532746442': (
-          'Chaweng Bliss Bungalow · 17/37 Chaweng Beach, Koh Samui District, Surat Thani 84320',
-          'https://www.chawengbliss.com/contact.php',
-          'Chaweng Bliss Bungalow — официальный сайт',
-          'chaweng-bliss-operator-contact',
-          'operator_osm_poi_inside',
-        ),
-        'samui-osm-way-1232532293': (
-          'First Bungalow Beach Resort · 4/6 Moo 3 Chaweng Beach, Bophut, Koh Samui, Suratthani 84320 Thailand',
-          'https://www.firstbungalowsamui.net/contact.html',
-          'First Bungalow Beach Resort — официальный сайт',
-          'first-bungalow-operator-contact',
-          'operator_osm_named_footprint',
-        ),
-        'samui-osm-way-528060872': (
-          'Crystal Bay Beach Resort · 205 Moo 4, Had Thongtakian, Lamai, Amphoe Ko Samui, 84310',
-          'https://crystalbaysamui.com/beachresort/about.php',
-          'Crystal Bay Beach Resort — официальный сайт',
-          'crystal-bay-operator-about',
-          'operator_osm_poi_near',
-        ),
-      }[featureId];
-      if (record == null ||
+      // This is a server-owned typed public-place observation, not a generic
+      // search result. The backend verifies its exact source and association.
+      // Validate the structure here without duplicating its record catalogue.
+      if (scope != 'site' ||
+          !RegExp(r'^samui-osm-(way|relation)-[1-9][0-9]*$').hasMatch(featureId ?? '') ||
           claim['confidence'] != 'source_reported' ||
           claim['verified'] != false ||
-          claim['checked_at'] != '2027-01-02' ||
+          _siteDate(claim['checked_at']) == null ||
           claim['precision'] != 'associated_site_address' ||
-          claim['value'] != record.$1 ||
+          !_siteText(claim['value']) ||
           source is! Map ||
-          source['url'] != record.$2 ||
-          source['title'] != record.$3 ||
-          source['source_id'] != record.$4 ||
-          source['match'] != record.$5 ||
-          source['snapshot'] != '2027-01-02' ||
+          !_siteText(source['title']) ||
+          source['source_id'] is! String ||
+          !RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$').hasMatch(source['source_id'] as String) ||
+          !const {
+            'operator_osm_poi_inside',
+            'operator_osm_named_footprint',
+            'operator_osm_poi_near',
+          }.contains(source['match']) ||
           source['license'] != null ||
           source['license_url'] != null) {
         return null;
       }
+      final url = _siteURL(source['url']);
+      final snapshot = _siteDate(source['snapshot']);
+      if (url == null || snapshot == null) return null;
       return ResearchFact(
         aiFound: false,
         sourceReported: true,
-        value: record.$1,
-        source: Uri.parse(record.$2),
-        sourceTitle: record.$3,
-        sourceId: record.$4,
-        sourceMatch: record.$5,
-        sourceSnapshot: DateTime.utc(2027, 1, 2),
+        value: claim['value'] as String,
+        source: url,
+        sourceTitle: source['title'] as String,
+        sourceId: source['source_id'] as String,
+        sourceMatch: source['match'] as String,
+        sourceSnapshot: snapshot,
         precision: 'associated_site_address',
         siteAddressEvidence: 'reviewed_operator_site_address',
       );
@@ -584,6 +568,33 @@ class ResearchFact {
         }.contains(source['match'])) return null;
     final fact = parseMap({'address': claim}, sourceReportedOnly: true)['address'];
     return fact?.value?.trim().isNotEmpty == true ? fact : null;
+  }
+
+  static bool _siteText(Object? value) =>
+      value is String && value.trim().isNotEmpty &&
+      value.codeUnits.every((c) => c >= 32 && c != 127);
+
+  static DateTime? _siteDate(Object? raw) {
+    if (raw is! String || !RegExp(r'^[0-9]{4}-[0-9]{2}-[0-9]{2}$').hasMatch(raw))
+      return null;
+    final date = DateTime.tryParse('${raw}T00:00:00Z');
+    return date != null && date.toIso8601String().startsWith('${raw}T') ? date : null;
+  }
+
+  static Uri? _siteURL(Object? raw) {
+    if (raw is! String || raw.codeUnits.any((c) => c <= 32 || c == 92 || c == 127) ||
+        RegExp(r'^https://[^/?#]*@', caseSensitive: false).hasMatch(raw)) return null;
+    final uri = Uri.tryParse(raw);
+    if (uri == null || uri.scheme != 'https' || !uri.hasAuthority ||
+        uri.userInfo.isNotEmpty || uri.authority.contains('@') ||
+        (uri.hasPort && uri.port != 443)) return null;
+    // A public DNS name, not an IP literal, local host, or private-network
+    // pseudo-domain. This is only a source link; no client-side retrieval.
+    if (!RegExp(r'^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$')
+        .hasMatch(uri.host) ||
+        const {'localhost', 'local', 'internal', 'invalid', 'test', 'example', 'onion', 'lan', 'home'}
+            .contains(uri.host.split('.').last)) return null;
+    return uri;
   }
 
   static Map<String, ResearchFact> parseMap(
