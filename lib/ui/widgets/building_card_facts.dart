@@ -379,7 +379,7 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
 
   static Object? _photoSignature(HousePhoto? photo) => photo == null ? null :
       (photo.url, photo.asset, photo.page, photo.author, photo.license,
-       photo.licenseUrl, photo.captureDate, photo.currentAppearanceVerified);
+       photo.licenseUrl, photo.captureDate, photo.visualScope, photo.currentAppearanceVerified);
 
   CardFact _nameFact(HouseData h) => CardFact(
     field: 'name', title: 'Название', value: h.name,
