@@ -287,14 +287,7 @@ class BirdPanels extends StatelessWidget {
               child: SteriaPressable(
                 key: const ValueKey('bird-clear'),
                 label: 'Очистить поиск',
-                onTap: () {
-                  flow.input.clear();
-                  flow.setQuery('');
-                  flow.requestSearchKeyboard();
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (context.mounted) flow.requestSearchKeyboard();
-                  });
-                },
+                onTap: flow.clearSearch,
                 child: const Center(
                   child: Icon(
                     CupertinoIcons.xmark_circle_fill,

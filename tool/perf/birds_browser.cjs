@@ -116,7 +116,7 @@ const overlaps=(a,b)=>a&&b&&a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
     await wait(500);
     attempt.after=await page.evaluate(()=>window.fixtureEditors());
     attempt.model=(await sample()).state.searchText;reportRow.inputAttempts.push(attempt);
-    if(attempt.model!==value&&!incremental){
+    if(attempt.model!==value&&!incremental&&!clearing){
      // Re-focus the visible field, not an unrelated semantic editor.
      await click('bird-search-input');await wait(250);
      const editor=page.locator('input:focus,textarea:focus,[contenteditable="true"]:focus');

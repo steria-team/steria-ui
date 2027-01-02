@@ -55,7 +55,7 @@ class Release {
 const List<Release> releases = [
   Release(
     app: '7.31.0',
-    server: '0.52.0',
+    server: '0.52.1',
     date: '2027-01-02',
     headline: 'Птицы Таиланда',
     artwork: 'lib/data/release_art/7.31.0.png',

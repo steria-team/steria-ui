@@ -193,7 +193,7 @@ Future<http.Response> serve(http.Request r) async {
     case '/v1/map/features':
       return reply({'features': []});
     case '/v1/version':
-      return reply({'version': '0.52.0'});
+      return reply({'version': '0.52.1'});
     case '/v1/birds/settings':
       return reply({'available': true, 'enabled': true, 'audio': true});
     case '/v1/birds/regions':

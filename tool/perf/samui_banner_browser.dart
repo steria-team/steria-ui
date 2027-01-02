@@ -55,7 +55,7 @@ Future<http.Response> _reply(http.Request request) async {
     case '/v1/cities': return _json(_catalog);
     case '/v1/city/houses': return _json({'houses': [], 'total': 0});
     case '/v1/map/features': return _json({'features': []});
-    case '/v1/version': return _json({'version': '0.52.0'});
+    case '/v1/version': return _json({'version': '0.52.1'});
     case '/v1/birds/settings': return _json({'available': true, 'enabled': false, 'audio': true});
     default: return http.Response('', 404);
   }
