@@ -103,9 +103,14 @@ class CityFeature {
 }
 
 class FeaturePage {
-  const FeaturePage(this.features, this.truncated);
+  const FeaturePage(
+    this.features,
+    this.truncated, {
+    this.hasSkippedFeatures = false,
+  });
   final List<CityFeature> features;
   final bool truncated;
+  final bool hasSkippedFeatures;
 }
 
 class FeatureDetail {
@@ -452,8 +457,9 @@ class CityFeatureRepository {
         .timeout(const Duration(seconds: 10));
     if (response.statusCode != 200) throw StateError('map unavailable');
     final jsonValue = json.decode(utf8.decode(response.bodyBytes)) as Map;
+    final rows = jsonValue['features'] as List;
     final features = <CityFeature>[];
-    for (final element in jsonValue['features'] as List) {
+    for (final element in rows) {
       try {
         final feature = CityFeature.fromJson(element as Map<String, dynamic>);
         if (city == 'nyc' && !CityIdentity.isExactFeature(city, feature.id))
@@ -467,6 +473,7 @@ class CityFeatureRepository {
     return FeaturePage(
       features,
       jsonValue['truncated'] == true || features.length >= 500,
+      hasSkippedFeatures: features.length < rows.length,
     );
   }
 

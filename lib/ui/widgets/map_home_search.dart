@@ -27,12 +27,14 @@ class MapHomeSearch extends StatelessWidget {
     required this.onSelected,
     required this.child,
     this.visible = true,
+    this.onSearchFocus,
   });
 
   final VoidCallback onFilters;
   final ValueChanged<HouseData> onSelected;
   final Widget child;
   final bool visible;
+  final VoidCallback? onSearchFocus;
 
   static double barHeight(BuildContext context) =>
       math.max(54, MediaQuery.textScalerOf(context).scale(22) + 20);
@@ -80,6 +82,9 @@ class _SearchLayerState extends State<_SearchLayer>
   @override
   void initState() {
     super.initState();
+    focus.addListener(() {
+      if (focus.hasFocus) widget.home.onSearchFocus?.call();
+    });
     final account = context.read<AccountCubit>().state;
     _recent = account.signedIn ? (_history[account] ??= {}) : {};
   }

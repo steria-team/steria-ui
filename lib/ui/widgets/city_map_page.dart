@@ -33,6 +33,8 @@ import 'map_contour_layer.dart';
 import 'map_style_visuals.dart';
 import 'map_filter_controls.dart';
 import 'map_home_marker_layer.dart';
+import 'map_geo_controller.dart';
+import 'map_geo_panel.dart';
 import 'map_home_search.dart';
 import 'map_home_settings.dart';
 import 'rounded_map_geometry.dart';
@@ -79,12 +81,14 @@ class CityMapPage extends StatefulWidget {
     required this.onOpen,
     this.embedded = false,
     this.mapHome = false,
+    this.geo,
     this.active = true,
   });
   final City city;
   final ValueChanged<HouseData> onOpen;
   final bool embedded;
   final bool mapHome;
+  final MapGeoController? geo;
   /// A sliding preview paints the map but cannot start viewport/detail reads.
   /// The shell retires it once it has moved completely off screen.
   final bool active;
@@ -109,6 +113,35 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     if (mounted && _basemapSnapshot != value) setState(() => _basemapSnapshot = value);
   }
   final _repository = CityFeatureRepository();
+  LatLng? _lastFix;
+
+  void _geoChanged() {
+    final geo = widget.geo!;
+    if (!mounted || _cities.state.id != widget.city.id) return;
+    if (geo.panel == GeoPanel.locating) _lastFix = null;
+    setState(() {});
+    if (_mapReady && geo.panel != GeoPanel.locating) _focusLocation(geo);
+  }
+
+  void _focusLocation(MapGeoController geo) {
+    final fix = geo.fix;
+    if (fix == null || identical(_lastFix, fix.point)) return;
+    _lastFix = fix.point;
+    final zoom = fix.accuracy > 100 ? 14.0 : 16.8;
+    final camera = _controller.camera.withPosition(center: fix.point, zoom: zoom);
+    final offset = geo.open ? _viewport.height * .23 : 36.0;
+    final center = camera.screenOffsetToLatLng(_viewport.center(Offset.zero) + Offset(0, offset));
+    _animateCamera(center, zoom);
+  }
+
+  void _closeGeo() {
+    if (widget.geo?.open == true) widget.geo!.close();
+  }
+
+  void _dismissMapPanels() {
+    _closeGeo();
+    _dismissSelection();
+  }
   late final CityCubit _cities;
   Timer? _debounce;
   Timer? _factDebounce;
@@ -232,6 +265,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   }
 
   Future<void> _openFilters(MapFilterSnapshot snapshot) async {
+    _closeGeo();
     if(_filterSession!=null||_showing||_citySheet?.active==true||!mounted)return;
     final city=widget.city.id;
     BuildContext? modalContext;
@@ -281,6 +315,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   void initState() {
     super.initState();
     _cities = context.read<CityCubit>();
+    widget.geo?.addListener(_geoChanged);
     _filter = MapFilterSelection.fromStorage(_cities.mapFilter(widget.city.id));
     _factChanges = _cities.committedBuildingFacts.listen(_onCommittedFacts);
     final account=context.read<AccountCubit?>();_readSession=account?.state.session;
@@ -289,6 +324,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _accountChanges=account?.stream.listen((next){
       if(!mounted||next.session==_readSession)return;
       _readSession=next.session;
+      widget.geo?.close(forget: true);
       if(_citySheet!=null)_building.forceClose();else _dismissSelection();
       _building.read.resetScope();
     });
@@ -317,10 +353,10 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     super.didChangeDependencies();
     final scope = CitySheetScope.maybeOf(context);
     if (_citySheet != scope?.coordinator) {
-      _citySheet?.unregisterMapPreview(_dismissSelection);
+      _citySheet?.unregisterMapPreview(_dismissMapPanels);
       _citySheet?.unregisterBuilding(_building);
       _citySheet = scope?.coordinator;
-      _citySheet?.registerMapPreview(_dismissSelection);
+      _citySheet?.registerMapPreview(_dismissMapPanels);
       _citySheet?.registerBuilding(_building);
     }
   }
@@ -374,7 +410,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   void dispose() {
     // The root shell owns filter disposal and closes it on tab/city change.
     // Do not notify its controller while the widget tree is deactivated.
-    _citySheet?.unregisterMapPreview(_dismissSelection);
+    widget.geo?.removeListener(_geoChanged);
+    _citySheet?.unregisterMapPreview(_dismissMapPanels);
     _citySheet?.unregisterBuilding(_building);
     _debounce?.cancel();
     _factDebounce?.cancel();
@@ -575,6 +612,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _schedule();
   }
   void _markerTap(CityFeature marker) {
+    if (widget.geo?.open == true && _geoTap(_anchor(marker))) return;
     if (_citySheet?.active == true) { _citySheet!.dismiss(); return; }
     final tap = _pointerOffset;
     if (tap == null) { _select(marker.id); return; } // keyboard/accessibility
@@ -697,6 +735,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _select(target.id,snapshot:target,snapshotCity:widget.city.id,internal:internal);
   }
   void _openSearchSelection(HouseData house) {
+    _closeGeo();
     if (!mounted || !widget.active || !_cities.showControls ||
         _cities.state.id != widget.city.id || house.cityId != widget.city.id ||
         _citySheet?.active == true || ModalRoute.of(context)?.isCurrent == false) {
@@ -709,6 +748,16 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
       return;
     }
     _chooseBuildingInside(house, internal: false);
+    _pendingSearch = _building.current;
+    _focusSearchResult();
+  }
+
+  void _openNearby(CityFeature feature) {
+    final geo = widget.geo;
+    if (geo?.panel != GeoPanel.results || _building.active ||
+        _citySheet?.active == true || !_validSelection(feature) ||
+        geo!.result?.entries.any((row) => identical(row.feature, feature)) != true) return;
+    _select(feature.id, snapshot: feature, snapshotCity: widget.city.id);
     _pendingSearch = _building.current;
     _focusSearchResult();
   }
@@ -943,9 +992,21 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _tapMap(_controller.camera.screenOffsetToLatLng(point));
   }
 
+  bool _geoTap(LatLng? point) {
+    final geo = widget.geo;
+    if (geo == null || !geo.open || _building.active || _citySheet?.active == true) return false;
+    if (geo.picking && point != null) {
+      geo.usePoint(point);
+    } else {
+      geo.close();
+    }
+    return true;
+  }
+
   /// Prefer the smallest containing outline, excluding holes.
   void _tapMap(LatLng point) {
     if (_citySheet?.active == true) { _citySheet!.dismiss(); return; }
+    if (_geoTap(point)) return;
     if (_showing) return;
     final best = <CityFeature>[];
     double smallest = double.infinity;
@@ -1110,9 +1171,12 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
       canList:visibleFeatures.isNotEmpty);
     _syncFilterSheet(filterSnapshot);
     final showSearch = widget.mapHome && citySheet?.active != true && !_building.active;
+    final geo = widget.geo;
+    final showGeo = showSearch && geo != null;
+    final panelOpen = showGeo && geo.open;
+    final geoBottom = MapHomeSearch.barHeight(context) + math.max(32.0, insets.bottom) + 8;
     final bottom = widget.mapHome
-        ? (showSearch ? MapHomeSearch.barHeight(context) +
-            math.max(32.0, insets.bottom) + 8 : insets.bottom)
+        ? (showSearch ? geoBottom + (showGeo ? 52 : 0) : insets.bottom)
         : widget.embedded && glassColors != null
         ? math.max(
                 MediaQuery.paddingOf(context).bottom,
@@ -1162,13 +1226,20 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
         }
       },
       child: PopScope(
-        canPop: _citySheet!=null||(_selected == null && _ambiguous.isEmpty),
-        onPopInvokedWithResult: (didPop, _) { if (!didPop && _citySheet==null) _dismissSelection(); },
+        canPop: !panelOpen && (_citySheet!=null||(_selected == null && _ambiguous.isEmpty)),
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && panelOpen) _closeGeo();
+          if (!didPop && _citySheet==null) _dismissSelection();
+        },
         // Escape closes the preview wherever the focus is on this page.
         child: Focus(
           canRequestFocus: false,
           skipTraversal: true,
           onKeyEvent: (_, event) {
+            if (panelOpen && event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
+              _closeGeo();
+              return KeyEventResult.handled;
+            }
             if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.escape ||
                 (_selected == null && _ambiguous.isEmpty)) return KeyEventResult.ignored;
             if(_citySheet!=null)return KeyEventResult.ignored;
@@ -1245,6 +1316,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 ),
                 onMapReady: () {
                   _mapReady = true;
+                  if (geo != null) _focusLocation(geo);
                   _schedule();
                 },
                 onPositionChanged: (camera, _) {
@@ -1284,6 +1356,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                     selectedPoint: selected == null ? null : _anchor(selected),
                     cache: _sharedReadCache,
                     onSelected: (feature) {
+                      if (widget.geo?.open == true && _geoTap(_anchor(feature))) return;
                       if (_citySheet?.active == true) {
                         _citySheet!.dismiss();
                       } else {
@@ -1294,9 +1367,11 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 MarkerLayer(
                   markers: drawing.markers,
                 ),
+                if (geo?.fix case final fix?)
+                  MapPositionLayer(fix, manual: geo!.manual),
               ],
             ),)),
-            AnimatedBuilder(animation: sheetExtent, builder: (context, _) => Positioned(
+            if (!panelOpen) AnimatedBuilder(animation: sheetExtent, builder: (context, _) => Positioned(
               right: right + 12,
               // Beside the attribution; on Samui above the row of districts.
               bottom: bottom + bottomOffset() + (compactWide || city.id != 'samui' ? 8.0
@@ -1333,7 +1408,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                   ),
                 ),
               ),
-            if (city.id == 'samui')
+            if (city.id == 'samui' && !panelOpen)
               AnimatedBuilder(animation: sheetExtent, builder: (context, controls) => Positioned(
                 bottom: bottom + bottomOffset() + creditClearance,
                 left: left + 10,
@@ -1361,6 +1436,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 ),
               ),
             Positioned(
+              key: const ValueKey('map-status-position'),
               top: widget.mapHome ? top + 12 : glassColors == null && !widget.embedded ? 12 :
                 (widget.embedded&&size.width>=360&&size.width<620&&size.height>=680&&MediaQuery.textScalerOf(context).scale(16)<=20?math.max(top,52.0):top)+6,
               left: left + 12,right:right,
@@ -1370,12 +1446,12 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 child: Column(key:_statusPaneKey,mainAxisSize:MainAxisSize.min,
                   crossAxisAlignment:CrossAxisAlignment.stretch,children:[
                     if (widget.mapHome)
-                      const Padding(
-                        padding: EdgeInsets.only(left: 4, right: 16, bottom: 8),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 4, right: 16, bottom: 8),
                         child: Row(children: [
-                          Flexible(child: CityControls(mapHome: true)),
-                          SizedBox(width: 12),
-                          MapHomeAccountButton(),
+                          const Flexible(child: CityControls(mapHome: true)),
+                          const SizedBox(width: 12),
+                          MapHomeAccountButton(onOpening: _closeGeo),
                         ], mainAxisAlignment: MainAxisAlignment.spaceBetween),
                       )
                     else if(widget.embedded) const Padding(padding:EdgeInsets.only(right:12,bottom:8),
@@ -1456,7 +1532,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 ),
               ),
             ))),
-            AnimatedBuilder(
+            if (!panelOpen) AnimatedBuilder(
               animation: sheetExtent,
               builder: (context, credits) => Positioned(
                 bottom: bottom + 2 + bottomOffset(),
@@ -1470,10 +1546,30 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
               child: MapCredits(city: city.id, vector: vectorReady,
                 dataset: _allFeatures.any((feature) => feature.source.contains('how-old-is-this.house'))),
             ),
+            if (showGeo) Positioned(
+              bottom: geoBottom, left: left + 16, right: right + 16,
+              child: Align(alignment: Alignment.bottomCenter, child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: 560, maxHeight: math.max(0,
+                  math.min(constraints.maxHeight * .52, constraints.maxHeight - top - geoBottom - 60))),
+                child: !panelOpen ? MapGeoActions(geo) : Column(
+                  mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    MapCredits(city: city.id, vector: vectorReady,
+                      dataset: _allFeatures.any((feature) => feature.source.contains('how-old-is-this.house'))),
+                    Flexible(child: MapGeoPanel(geo,
+                      select: _openNearby,
+                      useCenter: () { if (_mapReady) geo.usePoint(_controller.camera.center); },
+                      chooseCity: () { geo.close(); _citySheet?.open(); },
+                    )),
+                  ],
+                ),
+              )),
+            ),
           ],
         );
           if (!widget.mapHome) return map;
           return MapHomeSearch(
+            onSearchFocus: _closeGeo,
             visible: showSearch,
             onSelected: _openSearchSelection,
             onFilters: () => _openFilters(filterSnapshot),
