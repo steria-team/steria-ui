@@ -121,21 +121,37 @@ class MapBuildingShort extends StatelessWidget {
   Widget build(BuildContext context) {
     final value = _previewData(context, snapshot);
     final theme = Theme.of(context);
-    return SizedBox(height: height(context), child: Stack(children: [
-      Positioned.fill(child: GestureDetector(
-        behavior: HitTestBehavior.opaque, excludeFromSemantics: true, onTap: onOpen,
-        child: Padding(padding: const EdgeInsets.fromLTRB(68, 8, 68, 0), child: Column(
-          mainAxisAlignment: MainAxisAlignment.center, children: [
-            Semantics(container: true, header: true, child: Text(value.title,
-              key: const ValueKey('map-building-short-title'), textAlign: TextAlign.center,
-              maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 17, height: 1.16, fontWeight: FontWeight.w700))),
-            const SizedBox(height: 2),
-            _Year(text: value.yearText, shownKey: const ValueKey('map-building-short-year'),
+    return MapCardCapsule(title:value.title,onOpen:onOpen,onClose:onClose,
+      titleKey:const ValueKey('map-building-short-title'),closeKey:const ValueKey('map-building-short-close'),
+      subtitle: _Year(text: value.yearText, shownKey: const ValueKey('map-building-short-year'),
               style: TextStyle(fontSize: 16, height: 1.16, color: theme.colorScheme.onSurfaceVariant)),
+    );
+  }
+}
+
+class MapCardCapsule extends StatelessWidget {
+  const MapCardCapsule({super.key,required this.title,required this.subtitle,
+    required this.onOpen,required this.onClose,this.titleKey,this.closeKey,this.compactText=false});
+  final String title;
+  final Widget subtitle;
+  final Key? titleKey,closeKey;
+  final bool compactText;
+  final VoidCallback onOpen,onClose;
+  @override Widget build(BuildContext context){
+    return SizedBox(height: MapBuildingShort.height(context), child: Stack(children: [
+      Positioned.fill(child: GestureDetector(
+        behavior: HitTestBehavior.opaque, excludeFromSemantics: !compactText, onTap: onOpen,
+        child: Padding(padding: EdgeInsets.fromLTRB(compactText?56:68, 8, compactText?62:68, 0), child: Column(
+          mainAxisAlignment: MainAxisAlignment.center, children: [
+            Semantics(container: true, header: true, child: Text(title,
+              key: titleKey, textAlign: TextAlign.center,
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 17, height: 1.16, letterSpacing:compactText?-.4:null, fontWeight: FontWeight.w700))),
+            const SizedBox(height: 2),
+            subtitle,
           ])))),
       Positioned(right: 16, top: 0, bottom: 0, child: Center(child: BuildingSheetButton(
-        key: const ValueKey('map-building-short-close'), label: 'Закрыть',
+        key: closeKey, label: 'Закрыть',
         icon: CupertinoIcons.xmark, onTap: onClose, onGlass: true))),
     ]));
   }
@@ -226,27 +242,36 @@ class MapBuildingCard extends StatelessWidget {
             TextButton(onPressed: retry, child: const Text('Повторить')),
         ]),
       )));
-    final page = BuildingSheetMetrics.page(context);
-    return CustomMultiChildLayout(
-      delegate: _CardLayout(progress: progress, cardHeight: height,
-        fullPicture: BuildingSheetMetrics.fullPicture(context)),
-      children: [
-        LayoutId(id: _Part.cover, child: ClipRRect(
-          clipper: _CoverClipper(progress),
-          child: MapBuildingCover(house: media??house, allowMedia:media!=null,waiting: mediaSnapshot?.waiting??true, drawings: drawings,
-            onOpen: full ? null : onOpen, onDraw: drawAllowed ? onDraw : null))),
-        LayoutId(id: _Part.page, child: IgnorePointer(child: CustomPaint(
-          painter: _PagePainter(progress, page)))),
-        LayoutId(id: _Part.text, child: text),
-        LayoutId(id: _Part.controls, child: ListenableBuilder(listenable: drawings, builder: (context, _) => BuildingSheetControls(
+    return MapCardFrame(progress:progress,height:height,text:text,
+      cover: MapBuildingCover(house: media??house, allowMedia:media!=null,waiting: mediaSnapshot?.waiting??true, drawings: drawings,
+        onOpen: full ? null : onOpen, onDraw: drawAllowed ? onDraw : null),
+      controls: ListenableBuilder(listenable: drawings, builder: (context, _) => BuildingSheetControls(
           progress: progress, title: value.title, year: value.yearText ?? '',
           onClose: onClose, onBack: onBack,
-          // Without a picture the same button is in the middle of its place.
-          onDraw: drawAllowed && (media?.photo != null || drawings.ready.isNotEmpty) ? onDraw : null,
-          onShare: link == null ? null : () => shareBuilding(context, link)))),
-      ],
-    );
+          onDraw: drawAllowed && (media.photo != null || drawings.ready.isNotEmpty) ? onDraw : null,
+          onShare: link == null ? null : () => shareBuilding(context, link))));
   }
+}
+
+/// Both map modes use the very same animated layout, clip and page painter.
+/// Content determines the space left for the image. Frame ticks relayout
+/// existing children without rebuilding the photo, title or buttons.
+class MapCardFrame extends StatelessWidget {
+  const MapCardFrame({super.key,required this.progress,required this.height,
+    required this.cover,required this.text,required this.controls});
+  final ValueListenable<double> progress;
+  final double height;
+  final Widget cover,text,controls;
+  @override Widget build(BuildContext context)=>CustomMultiChildLayout(
+    delegate:_CardLayout(progress:progress,cardHeight:height,
+      fullPicture:BuildingSheetMetrics.fullPicture(context)),
+    children:[
+      LayoutId(id:_Part.cover,child:ClipRRect(clipper:_CoverClipper(progress),child:cover)),
+      LayoutId(id:_Part.page,child:IgnorePointer(child:CustomPaint(
+        painter:_PagePainter(progress,BuildingSheetMetrics.page(context))))),
+      LayoutId(id:_Part.text,child:text),
+      LayoutId(id:_Part.controls,child:controls),
+    ]);
 }
 
 enum _Part { cover, page, text, controls }

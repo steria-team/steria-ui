@@ -55,7 +55,8 @@ Future<http.Response> _reply(http.Request request) async {
     case '/v1/cities': return _json(_catalog);
     case '/v1/city/houses': return _json({'houses': [], 'total': 0});
     case '/v1/map/features': return _json({'features': []});
-    case '/v1/version': return _json({'version': '0.51.0'});
+    case '/v1/version': return _json({'version': '0.52.1'});
+    case '/v1/birds/settings': return _json({'available': true, 'enabled': false, 'audio': true});
     default: return http.Response('', 404);
   }
 }
@@ -122,7 +123,8 @@ void _measure() {
   final titles = {for (final site in samuiOverviewLandmarks) site.title: site.id};
   final keys = <String>{
     'map-status-pane', 'map-basemap-retry', 'map-home-search', 'geo-nearby',
-    'geo-locate', 'map-credits', 'samui-overview-places',
+    'geo-locate', 'map-credits', 'map-home-filters', 'map-filter-places', 'map-filter-sheet-body',
+    for (final site in samuiOverviewLandmarks) 'overview-place-list-${site.id}',
     for (final site in samuiOverviewLandmarks) 'map-overview-icon-${site.id}',
   };
   void visit(Element element) {

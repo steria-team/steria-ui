@@ -1,3 +1,4 @@
+import 'package:steriaf/ui/widgets/bird_settings.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
@@ -144,8 +145,9 @@ class _MapSettingsState extends State<_MapSettings> {
           includeCompact: false,
           mediumHeight: media.size.height * .68,
           mediumLimit: 1,
-          mediumInset: 7,
-          partialBottom: 7,
+          fullInset: mapSheetGutter,
+          fullBottom: mapSheetGutter,
+          partialBottom: mapSheetGutter,
         ),
         onSettled: (position) {
           if (position != SteriaSheetDetent.full) _focus.unfocus();
@@ -334,6 +336,9 @@ class _MapSettingsState extends State<_MapSettings> {
     }
     if (matches('${MapHomeSwitch.title} ${MapHomeSwitch.subtitle} интерфейс')) {
       group([MapHomeSwitch(onDisabled: _close)]);
+    }
+    if (!publicGuest && matches('Птицы Таиланда источники лицензии статистика запросов')) {
+      group([const BirdSettingsEntry()]);
     }
     group([
       if (matches(

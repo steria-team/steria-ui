@@ -1,3 +1,4 @@
+import 'package:steriaf/ui/widgets/bird_settings.dart';
 import 'package:steriaf/api/owner_http.dart' show publicGuest;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -91,6 +92,7 @@ class GlassSettingsPage extends StatelessWidget {
           child: _Rows([
             if (cities.showControls || appearance.mapHome)
               const MapHomeSwitch(),
+            if (!publicGuest) const BirdSettingsEntry(),
             _link(
               context,
               SettingsSection.appearance,

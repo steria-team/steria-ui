@@ -176,6 +176,7 @@ class _CitySheetShellState extends State<CitySheetShell> {
           (hasAccuracy ? (narrow ? 3 * rowHeight + 84 : 96) : 0);
       final layout = SteriaSheetLayout(available: available,
         mediumLimit: widget.mapHome ? .76 : .56,
+        fullInset: mapSheetGutter, fullBottom: mapSheetGutter,
         compactHeight: compact, mediumHeight: medium,
         compactBottom: widget.tabBottom + 8, partialBottom: safe.bottom + 8);
       final building=_coordinator.building;

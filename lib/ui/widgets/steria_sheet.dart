@@ -127,8 +127,12 @@ class SteriaSheetHost extends StatefulWidget {
     this.onSettled,
     this.footer,
     this.cityMockup = false,
+    this.cityBodyTop = citySheetBodyTop,
     this.buildingMockup = false,
+    this.gripOverPhoto = true,
+    this.panelColor,
     this.onMoving, this.onBack, this.atTopOverride,
+    this.autoFocus = true,
     this.closeLabel = 'Закрыть',
     this.expandLabel = 'Развернуть шторку',
     this.collapseLabel = 'Свернуть шторку',
@@ -145,6 +149,15 @@ class SteriaSheetHost extends StatefulWidget {
   final Widget? footer;
   /// City mockup uses a visually small capsule with independent real targets.
   final bool cityMockup, buildingMockup;
+  /// Place cards use the building detents but have a solid header.
+  final bool gripOverPhoto;
+  /// Search with an external editor keeps its own keyboard focus.
+  final bool autoFocus;
+  /// Inset below the grip for sheets with their own navigation row.
+  final double cityBodyTop;
+  /// Standalone lists can keep an opaque reading surface in both positions.
+  /// The map card and city sheet retain their own transition and materials.
+  final Color? panelColor;
   final VoidCallback? onMoving;
   final bool Function()? onBack, atTopOverride;
   final Object? contentIdentity;
@@ -331,6 +344,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
     listenable: widget.controller,
     builder: (context, _) => _SheetFocus(
       detent: widget.controller.detent,
+      autoFocus: widget.autoFocus,
       onClose: _back,
       child: _SheetSurface(
         transparent: widget.layout != null,
@@ -360,12 +374,12 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
                 : Animation.fromValueListenable(widget.controller.height).drive(
                     Animatable.fromCallback((extent) {
                       final short = widget.layout?.tabVisibility(extent) ?? 0;
-                      return Alignment(0, widget.cityMockup ? -.6 + .8 * short : -.2 + .2 * short);
+                      return Alignment(0, widget.cityMockup ? -.6 + .8 * short : (widget.gripOverPhoto ? -.2 : -.6) * (1 - short));
                     })),
             barOverPicture: !widget.buildingMockup ? null
                 : Animation.fromValueListenable(widget.controller.height).drive(
                     Animatable.fromCallback((extent) => (
-                      picture: 1 - (widget.layout?.tabVisibility(extent) ?? 0),
+                      picture: widget.gripOverPhoto ? 1 - (widget.layout?.tabVisibility(extent) ?? 0) : 0.0,
                       shown: 1 - (widget.layout?.fullProgress(extent) ?? 0)))),
             // The building sheet has a close button of its own.
             silentClose: !widget.buildingMockup,
@@ -399,7 +413,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
           if (_mock) return Stack(children: [
             // Medium/full title is noninteractive; the 44pt grip can cover
             // its upper blank area without overlapping a row/button.
-            Positioned.fill(top: widget.buildingMockup ? 0 : citySheetBodyTop, child: body),
+            Positioned.fill(top: widget.buildingMockup ? 0 : widget.cityBodyTop, child: body),
             // The full building card covers the screen: its arrow leads back,
             // and an invisible grip over the photo would only catch taps.
             if (!buildingFull) Align(alignment: Alignment.topCenter, child: SizedBox(width: _gripWidth, child: header)),
@@ -436,21 +450,26 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
         if (height <= 0) return const SizedBox.shrink();
         final bottom = layout.bottom(shape);
         final inset = layout.horizontalInset(extent);
+        final safe = MediaQuery.paddingOf(context);
+        final floating = layout.fullInset > 0;
         final full = layout.fullProgress(extent);
+        final safeFraction = floating ? 1.0 : 1 - full;
         final compactness = _mock ? layout.tabVisibility(extent) : 0.0;
         // An invisible strip above the capsule widens the target of the
         // central grip, so that it never covers a chip.
         final materialTop = compactness * _gripSlop;
-        final round = math.min(38 + compactness * 12, math.max(0.0, height - materialTop) / 2);
+        final round = math.min((widget.panelColor == null ? 38.0 : 28.0) + compactness * 12, math.max(0.0, height - materialTop) / 2);
         final radius = BorderRadius.vertical(
           // The full building card has square corners at the edges of the
           // screen and gets round ones as soon as it is pulled away.
           top: Radius.circular(round * (widget.buildingMockup ? math.min(1.0, (1 - full) * 6) : 1)),
-          bottom: Radius.circular(round * (1 - full)),
+          bottom: Radius.circular(floating ? round : round * (1 - full)),
         );
         return Transform.translate(offset: Offset(0, sunk),
           child: Align(alignment: Alignment.bottomCenter, child: Padding(
-          padding: EdgeInsets.fromLTRB(inset, 0, inset, bottom),
+          padding: EdgeInsets.fromLTRB(
+            inset + safe.left * safeFraction, 0,
+            inset + safe.right * safeFraction, bottom),
           child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640),
             child: SizedBox(height: height, width: double.infinity,
               child: ClipRect(clipper: const _SheetShadowClipper(), child: OverflowBox(alignment: Alignment.topCenter,
@@ -458,8 +477,9 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
                 maxHeight: math.max(height, layout.compactHeight),
                 child: _mock ? Stack(fit: StackFit.expand, children: [
                   Positioned.fill(top: materialTop, child: _AdaptiveSheetMaterial(
-                    radius: radius, progress: full, compactness: compactness, cityMockup: true,
-                    page: widget.buildingMockup ? BuildingSheetMetrics.page(context) : null,
+                    radius: radius, progress: widget.panelColor == null ? full : 1,
+                    compactness: compactness, cityMockup: true,
+                    page: widget.buildingMockup ? BuildingSheetMetrics.page(context) : widget.panelColor,
                     child: const SizedBox.expand())),
                   ClipPath(clipper: _CitySheetClipper(radius, materialTop, _gripWidth), child: panel!),
                 ]) : _AdaptiveSheetMaterial(radius: radius, progress: full, child: panel!),
@@ -504,7 +524,8 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
 }
 
 class _SheetFocus extends StatefulWidget {
-  const _SheetFocus({required this.onClose, required this.child, this.detent});
+  const _SheetFocus({required this.onClose, required this.child, this.detent, this.autoFocus = true});
+  final bool autoFocus;
   final VoidCallback onClose;
   final Widget child;
 
@@ -522,10 +543,10 @@ class _SheetFocusState extends State<_SheetFocus> {
   @override
   void didUpdateWidget(_SheetFocus oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.detent == widget.detent || !_node.hasFocus) return;
+    if (!widget.autoFocus || oldWidget.detent == widget.detent || !_node.hasFocus) return;
     // The focus manager moves the focus in a microtask after the build.
     WidgetsBinding.instance.addPostFrameCallback((_) => Timer.run(() {
-      if (mounted && !_node.hasFocus && widget.detent != SteriaSheetDetent.closed) _node.requestFocus();
+      if (mounted && widget.autoFocus && !_node.hasFocus && widget.detent != SteriaSheetDetent.closed) _node.requestFocus();
     }));
   }
 
@@ -537,7 +558,7 @@ class _SheetFocusState extends State<_SheetFocus> {
 
   @override
   Widget build(BuildContext context) => Focus(
-    autofocus: true,
+    autofocus: widget.autoFocus,
     focusNode: _node,
     onKeyEvent: (_, event) {
       if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {

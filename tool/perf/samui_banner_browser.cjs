@@ -14,7 +14,7 @@ const server=http.createServer((req,res)=>{
  fs.createReadStream(file).pipe(res);
 });
 const ids=['samui-place-osm-node-1367541218','samui-place-osm-way-361509815','samui-place-osm-node-1367541220','samui-place-osm-way-476938595','samui-place-osm-node-4258801490'];
-const controls=['map-home-search','geo-nearby','geo-locate','map-credits','samui-overview-places'];
+const controls=['map-home-search','geo-nearby','geo-locate','map-credits','map-home-filters'];
 const overlaps=(a,b)=>a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
 const center=r=>[(r[0]+r[2])/2,(r[1]+r[3])/2];
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -90,9 +90,19 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
    }
    // The actual on-screen control opens the accessible list independently of
    // the coordinate canvas. No place identity goes to a building API.
-   await page.mouse.click(...center(after.boxes['samui-overview-places']));
-   await wait(450);await shot('places');
-   const final=await sample();assert(!final.reads.some(x=>x.includes('samui-place-')),'place became building API target');
+   await page.mouse.click(...center(after.boxes['map-home-filters']));
+   const opened=await settle(r=>r.boxes['map-filter-sheet-body'],'filters');
+   const body=opened.boxes['map-filter-sheet-body'];
+   let row=opened.boxes['map-filter-places'];
+   for(let n=0;n<20&&(!row||row[1]<body[1]||row[3]>Math.min(body[3],height));n++){
+    await page.mouse.move(...center(body));await page.mouse.wheel(0,200);await wait(260);
+    row=(await sample()).boxes['map-filter-places'];
+   }
+   assert(row&&row[1]>=body[1]-.5&&row[3]<=Math.min(body[3],height)+.5,'places row inaccessible after filtering');
+   await page.mouse.click(...center(row));
+   const final=await settle(r=>ids.every(id=>r.boxes['overview-place-list-'+id]),'five accessible list rows');
+   await shot('places');
+   assert(!final.reads.some(x=>x.includes('samui-place-')),'place became building API target');
    const record={name,before,inflight,after,bad,errors};report.push(record);console.log('PASS',name);
   }catch(e){await shot('failure').catch(()=>{});report.push({name,error:e.message,last:await sample().catch(()=>null),bad,errors});console.error(name,e.message);throw e;}
   finally{await context.close();fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2));}

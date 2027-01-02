@@ -6,6 +6,7 @@ import 'dart:js_interop_unsafe';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:steriaf/bloc/birds/bird_location.dart';
 import 'package:steriaf/bloc/map/geo_location.dart';
 import 'package:web/web.dart' as web;
 
@@ -54,6 +55,20 @@ class _Request {
 }
 
 void main() {
+  test('bird location uses one browser request and releases it after denial', () async {
+    final request = _Request();
+    final first = locateBirdOnce();
+    expect(locateBirdOnce(), same(first));
+    expect(request.calls, 1);
+    request.reject(1);
+    await expectLater(first, throwsA(GeoFailure.denied));
+    final retry = locateBirdOnce();
+    expect(request.calls, 2);
+    expect(request.options.maximumAge, 0);
+    request.respond(9.51, 100.05, 12.5);
+    expect((await retry).point, const LatLng(9.51, 100.05));
+  });
+
   test(
     'each call requests one fresh fix and ignores duplicate callbacks',
     () async {

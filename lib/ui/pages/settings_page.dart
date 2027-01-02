@@ -1,3 +1,4 @@
+import 'package:steriaf/ui/widgets/bird_settings.dart';
 import 'package:steriaf/api/owner_http.dart' show publicGuest, ownerActionsAllowed;
 import 'package:flutter/material.dart';
 
@@ -230,6 +231,7 @@ class SettingsPage extends StatelessWidget {
             if (context.watch<CityCubit>().showControls ||
                 context.watch<AppearanceCubit>().state.mapHome)
               const MapHomeSwitch(),
+            if (!publicGuest) const BirdSettingsEntry(),
             const SizedBox(height: 24),
             Text('Стиль карты', style: _textStyle),
             const MapStyleSettings(),

@@ -117,14 +117,7 @@ class MapBuildingSheetSession extends ChangeNotifier {
   }
   /// From the full screen back to the card over the map, or to the short
   /// capsule on a low screen. False if the full screen is the only position.
-  bool collapse(){
-    // A low screen shows the medium position as the full one.
-    if((layout?.resolve(sheet.detent)??sheet.detent)!=SteriaSheetDetent.full)return false;
-    final positions=layout?.positions??const [];
-    if(positions.contains(SteriaSheetDetent.medium)){sheet.showMedium();return true;}
-    if(positions.contains(SteriaSheetDetent.compact)){sheet.showCompact();return true;}
-    return false;
-  }
+  bool collapse()=>collapseMapCard(sheet,layout);
   bool back(){
     if(current?.navigator.currentState?.back()==true)return true;
     if(!active)return false;
@@ -226,18 +219,6 @@ class _SelectedBuildingContentState extends State<_SelectedBuildingContent>{
     _fullScroll.dispose();super.dispose();
   }
 
-  Animation<double> _of(double Function(double extent) value)=>
-    Animation.fromValueListenable(widget.session.sheet.height).drive(Animatable.fromCallback(value));
-
-  /// One of the three layers. Only [live] takes taps and is read aloud; the
-  /// others are visible while the sheet moves between its positions.
-  Widget _layer({required bool live,required Animation<double> opacity,required Widget child})=>
-    IgnorePointer(ignoring:!live,child:ExcludeFocus(excluding:!live,child:ExcludeSemantics(excluding:!live,
-      // A layer that cannot be seen is neither painted nor found.
-      child:AnimatedBuilder(animation:opacity,
-        builder:(context,child)=>Offstage(offstage:opacity.value<=0,child:child),
-        child:FadeTransition(opacity:opacity,child:child)))));
-
   Widget _fullCard(MapBuildingSheetEntry entry,HouseData house,bool glass){
     final session=widget.session;
     return BuildingSheetNavigator(key:entry.navigator,
@@ -274,30 +255,74 @@ class _SelectedBuildingContentState extends State<_SelectedBuildingContent>{
     // While short or moving keep only the previously settled media inputs.
     // A late detail must not mount a new photo until actual medium/full settle.
     if(widget.active&&entry.mediaSettled&&!short)_coverSnapshot=snapshot;
+    return MapCardTransition(sheet:session.sheet,layout:layout,active:widget.active,short:short,showFull:showFull,
+      hasSeen:()=>entry.cardSeen,markSeen:(){entry.cardSeen=true;},
+      capsule:MapBuildingShort(snapshot:snapshot,onOpen:session.sheet.showMedium,onClose:session.dismiss),
+      preview:(progress)=>MapBuildingCard(snapshot:snapshot,mediaSnapshot:_coverSnapshot,drawings:entry.drawings,
+        progress:progress,height:layout.visibleHeight(layout.fraction(SteriaSheetDetent.medium)),
+        scroll:widget.scroll,full:full,onOpen:session.expand,onClose:session.dismiss,
+        onBack:session.back,onDraw:session.draw,retry:session.read.retry),
+      fullPage:_fullHouse==null?null:_fullCard(entry,_fullHouse!,glass));
+  }
+}
+
+bool collapseMapCard(SteriaSheetController sheet, SteriaSheetLayout? layout){
+    // A low screen shows the medium position as the full one.
+    if((layout?.resolve(sheet.detent)??sheet.detent)!=SteriaSheetDetent.full)return false;
+    final positions=layout?.positions??const [];
+    if(positions.contains(SteriaSheetDetent.medium)){sheet.showMedium();return true;}
+    if(positions.contains(SteriaSheetDetent.compact)){sheet.showCompact();return true;}
+    return false;
+  }
+
+/// Shared physical transition. Only the live layer participates in input,
+/// focus and accessibility, including on reversal and interrupted drags.
+class MapCardTransition extends StatelessWidget {
+  const MapCardTransition({super.key,required this.sheet,required this.layout,
+    required this.active,required this.short,required this.showFull,
+    required this.hasSeen,required this.markSeen,required this.capsule,
+    required this.preview,required this.fullPage});
+  final SteriaSheetController sheet;
+  final SteriaSheetLayout layout;
+  final bool active,short,showFull;
+  final bool Function() hasSeen;
+  final VoidCallback markSeen;
+  final Widget capsule;
+  final Widget Function(Animation<double>) preview;
+  final Widget? fullPage;
+  Animation<double> _of(double Function(double extent) value)=>
+    Animation.fromValueListenable(sheet.height).drive(Animatable.fromCallback(value));
+
+  /// One of the three layers. Only [live] takes taps and is read aloud; the
+  /// others are visible while the sheet moves between its positions.
+  Widget _layer({required bool live,required Animation<double> opacity,required Widget child})=>
+    IgnorePointer(ignoring:!live,child:ExcludeFocus(excluding:!live,child:ExcludeSemantics(excluding:!live,
+      // A layer that cannot be seen is neither painted nor found.
+      child:AnimatedBuilder(animation:opacity,
+        builder:(context,child)=>Offstage(offstage:opacity.value<=0,child:child),
+        child:FadeTransition(opacity:opacity,child:child)))));
+
+  @override Widget build(BuildContext context) {
     final width=math.min(640.0,MediaQuery.sizeOf(context).width);
     return Stack(fit:StackFit.expand,children:[
-      if(widget.active)...[
+      if(active)...[
         _layer(live:short,
           opacity:_of((extent)=>(layout.tabVisibility(extent)*2-1).clamp(0.0,1.0)),
           child:Align(alignment:Alignment.topCenter,child:Padding(
             padding:const EdgeInsets.only(top:buildingCapsuleGripSlop),
-            child:MapBuildingShort(snapshot:snapshot,onOpen:session.sheet.showMedium,onClose:session.dismiss)))),
+            child:capsule))),
         // Mounted by the first drag up from the short position too.
-        ValueListenableBuilder<double>(valueListenable:session.sheet.height,
+        ValueListenableBuilder<double>(valueListenable:sheet.height,
           builder:(context,extent,card){
-            if(layout.tabVisibility(extent)<1 && extent>0)entry.cardSeen=true;
-            return entry.cardSeen?card!:const SizedBox.shrink();
+            if(layout.tabVisibility(extent)<1 && extent>0)markSeen();
+            return hasSeen()?card!:const SizedBox.shrink();
           },
           child:_layer(live:!short&&!showFull,
             // Under the full card there is nothing to paint.
             opacity:_of((extent)=>showFull&&layout.fullProgress(extent)>=.4?0:((1-layout.tabVisibility(extent))*2).clamp(0.0,1.0)),
-            child:MapBuildingCard(snapshot:snapshot,mediaSnapshot:_coverSnapshot,drawings:entry.drawings,
-              progress:_of(layout.fullProgress),
-              height:layout.visibleHeight(layout.fraction(SteriaSheetDetent.medium)),
-              scroll:widget.scroll,full:full,onOpen:session.expand,onClose:session.dismiss,
-              onBack:session.back,onDraw:session.draw,retry:session.read.retry))),
+            child:preview(_of(layout.fullProgress)))),
       ],
-      if(_fullHouse case final house?)_layer(live:showFull,
+      if(fullPage!=null)_layer(live:showFull,
         opacity:_of((extent)=>((layout.fullProgress(extent)-.15)*4).clamp(0.0,1.0)),
         child:TickerMode(enabled:showFull,child:OverflowBox(alignment:Alignment.topCenter,
           minHeight:layout.available,maxHeight:layout.available,minWidth:width,maxWidth:width,
@@ -305,7 +330,7 @@ class _SelectedBuildingContentState extends State<_SelectedBuildingContent>{
           // its content keeps its own layout.
           child:ScaleTransition(alignment:Alignment.topCenter,
             scale:_of((extent)=>width<=0?1:(math.min(640.0,MediaQuery.sizeOf(context).width-2*layout.horizontalInset(extent))/width).clamp(0.0,1.0)),
-            child:_fullCard(entry,house,glass)),
+            child:fullPage!),
         ))),
     ]);
   }

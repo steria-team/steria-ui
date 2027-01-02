@@ -33,3 +33,21 @@ an iPhone. Run it on two builds, on the same machine, to compare them:
 
     flutter build web --release --no-web-resources-cdn
     node tool/perf/bench.js build/web
+
+## Foreground location for the bird map
+
+On Android and iOS only the explicit «Птицы рядом» and location buttons request
+a single fix. A nearby search sends coordinates and radius to the Steria API.
+The app keeps the fix in memory for the map session. Denying permission leaves
+the manual map-centre search available. The building map keeps its existing
+provider, and the web client uses the browser's one-shot location API.
+
+For iOS, pass the following environment variable when resolving Swift packages
+and building the app. The geolocator_apple package reads it in Package.swift
+to compile out the Always authorization path. Set it for Xcode and CI builds,
+including archives.
+
+    BYPASS_PERMISSION_LOCATION_ALWAYS=1 flutter build ios
+
+Only the When In Use purpose string is required. Keep background location
+capabilities disabled. Check both the granted and denied flows on a device.
