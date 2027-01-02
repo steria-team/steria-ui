@@ -294,24 +294,36 @@ class _MapHomeMarkerLayerState extends State<MapHomeMarkerLayer> {
       if (camera.zoom < 15 && placements.length < anchors.length) {
         final candidates = [
           for (final anchor in anchors) choices(anchor, extraShifts),
-        ]..sort((a, b) => a.length.compareTo(b.length));
+        ];
         final used = [...occupied], alternative = <_OverviewPlacement>[];
-        var budget = 12000;
-        bool placeNext(int index) {
-          if (index == candidates.length) return true;
-          for (final placement in candidates[index]) {
-            if (--budget < 0) return false;
-            if (!fits(placement, used)) continue;
+        var budget = 50000;
+        bool placeNext(List<List<_OverviewPlacement>> remaining) {
+          if (remaining.isEmpty) return true;
+          // Forward-check every unplaced anchor; choose the one with the
+          // fewest currently viable options, never search a known dead end.
+          final viable = <List<_OverviewPlacement>>[];
+          for (final options in remaining) {
+            final next = <_OverviewPlacement>[];
+            for (final placement in options) {
+              if (--budget < 0) return false;
+              if (fits(placement, used)) next.add(placement);
+            }
+            if (next.isEmpty) return false;
+            viable.add(next);
+          }
+          viable.sort((a, b) => a.length.compareTo(b.length));
+          final options = viable.removeAt(0);
+          for (final placement in options) {
             final before = used.length;
             alternative.add(placement);
             reserve(placement, used);
-            if (placeNext(index + 1)) return true;
+            if (placeNext(viable)) return true;
             alternative.removeLast();
             used.removeRange(before, used.length);
           }
           return false;
         }
-        if (placeNext(0)) {
+        if (placeNext(candidates)) {
           placements = [
             for (final anchor in anchors)
               alternative.firstWhere((placement) => placement.anchor == anchor),
