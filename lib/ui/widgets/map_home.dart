@@ -1,0 +1,45 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/city/city.dart';
+import 'package:steriaf/bloc/house/house.dart';
+
+import 'city_map_page.dart';
+import 'city_sheet_shell.dart';
+
+/// The tab destination remains untouched so disabling the experiment
+/// restores the previous design and destination.
+class MapHome extends StatelessWidget {
+  const MapHome({super.key, required this.city, required this.onOpen});
+
+  final City city;
+  final ValueChanged<HouseData> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    // The local search handles its own results. Keep the existing signed-in
+    // launch path, which can also deliver a building through the root bloc.
+    return BlocListener<HouseBloc, HouseState>(
+      listenWhen: (_, state) => state is SetHouseState && !state.allowEntry,
+      listener: (context, state) {
+        final house = state.houseData;
+        if (house != null &&
+            house.cityId == city.id &&
+            ModalRoute.of(context)?.isCurrent == true) {
+          onOpen(house);
+        }
+      },
+      child: CitySheetShell(
+        mapHome: true,
+        tabBottom: MediaQuery.paddingOf(context).bottom,
+        tabBar: const SizedBox.shrink(),
+        body: CityMapPage(
+          key: ValueKey('map-home-${city.id}'),
+          embedded: true,
+          mapHome: true,
+          city: city,
+          onOpen: onOpen,
+        ),
+      ),
+    );
+  }
+}

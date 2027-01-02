@@ -21,7 +21,7 @@ class MapStyleSettings extends StatelessWidget {
       final (title, caption) = labels[style]!;
       return Row(
         children: [
-          ExcludeSemantics(child: _Swatch(style: style, dark: dark)),
+          ExcludeSemantics(child: MapStyleSwatch(style: style, dark: dark)),
           const SizedBox(width: 8),
           Expanded(child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -67,8 +67,8 @@ class MapStyleSettings extends StatelessWidget {
   }
 }
 
-class _Swatch extends StatelessWidget {
-  const _Swatch({required this.style, required this.dark});
+class MapStyleSwatch extends StatelessWidget {
+  const MapStyleSwatch({super.key, required this.style, required this.dark});
   final SteriaMapStyle style;
   final bool dark;
   @override

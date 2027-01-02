@@ -656,6 +656,7 @@ class _AdaptiveSheetMaterial extends StatelessWidget {
   final Widget child;
   /// The same glass as the bars: diffused and with livelier colours.
   static final _cityGlass = glassFilter(14);
+  static final _sheetGlass = ImageFilter.blur(sigmaX: 8, sigmaY: 8);
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -670,12 +671,19 @@ class _AdaptiveSheetMaterial extends StatelessWidget {
     final tint = highContrast ? 1.0 : math.max(cityMockup ? thin - compactness*.04 : .78, preference);
     final base = glass.glass.withValues(alpha: tint);
     final color = Color.lerp(base, solid, progress)!;
-    Widget surface = ColoredBox(color: color, child: child);
-    if (!highContrast && progress < 1 && tint < 1) {
-      surface = BackdropFilter(filter: cityMockup ? _cityGlass
-          : ImageFilter.blur(sigmaX: 8, sigmaY: 8), child: surface);
-    }
-    surface = ClipRRect(borderRadius: radius, child: surface);
+    // Keep the gesture recognizers and focused fields mounted when the
+    // first drag frame leaves the full position and enables the blur.
+    final surface = ClipRRect(
+      borderRadius: radius,
+      child: Stack(fit: StackFit.passthrough, children: [
+        if (!highContrast && progress < 1 && tint < 1)
+          Positioned.fill(child: BackdropFilter(
+            filter: cityMockup ? _cityGlass : _sheetGlass,
+            child: const SizedBox.expand(),
+          )),
+        ColoredBox(color: color, child: child),
+      ]),
+    );
     return cityMockup ? CustomPaint(
       foregroundPainter: _SheetEdgePainter(radius, glass, 1 - progress), child: surface) : surface;
   }

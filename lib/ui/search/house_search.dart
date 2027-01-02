@@ -31,6 +31,10 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
   final _fieldControlsFocus = FocusNode(skipTraversal: true, canRequestFocus: false);
   final suggest = SuggestCubit();
 
+  // An embedded search can own a separate lookup without changing the
+  // app-wide page navigator or the HouseBloc inherited by the map.
+  HouseBloc get searchBloc => context.read<HouseBloc>();
+
   /// The text of the last search: its error goes away once the text changes.
   String? _searched;
   String _city = 'spb';
@@ -74,7 +78,7 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
       _pressingSuggestion = false;
       suggest.changeCity(city, osm: osm);
       if (_pendingSearch)
-        context.read<HouseBloc>().add(const ResetHouseSearch());
+        searchBloc.add(const ResetHouseSearch());
       _pendingSearch = false;
       _searched = null;
       // Clear text after the current build to avoid rebuilding listeners in it.
@@ -109,8 +113,8 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
   void _invalidateSubmitted() {
     if (_pendingSearch ||
         (_searched != null &&
-            context.read<HouseBloc>().state is HouseSearchError)) {
-      context.read<HouseBloc>().add(const ResetHouseSearch());
+            searchBloc.state is HouseSearchError)) {
+      searchBloc.add(const ResetHouseSearch());
     }
     _pendingSearch = false;
     _searched = null;
@@ -130,11 +134,11 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
     text.text = shown;
     suggest.type('');
     _unfocusSearch();
-    context.read<HouseBloc>().add(SearchHouseEvent(query, city: _city));
+    searchBloc.add(SearchHouseEvent(query, city: _city));
   }
 
   bool get searchActive {
-    final house = context.read<HouseBloc>().state;
+    final house = searchBloc.state;
     return _searchInteractionFocused ||
         _pressingSuggestion ||
         (_searched != null &&
@@ -152,7 +156,7 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
     if (!mounted) return;
     setState(() {
       _queryRevision++;
-      if (_pendingSearch || context.read<HouseBloc>().state is HouseSearchError)
+      if (_pendingSearch || searchBloc.state is HouseSearchError)
         _invalidateSubmitted();
       _pressingSuggestion = false;
       suggest.type('');
@@ -236,11 +240,11 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
           item.cityId == _city &&
           CityIdentity.acceptsFeature(_city, item.featureId)) {
         _searched = item.title;
-        _pendingSearch = false;
+        _pendingSearch = true;
         text.text = item.title;
         suggest.type('');
         _unfocusSearch();
-        context.read<HouseBloc>().add(
+        searchBloc.add(
           OpenFeatureEvent(
             city: _city,
             id: item.featureId!,
@@ -258,6 +262,20 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
       selection: TextSelection.collapsed(offset: item.query.length),
     );
     focus.requestFocus();
+  }
+
+  /// A recent row already holds the previously selected identity. Reopening it
+  /// must not resolve a potentially ambiguous address a second time.
+  void pickRecent(HouseData house, String title) {
+    if (house.cityId != _city ||
+        (_pressingSuggestion && _pressRevision != _queryRevision)) return;
+    _pressingSuggestion = false;
+    _searched = title;
+    _pendingSearch = true;
+    text.text = title;
+    suggest.type('');
+    _unfocusSearch();
+    searchBloc.add(OpenResolvedHouseEvent(house));
   }
 
   void clear() {
@@ -314,7 +332,41 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
     )
     builder, {
     bool retainLoadingSuggestions = false,
+    ValueChanged<HouseData>? onSelected,
   }) {
+    final search = BlocConsumer<HouseBloc, HouseState>(
+      bloc: searchBloc,
+      listener: (context, house) {
+        final pending = _pendingSearch;
+        if (house is SetHouseState || house is HouseSearchError) {
+          _pendingSearch = false;
+        }
+        if (pending && house is SetHouseState && house.houseData!.cityId == _city) {
+          onSelected?.call(house.houseData!);
+        }
+      },
+      builder: (context, house) => BlocBuilder<SuggestCubit, SuggestState>(
+        bloc: suggest,
+        builder: (context, _) => ListenableBuilder(
+          listenable: Listenable.merge([text, focus, _panelFocus, _fieldControlsFocus]),
+          builder: (context, _) {
+            // BlocBuilder may still hold an emitted old snapshot for the
+            // current frame; city/type reset is synchronous in the Cubit.
+            final current = suggest.state;
+            final panel = _panel(house, current);
+            return builder(
+              context,
+              panel,
+              panel == SearchPanel.suggestions ||
+                      (retainLoadingSuggestions && panel == SearchPanel.loading)
+                  ? current.items
+                  : const [],
+            );
+          },
+        ),
+      ),
+    );
+    if (onSelected != null) return search;
     return BlocListener<NavigatorBloc, int>(
       listenWhen: (previous, current) =>
           previous == SteriaDestination.search &&
@@ -327,32 +379,7 @@ mixin HouseSearch<T extends StatefulWidget> on State<T> {
           cancelSearch();
         }
       },
-      child: BlocConsumer<HouseBloc, HouseState>(
-        listener: (context, house) {
-          if (house is SetHouseState || house is HouseSearchError)
-            _pendingSearch = false;
-        },
-        builder: (context, house) => BlocBuilder<SuggestCubit, SuggestState>(
-          bloc: suggest,
-          builder: (context, _) => ListenableBuilder(
-            listenable: Listenable.merge([text, focus, _panelFocus, _fieldControlsFocus]),
-            builder: (context, _) {
-              // BlocBuilder may still hold an emitted old snapshot for the
-              // current frame; city/type reset is synchronous in the Cubit.
-              final current = suggest.state;
-              final panel = _panel(house, current);
-              return builder(
-                context,
-                panel,
-                panel == SearchPanel.suggestions ||
-                        (retainLoadingSuggestions && panel == SearchPanel.loading)
-                    ? current.items
-                    : const [],
-              );
-            },
-          ),
-        ),
-      ),
+      child: search,
     );
   }
 

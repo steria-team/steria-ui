@@ -16,6 +16,7 @@ class SteriaSheetLayout {
     required this.compactBottom,
     this.partialBottom = 8,
     this.mediumInset = 8,
+    this.mediumLimit = .56,
     this.includeCompact = true,
     this.includeMedium = true,
     this.includeFull = true,
@@ -24,6 +25,7 @@ class SteriaSheetLayout {
   final double available, compactHeight, mediumHeight, compactBottom, partialBottom;
   /// Distance from the sides of the screen in the middle position.
   final double mediumInset;
+  final double mediumLimit;
   final bool includeCompact, includeMedium, includeFull;
 
   double get _extent => math.max(1.0, available);
@@ -32,7 +34,7 @@ class SteriaSheetLayout {
     // Compact occupies extra travel above the bottom tabs. A short city
     // catalogue must still have a distinct medium position, when space allows.
     final minEdge = includeCompact ? compactEdge + 24.0 : 0.0;
-    final maximum = available * .56 + partialBottom;
+    final maximum = available * mediumLimit + partialBottom;
     return math.min(maximum, math.max(minEdge, mediumHeight + partialBottom))
         .clamp(0.0, _extent).toDouble();
   }

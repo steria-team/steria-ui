@@ -32,6 +32,9 @@ import 'map_credits.dart';
 import 'map_contour_layer.dart';
 import 'map_style_visuals.dart';
 import 'map_filter_controls.dart';
+import 'map_home_marker_layer.dart';
+import 'map_home_search.dart';
+import 'map_home_settings.dart';
 import 'rounded_map_geometry.dart';
 import 'map_hit_target.dart';
 import 'steria_motion.dart';
@@ -75,11 +78,13 @@ class CityMapPage extends StatefulWidget {
     required this.city,
     required this.onOpen,
     this.embedded = false,
+    this.mapHome = false,
     this.active = true,
   });
   final City city;
   final ValueChanged<HouseData> onOpen;
   final bool embedded;
+  final bool mapHome;
   /// A sliding preview paints the map but cannot start viewport/detail reads.
   /// The shell retires it once it has moved completely off screen.
   final bool active;
@@ -128,7 +133,14 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   late final MapBuildingReadCache _sharedReadCache;
   late final MapBuildingSheetSession _building=MapBuildingSheetSession(
     read:_repository.detail,cache:_sharedReadCache,onClose:_clearSelection,onChoose:_chooseBuildingInside,onRestore:_restoreBuildingHighlight,
-    onPartialSettled:(){if(mounted&&_selected!=null)_revealSelection(_selected!,_selectionAnchor);});
+    onPartialSettled:(){
+      if (_pendingSearch != null) {
+        _focusSearchResult();
+      } else if (mounted && _selected != null) {
+        _revealSelection(_selected!, _selectionAnchor);
+      }
+    });
+  MapBuildingSheetEntry? _pendingSearch;
   SteriaSheetController get _sheet=>_citySheet==null?_legacySheet:_building.sheet;
   LatLng? _selectionAnchor;
   final _selectionFeatures=<String,CityFeature>{};
@@ -273,6 +285,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _factChanges = _cities.committedBuildingFacts.listen(_onCommittedFacts);
     final account=context.read<AccountCubit?>();_readSession=account?.state.session;
     _sharedReadCache=_sessionCache(_cities,account);
+    if (widget.mapHome) _building.read.addListener(_focusSearchResult);
     _accountChanges=account?.stream.listen((next){
       if(!mounted||next.session==_readSession)return;
       _readSession=next.session;
@@ -370,6 +383,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _factChanges?.cancel();_accountChanges?.cancel();
     _cameraMotion.dispose();
     _legacySheet.dispose();
+    if (widget.mapHome) _building.read.removeListener(_focusSearchResult);
     _building.dispose();
     _status.dispose();
     _controller.dispose();
@@ -407,7 +421,15 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   void _showDrawn() {
     final drawn = _tiles.page;
     // Until the first answer about another place the old outlines stay.
-    if (drawn != null && !identical(drawn, _drawn)) setState(() => _drawn = drawn);
+    if (drawn == null || identical(drawn, _drawn)) return;
+    setState(() {
+      _drawn = drawn;
+      final selected = _selected;
+      if (widget.mapHome && selected != null && selected.rings.isEmpty) {
+        final match = drawn.features.where((item) => item.id == selected.id).firstOrNull;
+        if (match != null) _selected = _selectionFeatures[match.id] = match;
+      }
+    });
   }
 
   /// Brings the outlines, the list and the notes in step with the squares.
@@ -530,11 +552,13 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _cameraMotion.forward(from: 0);
   }
   void _zoomBy(int delta) {
+    _pendingSearch = null;
     if (!_mapReady) return;
     final camera = _controller.camera;
     _animateCamera(camera.center, (_zoomTarget ?? camera.zoom) + delta, zoomStep: true);
   }
   void _mapDown(PointerDownEvent event) {
+    _pendingSearch = null;
     _mapTapEligible = _mapPointers.isEmpty;
     _pointerRevision++;
     _pointerOffset = event.localPosition;
@@ -595,6 +619,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     if (snapshot != null && (snapshotCity != widget.city.id || snapshot.id != id)) return;
     final feature = snapshot ?? _drawnFeatures.where((it) => it.id == id).firstOrNull;
     if (feature == null || !_validSelection(feature)) return;
+    _pendingSearch = null;
     if (_selectionCamera) { _stopCamera(); _schedule(); }
     _selectionGeneration++;
     setState(() {
@@ -625,6 +650,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
       if (valid.isNotEmpty) _select(valid.single.id);
       return;
     }
+    _pendingSearch = null;
     if (_selectionCamera) { _stopCamera(); _schedule(); }
     _selectionGeneration++;
     setState(() {
@@ -653,7 +679,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     if(known!=null)return known;
     // For a legacy architectural list record with no contour ID, keep an
     // explicitly exact point only if supplied; never infer another OSM ID.
-    final point=house.lat!=null&&house.lon!=null?LatLng(house.lat!,house.lon!):null;
+    final point = widget.mapHome ? _cityPoint(house) :
+        house.lat!=null&&house.lon!=null?LatLng(house.lat!,house.lon!):null;
     return CityFeature(id:key,name:house.name,address:house.fullAddress,districtId:house.districtId,
       source:'',hasInfo:false,rings:const [],point:point);
   }
@@ -661,6 +688,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     if(!mounted)return;
     final target=_featureForHouse(house);
     if(target==null)return;
+    _pendingSearch = null;
     if(house.featureId==null){
       _selectionFeatures[target.id]=target;
       setState((){_selected=target;_ambiguous=const [];});
@@ -668,13 +696,74 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     }
     _select(target.id,snapshot:target,snapshotCity:widget.city.id,internal:internal);
   }
+  void _openSearchSelection(HouseData house) {
+    if (!mounted || !widget.active || !_cities.showControls ||
+        _cities.state.id != widget.city.id || house.cityId != widget.city.id ||
+        _citySheet?.active == true || ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    // Older Petersburg results can have just an address. Preserve the exact
+    // catalogue route instead of assigning a synthetic map identity.
+    if (_featureForHouse(house) == null) {
+      if (house.cityId == 'spb' && house.featureId == null) widget.onOpen(house);
+      return;
+    }
+    _chooseBuildingInside(house, internal: false);
+    _pendingSearch = _building.current;
+    _focusSearchResult();
+  }
+
+  LatLng? _cityPoint(HouseData house) {
+    final lat = house.lat, lon = house.lon;
+    final bounds = widget.city.bounds;
+    if (lat == null || lon == null || !lat.isFinite || !lon.isFinite ||
+        lon < bounds[0] || lon > bounds[2] || lat < bounds[1] || lat > bounds[3]) return null;
+    return LatLng(lat, lon);
+  }
+
+  // An address suggestion can be outside all loaded tiles. Use only the
+  // selected sheet's validated read. It may arrive before or after settling.
+  void _focusSearchResult() {
+    final entry = _pendingSearch;
+    if (entry == null || !mounted || !widget.active || !_mapReady) return;
+    if (entry != _building.current || !_building.active ||
+        entry.seed.cityId != _cities.state.id) {
+      _pendingSearch = null;
+      return;
+    }
+    final selected = _selected;
+    final layout = _building.layout;
+    if (selected == null || layout == null || !entry.mediaSettled ||
+        _sheet.detent == SteriaSheetDetent.closed || _mapPointers.isNotEmpty) return;
+    var point = _anchor(selected);
+    if (point == null) {
+      final detail = _building.snapshot.detail;
+      if (detail == null) return;
+      final house = detail.displayHouse(entry.seed);
+      point = _cityPoint(house);
+      if (point == null) return;
+      final marker = CityFeature(id: selected.id, name: house.name, address: house.fullAddress,
+        districtId: house.districtId, source: '', hasInfo: selected.hasInfo,
+        rings: const [], point: point);
+      setState(() => _selected = _selectionFeatures[marker.id] = marker);
+    }
+    _pendingSearch = null;
+    final zoom = math.max(16.0, _controller.camera.zoom);
+    final camera = _controller.camera.withPosition(center: point, zoom: zoom);
+    final occupied = layout.available * layout.fraction(_sheet.detent);
+    final center = camera.screenOffsetToLatLng(
+      _viewport.center(Offset.zero) + Offset(0, math.min(occupied / 2, _viewport.height * .32)),
+    );
+    _animateCamera(center, zoom, selectionPan: true);
+  }
   void _restoreBuildingHighlight(HouseData house){
     if(!mounted)return;
     final target=_featureForHouse(house);
     if(target!=null)setState((){_selected=target;_ambiguous=const [];});
   }
 
-  static LatLng? _anchor(CityFeature feature) {
+  LatLng? _anchor(CityFeature feature) {
+    if (widget.mapHome) return mapHomeAnchor(feature);
     if (feature.point != null) return feature.point;
     if (feature.rings.isEmpty) return null;
     final points = feature.rings.first.first;
@@ -688,7 +777,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     final camera = _controller.camera;
     final screen = camera.latLngToScreenOffset(point);
     final buildingLayout=_citySheet==null?null:_building.layout;
-    final reserved=widget.embedded&&Theme.of(context).extension<GlassColors>()==null?100.0:0.0;
+    final reserved=widget.embedded&&!widget.mapHome&&Theme.of(context).extension<GlassColors>()==null?100.0:0.0;
     final occupied=buildingLayout==null?_sheetBottom+_sheetHeight*.5:
       math.max(0.0,buildingLayout.available*buildingLayout.fraction(_sheet.detent)-reserved);
     final sheetTop=_viewport.height-occupied;
@@ -708,6 +797,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   }
 
   void _clearSelection() {
+    _pendingSearch = null;
     if (_selectionCamera) { _stopCamera(); _schedule(); }
     _selectionGeneration++;
     _selectionFeatures.clear();
@@ -909,9 +999,9 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   /// Outlines and markers, rebuilt only when what they show has changed. The
   /// page itself is built anew also for a sheet, a credit line or a status.
   ({List<Polygon<String>> polygons, List<Marker> markers}) _drawingFor(
-    CityFeature? selected, SteriaMapStyle style, bool dark, bool rounded,
+    CityFeature? selected, SteriaMapStyle style, bool dark, bool rounded, bool showPoints,
   ) {
-    final key = (_drawn, _filter, selected, style, dark, rounded);
+    final key = (_drawn, _filter, selected, style, dark, rounded, showPoints);
     if (key == _drawingKey) return _drawing;
     _drawingKey = key;
     MapCategoryPaint look(CityFeature feature) =>
@@ -949,8 +1039,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
             : _outlines[feature] ??= outlines(feature),
     ],
       markers: [
-      for (final feature in features)
-        if (feature.point case final point?)
+      if (showPoints) for (final feature in features)
+        if (feature.point case final point? when !widget.mapHome || feature.id != selected?.id)
           Marker(
             point: point,
             width: 44,
@@ -971,7 +1061,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
             ),
           ),
       // One clear mark for the building of the open card, over the others.
-      if (selected != null && _filter.includes(selected))
+      if (selected != null && (widget.mapHome || _filter.includes(selected)))
         if (_anchor(selected) case final point?)
           Marker(point: point, width: SelectedBuildingPin.size.width, height: SelectedBuildingPin.size.height,
             alignment: Alignment.topCenter,
@@ -1005,18 +1095,25 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     final left = insets.left;
     final right = insets.right;
     final dark = theme.brightness == Brightness.dark;
-    final mapStyle = context.watch<AppearanceCubit?>()?.state.mapStyle ?? SteriaMapStyle.osm;
+    final appearance = context.watch<AppearanceCubit?>()?.state;
+    final mapStyle = appearance?.mapStyle ?? SteriaMapStyle.osm;
     final vectorReady = basemapReady(_basemapSnapshot, mapStyle, dark);
     final mapFailed = basemapFailed(_basemapSnapshot, mapStyle, dark);
     final effectiveMapStyle = vectorReady ? mapStyle : SteriaMapStyle.osm;
     final visibleFeatures = _features;
     final selected = _selected;
-    final drawing = _drawingFor(selected, effectiveMapStyle, dark, vectorReady);
-    final filterSnapshot=MapFilterSnapshot(selection:_filter,counts:_counts,
+    final showPoints = !widget.mapHome || (appearance?.homeMarkers != MapHomeMarkers.none &&
+        appearance?.homePhotosOnly != true);
+    final drawing = _drawingFor(selected, effectiveMapStyle, dark, vectorReady, showPoints);
+    final filterSnapshot=MapFilterSnapshot(mapHome:widget.mapHome,selection:_filter,counts:_counts,
       style:effectiveMapStyle,dark:dark,truncated:_page?.truncated==true,
       canList:visibleFeatures.isNotEmpty);
     _syncFilterSheet(filterSnapshot);
-    final bottom = widget.embedded && glassColors != null
+    final showSearch = widget.mapHome && citySheet?.active != true && !_building.active;
+    final bottom = widget.mapHome
+        ? (showSearch ? MapHomeSearch.barHeight(context) +
+            math.max(32.0, insets.bottom) + 8 : insets.bottom)
+        : widget.embedded && glassColors != null
         ? math.max(
                 MediaQuery.paddingOf(context).bottom,
                 GlassTabBar.margin.bottom,
@@ -1038,14 +1135,14 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
           layout.fraction(SteriaSheetDetent.medium));
       final occupied = extent * layout.available -
           layout.tabVisibility(extent) * steriaCapsuleGripSlop / 2;
-      final reserved = widget.embedded && glassColors == null ? 100.0 : bottom;
+      final reserved = widget.embedded && !widget.mapHome && glassColors == null ? 100.0 : bottom;
       return math.max(0.0, occupied - reserved);
     }
     double buildingOffset(){
       final buildingLayout=_citySheet==null?null:_building.layout;
       if(buildingLayout==null)return _sheetHeight*math.min(.5,_sheet.heightFraction);
       final limited=math.min(_sheet.heightFraction,buildingLayout.fraction(SteriaSheetDetent.medium));
-      final reserved=widget.embedded&&glassColors==null?100.0:bottom;
+      final reserved=widget.embedded&&!widget.mapHome&&glassColors==null?100.0:bottom;
       return math.max(0.0,limited*buildingLayout.available-reserved);
     }
     double bottomOffset()=>math.max(buildingOffset(),cityOffset());
@@ -1079,6 +1176,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
             return KeyEventResult.handled;
           },
           child: Scaffold(
+        resizeToAvoidBottomInset: !widget.mapHome,
         appBar: glassColors == null && !widget.embedded
             ? AppBar(title: Text(city.name))
             : null,
@@ -1108,7 +1206,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
             ]));
           final verticalZoom=zoomControls(false),horizontalZoom=zoomControls(true);
 
-          return Stack(
+          final map = Stack(
           children: [
             Listener(
               key: _mapLayoutKey,
@@ -1121,7 +1219,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 _pointerOffset = null;
                 _schedule();
               },
-              onPointerSignal: (_) { _stopCamera(); _debounce?.cancel(); },
+              onPointerSignal: (_) { _pendingSearch = null; _stopCamera(); _debounce?.cancel(); },
               // flutter_map's internal positioned tap recognizer exposes an
               // anonymous, full-screen semantic button with no real target.
               // Keep its coordinate canvas visual/physical only. All exact
@@ -1177,6 +1275,22 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                     ),
                   ),
                 ),
+                if (widget.mapHome)
+                  MapHomeMarkerLayer(
+                    cityId: city.id,
+                    features: _drawn?.features ?? const [],
+                    selection: _filter,
+                    selectedId: selected?.id,
+                    selectedPoint: selected == null ? null : _anchor(selected),
+                    cache: _sharedReadCache,
+                    onSelected: (feature) {
+                      if (_citySheet?.active == true) {
+                        _citySheet!.dismiss();
+                      } else {
+                        _select(feature.id);
+                      }
+                    },
+                  ),
                 MarkerLayer(
                   markers: drawing.markers,
                 ),
@@ -1188,7 +1302,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
               bottom: bottom + bottomOffset() + (compactWide || city.id != 'samui' ? 8.0
                   : 130.0),
               child: _quietOverCard(compactWide || narrowBuildingZoom() ? horizontalZoom : verticalZoom))),
-            if (city.metropolis)
+            if (city.metropolis && !widget.mapHome)
               AnimatedBuilder(animation: sheetExtent, builder: (context, controls) => Positioned(
                 left: left + 12,
                 right: right + (narrowBuildingZoom()?112:68),
@@ -1247,15 +1361,24 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 ),
               ),
             Positioned(
-              top: glassColors == null && !widget.embedded ? 12 :
+              top: widget.mapHome ? top + 12 : glassColors == null && !widget.embedded ? 12 :
                 (widget.embedded&&size.width>=360&&size.width<620&&size.height>=680&&MediaQuery.textScalerOf(context).scale(16)<=20?math.max(top,52.0):top)+6,
               left: left + 12,right:right,
               child: Align(alignment:Alignment.topLeft,child:ConstrainedBox(
                 key:const ValueKey('map-status-pane'),
-                constraints:const BoxConstraints(maxWidth:640),
+                constraints:BoxConstraints(maxWidth:widget.mapHome ? double.infinity : 640),
                 child: Column(key:_statusPaneKey,mainAxisSize:MainAxisSize.min,
                   crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-                    if(widget.embedded) const Padding(padding:EdgeInsets.only(right:12,bottom:8),
+                    if (widget.mapHome)
+                      const Padding(
+                        padding: EdgeInsets.only(left: 4, right: 16, bottom: 8),
+                        child: Row(children: [
+                          Flexible(child: CityControls(mapHome: true)),
+                          SizedBox(width: 12),
+                          MapHomeAccountButton(),
+                        ], mainAxisAlignment: MainAxisAlignment.spaceBetween),
+                      )
+                    else if(widget.embedded) const Padding(padding:EdgeInsets.only(right:12,bottom:8),
                       child:CityControls(mapLayout:true))
                     else if(glassColors!=null) Padding(padding:const EdgeInsets.only(right:12,bottom:4),
                       child:Row(children:[
@@ -1264,9 +1387,10 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                           padding:const EdgeInsets.symmetric(vertical:12,horizontal:16),
                           child:Text(city.name,style:TextStyle(color:glassColors.label,fontSize:17,fontWeight:FontWeight.w600)))),
                       ])),
-                    MapFilterBar(snapshot:filterSnapshot,onOpen:()=>_openFilters(filterSnapshot),onToggle:_toggleFilter),
+                    if (!widget.mapHome)
+                      MapFilterBar(snapshot:filterSnapshot,onOpen:()=>_openFilters(filterSnapshot),onToggle:_toggleFilter),
                     ValueListenableBuilder<_MapLoadStatus>(valueListenable:_status,builder:(context,status,_) {
-                      final current=MapFilterSnapshot(selection:_filter,counts:filterSnapshot.counts,
+                      final current=MapFilterSnapshot(mapHome:widget.mapHome,selection:_filter,counts:filterSnapshot.counts,
                         style:effectiveMapStyle,dark:dark,truncated:_page?.truncated==true,
                         canList:visibleFeatures.isNotEmpty);
                       _syncFilterSheet(current);
@@ -1347,7 +1471,15 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 dataset: _allFeatures.any((feature) => feature.source.contains('how-old-is-this.house'))),
             ),
           ],
-        ); }),
+        );
+          if (!widget.mapHome) return map;
+          return MapHomeSearch(
+            visible: showSearch,
+            onSelected: _openSearchSelection,
+            onFilters: () => _openFilters(filterSnapshot),
+            child: map,
+          );
+        }),
       ))),
     );
   }

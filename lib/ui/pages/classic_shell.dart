@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:steriaf/bloc/appearance/appearance.dart';
+import 'package:steriaf/ui/widgets/map_home.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/ui/pages/home_page.dart';
@@ -56,6 +58,12 @@ class _ClassicShellState extends State<ClassicShell>
   Widget build(BuildContext context) {
     final city = context.watch<CityCubit>().state;
     final showMap = context.read<CityCubit>().showControls;
+    final home = context.select((AppearanceCubit? a) => a?.state.mapHome ?? false);
+    if (home && showMap) {
+      return MapHome(city: city, onOpen: (house) => Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => HousePage(houseData: house)),
+      ));
+    }
     final destination = SteriaDestination.visible(
       context.watch<NavigatorBloc>().state,
       showMap,

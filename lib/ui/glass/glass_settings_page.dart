@@ -10,9 +10,12 @@ import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/bloc/onboarding/onboarding_cubit.dart';
+import 'package:steriaf/ui/pages/my_drawings_page.dart';
+import 'package:steriaf/ui/pages/releases_page.dart';
 import 'package:steriaf/ui/version/versions_builder.dart';
 import 'package:steriaf/ui/widgets/city_controls.dart';
 import 'package:steriaf/ui/widgets/illustration_stats.dart';
+import 'package:steriaf/ui/widgets/map_home_switch.dart';
 import 'package:steriaf/ui/widgets/motion_settings.dart';
 import 'package:steriaf/ui/widgets/my_drawings.dart';
 import 'package:steriaf/ui/widgets/night_pilot_panel.dart';
@@ -79,28 +82,30 @@ class GlassSettingsPage extends StatelessWidget {
                           ? publicGuest ? 'Вы вошли как гость' : 'Вы вошли'
                           : 'Вход через ${account.provider!.title}${publicGuest ? ', гость' : ''}'
                     : 'Войти в Steria',
-                onTap: () => _open(context, _Section.account),
+                onTap: () => SettingsSection.account.open(context),
               ),
             ),
           ),
         _Group(
           title: 'Приложение',
           child: _Rows([
+            if (cities.showControls || appearance.mapHome)
+              const MapHomeSwitch(),
             _link(
               context,
-              _Section.appearance,
+              SettingsSection.appearance,
               CupertinoIcons.square_lefthalf_fill,
               '${_themeName(appearance.themeMode)} · Liquid Glass',
             ),
             _link(
               context,
-              _Section.map,
+              SettingsSection.map,
               CupertinoIcons.map,
               glassMapStyleName(appearance.mapStyle),
             ),
             _link(
               context,
-              _Section.research,
+              SettingsSection.research,
               CupertinoIcons.sparkles,
               cities.enabled
                   ? cities.accuracy.title
@@ -115,29 +120,34 @@ class GlassSettingsPage extends StatelessWidget {
                   : 'Войдите, чтобы увидеть рисунки',
               onTap: () => account.signedIn
                   ? GlassMyDrawingsPage.open(context)
-                  : _open(context, _Section.account),
+                  : SettingsSection.account.open(context),
             ),
           ]),
         ),
-        // The app mounts this page inside OwnerAccessGate. Subpanels still
-        // validate their own current backend permissions before showing data.
-        if (account.signedIn && !publicGuest)
-          _Group(
-            title: 'Для владельца',
-            child: _link(
-              context,
-              _Section.management,
-              CupertinoIcons.slider_horizontal_3,
-              'Расходы, эксперименты и журналы',
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // The app mounts this page inside OwnerAccessGate. Subpanels still
+            // validate their own current backend permissions before showing data.
+            if (account.signedIn && !publicGuest)
+              _Group(
+                title: 'Для владельца',
+                child: _link(
+                  context,
+                  SettingsSection.management,
+                  CupertinoIcons.slider_horizontal_3,
+                  'Расходы, эксперименты и журналы',
+                ),
+              ),
+            _Group(
+              child: _link(
+                context,
+                SettingsSection.about,
+                CupertinoIcons.question_circle,
+                publicGuest ? 'Что нового · Версии' : 'Как пользоваться · Что нового',
+              ),
             ),
-          ),
-        _Group(
-          child: _link(
-            context,
-            _Section.about,
-            CupertinoIcons.question_circle,
-            publicGuest ? 'Что нового · Версии' : 'Как пользоваться · Что нового',
-          ),
+          ],
         ),
         Text(
           'Steria · $appVersion',
@@ -149,7 +159,7 @@ class GlassSettingsPage extends StatelessWidget {
   }
 }
 
-enum _Section {
+enum SettingsSection {
   appearance('Оформление'),
   map('Карта и города'),
   research('Поиск сведений'),
@@ -163,11 +173,35 @@ enum _Section {
   drawingStats('Рисунки ИИ'),
   searchHistory('Ход поиска');
 
-  const _Section(this._title);
+  const SettingsSection(this._title);
+
   final String _title;
   String get title =>
       this == research && publicGuest ? 'Точность сведений' : _title;
   String get key => this == drawingStats ? 'drawing-stats' : name;
+
+  Future<void> open(BuildContext context) =>
+    Navigator.of(context).push(
+      GlassRoute<void>(
+        settings: RouteSettings(name: '/settings/$key'),
+        reduceMotion: MediaQuery.disableAnimationsOf(context),
+        builder: (context) {
+          Widget page = _SettingsSectionPage(section: this);
+          // Data panels gate their first GET on the settings destination.
+          // Scope it to this route so the old tab selection stays intact.
+          if (context.read<AppearanceCubit>().state.mapHome) {
+            page = BlocProvider(
+              create: (_) => NavigatorBloc(initialDestination: SteriaDestination.settings),
+              child: page,
+            );
+          }
+          final theme = Theme.of(context);
+          // The map also opens these lazy sections from the Classic shell.
+          if (theme.extension<GlassColors>() != null) return page;
+          return Theme(data: glassThemeData(theme.brightness), child: page);
+        },
+      ),
+    );
 }
 
 String _themeName(ThemeMode mode) => switch (mode) {
@@ -176,18 +210,9 @@ String _themeName(ThemeMode mode) => switch (mode) {
   ThemeMode.dark => 'Тёмная',
 };
 
-Future<void> _open(BuildContext context, _Section section) =>
-    Navigator.of(context).push(
-      GlassRoute<void>(
-        settings: RouteSettings(name: '/settings/${section.key}'),
-        reduceMotion: MediaQuery.disableAnimationsOf(context),
-        builder: (_) => _SettingsSectionPage(section: section),
-      ),
-    );
-
 Widget _link(
   BuildContext context,
-  _Section section,
+  SettingsSection section,
   IconData icon, [
   String? subtitle,
 ]) => _Item(
@@ -195,12 +220,12 @@ Widget _link(
   icon: icon,
   title: section.title,
   subtitle: subtitle,
-  onTap: () => _open(context, section),
+  onTap: () => section.open(context),
 );
 
 class _SettingsSectionPage extends StatelessWidget {
   const _SettingsSectionPage({required this.section});
-  final _Section section;
+  final SettingsSection section;
 
   @override
   Widget build(BuildContext context) => Shortcuts(
@@ -224,12 +249,12 @@ class _SettingsSectionPage extends StatelessWidget {
             body: GlassPage(
               title: section.title,
               backLabel: switch (section) {
-                _Section.appearance ||
-                _Section.map ||
-                _Section.research ||
-                _Section.management ||
-                _Section.account ||
-                _Section.about => 'Настройки',
+                SettingsSection.appearance ||
+                SettingsSection.map ||
+                SettingsSection.research ||
+                SettingsSection.management ||
+                SettingsSection.account ||
+                SettingsSection.about => 'Настройки',
                 _ => 'Назад',
               },
               onBack: () => Navigator.maybePop(context),
@@ -247,14 +272,14 @@ class _SettingsSectionPage extends StatelessWidget {
     final signedIn = context.watch<AccountCubit>().state.signedIn;
     // A guest only reads; the server refuses these panels as well.
     if (publicGuest && const {
-      _Section.management, _Section.expenses, _Section.automatic,
-      _Section.experiments, _Section.logs, _Section.drawingStats,
-      _Section.searchHistory,
+      SettingsSection.management, SettingsSection.expenses, SettingsSection.automatic,
+      SettingsSection.experiments, SettingsSection.logs, SettingsSection.drawingStats,
+      SettingsSection.searchHistory,
     }.contains(section)) {
       return const [];
     }
     switch (section) {
-      case _Section.appearance:
+      case SettingsSection.appearance:
         return [
           const _Group(
             title: 'Тема',
@@ -308,7 +333,7 @@ class _SettingsSectionPage extends StatelessWidget {
             ),
           const _Group(title: 'Движение', child: MotionSettings()),
         ];
-      case _Section.map:
+      case SettingsSection.map:
         return [
           const GlassMapStylePreview(),
           const SizedBox(height: 22),
@@ -322,7 +347,7 @@ class _SettingsSectionPage extends StatelessWidget {
             child: _Rows([CityModeSwitch(), MetropolisesSwitch()]),
           ),
         ];
-      case _Section.research:
+      case SettingsSection.research:
         return [
           if (cities.enabled) ...[
             const _Group(
@@ -354,7 +379,7 @@ class _SettingsSectionPage extends StatelessWidget {
             _Group(
               child: _link(
                 context,
-                _Section.map,
+                SettingsSection.map,
                 CupertinoIcons.map,
                 'Изменить режим',
               ),
@@ -364,13 +389,13 @@ class _SettingsSectionPage extends StatelessWidget {
             _Group(
               child: _link(
                 context,
-                _Section.automatic,
+                SettingsSection.automatic,
                 CupertinoIcons.sparkles,
                 'Сведения, рисунки и общий бюджет',
               ),
             ),
         ];
-      case _Section.management:
+      case SettingsSection.management:
         return [
           if (signedIn) ...[
             _Group(
@@ -378,19 +403,19 @@ class _SettingsSectionPage extends StatelessWidget {
               child: _Rows([
                 _link(
                   context,
-                  _Section.expenses,
+                  SettingsSection.expenses,
                   CupertinoIcons.creditcard,
                   'Оценка, резерв и история обращений',
                 ),
                 _link(
                   context,
-                  _Section.automatic,
+                  SettingsSection.automatic,
                   CupertinoIcons.sparkles,
                   'Сведения, рисунки и общий бюджет',
                 ),
                 _link(
                   context,
-                  _Section.drawingStats,
+                  SettingsSection.drawingStats,
                   CupertinoIcons.paintbrush,
                   'Статистика и управление рисунками',
                 ),
@@ -401,13 +426,13 @@ class _SettingsSectionPage extends StatelessWidget {
               child: _Rows([
                 _link(
                   context,
-                  _Section.experiments,
+                  SettingsSection.experiments,
                   CupertinoIcons.lab_flask,
                   'Пилоты и проверка фотографий',
                 ),
                 _link(
                   context,
-                  _Section.logs,
+                  SettingsSection.logs,
                   CupertinoIcons.clock,
                   'Ход поиска и ошибки рисунков',
                 ),
@@ -416,31 +441,31 @@ class _SettingsSectionPage extends StatelessWidget {
           ] else
             _signInMessage(context),
         ];
-      case _Section.expenses:
-      case _Section.searchHistory:
+      case SettingsSection.expenses:
+      case SettingsSection.searchHistory:
         return [
           OwnerExpenseSettings(
             content: OwnerSettingsContent.expenses,
-            initiallyExpandHistory: section == _Section.searchHistory,
+            initiallyExpandHistory: section == SettingsSection.searchHistory,
           ),
         ];
-      case _Section.automatic:
+      case SettingsSection.automatic:
         return const [
           OwnerExpenseSettings(content: OwnerSettingsContent.automatic),
         ];
-      case _Section.experiments:
+      case SettingsSection.experiments:
         return const [
           OwnerPilotSettings(),
           SizedBox(height: 16),
           OwnerExpenseSettings(content: OwnerSettingsContent.experiments),
         ];
-      case _Section.logs:
+      case SettingsSection.logs:
         return [
           if (signedIn) ...[
             _Group(
               child: _link(
                 context,
-                _Section.searchHistory,
+                SettingsSection.searchHistory,
                 CupertinoIcons.clock,
                 'Откройте поиск в истории обращений',
               ),
@@ -459,7 +484,7 @@ class _SettingsSectionPage extends StatelessWidget {
           ] else
             _signInMessage(context),
         ];
-      case _Section.drawingStats:
+      case SettingsSection.drawingStats:
         return [
           IllustrationStatsBuilder(
             builder: (context, lines, notes) => Column(
@@ -479,7 +504,9 @@ class _SettingsSectionPage extends StatelessWidget {
                     child: _Item(
                       icon: CupertinoIcons.paintbrush,
                       title: myDrawingsTitle,
-                      onTap: () => GlassMyDrawingsPage.open(context),
+                      onTap: () => appearance.state.design == AppDesign.glass
+                          ? GlassMyDrawingsPage.open(context)
+                          : MyDrawingsPage.open(context),
                     ),
                   ),
                 if (notes != null)
@@ -505,7 +532,7 @@ class _SettingsSectionPage extends StatelessWidget {
             ),
           ),
         ];
-      case _Section.account:
+      case SettingsSection.account:
         final account = context.watch<AccountCubit>();
         return [
           if (account.state.signedIn)
@@ -541,7 +568,7 @@ class _SettingsSectionPage extends StatelessWidget {
               ),
             ),
         ];
-      case _Section.about:
+      case SettingsSection.about:
         return [
           _Group(
             child: _Rows([
@@ -553,7 +580,9 @@ class _SettingsSectionPage extends StatelessWidget {
               _Item(
                 icon: CupertinoIcons.sparkles,
                 title: 'Что нового?',
-                onTap: () => GlassReleasesPage.open(context),
+                onTap: () => appearance.state.design == AppDesign.glass
+                    ? GlassReleasesPage.open(context)
+                    : ReleasesPage.open(context),
               ),
               _Item(
                 icon: CupertinoIcons.person_2,
@@ -592,7 +621,7 @@ class _SettingsSectionPage extends StatelessWidget {
 Widget _signInMessage(BuildContext context) => _Group(
   child: _link(
     context,
-    _Section.account,
+    SettingsSection.account,
     CupertinoIcons.person_crop_circle,
     'Войдите в аккаунт владельца',
   ),
