@@ -1472,6 +1472,9 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
           bool narrowBuildingZoom()=>_citySheet!=null && buildingOffset()>0 &&
             (constraints.maxWidth<360 || constraints.maxWidth<420 &&
               MediaQuery.textScalerOf(context).scale(16)>19);
+          final creditWidth = math.max(0.0, constraints.maxWidth - left - right -
+              (compactWide || narrowBuildingZoom() ? 128 : 80));
+          final birdCreditExtra = birds == null ? 0.0 : BirdMapCredits.layoutFor(context, creditWidth).extra;
           Widget zoomControls(bool horizontal)=>_MapPane(child:Flex(
             direction:horizontal?Axis.horizontal:Axis.vertical,
             mainAxisSize:MainAxisSize.min,children:[
@@ -1613,7 +1616,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
               })
             else if (!panelOpen && birds?.open != true) AnimatedBuilder(animation: sheetExtent, builder: (context, _) => Positioned(
               right: right + (birds == null ? 12 : 16),
-              bottom: bottom + bottomOffset() + (birds != null ? 68.0 : 8.0),
+              bottom: bottom + bottomOffset() + (birds != null ? 68.0 + birdCreditExtra : 8.0),
               child: _quietOverCard(compactWide || narrowBuildingZoom() ? horizontalZoom : verticalZoom))),
             if (city.metropolis && !widget.mapHome)
               AnimatedBuilder(animation: sheetExtent, builder: (context, controls) => Positioned(
@@ -1771,8 +1774,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 left: left + (birds == null ? 12 : 16),
                 child: ConstrainedBox(
                   // Room for the zoom beside it, standing or lying.
-                  constraints: BoxConstraints(maxWidth: math.max(0.0, constraints.maxWidth - left - right -
-                      (compactWide || narrowBuildingZoom() ? 128 : 80))),
+                  constraints: BoxConstraints(maxWidth: creditWidth),
                   child: credits!),
               ),
               child: birds == null
@@ -1814,7 +1816,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
               },
             ),
             if (birds != null && citySheet?.active != true)
-              Positioned.fill(child:BirdPanels(flow:birds,fix:birds.fix?.point??geo?.fix?.point,manual:birds.fix==null && geo?.manual==true)),
+              Positioned.fill(child:BirdPanels(flow:birds,fix:birds.fix?.point??geo?.fix?.point,manual:birds.fix==null && geo?.manual==true,
+                creditExtra:birdCreditExtra)),
           ]);
           return MapHomeSearch(
             onSearchFocus: _closeGeo,

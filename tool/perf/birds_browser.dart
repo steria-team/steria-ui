@@ -5,6 +5,8 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoTextField;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -13,6 +15,7 @@ import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/main.dart';
 import 'package:steriaf/ui/widgets/steria_sheet.dart';
+import 'package:steriaf/ui/widgets/bird_panels.dart';
 import 'package:web/web.dart' as web;
 
 const origin = 'https://steria-fixture.invalid';
@@ -294,20 +297,51 @@ List<double>? rect(Element e) {
 void measure() {
   final boxes = <String, List<double>>{};
   final texts = <String>[];
+  final creditClips = <String>[];
   final state = <String, Object?>{};
-  void walk(Element e) {
+  void walk(Element e, bool painted, bool actionable) {
     final w = e.widget;
     final k = w.key;
-    if (k is ValueKey<String> &&
+    painted =
+        painted &&
+        !(w is Offstage && w.offstage) &&
+        !(w is FadeTransition && w.opacity.value <= .001);
+    actionable = actionable && painted && !(w is IgnorePointer && w.ignoring);
+    if (actionable &&
+        k is ValueKey<String> &&
         (k.value.startsWith('bird-') ||
             k.value.startsWith('building-mode') ||
             k.value.startsWith('steria-sheet-') ||
             k.value.startsWith('map-home-') ||
-            k.value == 'map-credits')) {
+            k.value == 'map-credits' ||
+            k.value == 'map-zoom-in' ||
+            k.value == 'map-zoom-out' ||
+            k.value == 'geo-locate')) {
       final b = rect(e);
       if (b != null) boxes[k.value] = b;
     }
-    if (w is Text && w.data != null) texts.add(w.data!);
+    if (painted && w is Text) {
+      if (w.data != null) texts.add(w.data!);
+      final text = w.data ?? w.textSpan?.toPlainText();
+      if (text == '© OpenStreetMap' || text == 'Данные: eBird.org') {
+        final paragraph = e.findRenderObject();
+        if (paragraph is RenderParagraph && paragraph.didExceedMaxLines)
+          creditClips.add(text!);
+      }
+    }
+    if (actionable &&
+        w is CupertinoTextField &&
+        k is ValueKey<String> &&
+        k.value == 'bird-search-input') {
+      state['searchText'] = w.controller?.text;
+      state['searchFocused'] = w.focusNode?.hasFocus;
+    }
+    if (w is BirdPanels) {
+      state['query'] = w.data.query;
+      state['region'] = w.data.region;
+      state['panel'] = w.panel.name;
+      state['expanded'] = w.flow.expanded;
+    }
     if (w is FlutterMap) {
       final c = w.mapController?.camera;
       if (c != null)
@@ -320,19 +354,27 @@ void measure() {
         k is ValueKey<String> &&
         k.value == 'bird-detail') {
       state['detent'] = w.controller.detent.name;
+      if (w.layout case final layout?) {
+        state['collapseTravel'] = layout.mediumEdge - layout.compactEdge;
+        state['settled'] =
+            (w.controller.heightFraction - layout.fraction(w.controller.detent))
+                .abs() <
+            .002;
+      }
     }
-    e.visitChildElements(walk);
+    e.visitChildElements((child) => walk(child, painted, actionable));
   }
 
   try {
     final root = WidgetsBinding.instance.rootElement;
     if (root == null) return;
-    walk(root);
+    walk(root, true, true);
     web.window.setProperty(
       'birdsReport'.toJS,
       jsonEncode({
         'boxes': boxes,
         'texts': texts,
+        'creditClips': creditClips,
         'state': state,
         'reads': reads,
         'bad': bad,

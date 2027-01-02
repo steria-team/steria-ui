@@ -29,9 +29,9 @@ List<({String id, String title, String about, Uri page})> mapCredits({
 /// One short line over the map instead of a panel with every source. The
 /// sign at its end tells that a tap opens the whole list.
 class MapCredits extends StatelessWidget {
-  const MapCredits({super.key, required this.city, required this.vector, required this.dataset});
+  const MapCredits({super.key, required this.city, required this.vector, required this.dataset, this.wrapText = false});
   final String city;
-  final bool vector, dataset;
+  final bool vector, dataset, wrapText;
 
   /// The pill is small, its target is not.
   static const height = 44.0;
@@ -57,7 +57,7 @@ class MapCredits extends StatelessWidget {
     final colors = theme.extension<GlassColors>();
     final text = Padding(padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Flexible(child: Text('© OpenStreetMap', maxLines: 1, overflow: TextOverflow.ellipsis,
+        Flexible(child: Text('© OpenStreetMap', maxLines: wrapText ? null : 1, overflow: wrapText ? TextOverflow.visible : TextOverflow.ellipsis,
           style: TextStyle(fontSize: 11, height: 1.3, color: colors?.label ?? theme.colorScheme.onSurface))),
         const SizedBox(width: 5),
         Icon(CupertinoIcons.info_circle, size: 13,
@@ -65,14 +65,17 @@ class MapCredits extends StatelessWidget {
       ]));
     // Its own node: otherwise a screen reader takes the whole map for this
     // button, and a tap on a building opens the list of sources.
+    final pill = colors != null
+        ? GlassSurface(radius: 14, minTint: .9, blur: false, child: text)
+        : Material(color: theme.colorScheme.surface.withValues(alpha: .94),
+            borderRadius: BorderRadius.circular(14), child: text);
     return Semantics(container: true, child: SteriaPressable(
       key: const ValueKey('map-credits'), label: '© OpenStreetMap. Все источники карты',
       onTap: () => _open(context),
-      child: ExcludeSemantics(child: SizedBox(height: height, child: Align(widthFactor: 1,
-        child: colors != null
-            ? GlassSurface(radius: 14, minTint: .9, blur: false, child: text)
-            : Material(color: theme.colorScheme.surface.withValues(alpha: .94),
-                borderRadius: BorderRadius.circular(14), child: text)))),
+      child: ExcludeSemantics(child: wrapText
+          ? ConstrainedBox(constraints: const BoxConstraints(minHeight: height),
+              child: Align(widthFactor: 1, heightFactor: 1, child: pill))
+          : SizedBox(height: height, child: Align(widthFactor: 1, child: pill))),
     ));
   }
 }

@@ -181,7 +181,10 @@ Future<void> _shell(
   double width = 390,
   bool denied = false,
   bool reduced = false,
+  double scale = 1,
 }) async {
+  t.platformDispatcher.textScaleFactorTestValue = scale;
+  addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
   BuiltInMapCachingProvider.getOrCreateInstance(
     cacheDirectory: '.dart_tool/bird_map_test',
     readOnly: true,
@@ -667,6 +670,37 @@ void main() {
         );
       },
     );
+  }
+  for (final design in ['glass', 'classic']) {
+    testWidgets('$design large text source targets do not cover bird actions', (
+      t,
+    ) async {
+      await _shell(
+        t,
+        _Fixture(),
+        () async {
+          await _tap(t, 'bird-mode');
+          final osm = t.getRect(_key('map-credits'));
+          final ebird = t.getRect(_key('bird-ebird-credit'));
+          final nearby = t.getRect(_key('bird-nearby'));
+          expect(osm.overlaps(ebird), isFalse);
+          expect(osm.height, greaterThanOrEqualTo(44));
+          expect(ebird.height, greaterThanOrEqualTo(44));
+          expect(osm.overlaps(nearby), isFalse);
+          expect(ebird.overlaps(nearby), isFalse);
+          for (final rect in [osm, ebird, nearby]) {
+            expect(rect.left, greaterThanOrEqualTo(0));
+            expect(rect.right, lessThanOrEqualTo(320));
+            expect(rect.top, greaterThanOrEqualTo(0));
+            expect(rect.bottom, lessThanOrEqualTo(844));
+          }
+        },
+        design: design,
+        width: 320,
+        scale: 1.7,
+        reduced: true,
+      );
+    });
   }
   testWidgets(
     'Reconnect from the map, search provinces and restore the map area',

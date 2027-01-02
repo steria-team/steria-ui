@@ -26,10 +26,12 @@ class BirdPanels extends StatelessWidget {
     required this.flow,
     this.fix,
     this.manual = false,
+    this.creditExtra = 0,
   });
   final BirdFlow flow;
   final LatLng? fix;
   final bool manual;
+  final double creditExtra;
   BirdExplorer get data => flow.data;
   BirdPanel get panel => flow.panel;
   bool get catalogue => panel == BirdPanel.catalogue;
@@ -98,7 +100,7 @@ class BirdPanels extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Padding(
-                        padding: const EdgeInsets.only(bottom: 32),
+                        padding: EdgeInsets.only(bottom: 32 + creditExtra),
                         child: Material(
                           color: birdGreen,
                           shape: const StadiumBorder(),
@@ -1357,43 +1359,109 @@ class BirdMapCredits extends StatelessWidget {
   const BirdMapCredits({super.key, required this.city, required this.vector});
   final String city;
   final bool vector;
+
+  // Both source targets are at least 44 pt high. If the actual scaled text
+  // cannot fit side by side, stack the same two pills instead of losing the
+  // provider's name or truncating a required attribution.
+  static ({bool stacked, double extra}) layoutFor(
+    BuildContext context,
+    double maxWidth,
+  ) {
+    final style = DefaultTextStyle.of(context).style.copyWith(fontSize: 11);
+    Size measure(TextSpan text, double maxWidth) {
+      final painter = TextPainter(
+        text: text,
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout(maxWidth: math.max(1.0, maxWidth));
+      final measured = painter.size;
+      painter.dispose();
+      return measured;
+    }
+
+    final osm = TextSpan(
+      text: '© OpenStreetMap',
+      style: style.copyWith(height: 1.3),
+    );
+    final ebird = TextSpan(
+      text: 'Данные: ',
+      style: style.copyWith(fontWeight: FontWeight.w400),
+      children: const [
+        TextSpan(
+          text: 'eBird.org',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
+      ],
+    );
+    final stack =
+        measure(osm, double.infinity).width +
+            40 +
+            measure(ebird, double.infinity).width +
+            12 +
+            3 >
+        maxWidth;
+    if (!stack) return (stacked: false, extra: 0);
+    final osmHeight = math.max(
+      MapCredits.height,
+      measure(osm, maxWidth - 40).height + 12,
+    );
+    final ebirdHeight = math.max(
+      MapCredits.height,
+      measure(ebird, maxWidth - 12).height + 8,
+    );
+    // This uses the actual scaled text height even if a third line is needed.
+    return (
+      stacked: true,
+      extra: osmHeight + ebirdHeight + 3 - MapCredits.height + 6,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Flexible(
-          child: MapCredits(city: city, vector: vector, dataset: false),
-        ),
-        const SizedBox(width: 3),
-        Flexible(
-          child: SteriaPressable(
-            label: 'Данные: eBird.org',
-            link: true,
-            onTap: () => openBirdLink(context, 'https://ebird.org/'),
-            child: ExcludeSemantics(
-              child: Align(
-                widthFactor: 1,
-                heightFactor: 1,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: scheme.surface.withValues(alpha: .94),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 4,
-                    ),
-                    child: const EBirdCreditText(fontSize: 11, maxLines: 1),
-                  ),
-                ),
-              ),
+    final osm = MapCredits(
+      city: city,
+      vector: vector,
+      dataset: false,
+      wrapText: true,
+    );
+    final birds = SteriaPressable(
+      key: const ValueKey('bird-ebird-credit'),
+      label: 'Данные: eBird.org',
+      link: true,
+      onTap: () => openBirdLink(context, 'https://ebird.org/'),
+      child: ExcludeSemantics(
+        child: Align(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: scheme.surface.withValues(alpha: .94),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: EBirdCreditText(fontSize: 11),
             ),
           ),
         ),
-      ],
+      ),
+    );
+    return LayoutBuilder(
+      key: const ValueKey('bird-map-credit-box'),
+      builder: (context, constraints) =>
+          layoutFor(context, constraints.maxWidth).stacked
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [osm, const SizedBox(height: 3), birds],
+            )
+          : Wrap(
+              spacing: 3,
+              runSpacing: 3,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [osm, birds],
+            ),
     );
   }
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:url_launcher_platform_interface/link.dart';
@@ -10,6 +11,7 @@ import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/birds/birds.dart';
 import 'package:steriaf/ui/widgets/bird_details.dart';
+import 'package:steriaf/ui/widgets/bird_panels.dart';
 import 'package:steriaf/ui/widgets/bird_player.dart';
 import 'package:steriaf/ui/widgets/bird_settings.dart';
 import 'package:steriaf/ui/widgets/building_sheet_controls.dart';
@@ -171,6 +173,44 @@ class _Launcher extends UrlLauncherPlatform {
 }
 
 void main() {
+  testWidgets(
+    'narrow enlarged map credits display both full sources and targets',
+    (t) async {
+      await t.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(320, 844),
+              textScaler: TextScaler.linear(1.7),
+            ),
+            child: const Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 240,
+                  child: BirdMapCredits(city: 'samui', vector: false),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final osm = key('map-credits'), ebird = key('bird-ebird-credit');
+      expect(t.getSize(osm).height, greaterThanOrEqualTo(44));
+      expect(t.getSize(ebird).height, greaterThanOrEqualTo(44));
+      expect(t.getRect(osm).bottom, lessThan(t.getRect(ebird).top));
+      for (final text in ['© OpenStreetMap', 'Данные: eBird.org']) {
+        final paragraph = find.text(text, findRichText: true);
+        expect(paragraph, findsOneWidget);
+        expect(
+          t.renderObject<RenderParagraph>(paragraph).didExceedMaxLines,
+          isFalse,
+        );
+      }
+      expect(t.takeException(), isNull);
+    },
+  );
+
   late _Launcher launcher;
   setUp(() {
     final previous = UrlLauncherPlatform.instance;

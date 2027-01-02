@@ -12,6 +12,8 @@ class _Player implements AudioPlayer {
   final states = StreamController<PlayerState>.broadcast(sync: true);
   final errors = StreamController<PlayerException>.broadcast(sync: true);
   Completer<Duration?>? pending;
+  Completer<void>? pendingPause;
+  bool failSeek = false;
   @override
   ProcessingState processingState = ProcessingState.ready;
   @override
@@ -40,6 +42,7 @@ class _Player implements AudioPlayer {
   Future<void> seek(Duration? position, {int? index}) async {
     seeks.add(position);
     calls.add('seek');
+    if (failSeek) throw StateError('seek failed');
     processingState = ProcessingState.ready;
   }
 
@@ -52,6 +55,7 @@ class _Player implements AudioPlayer {
   @override
   Future<void> pause() async {
     calls.add('pause');
+    if (pendingPause case final gate?) await gate.future;
     states.add(PlayerState(false, processingState));
   }
 
@@ -161,6 +165,62 @@ void main() {
       voice.stop();
       await voice.seekFraction(a, .2);
       expect(player.seeks, hasLength(2));
+      await t.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'accessible seek steps, completion, cancellation and errors retain clip ownership',
+    (t) async {
+      final player = _Player();
+      final voice = BirdVoice(player: player);
+      addTearDown(voice.dispose);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BirdPlayerRow(voice: voice, item: a),
+          ),
+        ),
+      );
+      await voice.toggle(a);
+      await voice.toggle(a);
+      await t.pumpAndSettle();
+      final semantics = t
+          .widget<Semantics>(
+            find.byWidgetPredicate(
+              (w) => w is Semantics && w.properties.label == 'Воспроизведение',
+            ),
+          )
+          .properties;
+      expect(semantics.increasedValue, '0:12');
+      expect(semantics.decreasedValue, '0:02');
+      semantics.onIncrease!();
+      semantics.onDecrease!();
+      await t.pumpAndSettle();
+      expect(player.seeks, [
+        const Duration(seconds: 12),
+        const Duration(seconds: 2),
+      ]);
+      player.processingState = ProcessingState.completed;
+      await voice.seekFraction(a, .25);
+      expect(player.seeks.last, const Duration(milliseconds: 4750));
+      expect(player.calls.sublist(player.calls.length - 2), ['pause', 'seek']);
+      expect(player.calls.where((e) => e == 'play'), hasLength(1));
+      player.processingState = ProcessingState.completed;
+      final pause = player.pendingPause = Completer<void>();
+      final old = voice.seekFraction(a, .8);
+      voice.stop();
+      pause.complete();
+      await old;
+      expect(player.seeks, hasLength(3));
+      player.pendingPause = null;
+      player.processingState = ProcessingState.ready;
+      await voice.toggle(b);
+      player.failSeek = true;
+      await voice.seekFraction(b, .5);
+      expect(voice.failed, isTrue);
+      expect(voice.playing, isFalse);
+      await voice.seekFraction(b, .2);
+      expect(player.seeks, hasLength(4));
       await t.pumpWidget(const SizedBox.shrink());
     },
   );
