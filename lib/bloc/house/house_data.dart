@@ -890,6 +890,7 @@ class HousePhoto {
        _page = 'https://commons.wikimedia.org/wiki/File:$file',
        licenseUrl = null,
        captureDate = null,
+       visualScope = null,
        currentAppearanceVerified = null;
 
   /// A photo that the backend loads from Commons.
@@ -901,6 +902,7 @@ class HousePhoto {
       license = json['license'] as String,
       licenseUrl = _safeLicenseUrl(json['license_url']),
       captureDate = _safeCaptureDate(json['capture_date']),
+      visualScope = _safeMetadataText(json['visual_scope'], 300),
       currentAppearanceVerified = json['current_appearance_verified'] is bool
           ? json['current_appearance_verified'] as bool
           : null;
@@ -916,11 +918,15 @@ class HousePhoto {
   /// The source's verbatim capture date or period. It is not the date of
   /// verification, nor proof of a building's current appearance.
   final String? captureDate;
+  /// Which part or historical context of the subject is actually visible.
+  final String? visualScope;
   final bool? currentAppearanceVerified;
-  static String? _safeCaptureDate(Object? raw) {
+  static String? _safeCaptureDate(Object? raw) => _safeMetadataText(raw, 100);
+
+  static String? _safeMetadataText(Object? raw, int maxLength) {
     if (raw is! String) return null;
     final value = raw.trim();
-    return value.isNotEmpty && value.length <= 100 &&
+    return value.isNotEmpty && value.length <= maxLength &&
             !RegExp(r'[\x00-\x1F\x7F]').hasMatch(value)
         ? value
         : null;

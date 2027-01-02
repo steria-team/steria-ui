@@ -129,6 +129,16 @@ List<CardFact> buildingCardFacts(HouseData house, HousePurpose? purpose) {
       house.architect,
     ),
     plain('years', 'Год постройки', house.year),
+    if (house.accuracy('year_candidate') case final fact? when fact.displayConfidence != BuildingFactConfidence.unknown)
+      CardFact(
+        field: 'year_candidate',
+        title: 'Возможный год постройки',
+        value: fact.value ?? {for (final source in fact.sources) ?source.value}.join(' или '),
+        note: fact.conflict
+            ? 'Источники расходятся; эти даты не подтверждены.'
+            : 'Кандидат для проверки, не установленный год постройки.',
+        accuracy: fact,
+      ),
     plain('style', 'Стиль', house.style),
     // Only registers of apartment houses have these. Nobody searches for
     // them, so they are not listed among the unknown.
@@ -145,7 +155,7 @@ List<CardFact> buildingCardFacts(HouseData house, HousePurpose? purpose) {
           fact.value ?? {for (final source in fact.sources) ?source.value}.join(' или ')),
   ];
   // Construction year is the foremost architectural fact in every city.
-  const order = ['years', 'opened', 'heritage_status', 'condominium_registered', 'floors', 'series', 'style', 'purpose', 'original_purpose', 'address', 'site_address', 'architect'];
+  const order = ['years', 'year_candidate', 'opened', 'heritage_status', 'condominium_registered', 'floors', 'series', 'style', 'purpose', 'original_purpose', 'address', 'site_address', 'architect'];
   result.sort((a, b) => order.indexOf(a.field).compareTo(order.indexOf(b.field)));
   return result;
 }
@@ -236,7 +246,7 @@ List<ReliabilityField> buildingReliabilityFields(
       filtered: filteredFields.contains(fact.field),
       note: fact.note,
     ),
-  for (final (field,title) in const [('opened','Торговый центр открыт'),('heritage_status','Реестр памятников'),('condominium_registered','Регистрация кондоминиума'),('floors','Этажей'),('series','Серия дома'),('site_address','Адрес места (не здания)')])
+  for (final (field,title) in const [('year_candidate','Возможный год постройки'),('opened','Торговый центр открыт'),('heritage_status','Реестр памятников'),('condominium_registered','Регистрация кондоминиума'),('floors','Этажей'),('series','Серия дома'),('site_address','Адрес места (не здания)')])
     if (filteredFields.contains(field) && !facts.any((fact)=>fact.field==field))
       ReliabilityField(field:field,title:title,fact:const BuildingFact(),filtered:true),
 ];
@@ -380,7 +390,7 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
 
   static Object? _photoSignature(HousePhoto? photo) => photo == null ? null :
       (photo.url, photo.asset, photo.page, photo.author, photo.license,
-       photo.licenseUrl, photo.captureDate, photo.currentAppearanceVerified);
+       photo.licenseUrl, photo.captureDate, photo.visualScope, photo.currentAppearanceVerified);
 
   CardFact _nameFact(HouseData h) => CardFact(
     field: 'name', title: 'Название', value: h.name,
@@ -657,7 +667,7 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
       if (missing.isNotEmpty)
         widget.stabilizeLateFacts && _shownLoading
             ? 'Уточняются сведения о здании'
-            : !facts.any((fact) => fact.known && fact.field != 'site_address') && hidden.isEmpty
+            : !facts.any((fact) => fact.known && fact.field != 'site_address' && fact.field != 'year_candidate') && hidden.isEmpty
             ? 'О здании · пока нет сведений'
             : 'Пока не знаем: ${missing.map((f) => _short(f.field)).join(', ')}',
       if (hidden.isNotEmpty)

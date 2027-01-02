@@ -272,13 +272,13 @@ class BuildingResearchRepository {
 /// and physical coordinates, not the display address, identify a building.
 const researchProjectionFields = {
   'address', 'purpose', 'original_purpose', 'years', 'architect', 'style',
-  'heritage_status',
+  'heritage_status', 'year_candidate',
 };
 
 /// Precision affects architectural evidence, not the exact physical
 /// identity used to find and route to a building.
 const historicalPrecisionFields = {
-  'purpose','original_purpose','years','architect','style','opened','floors','series','heritage_status','condominium_registered',
+  'purpose','original_purpose','years','architect','style','opened','floors','series','heritage_status','condominium_registered','year_candidate',
 };
 bool _precisionField(String field, bool strict) => strict
     ? historicalPrecisionFields.contains(field)
@@ -286,6 +286,7 @@ bool _precisionField(String field, bool strict) => strict
 
 bool _probableHeritage(BuildingFactSource source) => const {
   'thai_register_probable_id', 'thai_register_probable_point',
+  'mytishchi_register_near',
 }.contains(source.match);
 
 bool _expandedOnly(BuildingFactSource source) =>
@@ -389,6 +390,7 @@ BuildingFact projectResearchMode(BuildingFact fact, {
   bool serverFiltered = false,
 }) {
   if (!strict && !balanced && !serverFiltered) return fact;
+  if (field == 'year_candidate') return const BuildingFact();
   if (strict) {
     final verified = fact.sources.where((source) =>
       !_hideSource(source, strict: true, balanced: false)).toList(growable: false);
@@ -449,7 +451,9 @@ Set<String> filteredResearchFields(
     'site_address',
   for (final entry in [...house.buildingFacts.entries, ...incoming.entries])
     if (_precisionField(entry.key, strict) &&
-        (_hidePrimary(entry.value, strict: strict, balanced: balanced) ||
+        ((entry.key == 'year_candidate' && (strict || balanced) &&
+            entry.value.displayConfidence != BuildingFactConfidence.unknown) ||
+        _hidePrimary(entry.value, strict: strict, balanced: balanced) ||
             entry.value.sources.any((source) =>
                 _hideSource(source, strict: strict, balanced: balanced))))
       entry.key,

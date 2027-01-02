@@ -83,7 +83,7 @@ jobs:
           else
             echo 'Branch coverage is not supported by this Flutter test runner'
           fi
-          flutter test "${args[@]}" test/building_search_result_test.dart test/unified_building_research_test.dart test/mytishchi_locality_test.dart test/mytishchi_drawings_parity_test.dart test/metropolis_recovery_test.dart test/building_card_test.dart test/research_trace_test.dart test/samui_cards_test.dart test/samui_site_address_test.dart test/bangkok_registers_test.dart
+          flutter test "${args[@]}" test/building_search_result_test.dart test/unified_building_research_test.dart test/mytishchi_locality_test.dart test/mytishchi_drawings_parity_test.dart test/metropolis_recovery_test.dart test/building_card_test.dart test/research_trace_test.dart test/samui_cards_test.dart test/samui_site_address_test.dart test/bangkok_registers_test.dart test/mytishchi_year_candidates_test.dart test/building_reliability_test.dart
           if [ -n "$COMPARE_BASE" ]; then git fetch --no-tags --depth=1 origin "$COMPARE_BASE" || true; fi
           if git cat-file -e "$COMPARE_BASE^{commit}" 2>/dev/null; then
             python tool/search_result_coverage.py coverage/lcov.info "$COMPARE_BASE" | tee coverage/search-result-summary.txt
@@ -104,8 +104,8 @@ jobs:
           git -C "$FLUTTER_ROOT" archive HEAD engine/src/flutter/txt/third_party/fonts | tar -xf - -C "$FLUTTER_ROOT"
           test -s "$FLUTTER_ROOT/engine/src/flutter/txt/third_party/fonts/Roboto-Regular.ttf"
           flutter build web --no-pub --release --no-web-resources-cdn --no-wasm-dry-run --dart-define=STERIA_API_URL=https://steria-fixture.invalid --target=tool/perf/mytishchi_drawings_browser.dart --output=build/mytishchi-drawings-qa
-      - name: Mytishchi actual Web browser drawing parity (mocked HTTP)
-        timeout-minutes: 6
+      - name: Mytishchi actual Web browser drawing and evidence parity (mocked HTTP)
+        timeout-minutes: 12
         working-directory: tool/perf
         run: |
           npm install --no-save playwright@1.51.1

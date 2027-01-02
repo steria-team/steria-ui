@@ -248,6 +248,11 @@ class _FactSheet extends StatelessWidget {
     'thai_register_probable_id' => 'Возможное соответствие: идентификатор OSM, название или территория требуют проверки',
     'thai_register_probable_point' => 'Возможное соответствие: точка внутри контура, тождество здания не подтверждено',
     'thai_register_condo_name' => 'Название, район и один зарегистрированный корпус; независимо не подтверждено',
+    'mytishchi_register_near' => 'Вероятное соответствие реестра: точка в 1,9 м от контура; год совпадает с OSM',
+    'mytishchi_review_literal' => 'Точный адрес и этажность, год из волонтёрского справочника',
+    'mytishchi_review_probable_building' => 'Возможное соответствие: адрес дублирован; совпадают девять этажей и размер корпуса',
+    'mytishchi_review_floor_mismatch' => 'Возможное соответствие: адрес совпадает, этажность в источниках расходится',
+    'mytishchi_review_conflict' => 'Точный адрес; непроверенные даты двух источников расходятся',
     'unique_public_poi_inside' => 'Публичный объект внутри контура',
     'same_name_inside' => 'Совпадение названия и точки внутри контура',
     'same_name_near' => 'Совпадение названия, точка рядом с контуром',
@@ -262,6 +267,8 @@ class _FactSheet extends StatelessWidget {
     'approximate' => 'Приблизительно',
     'approximate_or_sentinel' => 'Приблизительная или условная дата',
     'source_text' => 'Как указано источником',
+    'source_year_candidate' => 'Кандидат для проверки, не установленный год постройки',
+    'source_building_year' => 'Год постройки по источнику',
     'source_qualified_period' => 'Период в формулировке источника',
     'heritage_register_notice' => 'Статус и дата публикации записи, не год постройки',
     'condominium_registration_notice' => 'Дата или номер регистрации, не год постройки',
@@ -280,6 +287,7 @@ class _FactSheet extends StatelessWidget {
     _ => null,
   };
   String? _evidence(String? evidence) => switch (evidence) {
+    'mytishchi_reviewed_year' => 'Сведения открытого источника; исторический факт не подтверждён независимо',
     'source_dataset' => 'Из набора данных источника',
     'thai_reviewed_register' => 'Сведения реестра; источник и привязка проверены, исторический факт не подтверждён независимо',
     'exact_excerpt' => 'Подтверждающий фрагмент источника',
@@ -340,7 +348,9 @@ class _FactSheet extends StatelessWidget {
                     'Найдено в выдаче Яндекса, страница источника не проверена.',
                   ),
                 Text(
-                  fact.sources.any((source) => source.precision == 'associated_site_address')
+                  fact.sources.any((source) => source.precision == 'source_year_candidate')
+                      ? 'Область: возможный год, не установленный факт.'
+                      : fact.sources.any((source) => source.precision == 'associated_site_address')
                       ? 'Область: публичное место или территория, не отдельное здание.'
                       : fact.sources.any((source) => const {'thai_register_probable_id', 'thai_register_probable_point'}.contains(source.match))
                       ? 'Область: возможная связь здания с записью реестра, не подтверждённое тождество.'
