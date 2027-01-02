@@ -5,6 +5,7 @@
 //   --target=tool/perf/tab_motion_browser.dart --output=build/tab-motion-qa
 // python3 -m http.server 8872 --bind 127.0.0.1 --directory build/tab-motion-qa
 // Open /?design=glass&theme=light&motion=on (also classic/dark/off).
+// Add &home=on to exercise the opt-in map home with a local catalogue.
 // Build with STERIA_QA_RELEASE=true and open / without query parameters to
 // check the update announcement (production defers it during query flows).
 // All http.Client requests, including map tiles, terminate in MockClient;
@@ -38,6 +39,19 @@ const _city = <String, Object>{
   'purpose_search_enabled': false,
 };
 
+bool get _home => Uri.base.queryParameters['home'] == 'on';
+
+List<Map<String, Object>> get _cities => [
+  {..._city, if (_home) 'building_research_enabled': true},
+  if (_home)
+    for (final city in const {
+      'msk': 'Москва',
+      'bangkok': 'Бангкок',
+      'samui': 'Самуи',
+    }.entries)
+      {..._city, 'id': city.key, 'name': city.value},
+];
+
 Future<void> main() async {
   // A hard runtime check also applies to release builds, where asserts vanish.
   if (HouseRepository.baseUrl != 'https://$_fixtureHost') {
@@ -56,6 +70,7 @@ Future<void> main() async {
       'appearance.design': options['design'] == 'classic' ? 'classic' : 'glass',
       'appearance.themeMode': options['theme'] == 'dark' ? 'dark' : 'light',
       'appearance.animations': options['motion'] != 'off',
+      'appearance.mapHome': _home,
       'appearance.mapStyle': 'osm',
       'account.session': _ownerSession,
       'account.provider': 'yandex',
@@ -64,9 +79,7 @@ Future<void> main() async {
           ? '7.18.0'
           : appVersion,
       'location.city': 'spb',
-      'location.cities': jsonEncode({
-        'cities': [_city],
-      }),
+      'location.cities': jsonEncode({'cities': _cities}),
     });
     await production.main();
   }, () => MockClient(_reply));
@@ -106,8 +119,36 @@ Future<http.Response> _reply(http.Request request) async {
         'owner': request.headers['authorization'] == 'Bearer $_ownerSession',
       });
     case '/v1/cities':
+      return _json({'cities': _cities});
+    case '/v1/suggest':
       return _json({
-        'cities': [_city],
+        'suggestions': [
+          {
+            'city_id': 'spb',
+            'feature_id': 'spb-osm-way-910001',
+            'type': 'house',
+            'title': 'Тестовое здание 1',
+            'subtitle': 'Локальная схема, 1',
+            'query': 'Локальная схема, 1',
+          },
+        ],
+      });
+    case '/v1/house':
+      return _json({
+        'r_name': 'Тестовое здание 1',
+        'r_adress': 'Локальная схема, 1',
+        'lat': 59.93425,
+        'lon': 30.3334,
+      });
+    case '/v1/feature/spb-osm-way-910001':
+      return _json({
+        'city': 'spb',
+        'id': 'spb-osm-way-910001',
+        'name': 'Тестовое здание 1',
+        'address': 'Локальная схема, 1',
+        'lat': 59.93425,
+        'lon': 30.3334,
+        'sources': [],
       });
     case '/v1/city/houses':
       return _json({'houses': [], 'total': 0});

@@ -9,6 +9,7 @@ import 'package:steriaf/bloc/navigator/navigator.dart';
 import 'package:steriaf/bloc/city/city.dart';
 import 'package:steriaf/ui/widgets/city_map_page.dart';
 import 'package:steriaf/ui/widgets/city_sheet_shell.dart';
+import 'package:steriaf/ui/widgets/map_home.dart';
 
 import 'dart:math' as math;
 
@@ -141,6 +142,12 @@ class _GlassShellState extends State<_GlassShell>
   Widget build(BuildContext context) {
     final city = context.watch<CityCubit>().state;
     final showMap = context.read<CityCubit>().showControls;
+    final home = context.select((AppearanceCubit a) => a.state.mapHome);
+    if (home && showMap) {
+      return MapHome(city: city, onOpen: (house) => GlassHousePage.open(
+        context, house, allowEntry: false,
+      ));
+    }
     final tabs = SteriaDestination.tabs(showMap);
     return BlocListener<CityCubit, City>(
       listener: (context, _) {

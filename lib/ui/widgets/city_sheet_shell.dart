@@ -115,9 +115,10 @@ class CitySheetScope extends InheritedWidget {
 /// overlay. Only presentation of the single sheet/tab bar moves per frame.
 class CitySheetShell extends StatefulWidget {
   const CitySheetShell({super.key, required this.body, required this.tabBar,
-    required this.tabBottom});
+    required this.tabBottom, this.mapHome = false});
   final Widget body, tabBar;
   final double tabBottom;
+  final bool mapHome;
   @override
   State<CitySheetShell> createState() => _CitySheetShellState();
 }
@@ -150,7 +151,9 @@ class _CitySheetShellState extends State<CitySheetShell> {
   @override
   Widget build(BuildContext context) {
     final cubit = context.watch<CityCubit>();
-    final destination = context.watch<NavigatorBloc>().state;
+    final destination = widget.mapHome
+        ? SteriaDestination.map
+        : context.watch<NavigatorBloc>().state;
     final safe = MediaQuery.paddingOf(context);
     final font = MediaQuery.textScalerOf(context);
     return LayoutBuilder(builder: (context, constraints) {
@@ -161,13 +164,15 @@ class _CitySheetShellState extends State<CitySheetShell> {
       final compact = 44.0 + math.max(44.0, font.scale(15) * 1.4 + 20) + 10;
       final rowHeight = math.max(48.0, font.scale(16) * 1.4 + 20);
       final hasAccuracy = cubit.publicScope || cubit.cities.any((city) => city.buildingResearchEnabled == true);
-      final narrow = cityAccuracyNeedsRows(context, math.min(640.0, constraints.maxWidth) - 48);
+      final narrow = cityAccuracyNeedsRows(context, math.min(640.0, constraints.maxWidth) - 48,
+        mapHome: widget.mapHome);
       // Header's real hit area is 44pt, not its visual grabber height.
       // Budget all list padding and title gaps as well as measured row size.
-      // The layout still caps this at 56%; a longer catalogue scrolls/expands.
+      // Longer catalogues can still scroll or expand to the full sheet.
       final medium = 120 + (rowHeight + 1) * cubit.cities.length +
           (hasAccuracy ? (narrow ? 3 * rowHeight + 84 : 96) : 0);
       final layout = SteriaSheetLayout(available: available,
+        mediumLimit: widget.mapHome ? .76 : .56,
         compactHeight: compact, mediumHeight: medium,
         compactBottom: widget.tabBottom + 8, partialBottom: safe.bottom + 8);
       final building=_coordinator.building;
@@ -182,7 +187,9 @@ class _CitySheetShellState extends State<CitySheetShell> {
       final activeExtent=buildingActive?building!.sheet.height:_coordinator.sheet.height;
       return CitySheetScope(coordinator: _coordinator, layout: sharedLayout,
         active: _coordinator.active,
-        child: BlocListener<NavigatorBloc, int>(listener: (_, _) => _coordinator.dismissAll(),
+        child: BlocListener<NavigatorBloc, int>(listener: (_, _) {
+          if (!widget.mapHome) _coordinator.dismissAll();
+        },
           child: BlocListener<CityCubit, City>(listener: (_, current) {
             if (!cubit.showControls || (_coordinator.filter!=null&&_coordinator.filter!.cityId!=current.id)) _coordinator.dismissAll();
           }, child: PopScope(
@@ -209,7 +216,7 @@ class _CitySheetShellState extends State<CitySheetShell> {
                       child: IgnorePointer(ignoring: inactive, child: body)));
                 },
               )),
-              ValueListenableBuilder<double>(valueListenable: activeExtent,
+              if (!widget.mapHome) ValueListenableBuilder<double>(valueListenable: activeExtent,
                 child: widget.tabBar,
                 builder: (context, extent, tabBar) {
                   final visibility = _coordinator.active||buildingActive ? activeLayout.tabVisibility(extent) : 1.0;
@@ -267,6 +274,7 @@ class _CitySheetShellState extends State<CitySheetShell> {
                     if (detent == SteriaSheetDetent.closed) _coordinator.settledClosed();
                   },
                   builder: (context, scroll) => CitySheetContent(
+                    mapHome: widget.mapHome,
                     controller: _coordinator.sheet, layout: layout,
                     cities: cubit.cities, cubit: cubit, scroll: scroll, onChoose: _choose,
                   ),

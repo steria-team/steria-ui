@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:steriaf/app_version.dart';
+import 'package:steriaf/ui/widgets/map_home_switch.dart';
 import 'package:steriaf/ui/widgets/motion_settings.dart';
 import 'package:steriaf/ui/widgets/map_style_settings.dart';
 import 'package:steriaf/ui/widgets/tab_reselect_scroll.dart';
@@ -226,6 +227,9 @@ class SettingsPage extends StatelessWidget {
             // On short screens the versions and the update need this space.
             SizedBox(height: compact ? 0 : 120),
             _themeButtonSelector(context),
+            if (context.watch<CityCubit>().showControls ||
+                context.watch<AppearanceCubit>().state.mapHome)
+              const MapHomeSwitch(),
             const SizedBox(height: 24),
             Text('Стиль карты', style: _textStyle),
             const MapStyleSettings(),

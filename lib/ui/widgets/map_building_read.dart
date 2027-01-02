@@ -51,6 +51,14 @@ class MapBuildingReadCache {
   final _details=<String,FeatureDetail>{};
   final _revisions=<String,String>{};
   int _epoch=0;
+
+  /// The map can re-use the exact card metadata, without starting a read.
+  HousePhoto? cachedPhoto(String city,String id) {
+    final detail=_details[MapBuildingReadController.key(city,id)];
+    if(detail==null||detail.json['city']!=city||detail.json['id']!=id)return null;
+    return detail.house?.photo;
+  }
+
   void invalidate(String city,String id,String revision){
     if(revision.isEmpty)return;
     final key=MapBuildingReadController.key(city,id);

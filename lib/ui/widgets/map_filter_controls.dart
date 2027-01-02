@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:steriaf/bloc/appearance/appearance_state.dart';
 import 'package:steriaf/bloc/map/map_filter_model.dart';
+import 'map_home_filters.dart';
 import 'map_style_visuals.dart';
 import 'steria_sheet.dart';
 import 'press_feedback.dart';
@@ -29,14 +30,14 @@ class MapCategorySwatch extends StatelessWidget {
 
 class MapFilterSnapshot {
   const MapFilterSnapshot({required this.selection,required this.counts,required this.style,
-    required this.dark,required this.truncated,required this.canList});
+    required this.dark,required this.truncated,required this.canList,this.mapHome=false});
   final MapFilterSelection selection;
   final MapFilterCounts counts;
   final SteriaMapStyle style;
-  final bool dark,truncated,canList;
+  final bool dark,truncated,canList,mapHome;
   int get visibleCount=>counts.visible(selection);
-  @override bool operator==(Object other)=>other is MapFilterSnapshot&&selection==other.selection&&counts==other.counts&&style==other.style&&dark==other.dark&&truncated==other.truncated&&canList==other.canList;
-  @override int get hashCode=>Object.hash(selection,counts,style,dark,truncated,canList);
+  @override bool operator==(Object other)=>other is MapFilterSnapshot&&selection==other.selection&&counts==other.counts&&style==other.style&&dark==other.dark&&truncated==other.truncated&&canList==other.canList&&mapHome==other.mapHome;
+  @override int get hashCode=>Object.hash(selection,counts,style,dark,truncated,canList,mapHome);
 }
 
 /// The overlay owns its own presentation, but the mounted map owns selection
@@ -114,7 +115,8 @@ SteriaSheetLayout mapFilterSheetLayout(BuildContext context,MapFilterSnapshot da
   final medium=44+36+data.counts.available.length*math.max(64.0,64*scale)+(data.counts.unknown>0?18:0)+
     math.max(56.0,56*scale)+76+(data.truncated?math.max(48.0,48*scale):0);
   return SteriaSheetLayout(available:available,compactHeight:140,
-    mediumHeight:medium.toDouble(),compactBottom:tabBottom+8,
+    mediumHeight:medium.toDouble()+(data.mapHome?410:0),compactBottom:tabBottom+8,
+    mediumLimit: data.mapHome ? .76 : .56,
     partialBottom:safeBottom+8,includeCompact:false);
 }
 
@@ -127,7 +129,10 @@ class MapFilterSheetBody extends StatelessWidget {
       key:const ValueKey('map-filter-sheet-body'),controller:scroll,
       padding:const EdgeInsets.fromLTRB(16,0,16,6),
       child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        Semantics(header:true,child:Text('Фильтры',style:Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w700))),
+        if(data.mapHome)...[
+          MapHomeFilterHeader(onClose:session.onShow),
+          const MapHomeFilters(),
+        ]else Semantics(header:true,child:Text('Фильтры',style:Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w700))),
         for(final category in data.counts.available) ...[
           const SizedBox(height:5),
           Semantics(selected:data.selection.categories.contains(category),child:SwitchListTile.adaptive(

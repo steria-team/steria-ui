@@ -18,8 +18,9 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:steriaf/bloc/house/house.dart';
 
 class CityControls extends StatelessWidget {
-  const CityControls({super.key,this.mapLayout=false});
+  const CityControls({super.key,this.mapLayout=false,this.mapHome=false});
   final bool mapLayout;
+  final bool mapHome;
 
   // One picker per app city controller, shared by home and map even if
   // the triggering widget is rebuilt or replaced during a navigation change.
@@ -158,6 +159,29 @@ class CityControls extends StatelessWidget {
     final cubit = context.read<CityCubit>();
     if (!cubit.showControls) return const SizedBox.shrink();
     final glass = Theme.of(context).extension<GlassColors>() != null;
+    if (mapHome) {
+      return Material(
+        color: Theme.of(context).colorScheme.surface.withValues(alpha: .96),
+        shape: const StadiumBorder(),
+        elevation: 3,
+        shadowColor: Colors.black26,
+        child: Builder(builder: (buttonContext) => SteriaPressable(
+          key: const ValueKey('city-selector'),
+          label: '${city.name}, выбрать город',
+          onTap: () => _open(buttonContext, cubit, glass),
+          child: ExcludeSemantics(child: Container(
+            constraints: const BoxConstraints(minHeight: 46),
+            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(child: Text(city.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 17, height: 22 / 17, fontWeight: FontWeight.w600))),
+              const SizedBox(width: 7),
+              const Icon(CupertinoIcons.chevron_down, size: 15),
+            ]),
+          )),
+        )),
+      );
+    }
     if(mapLayout) return Builder(builder:(buttonContext)=>SizedBox(width:double.infinity,child:OutlinedButton(
       key:const ValueKey('city-selector'),onPressed:()=>_open(buttonContext,cubit,glass),
       style:OutlinedButton.styleFrom(minimumSize:const Size(44,44),
@@ -671,20 +695,28 @@ class NycDataAttribution extends StatelessWidget {
 
 /// The mock has proportional segment widths; measure every full label in
 /// the current type scale, reserving padding and an actual 44pt target.
-List<double> cityAccuracyWidths(BuildContext context) {
-  const style = TextStyle(fontSize: 12);
+TextStyle _accuracyStyle(BuildContext context, double width) =>
+    DefaultTextStyle.of(context).style.copyWith(
+      fontSize: width < 300 ? 12 : 13, height: 1.3,
+      fontWeight: FontWeight.w600, letterSpacing: 0,
+      color: Theme.of(context).colorScheme.onSurface,
+    );
+
+List<double> cityAccuracyWidths(BuildContext context, {double? homeWidth}) {
+  final style = homeWidth == null ? const TextStyle(fontSize: 12) : _accuracyStyle(context, homeWidth);
   final scale = MediaQuery.textScalerOf(context);
   return [for (final mode in ResearchAccuracy.values) (() {
     final painter = TextPainter(text: TextSpan(text: mode.title, style: style),
       textDirection: Directionality.of(context), textScaler: scale, maxLines: 1)..layout();
-    final width = math.max(44.0, painter.width.ceilToDouble() + 16);
+    final width = math.max(44.0, painter.width.ceilToDouble() + (homeWidth == null ? 16 : 10));
     painter.dispose();
     return width;
   })()];
 }
 
-bool cityAccuracyNeedsRows(BuildContext context, double width) =>
-    cityAccuracyWidths(context).fold(4.0, (sum, value) => sum + value) > width;
+bool cityAccuracyNeedsRows(BuildContext context, double width, {bool mapHome = false}) =>
+    cityAccuracyWidths(context, homeWidth: mapHome ? width - 6 : null)
+        .fold(mapHome ? 6.0 : 4.0, (sum, value) => sum + value) > width;
 
 String publicAccuracyExplanation(ResearchAccuracy value) => switch(value) {
   ResearchAccuracy.strict => 'Только проверенные сохранённые сведения.',
@@ -708,9 +740,10 @@ String cityAccuracyMeaning(ResearchAccuracy value) => switch(value) {
 /// One CityCubit preference, shared with Settings. No research is invoked by
 /// choosing a mode. The owner shell owns city choice and dismissal.
 class CitySheetContent extends StatefulWidget {
-  const CitySheetContent({super.key, required this.controller, required this.layout,
+  const CitySheetContent({super.key, this.mapHome=false, required this.controller, required this.layout,
     required this.cities, required this.cubit, required this.scroll, required this.onChoose});
   final SteriaSheetController controller;
+  final bool mapHome;
   final SteriaSheetLayout layout;
   final List<City> cities;
   final CityCubit cubit;
@@ -864,9 +897,10 @@ class _CitySheetContentState extends State<CitySheetContent> {
       controller: widget.scroll,
       padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + (_details ? MediaQuery.paddingOf(context).bottom : 0)),
       children: [
-        Semantics(header: true, child: const Text('Город', textAlign: TextAlign.center,
-          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17, letterSpacing: 0))),
-        if (hasAccuracy) ...[
+        Semantics(header: true, child: Text('Город', textAlign: TextAlign.center,
+          style: TextStyle(fontWeight: widget.mapHome ? FontWeight.w600 : FontWeight.w700,
+            fontSize: 17, height: widget.mapHome ? 22/17 : null, letterSpacing: 0))),
+        if (hasAccuracy && !widget.mapHome) ...[
           const SizedBox(height: 8),
           Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text(cubit.publicScope ? 'Точность сведений из базы' : 'Точность поиска сведений',
             style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, letterSpacing: 0))),
@@ -932,7 +966,8 @@ class _CitySheetContentState extends State<CitySheetContent> {
               ListTile(
                 key: ValueKey('city-row-${city.id}'), minTileHeight: 48,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 15),
-                title: Text(city.name, style: const TextStyle(letterSpacing: 0)), selected: city.id == current,
+                title: Text(city.name, style: TextStyle(letterSpacing: 0,
+                  fontSize:widget.mapHome ? 17 : null, height:widget.mapHome ? 22/17 : null)), selected: city.id == current,
                 visualDensity: VisualDensity.standard,
                 textColor: label, selectedColor: label,
                 trailing: city.id == current ? Icon(Icons.check, color: selected, size: 20) : null,
@@ -941,6 +976,7 @@ class _CitySheetContentState extends State<CitySheetContent> {
             ],
           ]),
         ),
+        if (widget.mapHome && hasAccuracy) _MapHomeAccuracy(cubit: cubit),
         if (_details) FadeTransition(opacity: _fullness, child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -966,6 +1002,107 @@ class _CitySheetContentState extends State<CitySheetContent> {
             ),
           ],
         )),
+      ],
+    );
+  }
+}
+
+/// Keep both the segment widths and the explanation slot independent of the
+/// selection. Screen readers only see the active IndexedStack child.
+class _MapHomeAccuracy extends StatelessWidget {
+  const _MapHomeAccuracy({required this.cubit});
+
+  final CityCubit cubit;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final current = cubit.accuracy;
+    final modes = ResearchAccuracy.values;
+    final explanation = cubit.publicScope ? publicAccuracyExplanation : cityAccuracyExplanation;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 16),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 3),
+          child: Semantics(header: true, child: Text(
+            cubit.publicScope ? 'Точность сведений из базы' : 'Точность поиска сведений',
+            style: TextStyle(color: scheme.onSurface, fontSize: 15, height: 20/15,
+              fontWeight: FontWeight.w600, letterSpacing: 0),
+          )),
+        ),
+        const SizedBox(height: 7),
+        LayoutBuilder(builder: (context, constraints) {
+          final width = constraints.maxWidth - 6;
+          final style = _accuracyStyle(context, width);
+          final widths = cityAccuracyWidths(context, homeWidth: width);
+          final total = widths.reduce((a,b) => a+b);
+          final track = scheme.surfaceContainerHighest;
+          if (total > width) {
+            return Material(
+              color: track, borderRadius: BorderRadius.circular(20), clipBehavior: Clip.antiAlias,
+              child: Column(children: [
+                for (final mode in modes)
+                  ListTile(
+                    key: ValueKey('city-accuracy-${mode.name}'),
+                    selected: current == mode,
+                    title: Text(mode.title, style: const TextStyle(fontSize: 17)),
+                    trailing: current == mode ? const Icon(CupertinoIcons.check_mark) : null,
+                    onTap: () => cubit.setResearchAccuracy(mode),
+                  ),
+              ]),
+            );
+          }
+          final start = widths.take(current.index).fold(0.0, (a,b) => a+b);
+          return Container(
+            key: const ValueKey('city-accuracy-segments'),
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(color: track, borderRadius: BorderRadius.circular(25)),
+            child: Stack(children: [
+              AnimatedPositionedDirectional(
+                duration: SteriaMotion.movement(context),
+                curve: SteriaMotion.curve,
+                start: width * start / total,
+                width: width * widths[current.index] / total,
+                top: 0, bottom: 0,
+                child: DecoratedBox(
+                  key: const ValueKey('map-home-accuracy-thumb'),
+                  decoration: BoxDecoration(
+                    color: scheme.surface, borderRadius: BorderRadius.circular(22),
+                    boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 4, offset: Offset(0,1))],
+                  ),
+                ),
+              ),
+              Row(children: [
+                for (final mode in modes)
+                  Expanded(flex: widths[mode.index].round(),
+                    child: SteriaPressable(
+                      key: ValueKey('city-segment-${mode.name}'),
+                      label: mode.title, semanticSelected: current == mode, scale: 1,
+                      onTap: () => cubit.setResearchAccuracy(mode),
+                      child: ExcludeSemantics(child: Center(child: Text(
+                        mode.title,
+                        style: style.copyWith(fontWeight: current == mode ? FontWeight.w600 : FontWeight.w400),
+                      ))),
+                    ),
+                  ),
+              ]),
+            ]),
+          );
+        }),
+        const SizedBox(height: 7),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 3),
+          child: Semantics(liveRegion: true, child: IndexedStack(
+            index: current.index, alignment: AlignmentDirectional.topStart,
+            children: [
+              for (final mode in modes)
+                Text(explanation(mode), key: ValueKey('map-home-explanation-${mode.name}'),
+                  style: TextStyle(fontSize: 13, height: 18/13, letterSpacing: 0, color: scheme.onSurfaceVariant)),
+            ],
+          )),
+        ),
       ],
     );
   }
