@@ -50,7 +50,12 @@ class _Scenario {
     bool legacy = false,
     bool withGeometry = false,
     bool fetchDistantGeometry = false,
+    bool savedBuildingCamera = false,
   }) async {
+    BuiltInMapCachingProvider.getOrCreateInstance(
+      cacheDirectory: '.dart_tool/map_home_test_tiles',
+      readOnly: true,
+    );
     SharedPreferences.setMockInitialValues({
       'location.cities': jsonEncode(_catalog),
       'location.enabled': enabled,
@@ -62,7 +67,24 @@ class _Scenario {
     });
     await http.runWithClient(
       () async {
-        await launch(tester, loadCities: true, width: width);
+        await launch(
+          tester,
+          loadCities: true,
+          width: width,
+          wrap: savedBuildingCamera
+              ? (child) => Builder(
+                  builder: (context) {
+                    context.read<CityCubit>().rememberMapPosition(
+                      'samui',
+                      9.46585,
+                      100.0454,
+                      16.8,
+                    );
+                    return child;
+                  },
+                )
+              : null,
+        );
         await verify();
         expect(requests.where((r) => r.method == 'POST'), isEmpty);
         expect(tester.takeException(), isNull);
@@ -365,17 +387,23 @@ void main() {
         () async {
           await tester.pump(const Duration(milliseconds: 450));
           await tester.pumpAndSettle();
+          final buildingIcon = find.descendant(
+            of: _key('map-home-marker-samui-$featureId'),
+            matching: find.byType(MapHomeDrawing),
+          );
+          expect(buildingIcon, findsOneWidget);
           await _tap(tester, 'city-selector');
-          await tester.tap(find.byType(MapHomeDrawing));
+          await tester.tap(buildingIcon);
           await tester.pumpAndSettle();
           expect(_key('city-picker-list'), findsNothing);
           expect(_key('map-preview-details'), findsNothing);
-          await tester.tap(find.byType(MapHomeDrawing));
+          await tester.tap(buildingIcon);
           await tester.pumpAndSettle();
           expect(_key('map-preview-details'), findsOneWidget);
           expect(_key('map-selected-pin'), findsOneWidget);
         },
         withGeometry: true,
+        savedBuildingCamera: true,
         width: 680,
       );
     },
