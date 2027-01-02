@@ -254,6 +254,44 @@ void main() {
     }
   });
 
+  test('conflicting contextual addresses remain two source alternatives and no authoritative address', () {
+    // Defensive future malformed/conflicting envelope, not an imported
+    // claim. The three approved addresses each have one reported value.
+    final claims = [
+      source('Адрес источника A', sourcePrecision, 'https://example.org/address-a', 'Первый источник'),
+      source('Адрес источника B', sourcePrecision, 'https://example.org/address-b', 'Второй источник'),
+    ];
+    final raw = house(towerId, {addressField: {
+      'confidence': 'conflict', 'conflict': true, 'sources': claims,
+    }, 'years': {'confidence': 'unknown'}});
+    final expanded = applyBuildingResearch(raw, null, raw.buildingFacts);
+    final rows = buildingCardFacts(expanded, null);
+    final contextual = rows.singleWhere((row) => row.field == addressField);
+    expect(contextual.value, 'Адрес источника A или Адрес источника B');
+    expect(contextual.accuracy?.conflict, true);
+    expect(contextual.accuracy?.value, isNull);
+    expect(expanded.name, raw.name);
+    expect(expanded.address, isEmpty);
+    expect(buildingDirections(expanded), buildingDirections(raw));
+    final missing = SearchMissingFacts(rows, {});
+    expect(missing.nothingKnown, true);
+    expect(missing.unknown, containsAll(['address', 'years']));
+    expect(missing.unknown, isNot(contains(addressField)));
+    for (final strict in [false, true]) {
+      final hidden = filteredResearchFields(raw, raw.buildingFacts,
+          strict: strict, balanced: !strict);
+      expect(hidden, contains(addressField));
+      final projected = applyBuildingResearch(raw, null, raw.buildingFacts,
+          strict: strict, balanced: !strict);
+      final projectedRows = buildingCardFacts(projected, null);
+      expect(projectedRows.any((r) => r.field == addressField), false);
+      final redacted = buildingReliabilityFields(projected, projectedRows, filteredFields: hidden)
+          .singleWhere((r) => r.field == addressField);
+      expect(redacted.fact.value, isNull);
+      expect(redacted.fact.sources, isEmpty);
+    }
+  });
+
   testWidgets('stale expanded address row and source are immediately hidden by accuracy marker', (tester) async {
     final raw = house(courtId, {addressField: fact(source('Мытищи, улица Колонцова, 15',
         sourcePrecision, 'https://mitishy--mo.sudrf.ru/modules.php?name=info_court&rid=1', 'Суд'))},
