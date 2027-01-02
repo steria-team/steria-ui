@@ -132,6 +132,7 @@ class SteriaSheetHost extends StatefulWidget {
     this.gripOverPhoto = true,
     this.panelColor,
     this.onMoving, this.onBack, this.atTopOverride,
+    this.autoFocus = true,
     this.closeLabel = 'Закрыть',
     this.expandLabel = 'Развернуть шторку',
     this.collapseLabel = 'Свернуть шторку',
@@ -150,6 +151,8 @@ class SteriaSheetHost extends StatefulWidget {
   final bool cityMockup, buildingMockup;
   /// Place cards use the building detents but have a solid header.
   final bool gripOverPhoto;
+  /// Search with an external editor keeps its own keyboard focus.
+  final bool autoFocus;
   /// Inset below the grip for sheets with their own navigation row.
   final double cityBodyTop;
   /// Standalone lists can keep an opaque reading surface in both positions.
@@ -341,6 +344,7 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
     listenable: widget.controller,
     builder: (context, _) => _SheetFocus(
       detent: widget.controller.detent,
+      autoFocus: widget.autoFocus,
       onClose: _back,
       child: _SheetSurface(
         transparent: widget.layout != null,
@@ -520,7 +524,8 @@ class _SteriaSheetHostState extends State<SteriaSheetHost>
 }
 
 class _SheetFocus extends StatefulWidget {
-  const _SheetFocus({required this.onClose, required this.child, this.detent});
+  const _SheetFocus({required this.onClose, required this.child, this.detent, this.autoFocus = true});
+  final bool autoFocus;
   final VoidCallback onClose;
   final Widget child;
 
@@ -538,10 +543,10 @@ class _SheetFocusState extends State<_SheetFocus> {
   @override
   void didUpdateWidget(_SheetFocus oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.detent == widget.detent || !_node.hasFocus) return;
+    if (!widget.autoFocus || oldWidget.detent == widget.detent || !_node.hasFocus) return;
     // The focus manager moves the focus in a microtask after the build.
     WidgetsBinding.instance.addPostFrameCallback((_) => Timer.run(() {
-      if (mounted && !_node.hasFocus && widget.detent != SteriaSheetDetent.closed) _node.requestFocus();
+      if (mounted && widget.autoFocus && !_node.hasFocus && widget.detent != SteriaSheetDetent.closed) _node.requestFocus();
     }));
   }
 
@@ -553,7 +558,7 @@ class _SheetFocusState extends State<_SheetFocus> {
 
   @override
   Widget build(BuildContext context) => Focus(
-    autofocus: true,
+    autofocus: widget.autoFocus,
     focusNode: _node,
     onKeyEvent: (_, event) {
       if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {

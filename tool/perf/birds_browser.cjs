@@ -158,14 +158,14 @@ const overlaps=(a,b)=>a&&b&&a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
      assert(!overlaps(osm,birds.boxes[key])&&!overlaps(credit,birds.boxes[key]),'stacked credits overlap '+key);
    }
    await query('Alcedo');
-   await snapshot('search-scientific',r=>r.state.searchText==='Alcedo'&&!r.boxes['bird-species-egret']&&clippedIn(r.boxes['bird-species-king'],r.boxes['bird-list-search']));
+   await snapshot('search-scientific',r=>r.state.searchText==='Alcedo'&&r.texts.includes('1 вид')&&!r.boxes['bird-species-egret']&&clippedIn(r.boxes['bird-species-king'],r.boxes['bird-list-search']));
    await query('Common Kingfisher');
-   await snapshot('search-english',r=>r.state.searchText==='Common Kingfisher'&&!r.boxes['bird-species-egret']&&clippedIn(r.boxes['bird-species-king'],r.boxes['bird-list-search']));
+   await snapshot('search-english',r=>r.state.searchText==='Common Kingfisher'&&r.texts.includes('1 вид')&&!r.boxes['bird-species-egret']&&clippedIn(r.boxes['bird-species-king'],r.boxes['bird-list-search']));
    await query('зимородок');
-   await snapshot('search-russian',r=>r.state.searchText==='зимородок'&&!r.boxes['bird-species-egret']&&clippedIn(r.boxes['bird-species-king'],r.boxes['bird-list-search']));
+   await snapshot('search-russian',r=>r.state.searchText==='зимородок'&&r.texts.includes('1 вид')&&!r.boxes['bird-species-egret']&&clippedIn(r.boxes['bird-species-king'],r.boxes['bird-list-search']));
    if(audioSmoke){
     await query('Alcedo','bird-species-king',true);
-    await snapshot('search-typed',r=>r.state.query==='Alcedo'&&!r.boxes['bird-species-egret']&&clippedIn(r.boxes['bird-species-king'],r.boxes['bird-list-search']));
+    await snapshot('search-typed',r=>r.state.query==='Alcedo'&&r.texts.includes('1 вид')&&!r.boxes['bird-species-egret']&&clippedIn(r.boxes['bird-species-king'],r.boxes['bird-list-search']));
    }
    await click('bird-species-king','bird-list-search');
    const medium=await snapshot('medium',r=>r.state.detent==='medium'&&r.state.settled&&inside(r.boxes['bird-cover'])&&contains(r,'Обыкновенный зимородок'));

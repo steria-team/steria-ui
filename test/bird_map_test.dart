@@ -626,9 +626,28 @@ void main() {
                   .hasFocus,
               isTrue,
             );
-            await t.enterText(_key('bird-search-input'), 'Alcedo');
-            await t.pumpAndSettle();
+            // Keep one editing connection throughout human-speed input.
+            // enterText() on each character would refocus and mask focus loss.
+            final editor = _key('bird-search-input');
+            for (final value in ['A', 'Al', 'Alc', 'Alce', 'Alced', 'Alcedo']) {
+              t.testTextInput.updateEditingValue(
+                TextEditingValue(
+                  text: value,
+                  selection: TextSelection.collapsed(offset: value.length),
+                ),
+              );
+              await t.pumpAndSettle();
+              expect(
+                t.widget<CupertinoTextField>(editor).focusNode!.hasFocus,
+                isTrue,
+              );
+              expect(
+                t.widget<CupertinoTextField>(editor).controller!.text,
+                value,
+              );
+            }
             expect(_key('bird-species-king'), findsOneWidget);
+            expect(_key('bird-species-egret'), findsNothing);
             await _tap(t, 'bird-expand');
             expect(api.requested, contains('species/TH'));
             await t.enterText(_key('bird-search-input'), 'зимородок');

@@ -181,6 +181,7 @@ class BirdPanels extends StatelessWidget {
               layout: layout,
               onDismissed: flow.reset,
               onBack: flow.back,
+              autoFocus: !search,
               contentIdentity: (panel, data.region),
               builder: (context, scroll) => _body(context, scroll),
             ),
@@ -278,7 +279,13 @@ class BirdPanels extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(child: field),
+          Expanded(
+            child: Semantics(
+              container: true,
+              explicitChildNodes: true,
+              child: field,
+            ),
+          ),
           if (active)
             compact
                 ? IconButton(
