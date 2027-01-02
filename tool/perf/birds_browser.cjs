@@ -30,6 +30,14 @@ const center=b=>[(b[0]+b[2])/2,(b[1]+b[3])/2];
   const name=[design,theme,width,height,scale].join('-'),bad=[],pageErrors=[],media=[];
   const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:dpr,locale:'ru-RU',
     reducedMotion:'reduce',serviceWorkers:'block',geolocation:{latitude:9.512,longitude:100.055,accuracy:8},permissions:['geolocation']});
+  // Real audio element evidence, scoped exclusively to synthetic fixture URLs.
+  await context.addInitScript(()=>{
+    const players=new Set();window.fixtureAudio=players;
+    for(const name of ['play','pause','load']){
+      const original=HTMLMediaElement.prototype[name];
+      HTMLMediaElement.prototype[name]=function(...args){players.add(this);return original.apply(this,args);};
+    }
+  });
   await context.route('**/*',async route=>{
    const req=route.request(), u=new URL(req.url());
    if(u.origin===origin||['data:','blob:'].includes(u.protocol))return route.continue();
@@ -59,6 +67,12 @@ const center=b=>[(b[0]+b[2])/2,(b[1]+b[3])/2];
   const shot=async label=>{await page.mouse.move(1,1);await wait(200);await page.screenshot({path:path.join(out,name+'-'+label+'.png')});};
   const check=r=>{assert.deepEqual(r.bad,[]);assert.deepEqual(r.errors,[]);assert.deepEqual(bad,[]);assert.deepEqual(pageErrors,[]);assert.equal(r.state.scale,scale)};
   const reportRow={name,states:{},media,bad,pageErrors};
+  const audioSmoke=design==='glass'&&theme==='light'&&width===384&&scale===1;
+  const audioState=()=>page.evaluate(()=>[...window.fixtureAudio].filter(el=>(el.currentSrc||el.src).includes('media-fixture.invalid/audio.wav')).map(el=>({paused:el.paused,time:el.currentTime,duration:el.duration})));
+  const liveAudio=async(predicate,label)=>{
+   for(let i=0;i<60;i++){const rows=await audioState();if(predicate(rows))return rows;await wait(150);}
+   throw Error(label+' '+JSON.stringify(await audioState()));
+  };
   async function snapshot(label, predicate){const r=await settle(predicate,label);check(r);reportRow.states[label]=r;await shot(label);return r;}
   try{
    await page.goto(origin+'/?'+new URLSearchParams({design,theme,scale}));
@@ -75,6 +89,10 @@ const center=b=>[(b[0]+b[2])/2,(b[1]+b[3])/2];
    await snapshot('search-russian',r=>inside(r.boxes['bird-species-king']));
    await click('bird-species-king');
    const medium=await snapshot('medium',r=>r.state.detent==='medium'&&inside(r.boxes['bird-cover'])&&contains(r,'Обыкновенный зимородок'));
+   if(audioSmoke){
+    await click('bird-voice');
+    reportRow.audioPlaying=await liveAudio(rows=>rows.some(a=>!a.paused&&a.time>0&&a.duration>18),'fixture audio did not play');
+   }
    const cover=medium.boxes['bird-cover'];
    await page.mouse.move(...center(cover));await page.mouse.down();await page.mouse.move(center(cover)[0],height-3,{steps:14});await page.mouse.up();
    const compact=await snapshot('compact',r=>r.state.detent==='compact');
@@ -83,9 +101,23 @@ const center=b=>[(b[0]+b[2])/2,(b[1]+b[3])/2];
    await settle(r=>r.state.detent==='medium','medium restored');
    const rect=await get('bird-cover');await page.mouse.click(rect[0]+(rect[2]-rect[0])*.35,rect[1]+(rect[3]-rect[1])*.55);
    await snapshot('full',r=>r.state.detent==='full'&&contains(r,'Зимородковые'));
+   if(audioSmoke){
+    for(let i=0;i<16;i++){
+     const r=await sample();if(inside(r.boxes['bird-voice-progress']))break;
+     await page.mouse.move(width/2,height*.65);await page.mouse.wheel(0,220);await wait(200);
+    }
+    const progress=await get('bird-voice-progress');
+    await page.mouse.click(progress[0]+(progress[2]-progress[0])*.65,center(progress)[1]);
+    reportRow.audioSeek=await liveAudio(rows=>rows.some(a=>a.time>=11&&a.time<17),'fixture waveform did not seek');
+    // Scroll back to exercise navigation instead of leaving the full sheet in
+    // its inner scrolling state.
+    await page.mouse.move(width/2,height*.65);await page.mouse.wheel(0,-1800);await wait(350);
+    assert(media.some(m=>m.path==='/audio.wav'&&m.method==='GET'),'no audio HTTP request observed');
+   }
    await page.keyboard.press('Escape');await settle(r=>r.state.detent==='medium','return to map card');
    await click('building-mode');
    await snapshot('buildings-return',r=>inside(r.boxes['map-home-search'])&&!r.state.detent);
+   if(audioSmoke)reportRow.audioStopped=await liveAudio(rows=>rows.length>0&&rows.every(a=>a.paused),'mode switch did not stop audio');
    await click('bird-mode');await settle(r=>inside(r.boxes['bird-filters']),'bird filters');
    await click('bird-filters');
    await snapshot('filters',r=>contains(r,'Только с голосом')&&contains(r,'Примечательные встречи'));

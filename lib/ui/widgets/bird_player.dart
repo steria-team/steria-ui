@@ -199,6 +199,24 @@ class BirdPlayerRow extends StatelessWidget {
                             value: active && voice.busy
                                 ? 'Загрузка'
                                 : _time(now),
+                            decreasedValue: seekable
+                                ? _time(
+                                    Duration(
+                                      milliseconds: (now.inMilliseconds - 5000)
+                                          .clamp(0, total)
+                                          .toInt(),
+                                    ),
+                                  )
+                                : null,
+                            increasedValue: seekable
+                                ? _time(
+                                    Duration(
+                                      milliseconds: (now.inMilliseconds + 5000)
+                                          .clamp(0, total)
+                                          .toInt(),
+                                    ),
+                                  )
+                                : null,
                             onDecrease: seekable
                                 ? () => seek(fraction - 5000 / total)
                                 : null,

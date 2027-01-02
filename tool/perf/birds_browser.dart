@@ -154,8 +154,20 @@ Map<String, Object> data({
 };
 Future<http.Response> serve(http.Request r) async {
   final u = r.url;
-  if (u.host == 'tile.openstreetmap.org' || u.host == 'media-fixture.invalid') {
-    // Real images and audio are routed by Playwright, not via an external service.
+  if (u.host == 'tile.openstreetmap.org') {
+    // The same bounded synthetic tile used by the Samui regression. Browser
+    // image requests separately use the fixture map in Playwright.
+    return http.Response.bytes(
+      base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9RsAAAAASUVORK5CYII=',
+      ),
+      200,
+      headers: {'content-type': 'image/png'},
+    );
+  }
+  if (u.host == 'media-fixture.invalid') {
+    // Real image/audio network requests are routed by Playwright, not copied
+    // from any provider or private user material.
     return http.Response('', 404);
   }
   if (u.origin != origin || r.method != 'GET') {
