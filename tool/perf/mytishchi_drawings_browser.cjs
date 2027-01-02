@@ -37,10 +37,10 @@ const captions = {
   const browser = await chromium.launch({executablePath:process.env.CHROME,headless:true,
     args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
   const report = [];
-  async function run(design, mode) {
+  async function run(design, mode, accuracy) {
     const width = design==='glass'?320:390, height=844;
     const theme=design==='glass'?'dark':'light';
-    const name=design+'-'+mode, checks=[],errors=[],upstream=[];
+    const name=design+'-'+mode+(accuracy?'-'+accuracy:''), checks=[],errors=[],upstream=[];
     const ctx=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,locale:'ru-RU',
       reducedMotion:'reduce',serviceWorkers:'block'});
     await ctx.route('**/*',async route=>{
@@ -92,10 +92,53 @@ const captions = {
     const saved=async kind=>{await get(captions[kind]);await shot('saved-'+kind);};
     const reopen=async()=>{await top();await click(/^Переоткрыть карточку$/);await wait(350);};
     try {
-      await page.goto(origin+'/?'+new URLSearchParams({mode,design,theme,motion:'off'}));
+      await page.goto(origin+'/?'+new URLSearchParams({mode,design,theme,motion:'off',...(accuracy?{accuracy}:{})}));
       const placeholder=page.locator('flt-semantics-placeholder');await placeholder.waitFor({state:'attached',timeout:15000}).catch(()=>{});
       if(await placeholder.count())await placeholder.evaluate(e=>{const r=e.getBoundingClientRect();e.dispatchEvent(new MouseEvent('click',{bubbles:true,composed:true,cancelable:true,clientX:r.left+r.width/2,clientY:r.top+r.height/2}));});
-      await get(/Локальная QA-проверка · Мытищи/);await get(/Мытищи, улица Борисовка, 28/);
+      await get(/Локальная QA-проверка · Мытищи/);
+      if(mode.endsWith('-reviewed')){
+        const expanded=accuracy==='expanded', guest=mode.startsWith('guest-');
+        await get(/^Мытищи, улица Веры Волошиной, 68$/);
+        await get(/^Пока неизвестно$/);
+        await get(/Год постройки,|Год постройки$/);
+        await settled(0);
+        const onCard=await names();
+        assert.equal(onCard.some(n=>n.includes('1997')),expanded,'candidate leaking into or missing from accuracy mode');
+        assert(!onCard.some(n=>/Искали, карточку дополнили|Нашли:/.test(n)),'candidate became a false found result');
+        assert.equal(onCard.some(n=>n.includes('Можно поискать в интернете')),!guest,'candidate suppressed missing year or exposed guest search');
+        await shot('candidate');
+        if(expanded){
+          await click(/Надёжность сведений:/);
+          await click(/Возможный год постройки/);
+          await get(/этажность в источниках расходится/i);
+          await get(/исторический факт не подтверждён независимо/i);
+          await shot('floor-mismatch-evidence');
+          await page.keyboard.press('Escape');await wait(350);
+          await page.keyboard.press('Escape');await wait(350);
+          await top();
+          await click(/^Дом № 12$/);
+          await get(/^Мытищи, улица Веры Волошиной, 12$/);
+          await get(/2014 или 2015/);await get(/^Пока неизвестно$/);
+          assert(!(await names()).some(n=>/Искали, карточку дополнили|Нашли:/.test(n)));
+          await shot('conflict');
+        }
+        await top();await click(/^Дом № 37$/);
+        await get(/^Мытищи, улица Веры Волошиной, 37$/);
+        if(accuracy==='strict') await get(/Год постройки: скрыто настройкой точности/);
+        else await get(/^2017$/);
+        await click(/Надёжность сведений:/);
+        await page.mouse.move(width*.5,height*.72);
+        for(let i=0;i<6;i++){await page.mouse.wheel(0,460);await wait(180);}
+        await get(/Gennady Grachev, CC BY 2.0/);
+        await get(/Дата съёмки по источнику: 2016-10-12/);
+        await get(/Историческое фото: здание в процессе строительства в 2016 году/);
+        await get(/Текущий внешний вид не подтверждён/);
+        await get(/Условия лицензии/);
+        await shot('historic-attribution');
+        assert.deepEqual(await counters(),{get:1,post:0,blocked:0,ready:false});
+        checks.push('synthetic role only; candidate and conflict stay contextual; primary year missing; strict filtering; dated construction photo and attribution; GET synthetic auth only');
+      } else {
+      await get(/Мытищи, улица Борисовка, 28/);
       await settled(0);
       if(mode==='owner-unknown'){
         await get(/^Нарисовать$/);await showKinds();
@@ -131,6 +174,7 @@ const captions = {
         await get(/Рисунки по описанию пока недоступны/);await noOwnerActions();await settled(0);
         await shot('blocked');checks.push('server refusal respected without request');
       }
+      }
       assert.deepEqual(upstream,[],'external browser network');assert.deepEqual(errors,[],'page errors');
       const record={name,checks,counters:await counters(),upstream,errors};
       report.push(record);console.log('PASS',JSON.stringify(record));
@@ -144,5 +188,8 @@ const captions = {
   try{
     for(const design of ['glass','classic'])
       for(const mode of ['owner-unknown','guest-cached','guest-running','owner-blocked'])await run(design,mode);
+    for(const design of ['glass','classic'])
+      for(const mode of ['owner-reviewed','guest-reviewed'])
+        for(const accuracy of ['strict','balanced','expanded'])await run(design,mode,accuracy);
   } finally { await browser.close();await new Promise(resolve=>server.close(resolve)); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

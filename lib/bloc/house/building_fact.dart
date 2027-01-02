@@ -150,6 +150,7 @@ class BuildingFact {
     'style',
     'opened',
     'heritage_status',
+    'year_candidate',
     'condominium_registered',
     'floors',
     'series',

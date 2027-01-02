@@ -21,9 +21,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/api/owner_http.dart' as access;
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
+import 'package:steriaf/bloc/city/city.dart';
+import 'package:steriaf/bloc/house/building_research.dart';
 import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/theme/theme_data.dart' as classic;
 import 'package:steriaf/ui/glass/glass_theme.dart';
+import 'package:steriaf/ui/glass/glass_house_detail_row.dart';
+import 'package:steriaf/ui/widgets/building_card_facts.dart';
+import 'package:steriaf/ui/widgets/building_search_result.dart';
+import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
 import 'package:steriaf/ui/widgets/house_illustration.dart';
 import 'package:steriaf/ui/widgets/motion_settings.dart';
 import 'package:steriaf/ui/widgets/press_feedback.dart';
@@ -102,6 +108,8 @@ class _FixtureServer extends ChangeNotifier {
       'guest-cached',
       'guest-running',
       'owner-blocked',
+      'owner-reviewed',
+      'guest-reviewed',
     }.contains(mode))
       throw StateError('Unknown fixture mode');
   }
@@ -110,6 +118,7 @@ class _FixtureServer extends ChangeNotifier {
   bool get guest => mode.startsWith('guest-');
   bool get cached => mode.endsWith('-cached');
   bool get blocked => mode.endsWith('-blocked');
+  bool get reviewed => mode.endsWith('-reviewed');
   int gets = 0, posts = 0, denied = 0;
   final calls = <String>[];
   final admitted = <String>{};
@@ -142,6 +151,7 @@ class _FixtureServer extends ChangeNotifier {
     if (request.method == 'GET' && uri.path == '/v1/auth/owner') {
       return _json({'owner': !guest, 'guest_access': guest});
     }
+    if (reviewed) reject('Reviewed evidence fixture is read-only; only synthetic auth is allowed');
     final story = uri.path.endsWith('/story');
     final path = story ? uri.path.substring(0, uri.path.length - 6) : uri.path;
     if (!_paths.contains(path) ||
@@ -239,7 +249,7 @@ class _FixtureApp extends StatelessWidget {
           : withClassicResponse(classic.classicDarkThemeData()),
       themeMode: appearance.themeMode,
       builder: (context, child) => MotionScope(child: child!),
-      home: const _FixturePage(),
+      home: _server.reviewed ? const _ReviewedPage() : const _FixturePage(),
     );
   }
 }
@@ -378,6 +388,184 @@ class _FixturePageState extends State<_FixturePage> {
                   ),
                 ],
               ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+// Production card rows and evidence sheet with an intentionally isolated
+// fixture for the three approved street records. Nothing here grants paid
+// admission, and no live server or Commons asset may be fetched.
+Map<String, dynamic> _reviewedClaim(
+  String value,
+  String match,
+  String url,
+  String title,
+) => {
+  'value': value,
+  'confidence': 'source_reported',
+  'verified': false,
+  'precision': 'source_year_candidate',
+  'evidence': 'mytishchi_reviewed_year',
+  'source': {'url': url, 'title': title, 'match': match},
+};
+
+HouseData _reviewedHouse(int number) {
+  final feature = switch (number) {
+    37 => 'msk-osm-way-643163581',
+    12 => 'msk-osm-way-371905930',
+    _ => 'msk-osm-way-92220073',
+  };
+  final address = 'Мытищи, улица Веры Волошиной, $number';
+  final photoId =
+      'msk-${sha256.convert(utf8.encode('msk/$feature')).toString().substring(0, 16)}';
+  final List<Map<String, dynamic>> candidates = switch (number) {
+    12 => [
+      _reviewedClaim('2014', 'mytishchi_review_conflict',
+          'https://fortexgroup.ru/bc/razumihin/', 'Fortex'),
+      _reviewedClaim('2015', 'mytishchi_review_conflict',
+          'https://ipg-estate.ru/msk/ofisnaia-nedvizhimost/biznes-centr-razumihin',
+          'IPG Estate'),
+    ],
+    68 => [
+      _reviewedClaim('1997', 'mytishchi_review_floor_mismatch',
+          'https://prawdom.ru/dom.php?hm=very-voloshinoj-234600046_68', 'Правдом'),
+    ],
+    _ => [],
+  };
+  return HouseData.fromJson({
+    'city_id': 'msk',
+    'feature_id': feature,
+    'district_id': 'mytishchi',
+    'r_name': address,
+    'r_adress': address,
+    'building_facts': {
+      'name': {'value': address, 'confidence': 'unknown'},
+      'address': {'value': address, 'confidence': 'unknown'},
+      'years': number == 37
+          ? {
+              'value': '2017',
+              'confidence': 'source_reported',
+              'sources': [
+                _reviewedClaim('2017', 'building_footprint',
+                    'https://tochno.st/datasets/gisgkh', 'ГИС ЖКХ'),
+              ],
+            }
+          : {'confidence': 'unknown'},
+      if (candidates.isNotEmpty)
+        'year_candidate': {
+          if (candidates.length == 1) 'value': candidates.single['value'],
+          'confidence': candidates.length == 1 ? 'source_reported' : 'conflict',
+          if (candidates.length > 1) 'conflict': true,
+          'sources': candidates,
+        },
+    },
+    if (number == 37)
+      'photo': {
+        'url': '/v1/photo/$photoId',
+        'page': 'https://commons.wikimedia.org/wiki/File:Mytishchi,_Very_Voloshinoy_Street_37_(31603388942).jpg',
+        'author': 'Gennady Grachev',
+        'license': 'CC BY 2.0',
+        'license_url': 'https://creativecommons.org/licenses/by/2.0/',
+        'capture_date': '2016-10-12',
+        'current_appearance_verified': false,
+        'visual_scope': 'Историческое фото: здание в процессе строительства в 2016 году. Это не современный фасад. Уменьшенная копия без кадрирования.',
+      },
+  }, cityId: 'msk');
+}
+
+class _ReviewedPage extends StatefulWidget {
+  const _ReviewedPage();
+
+  @override
+  State<_ReviewedPage> createState() => _ReviewedPageState();
+}
+
+class _ReviewedPageState extends State<_ReviewedPage> {
+  int number = 68;
+  late ResearchAccuracy accuracy = ResearchAccuracy.values.asNameMap()[
+      Uri.base.queryParameters['accuracy']] ?? ResearchAccuracy.balanced;
+
+  @override
+  Widget build(BuildContext context) {
+    final glass = context.watch<AppearanceCubit>().state.design == AppDesign.glass;
+    final raw = _reviewedHouse(number);
+    final strict = accuracy == ResearchAccuracy.strict;
+    final balanced = accuracy == ResearchAccuracy.balanced;
+    final filtered = filteredResearchFields(raw, raw.buildingFacts,
+        strict: strict, balanced: balanced);
+    final house = applyBuildingResearch(raw, null, raw.buildingFacts,
+        strict: strict, balanced: balanced);
+    final rows = buildingCardFacts(house, null);
+    return Scaffold(
+      body: SafeArea(
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('Локальная QA-проверка · Мытищи, источники'),
+                Text(_server.guest ? 'Гость' : 'Владелец'),
+                Text('GET: ${_server.gets} · POST: ${_server.posts} · blocked: ${_server.denied}'),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final n in [68, 37, 12])
+                      ChoiceChip(
+                        selected: number == n,
+                        label: Text('Дом № $n'),
+                        onSelected: (_) => setState(() => number = n),
+                      ),
+                    for (final mode in ResearchAccuracy.values)
+                      ChoiceChip(
+                        selected: mode == accuracy,
+                        label: Text(mode.title),
+                        onSelected: (_) => setState(() => accuracy = mode),
+                      ),
+                  ],
+                ),
+                Text('Мытищи, улица Веры Волошиной, $number',
+                    style: Theme.of(context).textTheme.titleMedium),
+                BuildingCardFacts(
+                  key: ValueKey((number, accuracy)),
+                  house: house,
+                  facts: rows,
+                  mode: accuracy,
+                  filteredFields: filtered,
+                  row: (_, fact) {
+                    final value = fact.field == 'years' ? primaryYearText(fact) : fact.value;
+                    return glass
+                        ? GlassHouseDetailRow(
+                            icon: Icons.info_outline, title: fact.title, value: value,
+                            provenance: fact.provenance, accuracy: fact.accuracy,
+                            showAccuracyBadge: false,
+                          )
+                        : ClassicHouseDetailRow(
+                            title: '${fact.title}:', value: value,
+                            stacked: fact.field == 'years' || fact.field == 'address',
+                            provenance: fact.provenance, accuracy: fact.accuracy,
+                            showAccuracyBadge: false,
+                          );
+                  },
+                  searchResult: (_, facts, filtered) {
+                    final missing = SearchMissingFacts(facts, filtered);
+                    final outcome = searchOutcome(
+                      answer: BuildingResearchAnswer(
+                          status: BuildingResearchStatus.notTried, stage: '',
+                          available: !_server.guest, owner: !_server.guest),
+                      missing: missing, mode: accuracy, now: DateTime.utc(2027, 1, 2),
+                      canStart: !_server.guest && missing.yearUnknown,
+                      mytishchi: true, hasPhoto: house.photo != null,
+                    );
+                    return BuildingSearchResult(missing: missing, outcome: outcome);
+                  },
+                ),
+              ],
             ),
           ),
         ),

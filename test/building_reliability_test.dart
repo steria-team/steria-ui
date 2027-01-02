@@ -43,13 +43,16 @@ void main() {
       'usage': 'display_only',
       'generation_eligible': false,
       'capture_date': '1990-05-12',
+      'visual_scope': 'Историческое фото: здание в процессе строительства.',
       'current_appearance_verified': false,
     });
     expect(photo.captureDate, '1990-05-12');
+    expect(photo.visualScope, 'Историческое фото: здание в процессе строительства.');
     expect(photo.currentAppearanceVerified, isFalse);
     const old = HousePhoto(asset: 'old.jpg', file: 'Old.jpg',
         author: 'Автор', license: 'CC0');
     expect(old.captureDate, isNull);
+    expect(old.visualScope, isNull);
     expect(old.currentAppearanceVerified, isNull);
     await tester.pumpWidget(BlocProvider(
       create: (_) => AppearanceCubit(),
@@ -61,6 +64,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const ValueKey('reliability-photo')));
     expect(find.text('Дата съёмки по источнику: 1990-05-12'), findsOneWidget);
+    expect(find.byKey(const ValueKey('photo-visual-scope')), findsOneWidget);
+    expect(find.text('Историческое фото: здание в процессе строительства.'), findsOneWidget);
     expect(find.text('Текущий внешний вид не подтверждён.'), findsOneWidget);
     expect(find.text('Условия лицензии'), findsOneWidget);
     expect(find.textContaining('Генерация ИИ выключена'), findsNothing);
