@@ -217,7 +217,7 @@ void main() {
   }
 
   testWidgets(
-    'keyboard reaches external Places list and opens exact source sheet',
+    'keyboard reaches Places from map filters and opens exact source sheet',
     (tester) async {
       final semantics = tester.ensureSemantics();
       final s = _Scenario();
@@ -244,8 +244,11 @@ void main() {
           await tester.pumpAndSettle();
         }
 
-        final places = _key('samui-overview-places');
-        expect(tester.getSemantics(places).label, contains('Места'));
+        await activate(_key('map-home-filters'));
+        final places = _key('map-filter-places');
+        await tester.ensureVisible(places);
+        await tester.pumpAndSettle();
+        expect(tester.getSemantics(places).label, contains('Места на карте'));
         await activate(places);
         expect(find.text('Места на карте'), findsOneWidget);
         for (final place in samuiOverviewLandmarks) {
@@ -280,6 +283,14 @@ void main() {
           () async {
             final map = _controller(tester);
             expect(map.camera.zoom, lessThan(15));
+            expect(_key('samui-overview'), findsNothing);
+            expect(_key('samui-overview-places'), findsNothing);
+            for (final district in ['Ламай', 'Чавенг', 'Банграк', 'Остров']) {
+              expect(_key('samui-area-$district'), findsNothing);
+            }
+            final gap = tester.getTopLeft(_key('geo-locate')).dy -
+                tester.getBottomLeft(_key('map-zoom-out')).dy;
+            expect(gap, inInclusiveRange(0, 30));
             expect(
               s.requests.where((r) => r.url.path == '/v1/map/features'),
               isEmpty,
@@ -316,7 +327,7 @@ void main() {
   }
 
   testWidgets(
-    'saved Samui camera survives design remount and explicit overview is reversible',
+    'saved Samui camera survives design remount and zoom returns to overview',
     (tester) async {
       final s = _Scenario();
       await s.run(tester, () async {
@@ -329,8 +340,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(_controller(tester).camera.center, center);
         expect(_controller(tester).camera.zoom, 16.8);
-        await tester.tap(_key('samui-overview'));
-        await tester.pumpAndSettle();
+        for (var i = 0; i < 2; i++) {
+          await tester.tap(_key('map-zoom-out'));
+          await tester.pumpAndSettle();
+        }
+        await tester.pump(const Duration(milliseconds: 350));
         expect(_controller(tester).camera.zoom, lessThan(15));
         expect(_cities(tester).mapPosition('samui')!.zoom, lessThan(15));
       });

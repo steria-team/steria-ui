@@ -4,6 +4,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/city/city.dart';
 
+import 'package:steriaf/bloc/birds/bird_explorer.dart';
+
+import 'bird_markers.dart';
 import 'map_home_art.dart';
 import 'map_style_settings.dart';
 import 'press_feedback.dart';
@@ -55,7 +58,8 @@ class MapHomeFilterHeader extends StatelessWidget {
 /// Only the map-first sheet exposes these presentation choices. They never
 /// change which buildings are loaded or which contours are selectable.
 class MapHomeFilters extends StatelessWidget {
-  const MapHomeFilters({super.key});
+  const MapHomeFilters({super.key, this.birds});
+  final BirdExplorer? birds;
 
   @override
   Widget build(BuildContext context) {
@@ -66,7 +70,9 @@ class MapHomeFilters extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     Widget heading(String title) => Padding(
-      padding: const EdgeInsets.only(top: 14, bottom: 8),
+      padding: birds == null
+          ? const EdgeInsets.only(top: 14, bottom: 8)
+          : const EdgeInsets.only(top: 9, bottom: 6),
       child: Semantics(
         header: true,
         child: Text(
@@ -144,7 +150,10 @@ class MapHomeFilters extends StatelessWidget {
                 ? Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      SizedBox(height: 44, child: Center(child: icon)),
+                      SizedBox(
+                        height: birds == null ? 44 : 34,
+                        child: Center(child: icon),
+                      ),
                       const SizedBox(height: 3),
                       label,
                     ],
@@ -168,7 +177,9 @@ class MapHomeFilters extends StatelessWidget {
       SteriaMapStyle.paper: 'Бумага',
       SteriaMapStyle.plan: 'План',
     };
-    final enabled = prefs.homeMarkers != MapHomeMarkers.none;
+    final bird = birds;
+    final markers = bird?.markers ?? prefs.homeMarkers;
+    final enabled = markers != MapHomeMarkers.none;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -178,21 +189,25 @@ class MapHomeFilters extends StatelessWidget {
           minWidth: 146,
           children: [
             for (final style in styles.keys)
-              choice(
-                'style-${style.name}',
-                styles[style]!,
-                SizedBox.square(
-                  dimension: 35,
-                  child: FittedBox(
-                    child: MapStyleSwatch(style: style, dark: dark),
+              if (bird == null ||
+                  style == SteriaMapStyle.calm ||
+                  style == SteriaMapStyle.osm ||
+                  prefs.mapStyle == style)
+                choice(
+                  'style-${style.name}',
+                  styles[style]!,
+                  SizedBox.square(
+                    dimension: 35,
+                    child: FittedBox(
+                      child: MapStyleSwatch(style: style, dark: dark),
+                    ),
                   ),
+                  prefs.mapStyle == style,
+                  () => cubit.setMapStyle(style),
                 ),
-                prefs.mapStyle == style,
-                () => cubit.setMapStyle(style),
-              ),
           ],
         ),
-        heading('Метки на карте'),
+        heading(bird == null ? 'Метки на карте' : 'Метки птиц'),
         options(
           columns: 3,
           minWidth: 84,
@@ -206,6 +221,16 @@ class MapHomeFilters extends StatelessWidget {
                   MapHomeMarkers.none => 'Скрыть',
                 },
                 switch (mode) {
+                  MapHomeMarkers.illustrations when bird != null =>
+                    BirdThumbnail(bird.local.firstOrNull, size: 34),
+                  MapHomeMarkers.photos
+                      when bird != null &&
+                          bird.local.any((s) => s.photos.isNotEmpty) =>
+                    BirdThumbnail(
+                      bird.local.firstWhere((s) => s.photos.isNotEmpty),
+                      photo: true,
+                      size: 34,
+                    ),
                   MapHomeMarkers.illustrations => const MapHomeDrawing(
                     MapHomeArt.palace,
                   ),
@@ -213,39 +238,78 @@ class MapHomeFilters extends StatelessWidget {
                     CupertinoIcons.photo,
                     size: 32,
                   ),
+                  MapHomeMarkers.none when bird != null => Icon(
+                    Icons.location_off_outlined,
+                    size: 24,
+                    color: markers == mode
+                        ? scheme.primary
+                        : scheme.onSurfaceVariant,
+                  ),
                   MapHomeMarkers.none => const Icon(
                     CupertinoIcons.eye_slash,
                     size: 30,
                   ),
                 },
-                prefs.homeMarkers == mode,
-                () => cubit.setHomeMarkers(mode),
+                markers == mode,
+                bird == null
+                    ? () => cubit.setHomeMarkers(mode)
+                    : () => bird.change(() => bird.markers = mode),
                 vertical: true,
               ),
           ],
         ),
-        const SizedBox(height: 8),
+        if (bird == null) const SizedBox(height: 8),
         SwitchListTile.adaptive(
           key: const ValueKey('map-home-labels'),
           contentPadding: EdgeInsets.zero,
           title: const Text('Названия на карте'),
-          value: prefs.homeLabels,
-          onChanged: enabled ? cubit.setHomeLabels : null,
+          value: bird?.labels ?? prefs.homeLabels,
+          onChanged: !enabled
+              ? null
+              : bird == null
+              ? cubit.setHomeLabels
+              : (v) => bird.change(() => bird.labels = v),
         ),
         const Divider(height: 1),
-        SwitchListTile.adaptive(
-          key: const ValueKey('map-home-photos-only'),
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Только метки с фото'),
-          value: prefs.homePhotosOnly,
-          onChanged: enabled ? cubit.setHomePhotosOnly : null,
-        ),
-        const Divider(height: 1),
-        heading('Сведения о зданиях'),
-        if (context.watch<CityCubit?>()?.state.id == 'samui')
-          Padding(padding: const EdgeInsets.only(bottom: 8),
-            child: Text('Фильтры сведений относятся к зданиям. Достопримечательности показаны отдельно.',
-              style: Theme.of(context).textTheme.bodySmall)),
+        if (bird != null) ...[
+          SwitchListTile.adaptive(
+            key: const ValueKey('bird-audio-only'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Только с голосом'),
+            value: bird.audioOnly,
+            onChanged: (v) => bird.change(() => bird.audioOnly = v),
+          ),
+          const Divider(height: 1),
+          SwitchListTile.adaptive(
+            key: const ValueKey('bird-notable'),
+            contentPadding: EdgeInsets.zero,
+            title: const Tooltip(
+              message: 'Необычные для места или сезона по данным eBird',
+              child: Text('Примечательные встречи'),
+            ),
+
+            value: bird.notable,
+            onChanged: bird.setNotable,
+          ),
+        ] else ...[
+          SwitchListTile.adaptive(
+            key: const ValueKey('map-home-photos-only'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Только метки с фото'),
+            value: prefs.homePhotosOnly,
+            onChanged: enabled ? cubit.setHomePhotosOnly : null,
+          ),
+          const Divider(height: 1),
+          heading('Сведения о зданиях'),
+          if (context.watch<CityCubit?>()?.state.id == 'samui')
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Фильтры сведений относятся к зданиям. Достопримечательности показаны отдельно.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+        ],
       ],
     );
   }

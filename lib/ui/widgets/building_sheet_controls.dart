@@ -57,6 +57,7 @@ class BuildingSheetControls extends StatelessWidget {
     this.onClose,
     this.onBack,
     this.onDraw,
+    this.primaryAction,
     this.onShare,
   });
 
@@ -65,6 +66,7 @@ class BuildingSheetControls extends StatelessWidget {
   final ValueListenable<bool>? scrolled;
   final String title, year, backLabel;
   final VoidCallback? onClose, onBack, onDraw, onShare;
+  final Widget Function(bool flat)? primaryAction;
 
   @override
   Widget build(BuildContext context) {
@@ -99,7 +101,7 @@ class BuildingSheetControls extends StatelessWidget {
             child == null || full != ofFull ? null
                 : Opacity(opacity: ((t - .5).abs() * 2).clamp(0.0, 1.0), child: child);
         final right = [
-          ?draw,
+          ?(primaryAction?.call(flat) ?? draw),
           ?shown(full ? share : close, full),
         ];
         return Stack(children: [

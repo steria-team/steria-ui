@@ -44,10 +44,11 @@ class MapFilterSnapshot {
 /// and the accepted viewport. The only mutations are local filter actions.
 class MapFilterSheetSession extends ValueNotifier<MapFilterSnapshot> {
   MapFilterSheetSession(super.value,{required this.cityId,required this.onToggle,required this.onReset,
-    required this.onList,required this.onShow,required this.onClosed});
+    required this.onList,required this.onShow,required this.onClosed,this.onPlaces});
   final String cityId;
   final ValueChanged<MapInfoCategory> onToggle;
   final VoidCallback onReset,onList,onShow,onClosed;
+  final VoidCallback? onPlaces;
 }
 
 class MapFilterBar extends StatelessWidget {
@@ -117,6 +118,7 @@ SteriaSheetLayout mapFilterSheetLayout(BuildContext context,MapFilterSnapshot da
   return SteriaSheetLayout(available:available,compactHeight:140,
     mediumHeight:medium.toDouble()+(data.mapHome?410:0),compactBottom:tabBottom+8,
     mediumLimit: data.mapHome ? .76 : .56,
+    fullInset: mapSheetGutter,fullBottom: mapSheetGutter,
     partialBottom:safeBottom+8,includeCompact:false);
 }
 
@@ -147,6 +149,16 @@ class MapFilterSheetBody extends StatelessWidget {
           )),
           const Divider(height:1),
         ],
+        if(session.onPlaces!=null)
+          SteriaPressable(
+            key:const ValueKey('map-filter-places'),label:'Места на карте',
+            onTap:session.onPlaces,scale:1,highlight:true,
+            child:ExcludeSemantics(child:Padding(padding:const EdgeInsets.symmetric(vertical:10),
+              child:Row(children:[
+                Expanded(child:Text('Места на карте',style:Theme.of(context).textTheme.titleSmall)),
+                const Icon(CupertinoIcons.chevron_right,size:16),
+              ]))),
+          ),
         SteriaPressable(
           key:const ValueKey('map-loaded-objects'),label:'Объекты в этой области',
           onTap:data.canList?session.onList:null,scale:1,highlight:true,

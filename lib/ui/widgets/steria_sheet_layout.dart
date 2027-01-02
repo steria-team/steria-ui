@@ -1,5 +1,9 @@
 import 'dart:math' as math;
 
+/// Smallest exposed map gutter around a floating sheet. Full-screen detail
+/// pages use the default zero full inset to keep their edge-to-edge transition.
+const mapSheetGutter = 8.0;
+
 /// Position indexes describe the top edge's travel, not a fixed percentage
 /// of the viewport. Compact/medium follow content and safe-area geometry.
 enum SteriaSheetDetent {
@@ -15,7 +19,9 @@ class SteriaSheetLayout {
     required this.mediumHeight,
     required this.compactBottom,
     this.partialBottom = 8,
-    this.mediumInset = 8,
+    this.mediumInset = mapSheetGutter,
+    this.fullInset = 0,
+    this.fullBottom = 0,
     this.mediumLimit = .56,
     this.includeCompact = true,
     this.includeMedium = true,
@@ -25,6 +31,7 @@ class SteriaSheetLayout {
   final double available, compactHeight, mediumHeight, compactBottom, partialBottom;
   /// Distance from the sides of the screen in the middle position.
   final double mediumInset;
+  final double fullInset, fullBottom;
   final double mediumLimit;
   final bool includeCompact, includeMedium, includeFull;
 
@@ -96,20 +103,20 @@ class SteriaSheetLayout {
   double bottom(double extent) {
     if (extent <= _compact) return compactBottom;
     if (!positions.contains(SteriaSheetDetent.medium)) {
-      return _mix(compactBottom, 0, _progress(extent, _compact, 1));
+      return _mix(compactBottom, fullBottom, _progress(extent, _compact, 1));
     }
     if (extent <= _medium) return _mix(compactBottom, partialBottom, _progress(extent, _compact, _medium));
-    return _mix(partialBottom, 0, _progress(extent, _medium, 1));
+    return _mix(partialBottom, fullBottom, _progress(extent, _medium, 1));
   }
 
   double visibleHeight(double extent) =>
       math.max(0.0, extent.clamp(0.0,1.0).toDouble()*available-bottom(extent));
 
   double horizontalInset(double extent) {
-    if (!positions.contains(SteriaSheetDetent.medium)) return _mix(20, 0, _progress(extent, _compact, 1));
+    if (!positions.contains(SteriaSheetDetent.medium)) return _mix(20, fullInset, _progress(extent, _compact, 1));
     return extent <= _medium
         ? _mix(20, mediumInset, _progress(extent, _compact, _medium))
-        : _mix(mediumInset, 0, _progress(extent, _medium, 1));
+        : _mix(mediumInset, fullInset, _progress(extent, _medium, 1));
   }
   double fullProgress(double extent) => _progress(extent,
     positions.contains(SteriaSheetDetent.medium) ? _medium : _compact, 1);

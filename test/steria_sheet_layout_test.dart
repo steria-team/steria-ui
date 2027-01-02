@@ -4,6 +4,21 @@ import 'package:steriaf/ui/widgets/steria_sheet_layout.dart';
 void main() {
   const layout = SteriaSheetLayout(available: 800, compactHeight: 80,
     mediumHeight: 480, compactBottom: 90);
+  test('floating panels keep their gutters from medium through full', () {
+    const floating = SteriaSheetLayout(available: 680, compactHeight: 100,
+      mediumHeight: 320, compactBottom: 0, includeCompact: false,
+      fullInset: mapSheetGutter, fullBottom: mapSheetGutter);
+    for (final extent in [floating.fraction(SteriaSheetDetent.medium), .8, 1.0]) {
+      expect(floating.horizontalInset(extent), 8);
+      expect(floating.bottom(extent), 8);
+      expect(floating.visibleHeight(extent), closeTo(extent * 680 - 8, .01));
+    }
+    const anchored = SteriaSheetLayout(available: 484, compactHeight: 100,
+      mediumHeight: 320, compactBottom: 0, includeCompact: false,
+      includeMedium: false, fullInset: 16);
+    expect(anchored.horizontalInset(1), 16);
+    expect(anchored.bottom(1), 0);
+  });
   test('actual content, 56 percent cap and top-edge geometry', () {
     expect(layout.positions, SteriaSheetDetent.values);
     expect(layout.compactEdge, 170);

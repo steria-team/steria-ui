@@ -1,0 +1,166 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:steriaf/bloc/birds/birds.dart';
+import 'package:steriaf/ui/widgets/bird_player.dart';
+
+class _Player implements AudioPlayer {
+  final calls = <String>[];
+  final states = StreamController<PlayerState>.broadcast(sync: true);
+  final errors = StreamController<PlayerException>.broadcast(sync: true);
+  Completer<Duration?>? pending;
+  @override
+  ProcessingState processingState = ProcessingState.ready;
+  @override
+  Stream<PlayerState> get playerStateStream => states.stream;
+  @override
+  Stream<PlayerException> get errorStream => errors.stream;
+  @override
+  Stream<Duration> get positionStream =>
+      Stream.value(const Duration(seconds: 7));
+  @override
+  Duration? get duration => const Duration(seconds: 19);
+  @override
+  Future<Duration?> setUrl(
+    String url, {
+    Map<String, String>? headers,
+    Duration? initialPosition,
+    bool preload = true,
+    dynamic tag,
+  }) async {
+    calls.add(url);
+    if (pending case final value?) return value.future;
+    return duration;
+  }
+
+  @override
+  Future<void> seek(Duration? position, {int? index}) async {
+    expect(position, Duration.zero);
+    calls.add('seek');
+    processingState = ProcessingState.ready;
+  }
+
+  @override
+  Future<void> play() async {
+    calls.add('play');
+    states.add(PlayerState(true, processingState));
+  }
+
+  @override
+  Future<void> pause() async {
+    calls.add('pause');
+    states.add(PlayerState(false, processingState));
+  }
+
+  @override
+  Future<void> stop() async {
+    calls.add('stop');
+    states.add(PlayerState(false, ProcessingState.idle));
+  }
+
+  @override
+  Future<void> dispose() async {
+    calls.add('dispose');
+    await states.close();
+    await errors.close();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+const a = BirdMedia(
+  url: 'https://audio.example.org/a',
+  type: 'song',
+  author: 'Фотограф',
+  license: 'CC BY',
+  source: 'xeno-canto',
+);
+const b = BirdMedia(url: 'https://audio.example.org/b', type: 'call');
+void main() {
+  testWidgets(
+    'a single audio player loads only on tap, can replay, pause, resume and switch',
+    (t) async {
+      final player = _Player();
+      final voice = BirdVoice(player: player);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BirdPlayerRow(voice: voice, item: a),
+          ),
+        ),
+      );
+      expect(player.calls, isEmpty);
+      await t.tap(find.byTooltip('Послушать: Песня'));
+      await t.pumpAndSettle();
+      expect(find.text('0:07 / 0:19'), findsOneWidget);
+      await t.tap(find.byTooltip('Приостановить: Песня'));
+      await t.pumpAndSettle();
+      expect(voice.playing, isFalse);
+      await voice.toggle(a);
+      player.processingState = ProcessingState.completed;
+      player.states.add(PlayerState(true, ProcessingState.completed));
+      expect(voice.playing, isFalse);
+      await voice.toggle(a);
+      await voice.toggle(b);
+      expect(player.calls, [
+        'stop',
+        a.url,
+        'play',
+        'pause',
+        'play',
+        'seek',
+        'play',
+        'stop',
+        b.url,
+        'play',
+      ]);
+      voice.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      expect(voice.current, b);
+      voice.didChangeAppLifecycleState(AppLifecycleState.hidden);
+      expect(player.calls.last, 'stop');
+      expect(voice.current, isNull);
+      await t.pumpWidget(const SizedBox());
+      voice.dispose();
+      expect(player.calls.last, 'dispose');
+    },
+  );
+  testWidgets(
+    'a stopped or replaced download cannot start or report an error in the next clip',
+    (t) async {
+      final player = _Player();
+      final voice = BirdVoice(player: player);
+      addTearDown(voice.dispose);
+      final load = player.pending = Completer<Duration?>();
+      final first = voice.toggle(a);
+      await t.pump();
+      expect(voice.busy, isTrue);
+      player.pending = null;
+      await voice.toggle(b);
+      load.completeError(StateError('old read failed'));
+      await first;
+      expect(voice.current, b);
+      expect(voice.failed, isFalse);
+      expect(voice.playing, isTrue);
+      player.errors.add(PlayerException(1, 'offline', 0));
+      expect(voice.failed, isTrue);
+      expect(voice.playing, isFalse);
+      final next = player.pending = Completer<Duration?>();
+      final retry = voice.toggle(b);
+      await t.pump();
+      await voice.toggle(b);
+      next.complete(null);
+      await retry;
+      expect(player.calls.where((e) => e == 'play'), hasLength(1));
+      expect(voice.current, isNull);
+      final bad = player.pending = Completer<Duration?>();
+      final start = voice.toggle(a);
+      await t.pump();
+      bad.completeError(StateError('retry'));
+      await start;
+      expect(voice.failed, isTrue);
+    },
+  );
+}

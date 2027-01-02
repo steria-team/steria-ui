@@ -1,4 +1,4 @@
-import 'package:steriaf/api/owner_http.dart' show publicGuest, ownerActionsAllowed, accessEpoch, accessEpochIsCurrent;
+import 'package:steriaf/api/owner_http.dart' show OwnerAccessTransport, publicGuest, ownerActionsAllowed, accessEpoch, accessEpochIsCurrent;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -12,6 +12,13 @@ import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/glass/glass_widgets.dart';
 import 'package:steriaf/ui/glass/glass_tab_bar.dart';
+import 'package:steriaf/bloc/birds/bird_explorer.dart';
+import 'package:steriaf/bloc/birds/bird_location.dart';
+import 'package:steriaf/bloc/birds/birds.dart';
+import 'package:steriaf/bloc/map/geo_location.dart';
+import 'bird_flow.dart';
+import 'bird_markers.dart';
+import 'bird_panels.dart';
 import 'package:steriaf/ui/widgets/city_controls.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -158,6 +165,75 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
       });
     } finally { _showing = false; }
   }
+  BirdApi? _birdApi;
+  BirdFlow? _birds;
+  bool _birdsAvailable = false;
+  int _birdEpoch = 0;
+
+  Future<void> _checkBirds() async {
+    if (!widget.mapHome || !widget.active) return;
+    final injected = context.read<BirdApi?>();
+    final access = OwnerAccessTransport.active;
+    if (access != null ? !access.isOpen : injected == null) return;
+    final api = _birdApi = injected ?? BirdApi();
+    final epoch = ++_birdEpoch;
+    final session = accessEpoch;
+    try {
+      final settings = await api.settings();
+      if (!mounted || epoch != _birdEpoch || !accessEpochIsCurrent(session)) return;
+      setState(() => _birdsAvailable = settings.available && settings.enabled);
+    } catch (_) {
+      // Compatibility with older backends and offline map startup.
+    }
+  }
+
+  void _birdPreferenceChanged() {
+    if (_birdApi == null || !mounted || publicGuest) return;
+    ++_birdEpoch;
+    final enabled = BirdApi.enabledChanges.value == true;
+    if (!enabled) _switchBirds(false);
+    setState(() => _birdsAvailable = enabled);
+  }
+
+  void _dropBirds() {
+    final old = _birds;
+    _birds = null;
+    old?.removeListener(_birdsChanged);
+    old?.dispose();
+  }
+
+  void _birdsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _switchBirds(bool show) {
+    if (show == (_birds != null) || show && !widget.active) return;
+    final province = birdProvince(widget.city.id);
+    if (show && (!_birdsAvailable || _birdApi == null || province == null || publicGuest || !_mapReady)) return;
+    _stopCamera();
+    _closeGeo();
+    _building.forceClose();
+    _clearSelection();
+    _factDebounce?.cancel();
+    _arrivals?.cancel();
+    _debounce?.cancel();
+    if (show) {
+      _tiles.forget();
+      final locate = context.read<Future<GeoFix> Function()?>() ?? locateBirdOnce;
+      final city = widget.city;
+      _birds = BirdFlow(BirdExplorer(_birdApi!, province!, cityName: city.name), () => _controller.camera,
+        (center, zoom) => _animateCamera(center, zoom), () async {
+          final fix = await locate();
+          if (cityForFix(fix, [city]) == null) throw GeoFailure.unavailable;
+          return fix;
+        })..addListener(_birdsChanged);
+    } else {
+      _dropBirds();
+      _schedule();
+    }
+    setState(() {});
+  }
+
   final _repository = CityFeatureRepository();
   LatLng? _lastFix;
 
@@ -185,6 +261,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   }
 
   void _dismissMapPanels() {
+    _birds?.reset();
     _closeGeo();
     _dismissSelection();
   }
@@ -315,25 +392,37 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     if(_filterSession!=null||_showing||_citySheet?.active==true||!mounted)return;
     final city=widget.city.id;
     BuildContext? modalContext;
-    var showList=false;
-    FeaturePage? listPage;List<CityFeature> listItems=const [];String? listViewport;
-    Future<void> openList() async {
-      final page=listPage;
-      if(page!=null&&mounted&&widget.city.id==city)await _openLoadedObjects(page:page,items:listItems,snapshotViewport:listViewport);
-    }
+    VoidCallback? afterClose;
     late final MapFilterSheetSession session;
-    void close({bool list=false}) {
+    void close({VoidCallback? then}) {
       if(!mounted||!identical(_filterSession,session))return;
-      if(list){listPage=_page;listItems=List<CityFeature>.of(_features);listViewport=_wanted;}
       final shell=_citySheet;
       if(shell!=null){
-        shell.dismissFilterThen(session,list?()=>unawaited(openList()):null);
+        shell.dismissFilterThen(session,then);
       }else if(modalContext?.mounted==true){
-        showList=list;Navigator.of(modalContext!).pop();
+        afterClose=then;Navigator.of(modalContext!).pop();
       }
     }
+    void listBuildings() {
+      final page=_page, items=List<CityFeature>.of(_features), viewport=_wanted;
+      close(then:(){
+        if(page!=null&&mounted&&widget.city.id==city){
+          unawaited(_openLoadedObjects(page:page,items:items,snapshotViewport:viewport));
+        }
+      });
+    }
+    void listPlaces() {
+      final epoch=accessEpoch;
+      close(then:(){
+        if(mounted&&widget.mapHome&&widget.city.id==city&&_cities.state.id==city&&
+            _birds==null&&accessEpochIsCurrent(epoch)){
+          unawaited(_openOverviewList(samuiOverviewLandmarks));
+        }
+      });
+    }
     session=MapFilterSheetSession(snapshot,cityId:city,onToggle:_toggleFilter,onReset:_resetFilters,
-      onList:()=>close(list:true),onShow:()=>close(),onClosed:(){
+      onPlaces:widget.mapHome&&city=='samui'&&_birds==null&&samuiOverviewLandmarks.isNotEmpty?listPlaces:null,
+      onList:listBuildings,onShow:()=>close(),onClosed:(){
         if(identical(_filterSession,session))_filterSession=null;
       });
     _filterSession=session;
@@ -354,13 +443,17 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
         ]);
       });
     } finally {session.onClosed();session.dispose();}
-    if(showList)await openList();
+    afterClose?.call();
   }
 
   @override
   void initState() {
     super.initState();
     _cities = context.read<CityCubit>();
+    if (widget.mapHome) {
+      BirdApi.enabledChanges.addListener(_birdPreferenceChanged);
+      _checkBirds();
+    }
     widget.geo?.addListener(_geoChanged);
     _filter = MapFilterSelection.fromStorage(_cities.mapFilter(widget.city.id));
     _factChanges = _cities.committedBuildingFacts.listen(_onCommittedFacts);
@@ -370,6 +463,11 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     _accountChanges=account?.stream.listen((next){
       if(!mounted||next.session==_readSession)return;
       _readSession=next.session;
+      ++_birdEpoch;
+      _dropBirds();
+      _birdApi = null;
+      _birdsAvailable = false;
+      _checkBirds();
       widget.geo?.close(forget: true);
       if(_citySheet!=null)_building.forceClose();else _dismissSelection();
       _building.read.resetScope();
@@ -386,7 +484,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
 
   void _scheduleFactRefresh() {
     _factDebounce?.cancel();
-    if (!widget.active || !_mapReady || !_tiles.hasStale || _cameraMoving || _mapPointers.isNotEmpty) return;
+    if (_birds != null || !widget.active || !_mapReady || !_tiles.hasStale || _cameraMoving || _mapPointers.isNotEmpty) return;
     _factDebounce = Timer(const Duration(milliseconds: 300), () {
       if (!mounted || !widget.active || _tiles.running || _debounce?.isActive == true || _cameraMoving || _mapPointers.isNotEmpty) return;
       _tiles.refresh();
@@ -412,6 +510,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     super.didUpdateWidget(oldWidget);
     if (oldWidget.active != widget.active) {
       if (widget.active) {
+        if (_birdApi == null) _checkBirds();
         _schedule();
         _scheduleFactRefresh();
       } else {
@@ -429,6 +528,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
       }
     }
     if (oldWidget.city.id != widget.city.id) {
+      _dropBirds();
       _filter = const MapFilterSelection.empty();
 
       if(_citySheet!=null)_building.forceClose();else _dismissSelection();
@@ -456,6 +556,8 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   void dispose() {
     // The root shell owns filter disposal and closes it on tab/city change.
     // Do not notify its controller while the widget tree is deactivated.
+    BirdApi.enabledChanges.removeListener(_birdPreferenceChanged);
+    _dropBirds();
     widget.geo?.removeListener(_geoChanged);
     _citySheet?.unregisterMapPreview(_dismissMapPanels);
     _citySheet?.unregisterBuilding(_building);
@@ -488,7 +590,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   /// While the map moves, several arrivals are shown together: every new list
   /// of outlines is drawn anew.
   void _onTiles() {
-    if (!mounted || !widget.active) return;
+    if (_birds != null || !mounted || !widget.active) return;
     if (!_cameraMoving && _mapPointers.isEmpty && _debounce?.isActive != true) {
       _arrivals?.cancel();
       _arrivals = null;
@@ -563,7 +665,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   /// Asks for the squares around the screen, also in the middle of a movement.
   /// Cheap while the same squares are wanted.
   MapArea? _wantTiles() {
-    if (!widget.active) return null;
+    if (!widget.active || _birds != null) return null;
     final camera = _controller.camera;
     if (camera.zoom.floor() < 15) return null;
     final visible = _inCity(camera.visibleBounds);
@@ -678,6 +780,15 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     final city = widget.city;
     _cities.rememberMapPosition(city.id, camera.center.latitude, camera.center.longitude, camera.zoom);
     _arrivals?.cancel();
+    if (_birds != null) {
+      // Camera ticks update marker projection in the map layer. Only a list
+      // scoped to the visible bounds depends on the new viewport.
+      if (_birds!.panel == BirdPanel.search ||
+          _birds!.panel == BirdPanel.catalogue && _birds!.data.region == null) {
+        setState(() {});
+      }
+      return;
+    }
     if (retry) _tiles.retry();
     final view = _view = _wantTiles();
     if (view == null) {
@@ -885,7 +996,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
       topControls = map.globalToLocal(pane.localToGlobal(Offset.zero)) & pane.size;
     }
     final visible = mapPreviewVisibleTarget(viewport: _viewport, sheet: sheet,
-      target: screen, topControls: topControls, clearance: widget.city.id == 'samui' ? 145 : 120);
+      target: screen, topControls: topControls, clearance: 120);
     if (visible == null) return;
     final center = camera.screenOffsetToLatLng(_viewport.center(Offset.zero) + screen - visible);
     _animateCamera(center, camera.zoom, selectionPan: true);
@@ -1053,6 +1164,10 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   void _tapMap(LatLng point) {
     if (_citySheet?.active == true) { _citySheet!.dismiss(); return; }
     if (_geoTap(point)) return;
+    if (_birds != null) {
+      if (_birds!.open) _birds!.close();
+      return;
+    }
     if (_showing) return;
     final best = <CityFeature>[];
     double smallest = double.infinity;
@@ -1216,12 +1331,13 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
       style:effectiveMapStyle,dark:dark,truncated:_page?.truncated==true,
       canList:visibleFeatures.isNotEmpty);
     _syncFilterSheet(filterSnapshot);
-    final showSearch = widget.mapHome && citySheet?.active != true && !_building.active;
+    final birds = _birds;
+    final showSearch = birds == null && widget.mapHome && citySheet?.active != true && !_building.active;
     final geo = widget.geo;
     final showGeo = showSearch && geo != null;
     final panelOpen = showGeo && geo.open;
     final geoBottom = MapHomeSearch.barHeight(context) + math.max(32.0, insets.bottom) + 8;
-    final bottom = widget.mapHome
+    final bottom = birds != null ? (birds.open ? 0.0 : geoBottom - 2) : widget.mapHome
         ? (showSearch ? geoBottom + (showGeo ? 52 : 0) : insets.bottom)
         : widget.embedded && glassColors != null
         ? math.max(
@@ -1234,21 +1350,18 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
     final overview = widget.mapHome && city.id == 'samui'
         ? samuiOverviewLandmarks : const <MapOverviewLandmark>[];
     // Fit geographic anchors inside the usable map, allowing space for labels
-    // and the existing search/location/district controls. Never replace a saved
+    // and the existing search and location controls. Never replace a saved
     // camera or a later explicit search/geolocation destination.
     final overviewPadding = EdgeInsets.fromLTRB(
-      70 + left, 170 + top, 70 + right, math.min(size.height * .45, bottom + 155),
+      70 + left, 170 + top, 70 + right, math.min(size.height * .45, bottom + 78),
     );
     CameraFit overviewFit() => CameraFit.coordinates(
       coordinates: overview.map((item) => item.point).toList(),
       padding: overviewPadding, maxZoom: 14.4, minZoom: 10,
     );
-    void showOverview() {
-      final fit = overviewFit().fit(_controller.camera);
-      _animateCamera(fit.center, fit.zoom);
-    }
     final sheetExtent = Listenable.merge([
       _sheet.height,
+      if (birds != null) birds.occupied,
       if (citySheet != null) citySheet.coordinator.sheet.height,
     ]);
     double cityOffset() {
@@ -1271,7 +1384,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
       final reserved=widget.embedded&&!widget.mapHome&&glassColors==null?100.0:bottom;
       return math.max(0.0,limited*buildingLayout.available-reserved);
     }
-    double bottomOffset()=>math.max(buildingOffset(),cityOffset());
+    double bottomOffset()=>math.max(math.max(buildingOffset(),cityOffset()),birds?.occupied.value??0.0);
     return BlocListener<CityCubit, City>(
       listener: (context, value) {
         if (!widget.embedded &&
@@ -1288,8 +1401,9 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
         }
       },
       child: PopScope(
-        canPop: !panelOpen && (_citySheet!=null||(_selected == null && _ambiguous.isEmpty)),
+        canPop: birds?.open != true && !panelOpen && (_citySheet!=null||(_selected == null && _ambiguous.isEmpty)),
         onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && birds?.open == true && !birds!.detail) birds.back();
           if (!didPop && panelOpen) _closeGeo();
           if (!didPop && _citySheet==null) _dismissSelection();
         },
@@ -1298,6 +1412,11 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
           canRequestFocus: false,
           skipTraversal: true,
           onKeyEvent: (_, event) {
+            if (birds?.open == true && !birds!.detail && event is KeyDownEvent &&
+                event.logicalKey == LogicalKeyboardKey.escape) {
+              birds.back();
+              return KeyEventResult.handled;
+            }
             if (panelOpen && event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
               _closeGeo();
               return KeyEventResult.handled;
@@ -1405,13 +1524,20 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                   excludeFromSemantics: true,
                   behavior: HitTestBehavior.opaque,
                   onTapUp: _tapContour,
-                  child: IgnorePointer(
+                  child: birds != null ? const SizedBox.expand() : IgnorePointer(
                     child: MapContourLayer(
                       polygons: drawing.polygons,
                     ),
                   ),
                 ),
-                if (widget.mapHome)
+                if (birds != null)
+                  BirdMarkers(state:birds.data,nearby:birds.near, selected:birds.place?.id??birds.bird?.code,
+                    selectedPoint:birds.selectedPoint,selectedPlace:birds.place!=null,
+                    onPick:(pins) {
+                      if (_citySheet?.active == true) { _citySheet!.dismiss(); return; }
+                      if (identical(_birds, birds)) birds.pick(pins);
+                    })
+                else if (widget.mapHome)
                   MapHomeMarkerLayer(
                     cityId: city.id,
                     features: _drawn?.features ?? const [],
@@ -1431,18 +1557,37 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                       }
                     },
                   ),
-                MarkerLayer(
+                if (birds == null) MarkerLayer(
                   markers: drawing.markers,
                 ),
-                if (geo?.fix case final fix?)
+                if (birds?.fix case final birdFix?)
+                  MapPositionLayer(birdFix, manual:false)
+                else if (geo?.fix case final fix?)
                   MapPositionLayer(fix, manual: geo!.manual),
               ],
             ),)),
-            if (!panelOpen) AnimatedBuilder(animation: sheetExtent, builder: (context, _) => Positioned(
-              right: right + 12,
-              // Beside the attribution; on Samui above the row of districts.
-              bottom: bottom + bottomOffset() + (compactWide || city.id != 'samui' ? 8.0
-                  : 130.0),
+            if (birds != null && birds.bird != null)
+              AnimatedBuilder(animation: sheetExtent, builder: (context, _) {
+                final room = constraints.maxHeight - top - bottomOffset() - 76;
+                final horizontal = room < 170 || compactWide;
+                return Positioned(
+                  right: right + 16, bottom: bottomOffset() + 10,
+                  child: room < 60 ? const SizedBox.shrink() : Flex(
+                    direction: horizontal ? Axis.horizontal : Axis.vertical,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (!horizontal || constraints.maxWidth >= 410) ...[
+                        horizontal ? horizontalZoom : verticalZoom,
+                        const SizedBox.square(dimension: 10),
+                      ],
+                      BirdLocateButton(flow: birds),
+                    ],
+                  ),
+                );
+              })
+            else if (!panelOpen && birds?.open != true) AnimatedBuilder(animation: sheetExtent, builder: (context, _) => Positioned(
+              right: right + (birds == null ? 12 : 16),
+              bottom: bottom + bottomOffset() + (birds != null ? 68.0 : 8.0),
               child: _quietOverCard(compactWide || narrowBuildingZoom() ? horizontalZoom : verticalZoom))),
             if (city.metropolis && !widget.mapHome)
               AnimatedBuilder(animation: sheetExtent, builder: (context, controls) => Positioned(
@@ -1475,42 +1620,9 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                   ),
                 ),
               ),
-            if (city.id == 'samui' && !panelOpen)
-              AnimatedBuilder(animation: sheetExtent, builder: (context, controls) => Positioned(
-                bottom: bottom + bottomOffset() + creditClearance,
-                left: left + 10,
-                right: right + 10,
-                child: _quietOverCard(_whereRoom(bottom + bottomOffset() + creditClearance, controls!), short: true),
-              ), child: _MapPane(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        if (overview.isNotEmpty)
-                          TextButton(key: const ValueKey('samui-overview'),
-                            onPressed: showOverview, child: const Text('Обзор')),
-                        if (overview.isNotEmpty)
-                          TextButton(key: const ValueKey('samui-overview-places'),
-                            onPressed: () => _openOverviewList(overview), child: const Text('Места')),
-                        for (final area in [
-                          ('Ламай', const LatLng(9.46582, 100.04539), 16.8),
-                          ('Чавенг', const LatLng(9.52311, 100.04856), 16.8),
-                          ('Банграк', const LatLng(9.55654, 100.05388), 16.8),
-                          ('Остров', LatLng(city.lat, city.lon), city.zoom),
-                        ])
-                          TextButton(
-                            key: ValueKey('samui-area-${area.$1}'),
-                            onPressed: () => _animateCamera(area.$2, area.$3),
-                            child: Text(area.$1),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
             Positioned(
               key: const ValueKey('map-status-position'),
-              top: widget.mapHome ? top + 12 : glassColors == null && !widget.embedded ? 12 :
+              top: widget.mapHome ? top + (_birdsAvailable && top >= 40 ? 8 : 12) : glassColors == null && !widget.embedded ? 12 :
                 (widget.embedded&&size.width>=360&&size.width<620&&size.height>=680&&MediaQuery.textScalerOf(context).scale(16)<=20?math.max(top,52.0):top)+6,
               left: left + 12,right:right,
               child: Align(alignment:Alignment.topLeft,child:ConstrainedBox(
@@ -1522,9 +1634,13 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                       Padding(
                         padding: const EdgeInsets.only(left: 4, right: 16, bottom: 8),
                         child: Row(children: [
-                          const Flexible(child: CityControls(mapHome: true)),
-                          const SizedBox(width: 12),
-                          MapHomeAccountButton(onOpening: _closeGeo),
+                          Flexible(child: CityControls(mapHome: true,withMode:_birdsAvailable)),
+                          if (_birdsAvailable) ...[
+                            const SizedBox(width: 8),
+                            BirdModeSwitch(active:birds!=null,supported:birdProvince(city.id)!=null,onChange:_switchBirds),
+                          ],
+                          SizedBox(width: _birdsAvailable ? 8 : 12),
+                          MapHomeAccountButton(onOpening: () { _closeGeo(); _birds?.reset(); }),
                         ], mainAxisAlignment: MainAxisAlignment.spaceBetween),
                       )
                     else if(widget.embedded) const Padding(padding:EdgeInsets.only(right:12,bottom:8),
@@ -1538,12 +1654,14 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                       ])),
                     if (!widget.mapHome)
                       MapFilterBar(snapshot:filterSnapshot,onOpen:()=>_openFilters(filterSnapshot),onToggle:_toggleFilter),
+                    if (birds != null && !birds.open)
+                      BirdMapStatus(birds.data),
                     ValueListenableBuilder<_MapLoadStatus>(valueListenable:_status,builder:(context,status,_) {
                       final current=MapFilterSnapshot(mapHome:widget.mapHome,selection:_filter,counts:filterSnapshot.counts,
                         style:effectiveMapStyle,dark:dark,truncated:_page?.truncated==true,
                         canList:visibleFeatures.isNotEmpty);
                       _syncFilterSheet(current);
-                      final message=status==_MapLoadStatus.failed?
+                      final message=birds!=null?null:status==_MapLoadStatus.failed?
                         (_page==null?'Не удалось загрузить объекты.':'Не удалось загрузить объекты. Последние данные сохранены.'):
                         status==_MapLoadStatus.loading?'Загружаем объекты…':
                         _page?.truncated==true&&_allFeatures.isEmpty?'Увеличьте масштаб, чтобы появились контуры.':
@@ -1614,15 +1732,17 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
               animation: sheetExtent,
               builder: (context, credits) => Positioned(
                 bottom: bottom + 2 + bottomOffset(),
-                left: left + 12,
+                left: left + (birds == null ? 12 : 16),
                 child: ConstrainedBox(
                   // Room for the zoom beside it, standing or lying.
                   constraints: BoxConstraints(maxWidth: math.max(0.0, constraints.maxWidth - left - right -
                       (compactWide || narrowBuildingZoom() ? 128 : 80))),
                   child: credits!),
               ),
-              child: MapCredits(city: city.id, vector: vectorReady,
-                dataset: _allFeatures.any((feature) => feature.source.contains('how-old-is-this.house'))),
+              child: birds == null
+                ? MapCredits(city: city.id, vector: vectorReady,
+                    dataset: _allFeatures.any((feature) => feature.source.contains('how-old-is-this.house')))
+                : BirdMapCredits(city:city.id,vector:vectorReady),
             ),
             if (showGeo) Positioned(
               bottom: geoBottom, left: left + 16, right: right + 16,
@@ -1646,12 +1766,26 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
           ],
         );
           if (!widget.mapHome) return map;
+          final mapWithBirds = Stack(fit: StackFit.expand, children: [
+            AnimatedBuilder(
+              animation: sheetExtent,
+              child: map,
+              builder: (context, canvas) {
+                final blocked = birds != null && birds.open &&
+                    birds.occupied.value >= constraints.maxHeight - top - 62;
+                return ExcludeFocus(excluding: blocked, child: ExcludeSemantics(
+                  excluding: blocked, child: IgnorePointer(ignoring: blocked, child: canvas)));
+              },
+            ),
+            if (birds != null && citySheet?.active != true)
+              Positioned.fill(child:BirdPanels(flow:birds,fix:birds.fix?.point??geo?.fix?.point,manual:birds.fix==null && geo?.manual==true)),
+          ]);
           return MapHomeSearch(
             onSearchFocus: _closeGeo,
             visible: showSearch,
             onSelected: _openSearchSelection,
             onFilters: () => _openFilters(filterSnapshot),
-            child: map,
+            child: mapWithBirds,
           );
         }),
       ))),

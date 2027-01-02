@@ -11,7 +11,8 @@ const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
   .map((match) => match[1]);
 assert.equal(scripts.length, 2);
 
-function boot({ preferences = {}, update = false, blocked = false } = {}) {
+function boot({ preferences = {}, update = false, blocked = false, ios = false, standalone = false } = {}) {
+  const viewport = {content: 'width=device-width, initial-scale=1.0'};
   const listeners = new Map();
   const element = (textContent = '') => ({ textContent, dataset: {}, hidden: true });
   const root = element();
@@ -25,6 +26,8 @@ function boot({ preferences = {}, update = false, blocked = false } = {}) {
   } };
   const elements = { loader, 'launch-title': title, 'launch-help': help, 'launch-retry': retry };
   const window = {
+    navigator: { standalone: ios },
+    matchMedia(query) { return {matches: standalone && query === '(display-mode: standalone)'}; },
     addEventListener(name, fn, options) { listeners.set(name, { fn, options }); },
     setTimeout(fn, delay) { assert.equal(delay, 25000); callback = fn; activeTimer = 5; return 5; },
     clearTimeout(id) { assert.equal(id, 5); activeTimer = null; cleared = true; },
@@ -32,7 +35,7 @@ function boot({ preferences = {}, update = false, blocked = false } = {}) {
   };
   const context = {
     window,
-    document: { documentElement: root, getElementById(id) { return elements[id]; } },
+    document: { querySelector(selector) { assert.equal(selector, 'meta[name="viewport"]'); return viewport; }, documentElement: root, getElementById(id) { return elements[id]; } },
     localStorage: { getItem(key) {
       if (blocked) throw new Error('blocked');
       return Object.hasOwn(preferences, key) ? JSON.stringify(preferences[key]) : null;
@@ -44,7 +47,7 @@ function boot({ preferences = {}, update = false, blocked = false } = {}) {
   };
   scripts.forEach((script) => vm.runInNewContext(script, context));
   return {
-    root, loader, title, help, retry,
+    root, loader, title, help, retry, viewport,
     slow() { if (activeTimer !== null) callback(); },
     firstFrame() { listeners.get('flutter-first-frame').fn(); },
     error(target) { listeners.get('error').fn({ target }); },
@@ -126,4 +129,20 @@ test('only bootstrap resource failure shows an error; timeout cannot replace it'
   assert.equal(state.clicks, 0);
   state.firstFrame();
   assert.equal(state.loader.removed, true);
+});
+
+test('installed Steria starts inside the deployment scope and forwards safe areas once', () => {
+  const manifest = JSON.parse(readFileSync(join(__dirname, '../web/manifest.json'), 'utf8'));
+  const url = new URL('https://example.org/steria-ui/manifest.json');
+  assert.equal(manifest.name, 'Steria');
+  assert.equal(manifest.display, 'standalone');
+  for (const path of [manifest.start_url, manifest.scope]) {
+    assert.equal(new URL(path, url).pathname, '/steria-ui/');
+  }
+  assert.match(html, /name="apple-mobile-web-app-capable" content="yes"/);
+  assert.match(html, /name="apple-mobile-web-app-title" content="Steria"/);
+  assert.doesNotMatch(boot().viewport.content, /viewport-fit/);
+  for (const options of [{ios:true}, {standalone:true}, {ios:true, standalone:true, blocked:true}]) {
+    assert.equal(boot(options).viewport.content, 'width=device-width, initial-scale=1.0, viewport-fit=cover');
+  }
 });

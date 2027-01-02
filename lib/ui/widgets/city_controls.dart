@@ -20,7 +20,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:steriaf/bloc/house/house.dart';
 
 class CityControls extends StatelessWidget {
-  const CityControls({super.key,this.mapLayout=false,this.mapHome=false});
+  const CityControls({super.key,this.mapLayout=false,this.mapHome=false,this.withMode=false});
+  final bool withMode;
   final bool mapLayout;
   final bool mapHome;
 
@@ -173,12 +174,12 @@ class CityControls extends StatelessWidget {
           onTap: () => _open(buttonContext, cubit, glass),
           child: ExcludeSemantics(child: Container(
             constraints: const BoxConstraints(minHeight: 46),
-            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
+            padding: EdgeInsets.symmetric(horizontal: withMode ? 11 : 15, vertical: 8),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               Flexible(child: Text(city.name, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 17, height: 22 / 17, fontWeight: FontWeight.w600))),
-              const SizedBox(width: 7),
-              const Icon(CupertinoIcons.chevron_down, size: 15),
+              SizedBox(width: withMode ? 5 : 7),
+              Icon(CupertinoIcons.chevron_down, size: withMode ? 13 : 15),
             ]),
           )),
         )),
