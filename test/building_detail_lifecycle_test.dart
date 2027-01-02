@@ -32,6 +32,12 @@ http.Response _json(Object value) => http.Response.bytes(
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
 
+class _ObservedGate extends ValueNotifier<bool> {
+  _ObservedGate(super.value);
+
+  bool get hasSubscribers => hasListeners;
+}
+
 void main() {
   for (final design in ['glass', 'classic']) {
     testWidgets(
@@ -41,8 +47,8 @@ void main() {
           'appearance.design': design,
           'appearance.animations': false,
         });
-        final oldGate = ValueNotifier(false);
-        final newGate = ValueNotifier(false);
+        final oldGate = _ObservedGate(false);
+        final newGate = _ObservedGate(false);
         final state = ValueNotifier((house: _first, gate: oldGate));
         final scroll = ScrollController();
         addTearDown(oldGate.dispose);
@@ -84,13 +90,13 @@ void main() {
             await tester.pump(const Duration(milliseconds: 50));
             final host = tester.state(find.byType(BuildingDetailPage));
             expect(nearby(), isEmpty);
-            expect(oldGate.hasListeners, isTrue);
+            expect(oldGate.hasSubscribers, isTrue);
 
             state.value = (house: _first, gate: newGate);
             await tester.pump();
             expect(tester.state(find.byType(BuildingDetailPage)), same(host));
-            expect(oldGate.hasListeners, isFalse);
-            expect(newGate.hasListeners, isTrue);
+            expect(oldGate.hasSubscribers, isFalse);
+            expect(newGate.hasSubscribers, isTrue);
             oldGate.value = true;
             await tester.pump(const Duration(milliseconds: 100));
             expect(nearby(), isEmpty);
@@ -139,7 +145,7 @@ void main() {
                 .presentation
                 .supplementVisibility!;
             await tester.pumpWidget(const SizedBox.shrink());
-            expect(newGate.hasListeners, isFalse);
+            expect(newGate.hasSubscribers, isFalse);
             // A retained host notification must remain harmless after disposal.
             visibility(false);
             oldGate.value = false;

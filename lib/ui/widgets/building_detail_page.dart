@@ -18,6 +18,7 @@ import 'house_map.dart';
 import 'house_surroundings.dart';
 import 'sheet_nearby_list.dart';
 import 'steria_motion.dart';
+import 'route_escape_back.dart';
 
 /// One full card for search, shared links, architect works and map sheets.
 /// Hosts retain their own navigation, entry lifecycle and scroll controller.
@@ -307,7 +308,7 @@ class _BuildingDetailPageState extends State<BuildingDetailPage>
             child: body,
           ),
         );
-        return Scaffold(body: body);
+        return RouteEscapeBack(child: Scaffold(body: body));
       },
     );
   }

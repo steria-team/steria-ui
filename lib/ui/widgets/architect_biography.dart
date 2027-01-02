@@ -16,6 +16,7 @@ import 'package:steriaf/bloc/house/biography.dart';
 
 import 'research_desk.dart';
 import 'building_sheet_navigation.dart';
+import 'route_escape_back.dart';
 
 /// Cached architect biography, or an explicit authenticated request. Merely
 /// opening or returning to a page never asks an AI to write it.
@@ -268,10 +269,12 @@ class _ArchitectBiographyState extends State<ArchitectBiography>
         if (!_requesting) button('Проверить состояние', _check),
       ],
     );
-    if (publicGuest)
+    if (publicGuest) {
+      if (_status == null) return waiting('Загружаем биографию');
       return _biography != null && _status == BiographyStatus.ready
           ? _Text(_biography!, widget)
           : Text('Биографии пока нет.', style: note);
+    }
     if (_submitting || _status == BiographyStatus.writing)
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -525,9 +528,11 @@ class _DetailBiographyTextState extends State<_DetailBiographyText> {
     }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (context) => Scaffold(
-          appBar: AppBar(title: const Text('Источники биографии')),
-          body: content(context),
+        builder: (context) => RouteEscapeBack(
+          child: Scaffold(
+            appBar: AppBar(title: const Text('Источники биографии')),
+            body: content(context),
+          ),
         ),
       ),
     );

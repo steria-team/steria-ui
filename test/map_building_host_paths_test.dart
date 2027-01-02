@@ -12,6 +12,9 @@ import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/city/city.dart';
+import 'package:steriaf/api/owner_http.dart';
+import 'package:steriaf/app_version.dart';
+import 'package:steriaf/main.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/account/account.dart';
 import 'package:steriaf/ui/widgets/architect_works.dart';
@@ -40,8 +43,8 @@ http.Response _json(Object value,[int status=200])=>http.Response.bytes(utf8.enc
 void _initial() => SharedPreferences.setMockInitialValues({'appearance.design':'glass','appearance.animations':false,
   'location.city':'spb','location.cities':json.encode(fixture.catalog())});
 Finder _map()=>find.descendant(of:find.byType(CityMapPage),matching:find.byType(FlutterMap));
-Future<MapController> _openMap(WidgetTester tester) async {
-  await launch(tester,width:390,loadCities:true);
+Future<MapController> _openMap(WidgetTester tester,{double width=390}) async {
+  await launch(tester,width:width,loadCities:true);
   await tester.tap(find.text('Карта').last);await tester.pumpAndSettle();
   final controller=tester.widget<FlutterMap>(_map()).mapController!;
   controller.move(_center,17.5);await tester.pump(const Duration(milliseconds:350));await tester.pumpAndSettle();
@@ -64,6 +67,114 @@ LatLng _safePoint(WidgetTester tester,MapController controller){
 }
 
 void main(){
+  for(final design in ['classic','glass']) {
+    for(final bootstrap in [false,true]) {
+    testWidgets('$design ${bootstrap?'production /map':'tab'} map Escape returns expanded scrolled biography sources at 320px enlarged text', (tester) async {
+      SharedPreferences.setMockInitialValues({'appearance.design':design,'appearance.animations':false,
+        'location.city':'spb','location.cities':json.encode(fixture.catalog()),
+        'account.session':'fixture-owner','onboarding.seen':true,'release.seenVersion':appVersion});
+      tester.platformDispatcher.textScaleFactorTestValue=1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      addTearDown(() {OwnerAccessTransport.active?.revoke();OwnerAccessTransport.active=null;});
+      var point=_center;
+      final calls=<http.Request>[];
+      await http.runWithClient(()async{
+        late final MapController controller;
+        if(bootstrap){
+          tester.view.physicalSize=const Size(320,844);
+          tester.view.devicePixelRatio=1;
+          addTearDown(tester.view.reset);
+          tester.platformDispatcher.defaultRouteNameTestValue='/map';
+          addTearDown(tester.platformDispatcher.clearDefaultRouteNameTestValue);
+          await tester.pumpWidget(await prepareSteriaApp(Uri.parse('http://localhost/#/map')));
+          await tester.pumpAndSettle();
+          expect(OwnerAccessTransport.active!.isOpen,isTrue);
+          controller=tester.widget<FlutterMap>(_map()).mapController!;
+          controller.move(_center,17.5);
+          await tester.pump(const Duration(milliseconds:350));
+          await tester.pumpAndSettle();
+        } else {
+          controller=await _openMap(tester,width:320);
+        }
+        point=_safePoint(tester,controller);
+        await _reloadMap(tester,controller);
+        final marker=find.byKey(const ValueKey('feature-$_a'));
+        expect(marker.hitTestable(),findsOneWidget);
+        await tester.tap(marker);
+        await tester.pump(const Duration(milliseconds:151));
+        await tester.pumpAndSettle();
+        final session=_session(tester);
+        expect(session.sheet.detent,SteriaSheetDetent.medium);
+        await tester.tap(find.byKey(const ValueKey('steria-sheet-detent')));
+        await tester.pumpAndSettle();
+        expect(session.sheet.detent,SteriaSheetDetent.full);
+        final original=session.current!;
+        final architect=find.text(_architect);
+        await revealBuildingFact(tester,architect);
+        await tester.tap(architect);
+        await tester.pumpAndSettle();
+        final expand=find.text('Читать полностью');
+        await revealBuildingFact(tester,expand);
+        await tester.tap(expand);
+        await tester.pumpAndSettle();
+        final sources=find.text('Источники');
+        await revealBuildingFact(tester,sources);
+        expect(session.fullAtTop,isFalse);
+        final biographyScroll=Scrollable.of(tester.element(sources)).position;
+        final biographyOffset=biographyScroll.pixels;
+        await tester.tap(sources);
+        await tester.pumpAndSettle();
+        expect(find.text('Источники биографии'),findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text('Источники биографии'),findsNothing);
+        expect(find.text('Свернуть'),findsOneWidget);
+        expect(session.fullAtTop,isFalse);
+        expect(biographyScroll.pixels,closeTo(biographyOffset,1));
+        expect(session.current,same(original));
+        expect(session.sheet.detent,SteriaSheetDetent.full);
+        final work=find.widgetWithText(SteriaPressable,_work);
+        await revealBuildingFact(tester,work);
+        await tester.tap(work);
+        await tester.pumpAndSettle();
+        expect(session.history.single,same(original));
+        expect(session.current!.seed.name,_work);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(session.current,same(original));
+        expect(session.history,isEmpty);
+        expect(find.text('Свернуть'),findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byType(BuildingSheetFullBody),findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(session.sheet.detent,SteriaSheetDetent.medium);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(session.active,isFalse);
+        expect(calls.every((r)=>r.method=='GET'),isTrue);
+        expect(tester.takeException(),isNull);
+      },()=>MockClient((r)async{
+        calls.add(r);
+        if(r.url.path=='/v1/auth')return _json({'providers':['yandex'],'guest_read_only':true});
+        if(r.url.path=='/v1/auth/owner')return _json({'owner':true});
+        if(r.url.path=='/v1/map/features')return _json({'features':[_point(_a,_nameA,point)]});
+        if(r.url.path=='/v1/feature/$_a')return _json({'city':'spb','id':_a,'status':'known','house':_house(_a,_nameA,point)});
+        if(r.url.path=='/v1/architect/biography')return _json({'full_name':_architect,
+          'text':List.generate(8,(index)=>'Архитектор изучал городскую среду, проектировал общественные здания и жилые дома. Сохранившиеся документы описывают его работу и обстоятельства строительства.').join('\n\n'),
+          'sources':['https://a.example/biography']});
+        if(r.url.path=='/v1/architect')return _json({'works':[{'r_name':_work,'r_adress':'190000, г.Санкт-Петербург, Новая улица, дом 2, литера А',
+          'r_architect':_architect,'r_years_string':'1913','lat':point.latitude+.0003,'lon':point.longitude+.0003}]});
+        if(r.url.path=='/v1/house/nearby')return _json({'house':_house(_a,_nameA,point),'nearby':[]});
+        return fixture.response(r);
+      }));
+    });
+    }
+  }
+
   testWidgets('physical tied marker shows ambiguous medium and compact; landscape keeps real choice rows', (tester)async{
     _initial();var point=_center;
     final calls=<http.Request>[];
@@ -140,15 +251,26 @@ void main(){
       expect(back.hitTestable(),findsOneWidget);await tester.tap(back);await tester.pumpAndSettle();
       expect(session.current,same(original));expect(session.history,isEmpty);expect(original.settled.value,isTrue);
       expect(find.byType(ArchitectWorksLoader),findsOneWidget);expect(work,findsOneWidget);
-      final stepBack=find.byKey(const ValueKey('building-sheet-step-back'));
-      expect(stepBack.hitTestable(),findsOneWidget);await tester.tap(stepBack);await tester.pumpAndSettle();
+      final sources=find.text('Источники');await revealBuildingFact(tester,sources);
+      await tester.tap(sources);await tester.pumpAndSettle();
+      expect(find.text('Источники биографии'),findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);await tester.pumpAndSettle();
+      expect(find.text('Источники биографии'),findsNothing);
+      expect(find.byType(ArchitectWorksLoader),findsOneWidget);
+      expect(session.current,same(original));expect(session.sheet.detent,SteriaSheetDetent.full);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);await tester.pumpAndSettle();
       expect(find.byType(BuildingSheetFullBody),findsOneWidget);expect(find.byType(CityMapPage),findsOneWidget);
       expect(scroll.offset,closeTo(retainedOffset,1));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);await tester.pumpAndSettle();
+      expect(session.sheet.detent,SteriaSheetDetent.medium);expect(session.current,same(original));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);await tester.pumpAndSettle();
+      expect(session.active,isFalse);expect(find.byType(CityMapPage),findsOneWidget);
       expect(calls.where((r)=>r.url.path.startsWith('/v1/feature/')),hasLength(1));
       expect(calls.every((r)=>r.method=='GET'),isTrue);expect(tester.takeException(),isNull);
     },()=>MockClient((r)async{calls.add(r);
       if(r.url.path=='/v1/map/features')return _json({'features':[_point(_a,_nameA,point)]});
       if(r.url.path=='/v1/feature/$_a')return _json({'city':'spb','id':_a,'status':'known','house':_house(_a,_nameA,point)});
+      if(r.url.path=='/v1/architect/biography')return _json({'full_name':_architect,'text':'Проверенная биография','sources':['https://a.example/biography']});
       if(r.url.path=='/v1/architect'){architectCalls.add(r);if(architectCalls.length==1)return first.future;
         return _json({'works':[{'r_name':_work,'r_adress':'190000, г.Санкт-Петербург, Новая улица, дом 2, литера А',
           'r_architect':_architect,'r_years_string':'1913','lat':point.latitude+.0003,'lon':point.longitude+.0003}]});}

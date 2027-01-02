@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -14,8 +15,10 @@ import 'package:steriaf/ui/glass/glass_house_page.dart';
 import 'package:steriaf/ui/pages/architect_page.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/widgets/architect_works.dart';
+import 'package:steriaf/ui/widgets/building_detail_page.dart';
 
 import 'launch.dart';
+import 'building_detail_navigation.dart';
 
 final _works = [
   for (var i = 1; i <= 60; i++)
@@ -32,12 +35,15 @@ final _works = [
 Future<void> _withBackend(
   Future<void> Function(List<http.Request> requests) body, {
   int Function()? status,
+  http.Response? biography,
 }) {
   final requests = <http.Request>[];
   return http.runWithClient(
     () => body(requests),
     () => MockClient((request) async {
       requests.add(request);
+      if (request.url.path == '/v1/architect/biography' && biography != null)
+        return biography;
       if (request.url.path != '/v1/architect') return http.Response('', 404);
       return http.Response.bytes(
         utf8.encode(json.encode({'works': _works})),
@@ -162,6 +168,92 @@ void main() {
       expect(requests.where((r) => r.method == 'POST'), isEmpty);
     });
   });
+
+  for (final design in ['glass', 'classic']) {
+    testWidgets(
+      '$design Escape returns sources, architect and building one visible route at a time',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'appearance.design': design,
+          'appearance.animations': false,
+        });
+        const intro = 'Архитектор родом из Франции.';
+        const complete = '$intro\n\nПодтверждённые проекты и работы.';
+        final answer = http.Response.bytes(
+          utf8.encode(
+            json.encode({
+              'full_name': 'Огюст Монферран',
+              'years': '1786–1858',
+              'text': complete,
+              'sources': ['https://a.example/biography'],
+            }),
+          ),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+        await _withBackend((requests) async {
+          await launch(tester);
+          await _openWorks(tester);
+          final architect = find.byType(
+            design == 'glass' ? GlassArchitectPage : ArchitectPage,
+          );
+          expect(architect, findsOneWidget);
+          await tester.tap(find.text('Читать полностью'));
+          await tester.pumpAndSettle();
+          expect(find.text(complete), findsOneWidget);
+          await tester.tap(find.text('Источники'));
+          await tester.pumpAndSettle();
+          expect(find.text('Источники биографии'), findsOneWidget);
+          expect(find.text('a.example'), findsOneWidget);
+          // Keyboard use after a pointer-opened route must stay in that route.
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(find.text('Источники биографии'), findsNothing);
+          expect(architect, findsOneWidget);
+          expect(
+            find.text(complete),
+            findsOneWidget,
+            reason: 'Returning preserves the expanded biography',
+          );
+          expect(find.text('Свернуть'), findsOneWidget);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(architect, findsNothing);
+          expect(find.byType(BuildingDetailPage), findsOneWidget);
+          await openBuildingSupplement(tester);
+          expect(
+            find.byKey(const ValueKey('building-supplement-body')),
+            findsOneWidget,
+          );
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey('building-supplement-body')),
+            findsNothing,
+          );
+          expect(
+            find.byType(BuildingDetailPage),
+            findsOneWidget,
+            reason: 'A sheet consumes Escape before the underlying building',
+          );
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(find.byType(BuildingDetailPage), findsNothing);
+          expect(find.byType(EditableText), findsOneWidget);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(find.byType(EditableText), findsOneWidget);
+          expect(requests.where((r) => r.method == 'POST'), isEmpty);
+          expect(
+            requests.where((r) => r.url.path == '/v1/architect/biography'),
+            hasLength(1),
+          );
+          expect(tester.takeException(), isNull);
+        }, biography: answer);
+      },
+    );
+  }
 
   testWidgets('Loading can be repeated, and there may be no works', (
     tester,

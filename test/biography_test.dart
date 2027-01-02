@@ -13,6 +13,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/ui/glass/glass_architect_page.dart';
+import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/pages/architect_page.dart';
 import 'package:steriaf/ui/widgets/architect_biography.dart';
 import 'package:steriaf/ui/widgets/research_desk.dart';
@@ -144,6 +145,98 @@ void main() {
         );
       },
     );
+  }
+
+  for (final glass in [true, false]) {
+    for (final status in [200, 204]) {
+      testWidgets(
+        '$glass guest stored biography stays loading until its GET completes with $status',
+        (tester) async {
+          final account = AccountCubit();
+          final policy = OwnerAccessTransport(
+            origin: Uri.parse(HouseRepository.baseUrl),
+            currentSession: () => 'guest-test',
+            onDenied: () {},
+          );
+          OwnerAccessTransport.active = policy;
+          expect(policy.confirmGuest('guest-test'), isTrue);
+          addTearDown(() async {
+            policy.revoke();
+            OwnerAccessTransport.active = null;
+            await account.close();
+          });
+          final response = Completer<http.Response>();
+          final requests = <http.Request>[];
+          await http.runWithClient(
+            () async {
+              await tester.pumpWidget(
+                BlocProvider.value(
+                  value: account,
+                  child: MaterialApp(
+                    theme: glass
+                        ? glassThemeData(Brightness.dark)
+                        : ThemeData.dark(),
+                    home: Scaffold(
+                      body: SingleChildScrollView(
+                        child: ArchitectBiography(
+                          architect: 'Fixture',
+                          house: null,
+                          frame: (child) => child,
+                          color: Colors.white,
+                          secondary: Colors.grey,
+                          accent: Colors.blue,
+                          detailPresentation: true,
+                          eyebrow: 'Санкт-Петербург',
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+              await tester.pump(const Duration(seconds: 7));
+              expect(find.text('Fixture'), findsOneWidget);
+              expect(find.text('Загружаем биографию'), findsOneWidget);
+              expect(find.text('Биографии пока нет.'), findsNothing);
+              expect(find.text('Найти биографию'), findsNothing);
+              expect(find.byType(ResearchDesk), findsNothing);
+              expect(requests, hasLength(1));
+              response.complete(
+                status == 200 ? _ready : http.Response('', status),
+              );
+              await tester.pumpAndSettle();
+              expect(find.text('Загружаем биографию'), findsNothing);
+              expect(
+                find.text(
+                  status == 200
+                      ? 'Архитектор родом из Франции.'
+                      : 'Биографии пока нет.',
+                ),
+                findsOneWidget,
+              );
+              await tester.pump(const Duration(seconds: 15));
+              await tester.pumpAndSettle();
+              expect(requests, hasLength(1));
+              expect(
+                requests.every(
+                  (request) =>
+                      request.method == 'GET' &&
+                      request.headers['Authorization'] == 'Bearer guest-test',
+                ),
+                isTrue,
+              );
+              expect(find.text('Найти биографию'), findsNothing);
+              expect(find.byType(ResearchDesk), findsNothing);
+              expect(tester.takeException(), isNull);
+              await tester.pumpWidget(const SizedBox.shrink());
+            },
+            () => MockClient((request) async {
+              requests.add(request);
+              return response.future;
+            }),
+          );
+        },
+      );
+    }
   }
 
   testWidgets('A finished biography is shown with its sources', (tester) async {
