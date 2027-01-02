@@ -92,6 +92,8 @@ jobs:
           fi
       - name: Deterministic browser regression of result states
         run: flutter test --no-pub --platform chrome test/building_search_result_test.dart test/samui_site_address_test.dart test/bangkok_registers_test.dart
+      - name: Deterministic browser regression of opt-in geolocation
+        run: flutter test --no-pub --platform chrome test/geo_location_web_test.dart
       # Native drawing parity includes tester.runAsync/asset precaching and
       # stalls before the first result when run in Flutter's Chrome harness.
       # Exercise the existing standalone real-Web MockClient fixture instead;
