@@ -151,6 +151,7 @@ class BuildingFact {
     'opened',
     'heritage_status',
     'year_candidate',
+    'address_candidate',
     'osm_start_date_milestone',
     'condominium_registered',
     'floors',

@@ -115,6 +115,14 @@ List<CardFact> buildingCardFacts(HouseData house, HousePurpose? purpose) {
         purpose: purpose?.ai == true ? purpose : null,
       ),
     plain('address', 'Адрес', house.fullAddress),
+    if (house.accuracy('address_candidate') case final fact? when fact.displayConfidence != BuildingFactConfidence.unknown)
+      CardFact(
+        field: 'address_candidate',
+        title: 'Адрес по источнику',
+        value: fact.value ?? {for (final source in fact.sources) ?source.value}.join(' или '),
+        note: 'Отдельный адрес из источника; адрес на карте и маршрут не изменены.',
+        accuracy: fact,
+      ),
     if (house.fact('site_address') case final site?)
       CardFact(
         field: 'site_address',
@@ -155,7 +163,7 @@ List<CardFact> buildingCardFacts(HouseData house, HousePurpose? purpose) {
           fact.value ?? {for (final source in fact.sources) ?source.value}.join(' или ')),
   ];
   // Construction year is the foremost architectural fact in every city.
-  const order = ['years', 'year_candidate', 'opened', 'heritage_status', 'condominium_registered', 'floors', 'series', 'style', 'purpose', 'original_purpose', 'address', 'site_address', 'architect'];
+  const order = ['years', 'year_candidate', 'opened', 'heritage_status', 'condominium_registered', 'floors', 'series', 'style', 'purpose', 'original_purpose', 'address', 'address_candidate', 'site_address', 'architect'];
   result.sort((a, b) => order.indexOf(a.field).compareTo(order.indexOf(b.field)));
   return result;
 }
@@ -238,6 +246,7 @@ List<ReliabilityField> buildingReliabilityFields(
     filtered: filteredFields.contains('name'),
   ),
   for (final fact in facts)
+    if (fact.field != 'address_candidate' || !filteredFields.contains(fact.field))
     ReliabilityField(
       field: fact.field,
       title: fact.title,
@@ -263,8 +272,8 @@ List<ReliabilityField> buildingReliabilityFields(
       fact: BuildingFact(),
       filtered: true,
     ),
-  for (final (field,title) in const [('year_candidate','Возможный год постройки'),('opened','Торговый центр открыт'),('heritage_status','Реестр памятников'),('condominium_registered','Регистрация кондоминиума'),('floors','Этажей'),('series','Серия дома'),('site_address','Адрес места (не здания)')])
-    if (filteredFields.contains(field) && !facts.any((fact)=>fact.field==field))
+  for (final (field,title) in const [('address_candidate','Адрес по источнику'),('year_candidate','Возможный год постройки'),('opened','Торговый центр открыт'),('heritage_status','Реестр памятников'),('condominium_registered','Регистрация кондоминиума'),('floors','Этажей'),('series','Серия дома'),('site_address','Адрес места (не здания)')])
+    if (filteredFields.contains(field) && (field == 'address_candidate' || !facts.any((fact)=>fact.field==field)))
       ReliabilityField(field:field,title:title,fact:const BuildingFact(),filtered:true),
 ];
 
@@ -657,9 +666,11 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
   @override
   Widget build(BuildContext context) {
     final house = _shownHouse;
-    final facts = _shownFacts;
-    final mode = _shownMode;
     final filteredFields = _shownFiltered;
+    final facts = filteredFields.contains('address_candidate')
+        ? _shownFacts.where((fact) => fact.field != 'address_candidate').toList()
+        : _shownFacts;
+    final mode = _shownMode;
     final beforePrimary = widget.beforePrimary?.call(house);
     final afterPrimary = widget.afterPrimary;
     final primaryStatus = afterPrimary == null && _reservedAfterPrimary == null
@@ -694,7 +705,7 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
       if (missing.isNotEmpty)
         widget.stabilizeLateFacts && _shownLoading
             ? 'Уточняются сведения о здании'
-            : !facts.any((fact) => fact.known && fact.field != 'site_address' && fact.field != 'year_candidate') && hidden.isEmpty
+            : !facts.any((fact) => fact.known && fact.field != 'site_address' && fact.field != 'year_candidate' && fact.field != 'address_candidate') && hidden.isEmpty
             ? 'О здании · пока нет сведений'
             : 'Пока не знаем: ${missing.map((f) => _short(f.field)).join(', ')}',
       if (hidden.isNotEmpty)
