@@ -92,6 +92,19 @@ class BirdFlow extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  /// A semantic button can temporarily move the web editor's native focus.
+  /// Reopen the actual EditableText connection, not just its FocusNode, when
+  /// the user explicitly opens or clears search.
+  void requestSearchKeyboard() {
+    if (_disposed || panel != BirdPanel.search) return;
+    final editor = focus.context?.findAncestorStateOfType<EditableTextState>();
+    if (editor != null && editor.mounted) {
+      editor.requestKeyboard();
+    } else {
+      focus.requestFocus();
+    }
+  }
+
   void setQuery(String value) {
     if (panel == BirdPanel.none) show(BirdPanel.search);
     data.change(() => data.query = value);

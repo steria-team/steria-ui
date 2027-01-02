@@ -101,12 +101,14 @@ const overlaps=(a,b)=>a&&b&&a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
    // key events. No direct controller/model/fixture state writes.
    if((await sample()).state.panel!=='search')await click('bird-search-input');
    await settle(s=>s.state.panel==='search'&&s.state.panelSettled,'settled search panel');
-   if((await sample()).state.searchText){
+   const clearing=Boolean((await sample()).state.searchText);
+   if(clearing){
     await click('bird-clear');
     await settle(s=>s.state.searchText===''&&s.state.query==='','actual clear');
    }
    if(value){
-    await click('bird-search-input');await settle(s=>s.state.searchFocused,'search focus');
+    if(!clearing)await click('bird-search-input');
+    await settle(s=>s.state.searchFocused,'search focus');
     await wait(400);
     const attempt={value,incremental,before:await page.evaluate(()=>window.fixtureEditors())};
     if(incremental)await page.keyboard.type(value,{delay:130});
@@ -157,7 +159,7 @@ const overlaps=(a,b)=>a&&b&&a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
     for(const key of ['map-zoom-in','map-zoom-out','geo-locate'])
      assert(!overlaps(osm,birds.boxes[key])&&!overlaps(credit,birds.boxes[key]),'stacked credits overlap '+key);
    }
-   await query('Alcedo');
+   await query('Alcedo','bird-species-king',audioSmoke);
    await snapshot('search-scientific',r=>r.state.searchText==='Alcedo'&&r.texts.includes('1 вид')&&!r.boxes['bird-species-egret']&&clippedIn(r.boxes['bird-species-king'],r.boxes['bird-list-search']));
    await query('Common Kingfisher');
    await snapshot('search-english',r=>r.state.searchText==='Common Kingfisher'&&r.texts.includes('1 вид')&&!r.boxes['bird-species-egret']&&clippedIn(r.boxes['bird-species-king'],r.boxes['bird-list-search']));

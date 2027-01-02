@@ -82,123 +82,137 @@ class BirdPanels extends StatelessWidget {
       partialBottom: search ? 0 : mapSheetGutter,
       mediumLimit: search ? .52 : .66,
     );
-    return Stack(
-      children: [
-        if (!flow.open) ...[
-          Positioned(
-            key: const ValueKey('bird-map-actions'),
-            left: safe.left + 16,
-            right: safe.right + 16,
-            bottom: bottom + bar + 18,
-            child: Align(
-              alignment: Alignment.center,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Flexible(
-                      child: Padding(
-                        padding: EdgeInsets.only(bottom: 32 + creditExtra),
-                        child: Material(
-                          color: birdGreen,
-                          shape: const StadiumBorder(),
-                          elevation: 3,
-                          child: SteriaPressable(
-                            key: const ValueKey('bird-nearby'),
-                            label: 'Птицы рядом',
-                            onTap: () =>
-                                flow.findPlaces(point: fix, manual: manual),
-                            child: const ExcludeSemantics(
-                              child: Padding(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 11,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    BirdBinoculars(),
-                                    SizedBox(width: 8),
-                                    Flexible(
-                                      child: Text(
-                                        'Птицы рядом',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 17,
-                                          fontWeight: FontWeight.w600,
-                                          color: Colors.white,
+    // Isolate the stable editor from reordered map marker and result
+    // semantics. This is especially important for the browser's native input.
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      child: Stack(
+        children: [
+          if (!flow.open) ...[
+            Positioned(
+              key: const ValueKey('bird-map-actions'),
+              left: safe.left + 16,
+              right: safe.right + 16,
+              bottom: bottom + bar + 18,
+              child: Align(
+                alignment: Alignment.center,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Flexible(
+                        child: Padding(
+                          padding: EdgeInsets.only(bottom: 32 + creditExtra),
+                          child: Material(
+                            color: birdGreen,
+                            shape: const StadiumBorder(),
+                            elevation: 3,
+                            child: SteriaPressable(
+                              key: const ValueKey('bird-nearby'),
+                              label: 'Птицы рядом',
+                              onTap: () =>
+                                  flow.findPlaces(point: fix, manual: manual),
+                              child: const ExcludeSemantics(
+                                child: Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 11,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      BirdBinoculars(),
+                                      SizedBox(width: 8),
+                                      Flexible(
+                                        child: Text(
+                                          'Птицы рядом',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 17,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.white,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    BirdLocateButton(flow: flow),
-                  ],
+                      const SizedBox(width: 8),
+                      BirdLocateButton(flow: flow),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
-        if (flow.showBar)
-          Positioned(
-            key: const ValueKey('bird-search-position'),
-            left: safe.left + 16,
-            right: safe.right + 16,
-            bottom: bottom,
-            child: Align(
-              alignment: Alignment.center,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: _searchBar(context),
+          ],
+          if (flow.showBar)
+            Positioned(
+              key: const ValueKey('bird-search-position'),
+              left: safe.left + 16,
+              right: safe.right + 16,
+              bottom: bottom,
+              child: Align(
+                alignment: Alignment.center,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Semantics(
+                    container: true,
+                    explicitChildNodes: true,
+                    child: _searchBar(context),
+                  ),
+                ),
               ),
             ),
-          ),
-        if (panel != BirdPanel.none && available > 90)
-          Positioned.fill(
-            key: const ValueKey('bird-sheet-position'),
-            bottom: bottomInset,
-            child: SteriaSheetHost(
-              key: const ValueKey('bird-panel'),
-              controller: flow.sheet,
-              maxHeight: available,
-              cityMockup: true,
-              cityBodyTop: search
-                  ? citySheetBodyTop
-                  : filters
-                  ? 22
-                  : 18,
-              panelColor: BuildingSheetMetrics.page(context),
-              layout: layout,
-              onDismissed: flow.reset,
-              onBack: flow.back,
-              autoFocus: !search,
-              contentIdentity: (panel, data.region),
-              builder: (context, scroll) => _body(context, scroll),
+          if (panel != BirdPanel.none && available > 90)
+            Positioned.fill(
+              key: const ValueKey('bird-sheet-position'),
+              bottom: bottomInset,
+              child: Semantics(
+                container: true,
+                explicitChildNodes: true,
+                child: SteriaSheetHost(
+                  key: const ValueKey('bird-panel'),
+                  controller: flow.sheet,
+                  maxHeight: available,
+                  cityMockup: true,
+                  cityBodyTop: search
+                      ? citySheetBodyTop
+                      : filters
+                      ? 22
+                      : 18,
+                  panelColor: BuildingSheetMetrics.page(context),
+                  layout: layout,
+                  onDismissed: flow.reset,
+                  onBack: flow.back,
+                  autoFocus: !search,
+                  contentIdentity: (panel, data.region),
+                  builder: (context, scroll) => _body(context, scroll),
+                ),
+              ),
             ),
-          ),
-        if (flow.detail)
-          BirdDetails(
-            api: data.api,
-            origin: fix ?? flow.selectionOrigin ?? flow.camera().center,
-            region: flow.selectionRegion ?? data.province,
-            species: flow.bird,
-            place: flow.place,
-            onClose: flow.reset,
-            onSpecies: flow.openSpecies,
-            onPlace: flow.openPlace,
-            onHeight: flow.detailHeight,
-          ),
-      ],
+          if (flow.detail)
+            BirdDetails(
+              api: data.api,
+              origin: fix ?? flow.selectionOrigin ?? flow.camera().center,
+              region: flow.selectionRegion ?? data.province,
+              species: flow.bird,
+              place: flow.place,
+              onClose: flow.reset,
+              onSpecies: flow.openSpecies,
+              onPlace: flow.openPlace,
+              onHeight: flow.detailHeight,
+            ),
+        ],
+      ),
     );
   }
 
@@ -219,11 +233,11 @@ class BirdPanels extends StatelessWidget {
       onTap: () {
         if (panel == BirdPanel.none || panel == BirdPanel.filters) {
           flow.show(BirdPanel.search);
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted && panel == BirdPanel.search && !flow.expanded)
-              flow.focus.requestFocus();
-          });
         }
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted && panel == BirdPanel.search)
+            flow.requestSearchKeyboard();
+        });
       },
       onChanged: flow.setQuery,
       onSubmitted: (_) {
@@ -276,7 +290,10 @@ class BirdPanels extends StatelessWidget {
                 onTap: () {
                   flow.input.clear();
                   flow.setQuery('');
-                  flow.focus.requestFocus();
+                  flow.requestSearchKeyboard();
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (context.mounted) flow.requestSearchKeyboard();
+                  });
                 },
                 child: const Center(
                   child: Icon(
