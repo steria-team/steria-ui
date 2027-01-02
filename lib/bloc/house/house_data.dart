@@ -201,7 +201,7 @@ class HouseData {
     // is eligible; an ordinary research_info key cannot create this row.
     final placeAddress = cityId == 'samui' && identityMatches &&
             CityIdentity.isExactFeature(cityId, featureId)
-        ? ResearchFact.samuiPlaceAddress(json['site_info'])
+        ? ResearchFact.samuiPlaceAddress(json['site_info'], featureId)
         : null;
     return HouseData(
       name: name.trim().isEmpty
@@ -471,6 +471,7 @@ class ResearchFact {
     this.sourceMatch,
     this.sourceSnapshot,
     this.sourceLicenseUrl,
+    this.siteAddressEvidence,
     this.precision,
     this.verifiedPurpose = false,
     this.value,
@@ -485,6 +486,7 @@ class ResearchFact {
   final String? sourceTitle, sourceId, sourceLicense, sourceMatch;
   final DateTime? sourceSnapshot;
   final Uri? sourceLicenseUrl;
+  final String? siteAddressEvidence;
   final String? precision;
   static Uri? _safeLicense(Object? raw) {
     final uri = raw is String ? Uri.tryParse(raw) : null;
@@ -503,10 +505,66 @@ class ResearchFact {
   // Keep the site evidence separate from the generic researcher parser.
   // The backend binds the observation to the exact frozen feature. A malformed
   // or unknown source must not gain a display-only address by parsing.
-  static ResearchFact? samuiPlaceAddress(dynamic raw) {
+  static ResearchFact? samuiPlaceAddress(dynamic raw, String? featureId) {
     if (raw is! Map || raw['address'] is! Map) return null;
     final claim = raw['address'] as Map;
     final source = claim['source'];
+    if (claim['evidence'] == 'reviewed_operator_site_address') {
+      // These three individually reviewed public-place observations form a
+      // closed, immutable set. No arbitrary operator URL (or another contour)
+      // may become even a contextual address. No licence is inferred.
+      final record = const {
+        'samui-osm-way-532746442': (
+          'Chaweng Bliss Bungalow · 17/37 Chaweng Beach, Koh Samui District, Surat Thani 84320',
+          'https://www.chawengbliss.com/contact.php',
+          'Chaweng Bliss Bungalow — официальный сайт',
+          'chaweng-bliss-operator-contact',
+          'operator_osm_poi_inside',
+        ),
+        'samui-osm-way-1232532293': (
+          'First Bungalow Beach Resort · 4/6 Moo 3 Chaweng Beach, Bophut, Koh Samui, Suratthani 84320 Thailand',
+          'https://www.firstbungalowsamui.net/contact.html',
+          'First Bungalow Beach Resort — официальный сайт',
+          'first-bungalow-operator-contact',
+          'operator_osm_named_footprint',
+        ),
+        'samui-osm-way-528060872': (
+          'Crystal Bay Beach Resort · 205 Moo 4, Had Thongtakian, Lamai, Amphoe Ko Samui, 84310',
+          'https://crystalbaysamui.com/beachresort/about.php',
+          'Crystal Bay Beach Resort — официальный сайт',
+          'crystal-bay-operator-about',
+          'operator_osm_poi_near',
+        ),
+      }[featureId];
+      if (record == null ||
+          claim['confidence'] != 'source_reported' ||
+          claim['verified'] != false ||
+          claim['checked_at'] != '2027-01-02' ||
+          claim['precision'] != 'associated_site_address' ||
+          claim['value'] != record.$1 ||
+          source is! Map ||
+          source['url'] != record.$2 ||
+          source['title'] != record.$3 ||
+          source['source_id'] != record.$4 ||
+          source['match'] != record.$5 ||
+          source['snapshot'] != '2027-01-02' ||
+          source['license'] != null ||
+          source['license_url'] != null) {
+        return null;
+      }
+      return ResearchFact(
+        aiFound: false,
+        sourceReported: true,
+        value: record.$1,
+        source: Uri.parse(record.$2),
+        sourceTitle: record.$3,
+        sourceId: record.$4,
+        sourceMatch: record.$5,
+        sourceSnapshot: DateTime.utc(2027, 1, 2),
+        precision: 'associated_site_address',
+        siteAddressEvidence: 'reviewed_operator_site_address',
+      );
+    }
     if (claim['confidence'] != 'source_reported' ||
         claim['verified'] != false ||
         claim['evidence'] != 'source_dataset' ||

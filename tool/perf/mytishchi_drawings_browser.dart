@@ -12,6 +12,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../../test/fixtures/samui_operator_site.dart';
+
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -116,6 +118,8 @@ class _FixtureServer extends ChangeNotifier {
       'guest-cityyear',
       'owner-photosupp',
       'guest-photosupp',
+      'owner-samuioperator',
+      'guest-samuioperator',
     }.contains(mode))
       throw StateError('Unknown fixture mode');
   }
@@ -126,7 +130,8 @@ class _FixtureServer extends ChangeNotifier {
   bool get blocked => mode.endsWith('-blocked');
   bool get cityYears => mode.endsWith('-cityyear');
   bool get photoSupplement => mode.endsWith('-photosupp');
-  bool get reviewed => mode.endsWith('-reviewed') || cityYears || photoSupplement;
+  bool get samuiOperator => mode.endsWith('-samuioperator');
+  bool get reviewed => mode.endsWith('-reviewed') || cityYears || photoSupplement || samuiOperator;
   int gets = 0, posts = 0, denied = 0;
   final calls = <String>[];
   final admitted = <String>{};
@@ -663,7 +668,9 @@ class _ReviewedPageState extends State<_ReviewedPage> {
   @override
   Widget build(BuildContext context) {
     final glass = context.watch<AppearanceCubit>().state.design == AppDesign.glass;
-    final raw = _server.photoSupplement ? _supplementHouse(number)
+    final operatorIndex = switch (number) {37 => 1, 12 => 2, _ => 0};
+    final raw = _server.samuiOperator ? HouseData.fromJson(operatorHouseJson(operatorIndex, owner: !_server.guest), cityId: 'samui')
+        : _server.photoSupplement ? _supplementHouse(number)
         : _server.cityYears ? _citywideHouse(number == 37) : _reviewedHouse(number);
     final strict = accuracy == ResearchAccuracy.strict;
     final balanced = accuracy == ResearchAccuracy.balanced;
@@ -680,7 +687,7 @@ class _ReviewedPageState extends State<_ReviewedPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('Локальная QA-проверка · Мытищи, источники'),
+                Text(_server.samuiOperator ? 'Локальная QA-проверка · Самуи, источники' : 'Локальная QA-проверка · Мытищи, источники'),
                 Text(_server.guest ? 'Гость' : 'Владелец'),
                 ListenableBuilder(listenable: _server, builder: (_, _) =>
                   Text('GET: ${_server.gets} · POST: ${_server.posts} · blocked: ${_server.denied}')),
@@ -690,7 +697,7 @@ class _ReviewedPageState extends State<_ReviewedPage> {
                     for (final n in _server.photoSupplement ? _supplementIds.keys : _server.cityYears ? [68, 37] : [68, 37, 12])
                       ChoiceChip(
                         selected: number == n,
-                        label: Text(_server.photoSupplement ? _supplementLabels[n]! : _server.cityYears ? (n == 37 ? 'Улица Мира, 37' : 'Тенистый бульвар, 3') : 'Дом № $n'),
+                        label: Text(_server.samuiOperator ? ['Chaweng Bliss', 'First Bungalow', 'Crystal Bay'][switch (n) {37 => 1, 12 => 2, _ => 0}] : _server.photoSupplement ? _supplementLabels[n]! : _server.cityYears ? (n == 37 ? 'Улица Мира, 37' : 'Тенистый бульвар, 3') : 'Дом № $n'),
                         onSelected: (_) => setState(() => number = n),
                       ),
                     for (final mode in ResearchAccuracy.values)
@@ -701,7 +708,7 @@ class _ReviewedPageState extends State<_ReviewedPage> {
                       ),
                   ],
                 ),
-                Text(_server.photoSupplement ? raw.name : _server.cityYears ? raw.address : 'Мытищи, улица Веры Волошиной, $number',
+                Text(_server.samuiOperator || _server.photoSupplement ? raw.name : _server.cityYears ? raw.address : 'Мытищи, улица Веры Волошиной, $number',
                     style: Theme.of(context).textTheme.titleMedium),
                 if (_server.photoSupplement && house.photo != null) ...[
                   const Text('Синтетическое изображение для проверки точного прокси'),
@@ -719,7 +726,7 @@ class _ReviewedPageState extends State<_ReviewedPage> {
                   mode: accuracy,
                   filteredFields: filtered,
                   row: (_, fact) {
-                    if (_server.photoSupplement) return SheetFactRow(fact: fact);
+                    if (_server.photoSupplement || _server.samuiOperator) return SheetFactRow(fact: fact);
                     final value = fact.field == 'years' ? primaryYearText(fact) : fact.value;
                     return glass
                         ? GlassHouseDetailRow(
@@ -742,7 +749,7 @@ class _ReviewedPageState extends State<_ReviewedPage> {
                           available: !_server.guest, owner: !_server.guest),
                       missing: missing, mode: accuracy, now: DateTime.utc(2027, 1, 2),
                       canStart: !_server.guest && missing.yearUnknown,
-                      mytishchi: true, hasPhoto: house.photo != null,
+                      mytishchi: !_server.samuiOperator, hasPhoto: house.photo != null,
                     );
                     return BuildingSearchResult(missing: missing, outcome: outcome);
                   },

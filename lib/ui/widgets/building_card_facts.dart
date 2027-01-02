@@ -213,7 +213,9 @@ BuildingFact reliabilityFact(
           url: legacy.source,
           title: legacy.sourceTitle,
           sourceId: legacy.sourceId,
-          evidence: legacy.precision == 'associated_site_address' ? 'source_dataset' : null,
+          evidence: legacy.precision == 'associated_site_address'
+              ? legacy.siteAddressEvidence ?? 'source_dataset'
+              : null,
           confidence: confidence,
           precision: legacy.precision,
           match: legacy.sourceMatch,
