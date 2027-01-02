@@ -19,7 +19,8 @@ import 'steria_sheet.dart';
 
 /// The session carries a provider, but no public name or profile photograph.
 class MapHomeAccountButton extends StatefulWidget {
-  const MapHomeAccountButton({super.key});
+  const MapHomeAccountButton({super.key, this.onOpening});
+  final VoidCallback? onOpening;
 
   @override
   State<MapHomeAccountButton> createState() => _MapHomeAccountButtonState();
@@ -30,6 +31,7 @@ class _MapHomeAccountButtonState extends State<MapHomeAccountButton> {
 
   Future<void> _open() async {
     if (_route != null) return;
+    widget.onOpening?.call();
     final route = _route = RawDialogRoute<void>(
       settings: const RouteSettings(name: '/map/settings'),
       barrierColor: Colors.black38,

@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'steria_motion.dart';
 import 'package:steriaf/ui/glass/adaptive_sheet.dart';
+import 'city_location_icon.dart';
 import 'city_sheet_shell.dart';
+import 'map_geo_scope.dart';
 import 'steria_sheet.dart';
 import 'catalogue_loading.dart';
 import 'press_feedback.dart';
@@ -881,10 +883,15 @@ class _CitySheetContentState extends State<CitySheetContent> {
     final fill = glass?.fill ?? palette.surfaceContainerHighest;
     final separator = glass?.separator ?? palette.outlineVariant;
     final card = glass?.glass ?? palette.surfaceContainerLow;
+    const detectLabel = 'Определить мой город';
+    final detectCity = widget.mapHome ? MapGeoScope.maybeOf(context)?.detectCity : null;
     final hasAccuracy = cubit.publicScope || cubit.cities.any((city) => city.buildingResearchEnabled == true);
-    // Blocks are tinted glass in the middle position and turn into plain
-    // cards as the sheet becomes a page.
-    Widget block(Widget child, {Key? key, double radius = 20}) => AnimatedBuilder(
+    // Map home uses the same solid card for detection and manual choice.
+    // In the tabbed picker the tint follows the sheet's position.
+    Widget block(Widget child, {Key? key, double radius = 20}) => widget.mapHome
+        ? Material(key: key, color: card, borderRadius: BorderRadius.circular(radius),
+            clipBehavior: Clip.antiAlias, child: child)
+        : AnimatedBuilder(
       key: key, animation: _fullness, child: child,
       builder: (context, child) => Material(
         // Not Color.lerp: halfway from faint black to solid white is grey.
@@ -958,14 +965,41 @@ class _CitySheetContentState extends State<CitySheetContent> {
           Padding(padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Text(cubit.publicScope ? publicAccuracyExplanation(cubit.accuracy) : cityAccuracyExplanation(cubit.accuracy), style: quiet)),
         ],
-        const SizedBox(height: 10),
+        if (detectCity != null) ...[
+          const SizedBox(height: 14),
+          block(SteriaPressable(
+            key: const ValueKey('city-detect'),
+            label: detectLabel,
+            onTap: detectCity,
+            child: ExcludeSemantics(
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 52),
+                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+                child: Row(children: [
+                  Icon(CupertinoIcons.location_fill, size: 23, color: selected),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(detectLabel, style: TextStyle(
+                    color: selected, fontSize: 16, height: 22 / 16,
+                    fontWeight: FontWeight.w500, letterSpacing: 0,
+                  ))),
+                ]),
+              ),
+            ),
+          )),
+          const SizedBox(height: 16),
+        ] else
+          const SizedBox(height: 10),
         block(key: const ValueKey('city-list-card'),
           Column(children: [
             for (final (index, city) in cities.indexed) ...[
-              if (index > 0) Divider(height: 1, thickness: 1, color: separator),
+              if (index > 0) Divider(height: 1, thickness: 1, color: separator,
+                indent: widget.mapHome ? 16 : null, endIndent: widget.mapHome ? 16 : null),
               ListTile(
                 key: ValueKey('city-row-${city.id}'), minTileHeight: 48,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 15),
+                leading: widget.mapHome ? CityLocationIcon(city.id, size: 32) : null,
+                minLeadingWidth: widget.mapHome ? 32 : null,
+                horizontalTitleGap: widget.mapHome ? 10 : null,
                 title: Text(city.name, style: TextStyle(letterSpacing: 0,
                   fontSize:widget.mapHome ? 17 : null, height:widget.mapHome ? 22/17 : null)), selected: city.id == current,
                 visualDensity: VisualDensity.standard,

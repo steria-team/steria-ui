@@ -10,6 +10,7 @@ import 'city_controls.dart';
 import 'steria_sheet.dart';
 import 'map_building_sheet.dart';
 import 'map_filter_controls.dart';
+import 'map_geo_scope.dart';
 
 /// One city sheet shared by map and search. Guard remains active until the
 /// actual closing animation finishes, including if selection changes city.
@@ -115,7 +116,8 @@ class CitySheetScope extends InheritedWidget {
 /// overlay. Only presentation of the single sheet/tab bar moves per frame.
 class CitySheetShell extends StatefulWidget {
   const CitySheetShell({super.key, required this.body, required this.tabBar,
-    required this.tabBottom, this.mapHome = false});
+    required this.tabBottom, this.mapHome = false, this.onDetectCity});
+  final VoidCallback? onDetectCity;
   final Widget body, tabBar;
   final double tabBottom;
   final bool mapHome;
@@ -169,7 +171,8 @@ class _CitySheetShellState extends State<CitySheetShell> {
       // Header's real hit area is 44pt, not its visual grabber height.
       // Budget all list padding and title gaps as well as measured row size.
       // Longer catalogues can still scroll or expand to the full sheet.
-      final medium = 120 + (rowHeight + 1) * cubit.cities.length +
+      final medium = 120 + (widget.onDetectCity == null ? 0 : rowHeight + 14) +
+          (rowHeight + 1) * cubit.cities.length +
           (hasAccuracy ? (narrow ? 3 * rowHeight + 84 : 96) : 0);
       final layout = SteriaSheetLayout(available: available,
         mediumLimit: widget.mapHome ? .76 : .56,
@@ -273,11 +276,20 @@ class _CitySheetShellState extends State<CitySheetShell> {
                   onSettled: (detent) {
                     if (detent == SteriaSheetDetent.closed) _coordinator.settledClosed();
                   },
-                  builder: (context, scroll) => CitySheetContent(
-                    mapHome: widget.mapHome,
-                    controller: _coordinator.sheet, layout: layout,
-                    cities: cubit.cities, cubit: cubit, scroll: scroll, onChoose: _choose,
-                  ),
+                  builder: (context, scroll) {
+                    final content = CitySheetContent(
+                      mapHome: widget.mapHome,
+                      controller: _coordinator.sheet, layout: layout,
+                      cities: cubit.cities, cubit: cubit, scroll: scroll, onChoose: _choose,
+                    );
+                    final detect = widget.onDetectCity;
+                    if (detect == null) return content;
+                    return MapGeoScope(detectCity: () {
+                      if (!_coordinator.beginSelection()) return;
+                      _coordinator.dismiss();
+                      detect();
+                    }, child: content);
+                  },
                 )),
               ],
             ]),
