@@ -10,6 +10,7 @@ enum MapHomeArt {
   cathedral,
   tower,
   temple,
+  airport,
 }
 
 class MapHomeDrawing extends StatelessWidget {
@@ -59,6 +60,17 @@ class _DrawingPainter extends CustomPainter {
       brush..color = const Color(0x42554538),
     );
     switch (art) {
+      case MapHomeArt.airport:
+        // Terminal and control tower: a map symbol, never a building photo.
+        box(5, 31, 54, 14, 0xff91b8c4);
+        box(8, 34, 48, 8, ivory);
+        windows(11, 34, 7, 6, 8);
+        box(28, 15, 9, 17, 0xff91b8c4);
+        box(24, 11, 17, 8, shadow);
+        box(26, 12, 13, 5, 0xffb9deea);
+        box(31, 2, 2, 9, shadow);
+        box(3, 29, 58, 3, roof);
+        box(3, 44, 58, 3, shadow);
       case MapHomeArt.tower:
         box(31, 1, 2, 14, shadow);
         for (final (x, y) in [(24.0, 10.0), (19.0, 21.0), (14.0, 32.0)]) {

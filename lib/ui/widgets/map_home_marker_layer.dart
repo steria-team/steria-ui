@@ -15,6 +15,7 @@ import 'house_image.dart';
 import 'map_building_read.dart';
 import 'map_home_art.dart';
 import 'map_home_landmarks.dart';
+import 'map_overview_landmarks.dart';
 import 'press_feedback.dart';
 import 'selected_building_pin.dart';
 
@@ -28,6 +29,9 @@ class MapHomeMarkerLayer extends StatefulWidget {
     this.selectedPoint,
     required this.onSelected,
     this.cache,
+    this.overviewLandmarks = const [],
+    this.onOverviewSelected,
+    this.markerPadding = EdgeInsets.zero,
   });
 
   final String cityId;
@@ -37,6 +41,9 @@ class MapHomeMarkerLayer extends StatefulWidget {
   final LatLng? selectedPoint;
   final ValueChanged<CityFeature> onSelected;
   final MapBuildingReadCache? cache;
+  final List<MapOverviewLandmark> overviewLandmarks;
+  final ValueChanged<MapOverviewLandmark>? onOverviewSelected;
+  final EdgeInsets markerPadding;
 
   @override
   State<MapHomeMarkerLayer> createState() => _MapHomeMarkerLayerState();
@@ -155,7 +162,8 @@ class _MapHomeMarkerLayerState extends State<MapHomeMarkerLayer> {
   Widget build(BuildContext context) {
     final prefs =
         context.watch<AppearanceCubit?>()?.state ?? const AppearanceState();
-    if (prefs.homeMarkers == MapHomeMarkers.none || widget.features.isEmpty)
+    if (prefs.homeMarkers == MapHomeMarkers.none ||
+        (widget.features.isEmpty && widget.overviewLandmarks.isEmpty))
       return const SizedBox.shrink();
     final camera = MapCamera.of(context);
     final size = camera.nonRotatedSize;
@@ -192,7 +200,7 @@ class _MapHomeMarkerLayerState extends State<MapHomeMarkerLayer> {
               house.photo != null)
             house.featureId!: house.photo!,
     };
-    final markers = <Marker>[], occupied = <Rect>[], labels = <String>{};
+    final markers = <Marker>[], occupied = <Rect>[], identities = <String>{};
     // A Petersburg address may have an exact point but no footprint ID.
     // Reserve the pin's screen space without inferring a building identity.
     if (widget.selectedPoint case final target?) {
@@ -202,12 +210,162 @@ class _MapHomeMarkerLayerState extends State<MapHomeMarkerLayer> {
     }
     final width = prefs.homeLabels ? 120.0 : 56.0;
     final height = 44.0 + labelHeight;
-    final viewport = (Offset.zero & size).inflate(56);
+    final viewport = widget.markerPadding.deflateRect(Offset.zero & size);
+    // Overview places have their own identity/scope and do not acquire the
+    // building's factual category. A category filter applies to buildings.
+    // Explicit no-markers/only-photos preferences still apply to both layers.
+    if (!prefs.homePhotosOnly && widget.onOverviewSelected != null) {
+      final iconWidth = size.width < 360 ? 44.0 : 56.0;
+      for (final place in widget.overviewLandmarks) {
+        if (place.cityId != widget.cityId || !identities.add(place.id))
+          continue;
+        final point = camera.latLngToScreenOffset(place.point);
+        if (!viewport.contains(point)) continue;
+        Rect? iconRect, labelRect;
+        var displacement = 0.0;
+        // True place anchors can be closer than a 44-point touch target.
+        // Only then lift/lower the illustration and connect it to the real
+        // anchor. Label placement never changes the place's coordinates.
+        for (final shift in [0.0, -56.0, 56.0, -112.0, 112.0]) {
+          final icon = Rect.fromCenter(
+            center: point + Offset(0, shift),
+            width: iconWidth,
+            height: 48,
+          );
+          if (!viewport.contains(icon.topLeft) ||
+              !viewport.contains(icon.bottomRight) ||
+              occupied.any(icon.overlaps))
+            continue;
+          if (!prefs.homeLabels) {
+            iconRect = icon;
+            displacement = shift;
+            break;
+          }
+          for (final offset in [
+            Offset(0, 24 + labelHeight / 2),
+            Offset(0, -24 - labelHeight / 2),
+            Offset(-iconWidth / 2 - 64, 0),
+            Offset(iconWidth / 2 + 64, 0),
+          ]) {
+            final rect = Rect.fromCenter(
+              center: icon.center + offset,
+              width: 120,
+              height: labelHeight,
+            );
+            if (viewport.contains(rect.topLeft) &&
+                viewport.contains(rect.bottomRight) &&
+                !occupied.any(rect.overlaps)) {
+              iconRect = icon;
+              labelRect = rect;
+              displacement = shift;
+              break;
+            }
+          }
+          if (iconRect != null) break;
+        }
+        if (iconRect == null) continue;
+        occupied.add(iconRect);
+        if (labelRect != null) occupied.add(labelRect.inflate(3));
+        void select() => widget.onOverviewSelected!(place);
+        final markerHeight = 48 + 2 * labelHeight + 224;
+        final middle = markerHeight / 2;
+        const markerWidth = 304.0;
+        const middleX = markerWidth / 2;
+        markers.add(
+          Marker(
+            key: ValueKey('map-overview-marker-${place.id}'),
+            point: place.point,
+            width: markerWidth,
+            height: markerHeight,
+            child: Semantics(
+              label: '${place.title}, ${place.kind}, место на карте',
+              button: true,
+              onTap: select,
+              child: ExcludeSemantics(
+                child: Stack(
+                  children: [
+                    if (displacement != 0) ...[
+                      Positioned(
+                        left: middleX - .5,
+                        top:
+                            middle + (displacement < 0 ? displacement + 24 : 0),
+                        child: IgnorePointer(
+                          child: Container(
+                            width: 1,
+                            height: displacement.abs() - 24,
+                            color: const Color(0xff526674),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: middleX - 2.5,
+                        top: middle - 2.5,
+                        child: IgnorePointer(
+                          child: Container(
+                            width: 5,
+                            height: 5,
+                            decoration: const BoxDecoration(
+                              color: Color(0xff526674),
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                    Positioned(
+                      left: middleX - iconWidth / 2,
+                      top: middle + displacement - 24,
+                      child: SteriaPressable(
+                        key: ValueKey('map-overview-icon-${place.id}'),
+                        onTap: select,
+                        child: SizedBox(
+                          width: iconWidth,
+                          height: 48,
+                          child: Center(
+                            child: SizedBox(
+                              width: iconWidth,
+                              height: 44,
+                              child: FittedBox(
+                                child: MapHomeDrawing(place.art),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (labelRect != null)
+                      Positioned(
+                        left: middleX + labelRect.left - point.dx,
+                        top: middle + labelRect.top - point.dy,
+                        child: GestureDetector(
+                          onTap: select,
+                          behavior: HitTestBehavior.opaque,
+                          child: SizedBox(
+                            width: 120,
+                            height: labelHeight,
+                            child: Text(
+                              place.title,
+                              maxLines: 2,
+                              textAlign: TextAlign.center,
+                              overflow: TextOverflow.ellipsis,
+                              style: _markerTextStyle,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+    }
     for (final item in candidates) {
       final feature = item.feature;
       if (feature.id == widget.selectedId ||
           !widget.selection.includes(feature) ||
-          labels.contains(item.title))
+          identities.contains(feature.id))
         continue;
       final point = camera.latLngToScreenOffset(item.point);
       if (!viewport.contains(point)) continue;
@@ -228,7 +386,7 @@ class _MapHomeMarkerLayerState extends State<MapHomeMarkerLayer> {
           ? provider
           : null;
       occupied.add(rect);
-      labels.add(item.title);
+      identities.add(feature.id);
       final art = MapHomeDrawing(item.landmark?.art ?? MapHomeArt.house);
       final category = MapInfoCategory.fromFlag(feature.hasMeaningfulInfo);
       final semantic = [
@@ -298,17 +456,7 @@ class _MapHomeMarkerLayerState extends State<MapHomeMarkerLayer> {
                           maxLines: 2,
                           textAlign: TextAlign.center,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            height: 1.2,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xff232d38),
-                            shadows: [
-                              Shadow(color: Colors.white, blurRadius: 3),
-                              Shadow(color: Colors.white, blurRadius: 2),
-                              Shadow(color: Colors.white, blurRadius: 1),
-                            ],
-                          ),
+                          style: _markerTextStyle,
                         ),
                       ),
                   ],
@@ -324,3 +472,15 @@ class _MapHomeMarkerLayerState extends State<MapHomeMarkerLayer> {
     return _layer = MarkerLayer(markers: markers, rotate: true);
   }
 }
+
+const _markerTextStyle = TextStyle(
+  fontSize: 12,
+  height: 1.2,
+  fontWeight: FontWeight.w600,
+  color: Color(0xff232d38),
+  shadows: [
+    Shadow(color: Colors.white, blurRadius: 3),
+    Shadow(color: Colors.white, blurRadius: 2),
+    Shadow(color: Colors.white, blurRadius: 1),
+  ],
+);

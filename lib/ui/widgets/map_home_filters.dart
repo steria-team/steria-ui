@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
+import 'package:steriaf/bloc/city/city.dart';
 
 import 'map_home_art.dart';
 import 'map_style_settings.dart';
@@ -191,7 +192,7 @@ class MapHomeFilters extends StatelessWidget {
               ),
           ],
         ),
-        heading('Метки зданий'),
+        heading('Метки на карте'),
         options(
           columns: 3,
           minWidth: 84,
@@ -241,6 +242,10 @@ class MapHomeFilters extends StatelessWidget {
         ),
         const Divider(height: 1),
         heading('Сведения о зданиях'),
+        if (context.watch<CityCubit?>()?.state.id == 'samui')
+          Padding(padding: const EdgeInsets.only(bottom: 8),
+            child: Text('Фильтры сведений относятся к зданиям. Достопримечательности показаны отдельно.',
+              style: Theme.of(context).textTheme.bodySmall)),
       ],
     );
   }
