@@ -248,22 +248,47 @@ class BirdPanels extends StatelessWidget {
       ),
       style: TextStyle(color: theme.colorScheme.onSurface, fontSize: 17),
       decoration: null,
-      suffixMode: OverlayVisibilityMode.editing,
-      suffix: SteriaPressable(
-        key: const ValueKey('bird-clear'),
-        label: 'Очистить поиск',
-        onTap: () {
-          flow.input.clear();
-          flow.setQuery('');
-          flow.focus.requestFocus();
-        },
-        child: const Center(
-          child: Icon(
-            CupertinoIcons.xmark_circle_fill,
-            color: Color(0xff808b9a),
-            size: 21,
+    );
+    // Keep the native web editor's semantic role stable while typing. A
+    // conditional CupertinoTextField suffix adds an actionable descendant to
+    // its merging Semantics node, which can replace the focused HTML input.
+    // The clear target is an identical-sized sibling in the same tap region.
+    field = TextFieldTapRegion(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Semantics(
+              container: true,
+              explicitChildNodes: true,
+              child: field,
+            ),
           ),
-        ),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: flow.input,
+            builder: (context, value, child) =>
+                value.text.isEmpty ? const SizedBox.shrink() : child!,
+            child: SizedBox(
+              width: 44,
+              child: SteriaPressable(
+                key: const ValueKey('bird-clear'),
+                label: 'Очистить поиск',
+                onTap: () {
+                  flow.input.clear();
+                  flow.setQuery('');
+                  flow.focus.requestFocus();
+                },
+                child: const Center(
+                  child: Icon(
+                    CupertinoIcons.xmark_circle_fill,
+                    color: Color(0xff808b9a),
+                    size: 21,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
     final separate = inside && !active;
@@ -279,13 +304,7 @@ class BirdPanels extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: Semantics(
-              container: true,
-              explicitChildNodes: true,
-              child: field,
-            ),
-          ),
+          Expanded(child: field),
           if (active)
             compact
                 ? IconButton(
