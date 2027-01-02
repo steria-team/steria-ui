@@ -212,7 +212,7 @@ void main() {
       ];
       await draw(tester, others);
       expect(find.text('Исаакиевский собор'), findsOneWidget);
-      expect(find.text('Площадь'), findsOneWidget);
+      expect(find.text('Площадь'), findsNWidgets(2));
       expect(find.text('Рядом'), findsNothing);
       expect(find.text('Далеко'), findsNothing);
       expect(find.text('Точка'), findsNothing);

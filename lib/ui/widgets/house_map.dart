@@ -57,8 +57,17 @@ class _HouseMapState extends State<HouseMap> {
 
   final _map = MapController();
   BasemapSnapshot? _basemapSnapshot;
+  int _basemapRetryGeneration = 0;
+  bool _basemapRetrying = false;
   void _onBasemapSnapshot(BasemapSnapshot value) {
-    if (mounted && _basemapSnapshot != value) setState(() => _basemapSnapshot = value);
+    if (!mounted) return;
+    setState(() {
+      if (value.ready || value.failed || value.style == SteriaMapStyle.osm ||
+          _basemapSnapshot?.style != value.style || _basemapSnapshot?.dark != value.dark) {
+        _basemapRetrying = false;
+      }
+      _basemapSnapshot = value;
+    });
   }
   final _mapKey = GlobalKey();
   Offset? _markerTapOffset;
@@ -172,6 +181,7 @@ class _HouseMapState extends State<HouseMap> {
               children: [
                 MapBasemap(style: style, dark: dark, legacyDark: dark,
                   retinaMode: MediaQuery.devicePixelRatioOf(context) > 1,
+                  retryGeneration: _basemapRetryGeneration,
                   onSnapshot: _onBasemapSnapshot,
                 ),
                 MarkerLayer(
@@ -212,8 +222,22 @@ class _HouseMapState extends State<HouseMap> {
                     ),
                   ],
                 ),
-                if (mapFailed) const Align(alignment: Alignment.topCenter,
-                  child: Material(child: Text(mapStyleUnavailable, textAlign: TextAlign.center))),
+                if (mapFailed || _basemapRetrying) Align(alignment: Alignment.topCenter,
+                  child: Material(child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Text(_basemapRetrying ? 'Восстанавливаем стиль карты…' : mapStyleUnavailable,
+                          textAlign: TextAlign.center),
+                      TextButton(
+                        key: const ValueKey('nearby-map-style-retry'),
+                        onPressed: _basemapRetrying ? null : () => setState(() {
+                          _basemapRetrying = true;
+                          _basemapRetryGeneration++;
+                        }),
+                        child: const Text('Повторить загрузку карты'),
+                      ),
+                    ]),
+                  ))),
                 Align(
                   alignment: Alignment.bottomRight,
                   child: _MapCredit(nyc: widget.house.cityId == 'nyc', vector: vectorReady),

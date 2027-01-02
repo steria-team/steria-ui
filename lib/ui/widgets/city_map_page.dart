@@ -33,6 +33,7 @@ import 'map_contour_layer.dart';
 import 'map_style_visuals.dart';
 import 'map_filter_controls.dart';
 import 'map_home_marker_layer.dart';
+import 'map_overview_landmarks.dart';
 import 'map_geo_controller.dart';
 import 'map_geo_panel.dart';
 import 'map_home_search.dart';
@@ -109,8 +110,53 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
   MapController _controller = MapController();
   final _roundedGeometry = RoundedMapGeometry();
   BasemapSnapshot? _basemapSnapshot;
+  int _basemapRetry = 0;
+  bool _basemapRetrying = false;
   void _onBasemapSnapshot(BasemapSnapshot value) {
-    if (mounted && _basemapSnapshot != value) setState(() => _basemapSnapshot = value);
+    if (!mounted) return;
+    if (_basemapSnapshot != value || _basemapRetrying && (value.ready || value.failed || value.style == SteriaMapStyle.osm)) {
+      setState(() {
+        _basemapSnapshot = value;
+        if (value.ready || value.failed || value.style == SteriaMapStyle.osm) _basemapRetrying = false;
+      });
+    }
+  }
+
+  void _retryBasemap() {
+    if (_basemapRetrying) return;
+    setState(() { _basemapRetrying = true; _basemapRetry++; });
+  }
+
+  Future<void> _openOverviewList(List<MapOverviewLandmark> places) async {
+    if (!mounted || !widget.active || _showing || _citySheet?.active == true) return;
+    _closeGeo();
+    if (_citySheet != null) { _building.forceClose(); } else { _dismissSelection(); }
+    final epoch = accessEpoch, city = widget.city.id;
+    _showing = true;
+    MapOverviewLandmark? place;
+    try { place = await showOverviewLandmarkList(context, places); }
+    finally { _showing = false; }
+    if (place != null && mounted && accessEpochIsCurrent(epoch) && _cities.state.id == city) {
+      await _openOverviewLandmark(place);
+    }
+  }
+
+  Future<void> _openOverviewLandmark(MapOverviewLandmark item) async {
+    if (!mounted || !widget.active || _showing || _cities.state.id != item.cityId || ModalRoute.of(context)?.isCurrent != true) return;
+    if (_citySheet?.active == true) { _citySheet!.dismiss(); return; }
+    if (widget.geo?.open == true && _geoTap(item.point)) return;
+    // A site replaces the building preview; it never leaves a hidden building
+    // step alive or admits a paid full-card entry beneath the source sheet.
+    if (_citySheet != null) { _building.forceClose(); } else { _dismissSelection(); }
+    final epoch = accessEpoch;
+    _showing = true;
+    try {
+      await showOverviewLandmark(context, item, onZoom: () {
+        if (mounted && widget.active && accessEpochIsCurrent(epoch) && _cities.state.id == item.cityId) {
+          _animateCamera(item.point, 16.8);
+        }
+      });
+    } finally { _showing = false; }
   }
   final _repository = CityFeatureRepository();
   LatLng? _lastFix;
@@ -1185,6 +1231,22 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
               GlassTabBar.height +
               8
         : MediaQuery.paddingOf(context).bottom;
+    final overview = widget.mapHome && city.id == 'samui'
+        ? samuiOverviewLandmarks : const <MapOverviewLandmark>[];
+    // Fit geographic anchors inside the usable map, allowing space for labels
+    // and the existing search/location/district controls. Never replace a saved
+    // camera or a later explicit search/geolocation destination.
+    final overviewPadding = EdgeInsets.fromLTRB(
+      70 + left, 170 + top, 70 + right, math.min(size.height * .45, bottom + 155),
+    );
+    CameraFit overviewFit() => CameraFit.coordinates(
+      coordinates: overview.map((item) => item.point).toList(),
+      padding: overviewPadding, maxZoom: 14.4, minZoom: 10,
+    );
+    void showOverview() {
+      final fit = overviewFit().fit(_controller.camera);
+      _animateCamera(fit.center, fit.zoom);
+    }
     final sheetExtent = Listenable.merge([
       _sheet.height,
       if (citySheet != null) citySheet.coordinator.sheet.height,
@@ -1304,6 +1366,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
               options: MapOptions(
                 initialCenter: initial.$1,
                 initialZoom: initial.$2,
+                initialCameraFit: overview.isNotEmpty && saved == null ? overviewFit() : null,
                 // No grey flash before the first tiles of a style arrive.
                 backgroundColor: mapSwatch(mapStyle, dark && (glassColors != null || mapStyle != SteriaMapStyle.osm)).land,
                 minZoom: 10,
@@ -1331,6 +1394,7 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                 MapBasemap(
                   style: mapStyle, dark: dark, legacyDark: glassColors != null && dark,
                   onSnapshot: _onBasemapSnapshot,
+                  retryGeneration: _basemapRetry,
                 ),
                 // One pointer-aware recognizer for the contour canvas.
                 // Exclude the full-canvas semantic button: a semantic tap has
@@ -1351,6 +1415,9 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                   MapHomeMarkerLayer(
                     cityId: city.id,
                     features: _drawn?.features ?? const [],
+                    overviewLandmarks: overview,
+                    onOverviewSelected: _openOverviewLandmark,
+                    markerPadding: EdgeInsets.fromLTRB(left + 8, top + (mapFailed || _basemapRetrying ? 136 : 68), right + 8, bottom + 78),
                     selection: _filter,
                     selectedId: selected?.id,
                     selectedPoint: selected == null ? null : _anchor(selected),
@@ -1419,6 +1486,12 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
+                        if (overview.isNotEmpty)
+                          TextButton(key: const ValueKey('samui-overview'),
+                            onPressed: showOverview, child: const Text('Обзор')),
+                        if (overview.isNotEmpty)
+                          TextButton(key: const ValueKey('samui-overview-places'),
+                            onPressed: () => _openOverviewList(overview), child: const Text('Места')),
                         for (final area in [
                           ('Ламай', const LatLng(9.46582, 100.04539), 16.8),
                           ('Чавенг', const LatLng(9.52311, 100.04856), 16.8),
@@ -1474,17 +1547,22 @@ class _CityMapPageState extends State<CityMapPage> with SingleTickerProviderStat
                         (_page==null?'Не удалось загрузить объекты.':'Не удалось загрузить объекты. Последние данные сохранены.'):
                         status==_MapLoadStatus.loading?'Загружаем объекты…':
                         _page?.truncated==true&&_allFeatures.isEmpty?'Увеличьте масштаб, чтобы появились контуры.':
-                        _page==null?'Приблизьте карту, чтобы увидеть объекты.':
+                        _page==null?(overview.isNotEmpty?null:'Приблизьте карту, чтобы увидеть объекты.'):
                         visibleFeatures.isEmpty&&!_filter.isEmpty?
                           (_page?.truncated==true?'В загруженной части нет совпадений. Приблизьте карту.':'Нет совпадений в загруженной области. Смените фильтры или район.'):
                         _page?.truncated==true?'Загружены не все здания, приблизьте карту':
                         _allFeatures.isEmpty?'Здесь нет контуров в базе. Попробуйте соседний район.':null;
-                      if(message==null&&!mapFailed)return const SizedBox.shrink();
+                      if(message==null&&!mapFailed&&!_basemapRetrying)return const SizedBox.shrink();
                       return Padding(padding:const EdgeInsets.only(top:4,right:12),
                         child:Align(alignment:Alignment.centerLeft,child:_MapPane(
                           child:Padding(padding:const EdgeInsets.symmetric(horizontal:10,vertical:7),
                             child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-                              if(mapFailed)const Text(mapStyleUnavailable),
+                              if(mapFailed||_basemapRetrying)Row(mainAxisSize:MainAxisSize.min,children:[
+                                Flexible(child:Text(_basemapRetrying?'Восстанавливаем стиль карты…':mapStyleUnavailable,
+                                  style:Theme.of(context).textTheme.bodySmall)),
+                                TextButton(key:const ValueKey('map-basemap-retry'),
+                                  onPressed:_basemapRetrying?null:_retryBasemap,child:const Text('Повторить')),
+                              ]),
                               if(message!=null)Row(mainAxisSize:MainAxisSize.min,children:[
                                 Flexible(child:Text(message,style:Theme.of(context).textTheme.bodySmall)),
                                 if(status==_MapLoadStatus.failed)TextButton(onPressed:()=>_load(retry:true),child:const Text('Повторить')),
