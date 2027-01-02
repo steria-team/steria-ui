@@ -332,24 +332,43 @@ void main() {
         final address = gate.publicSite.replace(queryParameters: {'city':'msk','building':historyId});
         await http.runWithClient(() async {
           final (account, policy) = await gate.mount(tester, address: address, design: design);
-          await tester.pumpAndSettle();
+          final card = find.byType(BuildingCardFacts);
+          final reliability = find.byType(BuildingReliabilitySummary);
+          final proxy = '/v1/photo/${mediaId('msk',historyId)}';
+          // A native fake clock cannot settle a real platform image decoder
+          // (the loading indicator keeps scheduling frames). Await the
+          // actual card, chosen accuracy and exact media admission instead.
+          // The compiled Web test independently waits for decoded bytes.
+          Future<BuildingReliabilitySummary> ready(ResearchAccuracy mode) async {
+            for (var i = 0; i < 80; i++) {
+              await tester.pump(const Duration(milliseconds: 50));
+              if (card.evaluate().length == 1 &&
+                  reliability.evaluate().length == 1 &&
+                  tester.widget<BuildingCardFacts>(card).mode == mode &&
+                  calls.any((r) => r.method == 'GET' && r.url.path == proxy)) {
+                final summary = tester.widget<BuildingReliabilitySummary>(reliability);
+                if (summary.photo?.page.toString() == domofotoPage) return summary;
+              }
+            }
+            fail('Expected shared card, accuracy $mode and exact photo GET; requests: ${calls.map((r) => '${r.method} ${r.url.path}').join(', ')}');
+          }
+          await ready(ResearchAccuracy.expanded);
           expect(policy.isOpen, owner);
           expect(policy.isGuest, !owner);
-          final card = find.byType(BuildingCardFacts);
-          expect(card, findsOneWidget);
           final cubit = tester.element(card).read<CityCubit>();
           for (final mode in [ResearchAccuracy.expanded, ResearchAccuracy.strict, ResearchAccuracy.expanded]) {
-            await cubit.setResearchAccuracy(mode); await tester.pumpAndSettle();
-            final summary = tester.widget<BuildingReliabilitySummary>(find.byType(BuildingReliabilitySummary));
+            await cubit.setResearchAccuracy(mode);
+            final summary = await ready(mode);
             expect(summary.photo?.page.toString(), domofotoPage);
             expect(summary.photo?.credit, 'scriper, CC BY-SA 4.0, Домофото');
             expect(summary.photo?.visualScope, historyScope);
+            expect(summary.photo?.url, proxy);
           }
           expect(calls.every((r) => r.method == 'GET'), true);
           expect(calls.any((r) => r.url.path == '/v1/feature/$historyId'), true);
           expect(calls.where((r) => r.url.host == 'domophoto.ru'), isEmpty);
           expect(tester.takeException(), isNull);
-          await tester.pumpWidget(const SizedBox.shrink());await tester.pumpAndSettle();
+          await tester.pumpWidget(const SizedBox.shrink());await tester.pump();
           await account.close();OwnerAccessTransport.active = null;
         }, () => MockClient((r) async {
           calls.add(r);
