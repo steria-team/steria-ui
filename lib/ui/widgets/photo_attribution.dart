@@ -50,6 +50,10 @@ class PhotoAttribution extends StatelessWidget {
       if (photo.captureDate case final captureDate?)
         Text('Дата съёмки по источнику: $captureDate',
             style: Theme.of(context).textTheme.bodySmall),
+      if (photo.visualScope case final scope?)
+        Text(scope,
+            key: const ValueKey('photo-visual-scope'),
+            style: Theme.of(context).textTheme.bodySmall),
       if (photo.currentAppearanceVerified != null)
         Text(photo.currentAppearanceVerified == true
             ? 'Текущий вид подтверждён по данным источника.'
