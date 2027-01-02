@@ -351,7 +351,7 @@ void main() {
           expect(find.text('А. Архитектор'), findsOneWidget);
           expect(find.textContaining('1900–1910 ·'), findsNothing);
           expect(find.byKey(const ValueKey('building-share')), findsOneWidget);
-          expect(find.byKey(const ValueKey('building-route')), findsOneWidget);
+          expect(find.byKey(const ValueKey('building-route')), findsNothing);
           expect(
             requests.where((r) => r.url.path == '/v1/house/id/$exactLegacy'),
             hasLength(1),

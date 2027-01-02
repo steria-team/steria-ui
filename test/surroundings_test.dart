@@ -147,13 +147,15 @@ void main() {
       final retry = find.textContaining('Повторить');
       await _show(tester, retry);
       expect(find.byType(HouseMap), findsOneWidget);
-      expect(find.text('Рядом'), findsNothing);
+      expect(find.text('Сосед 1'), findsNothing);
 
       status = 200;
       await tester.tap(retry);
       await tester.pumpAndSettle();
       expect(retry, findsNothing);
-      await _show(tester, find.text('Рядом'));
+      await _show(tester, find.text('На карте и рядом'));
+      await _show(tester, find.text('Сосед 1'));
+      expect(find.text('Сосед 1'), findsOneWidget);
     });
   });
 

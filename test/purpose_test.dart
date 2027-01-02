@@ -1,4 +1,5 @@
 import 'package:steriaf/ui/widgets/press_feedback.dart';
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -13,6 +14,7 @@ import 'package:steriaf/ui/widgets/research_desk.dart';
 import 'package:steriaf/main.dart' show SteriaApp;
 
 import 'launch.dart';
+import 'building_detail_navigation.dart';
 
 import 'purpose_view.dart';
 
@@ -133,7 +135,10 @@ void main() {
         expect(find.text('Жилой дом'), findsOneWidget);
         expect(find.text('Собрано ИИ'), findsOneWidget);
         expect(find.text('citywalls.ru'), findsOneWidget);
-        final link = find.ancestor(of: find.text('citywalls.ru'), matching: find.byType(SteriaPressable));
+        final link = find.ancestor(
+          of: find.text('citywalls.ru'),
+          matching: find.byType(SteriaPressable),
+        );
         expect(link, findsOneWidget);
         expect(tester.getSize(link).height, greaterThanOrEqualTo(44));
         expect(tester.getSize(link).width, greaterThanOrEqualTo(44));
@@ -250,6 +255,7 @@ void main() {
             for (var i = 0; i < 2; i++) {
               bloc.add(SearchHouseEvent(address));
               await tester.pumpAndSettle();
+              await openBuildingSupplement(tester);
               final action = find.text('Найти назначение');
               if (action.evaluate().isEmpty)
                 await tester.scrollUntilVisible(
@@ -263,7 +269,10 @@ void main() {
                 hasLength(i + 1),
               );
               expect(calls.where((r) => r.method == 'POST'), isEmpty);
-              Navigator.of(tester.element(action)).pop();
+              await closeBuildingSupplement(tester);
+              await tester.tap(
+                find.byKey(const ValueKey('building-sheet-back')),
+              );
               await tester.pumpAndSettle();
             }
             expect(

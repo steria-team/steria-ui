@@ -14,6 +14,7 @@ import 'package:steriaf/bloc/map/research_trace.dart';
 import 'package:steriaf/ui/glass/glass_surface.dart';
 import 'package:steriaf/ui/research/research_trace_page.dart';
 
+import 'building_detail_navigation.dart';
 import 'launch.dart';
 import 'metropolises_test.dart' as metro;
 import 'city_photo_parity_test.dart' as metroPhoto;
@@ -273,6 +274,7 @@ Future<void> openHouse(WidgetTester tester, {double width = 600}) async {
   await tester.pumpAndSettle();
   await tester.tap(find.text(title).first);
   await tester.pumpAndSettle();
+  await openBuildingSupplement(tester);
 }
 
 void main() {
@@ -848,6 +850,8 @@ void main() {
         );
         expect(calls.where((r) => r.url.path == listPath), isEmpty);
         await tester.pumpAndSettle();
+        expect(calls.where((r) => r.url.path == listPath), isEmpty);
+        await openBuildingSupplement(tester);
         expect(ownerButton, findsOneWidget);
         expect(calls.where((r) => r.url.path == listPath), hasLength(1));
         expect(calls.where((r) => r.method != 'GET'), isEmpty);
@@ -1076,11 +1080,12 @@ void main() {
             await launch(tester, width: width, loadCities: true);
             await tester.tap(find.text('Parity $cityId').first);
             await tester.pumpAndSettle();
+            await openBuildingSupplement(tester);
             if (ownerButton.evaluate().isEmpty)
               await tester.scrollUntilVisible(
                 ownerButton,
                 180,
-                scrollable: find.byType(Scrollable).first,
+                scrollable: buildingDetailScrollable(),
               );
             await tester.ensureVisible(ownerButton);
             await tester.pumpAndSettle();
@@ -1145,16 +1150,7 @@ void main() {
           await launch(tester, width: 390, loadCities: true);
           await tester.tap(find.text('Parity bangkok').first);
           await tester.pumpAndSettle();
-          final details = find.text('Об источниках и данных');
-          if (details.evaluate().isEmpty) {
-            await tester.scrollUntilVisible(
-              details,
-              180,
-              scrollable: find.byType(Scrollable).first,
-            );
-          }
-          await tester.ensureVisible(details);
-          await tester.pumpAndSettle();
+          await openBuildingSupplement(tester);
           expect(ownerButton, findsNothing);
           expect(calls.where((r) => r.url.path == list), hasLength(1));
           expect(calls.where((r) => r.method != 'GET'), isEmpty);

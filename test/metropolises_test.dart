@@ -1,3 +1,4 @@
+import 'building_detail_navigation.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -345,17 +346,7 @@ void main() {
             await tester.tap(find.text(title('msk')));
             await tester.pumpAndSettle();
             expect(find.byType(MetropolisHouseLoader), findsOneWidget);
-            Future<void> reveal(String text) async {
-              final target = find.text(text);
-              if (target.evaluate().isEmpty)
-                await tester.scrollUntilVisible(
-                  target,
-                  180,
-                  scrollable: find.byType(Scrollable).last,
-                );
-              await tester.ensureVisible(target.first);
-              await tester.pumpAndSettle();
-            }
+            Future<void> reveal(String text) => revealBuildingFact(tester, find.text(text));
 
             await reveal('Fixture original use');
             expect(find.text('Fixture original use'), findsOneWidget);
@@ -369,6 +360,7 @@ void main() {
             expect(find.text('Сопоставление: адрес и контур'), findsWidgets);
             expect(find.text(sourceReportedLabel), findsWidgets);
             expect(find.text(aiFoundLabel), findsNothing);
+            await openBuildingSupplement(tester);
             await reveal('Fixture public cafe');
             expect(find.text('Fixture public cafe'), findsOneWidget);
             expect(find.text('Historic alternative name'), findsNothing);
@@ -381,6 +373,7 @@ void main() {
             expect(find.text('Найти сведения'), findsNothing);
             expect(find.byType(ResearchDesk), findsNothing);
             expect(find.text('ИИ Бета'), findsNothing);
+            await closeBuildingSupplement(tester);
             Navigator.of(tester.element(find.byType(MetropolisHouseLoader)))
                 .pop();
             await tester.pumpAndSettle();
@@ -417,6 +410,7 @@ void main() {
             const coverage =
                 'Не весь Бангкок; полнота внутри районов не подтверждена.';
             expect(find.text(coverage), findsNothing);
+            await openBuildingSupplement(tester);
             await reveal('Об источниках и данных');
             await tester.tap(find.text('Об источниках и данных'));
             await tester.pumpAndSettle();
@@ -427,6 +421,7 @@ void main() {
               ),
               findsOneWidget,
             );
+            await closeBuildingSupplement(tester);
             Navigator.of(tester.element(find.byType(MetropolisHouseLoader)))
                 .pop();
             await tester.pumpAndSettle();
@@ -873,6 +868,8 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.byType(MetropolisHouseLoader), findsOneWidget);
           expect(find.text(title('bangkok')), findsWidgets);
+          await openBuildingSupplement(tester);
+          await revealBuildingFact(tester, find.text('Fixture public place'));
           expect(find.text('Fixture public place'), findsOneWidget);
           expect(find.text('Fixture public cafe'), findsOneWidget);
           expect(find.text('1777'), findsNothing);

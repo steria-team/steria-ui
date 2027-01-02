@@ -263,7 +263,7 @@ class BuildingCardFacts extends StatefulWidget {
     this.beforePrimary,
     this.externalAnchor,
     this.searchResult,
-    this.centeredSheetYear=false,this.sheetSupplement,
+    this.centeredSheetYear=false,this.sheetSupplement,this.sheetYearBuilder,
   });
 
   final HouseData house;
@@ -286,6 +286,7 @@ class BuildingCardFacts extends StatefulWidget {
   final CardSearchResultBuilder? searchResult;
   final bool centeredSheetYear;
   final VoidCallback? sheetSupplement;
+  final Widget Function(String text)? sheetYearBuilder;
 
 
   /// Draws a field in the current design.
@@ -624,6 +625,19 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
     final filteredFields = _shownFiltered;
     final beforePrimary = widget.beforePrimary?.call(house);
     final afterPrimary = widget.afterPrimary;
+    final primaryStatus = afterPrimary == null && _reservedAfterPrimary == null
+        ? null
+        : KeyedSubtree(
+            key: const ValueKey('building-card-after-primary'),
+            child: _anchored('after-primary',
+              _reservedAfterPrimary == null
+                  ? afterPrimary!
+                  : ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: _reservedAfterPrimary!),
+                      child: afterPrimary ?? const SizedBox.shrink(),
+                    ),
+            ),
+          );
     final row = widget.row;
     final year = facts.where((fact) => fact.field == 'years').firstOrNull;
     final address = facts.where((fact) => fact.field == 'address' && fact.known).firstOrNull;
@@ -663,13 +677,13 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
       return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         if(beforePrimary!=null)beforePrimary,
         if(year!=null)KeyedSubtree(key:const ValueKey('building-primary-year'),child:_anchored('years',Column(children:[
-          Semantics(container:true,child:Text(buildingSheetYearText(year,filteredFields),textAlign:TextAlign.center,
+          Semantics(container:true,child:widget.sheetYearBuilder?.call(buildingSheetYearText(year,filteredFields))??Text(buildingSheetYearText(year,filteredFields),textAlign:TextAlign.center,
             style:const TextStyle(fontSize:19,height:1.16,fontWeight:FontWeight.w600))),
           if(year.accuracy case final evidence?)...[
             if(evidence.displayConfidence!=BuildingFactConfidence.verified)FactStatusText(fact:evidence),
           ]else if(year.provenance?.needsLabel==true)ResearchProvenance(fact:year.provenance),
         ]))),
-        ?afterPrimary,
+        ?primaryStatus,
         const SizedBox(height:14),
         SheetFactGroup(children:[
           for(final (index,fact) in sheetFacts.indexed)_factRow(index,fact),
@@ -703,18 +717,7 @@ class _BuildingCardFactsState extends State<BuildingCardFacts> {
           ),
         if (address != null)
           KeyedSubtree(key: const ValueKey('building-primary-address'), child: _factRow(1, address)),
-        if (afterPrimary != null || _reservedAfterPrimary != null)
-          KeyedSubtree(
-            key: const ValueKey('building-card-after-primary'),
-            child: _anchored('after-primary',
-              _reservedAfterPrimary == null
-                  ? afterPrimary!
-                  : ConstrainedBox(
-                      constraints: BoxConstraints(minHeight: _reservedAfterPrimary!),
-                      child: afterPrimary ?? const SizedBox.shrink(),
-                    ),
-            ),
-          ),
+        ?primaryStatus,
         _anchored('reliability', BuildingReliabilitySummary(
           fields: buildingReliabilityFields(house, facts,
               filteredFields: filteredFields),

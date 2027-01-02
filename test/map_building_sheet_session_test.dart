@@ -4,6 +4,7 @@ import 'package:steriaf/bloc/house/house.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
 import 'package:steriaf/ui/widgets/map_building_sheet.dart';
 import 'package:steriaf/ui/widgets/map_building_read.dart';
+import 'package:steriaf/ui/widgets/building_sheet_navigation.dart';
 import 'package:steriaf/ui/widgets/steria_sheet.dart';
 import 'package:steriaf/ui/widgets/steria_sheet_layout.dart';
 
@@ -57,6 +58,59 @@ void main(){
     expect(session.back(),isTrue);session.settled(SteriaSheetDetent.closed);
     expect(session.active,isFalse);await tester.pump();
   });
+  for(final exact in [house(1),const HouseData(name:'Старый дом',address:'Невский, 1',legacyId:'46c21a0ced64be76')]){
+    testWidgets('${exact.cityId} same exact work creates a retained card step and returns to architect', (tester)async{
+      final reads=<String>[];
+      late MapBuildingSheetSession session;
+      session=MapBuildingSheetSession(read:(city,id)async{
+        reads.add(id);return FeatureDetail({'city':city,'id':id,'status':'known'});
+      },onClose:(){},onChoose:(house,{required internal})=>session.select(house,internal:internal),
+        onRestore:(_){},onPartialSettled:(){});
+      addTearDown(session.dispose);
+      session.layout=const SteriaSheetLayout(available:844,compactHeight:86,mediumHeight:364,compactBottom:86,partialBottom:14);
+      session.select(exact);
+      await tester.pump(const Duration(milliseconds:151));await tester.pump();
+      session.expand();session.settled(SteriaSheetDetent.full);
+      final original=session.current!;
+      final architectScroll=ScrollController();
+      addTearDown(architectScroll.dispose);
+      await tester.pumpWidget(MaterialApp(home:Scaffold(body:ListenableBuilder(listenable:session,
+        builder:(context,_)=>Stack(children:[
+          for(final entry in [...session.history,if(session.current case final entry?)entry])
+            Offstage(key:ObjectKey(entry),offstage:!identical(entry,session.current),
+              child:BuildingSheetNavigator(key:entry.navigator,rootTitle:entry.seed.name,fullSettled:entry.settled,
+                root:(context)=>Column(children:[Text('Карточка ${entry.seed.name}'),TextButton(
+                  onPressed:()=>BuildingSheetNavigationScope.maybeOf(context)!.step<void>(context,
+                    (_)=>ListView(controller:architectScroll,children:[const SizedBox(height:240),
+                      TextButton(onPressed:()=>session.select(exact,internal:true),child:const Text('Исходная работа')),
+                      const SizedBox(height:900)]),
+                    title:'Архитектор'),child:const Text('Открыть архитектора'))]))),
+        ])))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Открыть архитектора'));await tester.pumpAndSettle();
+      expect(original.navigator.currentState!.activeTitle,'Архитектор');
+      architectScroll.jumpTo(120);await tester.pump();
+      final retainedOffset=architectScroll.offset;
+      await tester.tap(find.text('Исходная работа'));await tester.pumpAndSettle();
+      expect(session.current,isNot(same(original)));
+      expect(session.history.single,same(original));
+      expect(session.current!.snapshot.detail,same(original.snapshot.detail));
+      expect(session.current!.snapshot.exactLegacyRecord,original.snapshot.exactLegacyRecord);
+      expect(session.current!.settled.value,isTrue);expect(original.settled.value,isFalse);
+      expect(find.text('Карточка ${exact.name}'),findsOneWidget);
+      expect(find.text('Исходная работа'),findsNothing);
+      expect(reads,exact.featureId==null?isEmpty:[exact.featureId]);
+      expect(session.back(),isTrue);await tester.pumpAndSettle();
+      expect(session.current,same(original));expect(find.text('Исходная работа'),findsOneWidget);
+      expect(architectScroll.offset,closeTo(retainedOffset,.1));
+      expect(original.settled.value,isTrue);
+      expect(session.back(),isTrue);await tester.pumpAndSettle();
+      expect(find.text('Карточка ${exact.name}'),findsOneWidget);
+      expect(session.sheet.detent,SteriaSheetDetent.full);
+      expect(session.back(),isTrue);expect(session.sheet.detent,SteriaSheetDetent.medium);
+      await tester.pumpWidget(const SizedBox.shrink());await tester.pump();
+    });
+  }
   testWidgets('reference compact/medium/full adapt to actual height and large text', (tester)async{
     late SteriaSheetLayout normal,short,large,shortAmbiguous;
     await tester.pumpWidget(MaterialApp(home:Builder(builder:(context){

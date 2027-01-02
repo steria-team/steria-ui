@@ -1,6 +1,4 @@
 import 'package:steriaf/api/owner_http.dart' show ownerActionsAllowed;
-import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:steriaf/bloc/city/city.dart';
 import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -9,7 +7,7 @@ import 'package:steriaf/ui/glass/glass_house_page.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/bloc/map/city_features.dart';
-import 'architect_works.dart';
+import 'architect_detail_body.dart';
 import 'building_sheet_card_presentation.dart';
 import 'building_sheet_controls.dart';
 import 'building_sheet_navigation.dart';
@@ -34,7 +32,7 @@ class MapBuildingSheetEntry{
   /// The floating card stays mounted after it was first needed. A sheet that
   /// is only short never reads a picture.
   bool cardSeen=false,mediaSettled=false,disposed=false;
-  bool get atTop=>fullScroll?.hasClients!=true||fullScroll!.offset<=.5;
+  bool get atTop=>navigator.currentState?.activeAtTop??(fullScroll?.hasClients!=true||fullScroll!.offset<=.5);
   void dispose(){settled.dispose();drawRequest.dispose();drawings.dispose();}
 }
 
@@ -87,9 +85,13 @@ class MapBuildingSheetSession extends ChangeNotifier {
     final previous=current;
     final identity=MapBuildingReadController.identity(house)??house.legacyId;
     final oldIdentity=previous==null?null:MapBuildingReadController.identity(previous.seed)??previous.seed.legacyId;
-    if(identity!=null&&identity==oldIdentity){read.retry();return;}
+    final same=identity!=null&&identity==oldIdentity;
+    if(same&&!internal){read.retry();return;}
     if(previous!=null){previous.settled.value=false;previous.mediaSettled=false;previous.drawings.watch(false);if(internal){history.add(previous);}else{_retire(previous);_clearHistory();}}
     final entry=MapBuildingSheetEntry(house,previousTitle:internal?previous?.navigator.currentState?.activeTitle??previous?.seed.name:null);
+    // A work may be this same exact building. It is a real navigation step,
+    // with retained architect state, but needs no duplicate detail request.
+    if(same&&previous!=null)entry.snapshot=previous.snapshot;
     current=entry;
     entry.settled.value=_physicallyFull&&sheet.detent==SteriaSheetDetent.full;
     entry.mediaSettled=entry.settled.value||_atMedium;
@@ -247,13 +249,9 @@ class _SelectedBuildingContentState extends State<_SelectedBuildingContent>{
           previousTitle:entry.previousTitle,back:session.back,openBuilding:(house)=>session.onChoose(house,internal:true),
           openArchitect:(context,name,origin){
             BuildingSheetNavigationScope.maybeOf(context)?.step<void>(context,
-              (context)=>ArchitectWorksLoader(architect:name,city:origin.cityId,
-                builder:(context,snapshot,retry){
-                  if(snapshot.hasError)return Center(child:TextButton(onPressed:retry,child:const Text('Повторить')));
-                  if(!snapshot.hasData)return const Center(child:CircularProgressIndicator());
-                  return ListView(children:[for(final work in snapshot.data!)ListTile(
-                    title:Text(workTitle(work)),subtitle:Text(workSubtitle(work,accuracy:context.watch<CityCubit?>()?.accuracy)),onTap:()=>session.onChoose(work,internal:true),minTileHeight:48)]);
-                }),title:name);
+              (context)=>ArchitectDetailBody(architect:name,city:origin.cityId,house:origin.fullAddress,
+                origin:origin,readGate:entry.settled,onChoose:(work)=>session.onChoose(work,internal:true)),
+              title:'Архитектор',compactHeader:true);
           });
         return glass?GlassHousePage(house:house,sheet:presentation,allowEntry:ownerActionsAllowed):HousePage(houseData:house,sheet:presentation,allowEntry:ownerActionsAllowed);
       });

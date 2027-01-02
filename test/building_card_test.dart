@@ -8,12 +8,11 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/bloc/appearance/appearance.dart';
 import 'package:steriaf/bloc/house/house.dart';
-import 'package:steriaf/ui/glass/glass_house_detail_row.dart';
 import 'package:steriaf/ui/glass/glass_house_page.dart';
 import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/pages/house_page.dart';
 import 'package:steriaf/ui/widgets/building_card_facts.dart';
-import 'package:steriaf/ui/widgets/classic_house_detail_row.dart';
+import 'package:steriaf/ui/widgets/sheet_fact_group.dart';
 import 'package:steriaf/ui/widgets/fact_accuracy_badge.dart';
 import 'package:steriaf/ui/widgets/house_picture_switch.dart';
 
@@ -22,6 +21,7 @@ import 'building_facts_test.dart' as building;
 import 'city_photo_parity_test.dart' as photo;
 import 'draw_building.dart';
 import 'launch.dart';
+import 'building_detail_navigation.dart';
 import 'metropolises_test.dart' as fixture;
 
 const _cities = ['spb', 'samui', 'msk', 'bangkok'];
@@ -89,45 +89,24 @@ Future<List<String>> _card(
         await tester.tap(find.text('Дом').first);
       }
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('unknown-building-disclosure')),
-        120,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
       final facts = find.byType(BuildingCardFacts);
-      List<String> rows() => [
-        for (final widget in tester.widgetList(
-          find.descendant(
-            of: facts,
-            matching: find.byWidgetPredicate(
-              (w) => w is GlassHouseDetailRow || w is ClassicHouseDetailRow,
-            ),
-          ),
-        ))
-          switch (widget) {
-            GlassHouseDetailRow(:final title) => title,
-            // The old design puts a colon after the title.
-            ClassicHouseDetailRow(:final title) => title.replaceFirst(':', ''),
-            _ => '',
-          },
+      expect(find.byKey(const ValueKey('building-primary-year')), findsOneWidget);
+      expect(find.byKey(const ValueKey('building-reliability-summary')), findsOneWidget);
+      final model = tester.widget<BuildingCardFacts>(facts);
+      expect(model.facts.singleWhere((f) => f.field == 'years').accuracy!.conflict, isTrue);
+      expect(model.facts.singleWhere((f) => f.field == 'purpose').accuracy!.displayConfidence,
+          BuildingFactConfidence.aiFound);
+      List<String> rows(Finder root) => [
+        for (final row in tester.widgetList<SheetFactRow>(
+          find.descendant(of: root, matching: find.byType(SheetFactRow)))) row.fact.title,
       ];
-      card.addAll(rows());
-      final actions = find.byKey(const ValueKey('building-card-after-primary'));
-      final actionTexts = find.descendant(of: actions, matching: find.byType(Text)).evaluate().toSet();
+      card.addAll(['Год постройки', ...rows(facts)]);
       card.addAll([
         for (final element in find.descendant(of: facts, matching: find.byType(Text)).evaluate())
-          if (!actionTexts.contains(element))
-            if ((element.widget as Text).data case final data?) data,
+          if ((element.widget as Text).data case final data?) data,
       ]);
-      final fold = find.byKey(const ValueKey('unknown-building-disclosure'));
-      await tester.ensureVisible(fold);
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.descendant(of: fold, matching: find.byType(Text)).first,
-      );
-      await tester.pumpAndSettle();
-      card.add('открыто: ${rows().join(', ')}');
+      await openBuildingSupplement(tester);
+      card.add('открыто: ${tester.widgetList<SheetFactRow>(find.byType(SheetFactRow)).where((r) => !r.fact.known).map((r) => r.fact.title).join(', ')}');
       expect(tester.takeException(), isNull);
       expect(posts, isEmpty);
     },
@@ -163,20 +142,16 @@ void main() {
       expect(reference.take(3), ['Год постройки', 'Адрес', 'Назначение']);
       expect(
         reference,
-        contains('Пока не знаем: стиль, первоначальное назначение, архитектор'),
+        contains('Дополнить карточку'),
       );
-      // Once for all the fields, while the AI and the conflict keep words.
-      expect(
-        reference.where((t) => t.startsWith('Сведения из открытых')),
-        hasLength(1),
-      );
+      // One reliability entry; uncertain and conflicting fields keep their labels.
+      expect(reference.where((t) => t == 'Надёжность сведений'), hasLength(1));
       expect(reference, isNot(contains('Источник · не проверено')));
       expect(reference.any((t) => t.contains('Найдено ИИ')), isTrue);
       expect(reference.any((t) => t.contains('Разночтения')), isTrue);
       expect(
         reference.last,
-        'открыто: Год постройки, Адрес, Назначение, '
-        'Стиль, Первоначальное назначение, Архитекторы',
+        'открыто: Стиль, Первоначальное назначение, Архитекторы',
       );
       for (final city in _cities.skip(1)) {
         expect(await _card(tester, city, design), reference, reason: city);

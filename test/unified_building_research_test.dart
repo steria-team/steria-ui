@@ -19,6 +19,7 @@ import 'package:steriaf/ui/widgets/research_desk.dart';
 import 'package:steriaf/ui/widgets/unified_building_research.dart';
 
 import 'city_photo_parity_test.dart' as photo;
+import 'building_detail_navigation.dart';
 import 'launch.dart';
 import 'metropolises_test.dart' as fixture;
 import 'nyc_manhattan_test.dart' as nyc;
@@ -93,7 +94,7 @@ Map<String, dynamic> answer(
   'quota': {'remaining': 3, 'global_remaining': 10},
 };
 
-Future<void> _open(WidgetTester tester, String city, String design) async {
+Future<void> _open(WidgetTester tester, String city, String design, {bool supplement = false}) async {
   if (city == 'spb') {
     final context = tester.element(find.byType(Scaffold).first);
     if (design == 'glass') {
@@ -107,6 +108,7 @@ Future<void> _open(WidgetTester tester, String city, String design) async {
     await tester.tap(find.text(city == 'nyc' ? nyc.title(nyc.empire) : 'Parity $city').first);
   }
   await tester.pumpAndSettle();
+  if (supplement) await openBuildingSupplement(tester);
 }
 
 void main() {
@@ -412,6 +414,7 @@ void main() {
         expect(calls.where((r) => r.method != 'GET'), isEmpty);
         expect(calls.where((r) => r.url.path == path)
             .map((r) => r.url.queryParameters['accuracy']), containsAll(['expanded', 'strict']));
+        await openBuildingSupplement(tester);
         expect(find.byKey(const ValueKey('unified-research-start')), findsNothing);
         expect(tester.takeException(), isNull);
       },
@@ -470,12 +473,12 @@ void main() {
         await http.runWithClient(
           () async {
             await launch(tester, width: width, loadCities: true);
-            await _open(tester, city, design);
+            await _open(tester, city, design, supplement: true);
             final action = find.byKey(const ValueKey('unified-research-start'));
             await tester.scrollUntilVisible(
               action,
               140,
-              scrollable: find.byType(Scrollable).first,
+              scrollable: buildingDetailScrollable(),
             );
             await tester.ensureVisible(action);
             await tester.pumpAndSettle();
@@ -489,24 +492,27 @@ void main() {
             expect(action, findsNothing);
             await tester.pump(const Duration(seconds: 3));
             await tester.pumpAndSettle();
+            expect(action, findsNothing);
+            await closeBuildingSupplement(tester);
             final result = find.text(city == 'nyc' ? 'Офисы' : 'Музей');
             if (result.evaluate().isEmpty)
               await tester.scrollUntilVisible(
                 result,
                 -120,
-                scrollable: find.byType(Scrollable).first,
+                scrollable: buildingDetailScrollable(),
               );
             expect(result, findsOneWidget);
             expect(find.textContaining('Найдено ИИ'), findsWidgets);
             expect(calls.where((r) => r.method == 'POST'), hasLength(1));
             expect(action, findsNothing);
             if (city != 'nyc') {
+              await openBuildingSupplement(tester);
               final missing = find.byKey(const ValueKey('building-search-result'));
               if (missing.evaluate().isEmpty)
                 await tester.scrollUntilVisible(
                   missing,
                   120,
-                  scrollable: find.byType(Scrollable).first,
+                  scrollable: buildingDetailScrollable(),
                 );
               expect(missing, findsOneWidget);
             }
@@ -577,6 +583,7 @@ void main() {
         await launch(tester, loadCities: true);
         GlassHousePage.open(tester.element(find.byType(Scaffold).first), ambiguous);
         await tester.pumpAndSettle();
+        await openBuildingSupplement(tester);
         expect(find.text('Не можем точно определить здание'), findsOneWidget);
         expect(find.byKey(const ValueKey('unified-research-start')), findsNothing);
         expect(find.text('Найти назначение'), findsNothing);
@@ -604,19 +611,21 @@ void main() {
     await http.runWithClient(
       () async {
         await launch(tester, loadCities: true);
-        await _open(tester, 'spb', 'glass');
+        await _open(tester, 'spb', 'glass', supplement: true);
         final action = find.byKey(const ValueKey('unified-research-start'));
-        await tester.scrollUntilVisible(action, 120, scrollable: find.byType(Scrollable).first);
+        await tester.scrollUntilVisible(action, 120, scrollable: buildingDetailScrollable());
         await tester.ensureVisible(action);
         await tester.pumpAndSettle();
         await tester.tap(action);
         await tester.pumpAndSettle();
         expect(find.byType(ResearchDesk), findsOneWidget);
         expect(action, findsNothing);
-        Navigator.of(tester.element(find.byType(ResearchDesk))).pop();
+        await closeBuildingSupplement(tester);
+        Navigator.of(tester.element(find.byType(BuildingCardFacts))).pop();
         await tester.pumpAndSettle();
         await _open(tester, 'spb', 'glass');
         expect(find.text('Музей'), findsOneWidget);
+        await openBuildingSupplement(tester);
         expect(action, findsNothing);
         final research = calls.where((r) => r.url.path == '/v1/building-research/$_spbId');
         expect(research.where((r) => r.method == 'POST'), hasLength(1));
@@ -654,12 +663,12 @@ void main() {
       await http.runWithClient(
         () async {
           await launch(tester, loadCities: true);
-          await _open(tester, 'spb', 'glass');
+          await _open(tester, 'spb', 'glass', supplement: true);
           final action = find.byKey(const ValueKey('unified-research-start'));
           await tester.scrollUntilVisible(
             action,
             120,
-            scrollable: find.byType(Scrollable).first,
+            scrollable: buildingDetailScrollable(),
           );
           await tester.ensureVisible(action);
           await tester.pumpAndSettle();
@@ -718,10 +727,10 @@ void main() {
       await http.runWithClient(
         () async {
           await launch(tester, loadCities: true);
-          await _open(tester, 'spb', 'classic');
+          await _open(tester, 'spb', 'classic', supplement: true);
           final message = find.text(expected);
           if (message.evaluate().isEmpty)
-            await tester.scrollUntilVisible(message, 120, scrollable: find.byType(Scrollable).first);
+            await tester.scrollUntilVisible(message, 120, scrollable: buildingDetailScrollable());
           expect(message, findsOneWidget);
           expect(find.byKey(const ValueKey('unified-research-start')), findsNothing);
           if (reason == 'quota_exhausted') {
@@ -759,6 +768,7 @@ void main() {
         await launch(tester, loadCities: true);
         await _open(tester, 'spb', 'glass');
         expect(find.text('Музей'), findsOneWidget);
+        await openBuildingSupplement(tester);
         expect(find.text('Найти назначение'), findsNothing);
         expect(
           find.byKey(const ValueKey('unified-research-start')),
@@ -788,9 +798,9 @@ void main() {
       final calls = <http.Request>[];
       await http.runWithClient(() async {
         await launch(tester, loadCities: true);
-        await _open(tester, 'spb', 'classic');
+        await _open(tester, 'spb', 'classic', supplement: true);
         final result = find.text('Чтобы искать сведения, войдите');
-        if (result.evaluate().isEmpty) await tester.scrollUntilVisible(result, 120, scrollable:find.byType(Scrollable).first);
+        if (result.evaluate().isEmpty) await tester.scrollUntilVisible(result, 120, scrollable:buildingDetailScrollable());
         expect(result, findsOneWidget);
         if (signedIn) {
           expect(find.text('Войти снова'), findsOneWidget);
@@ -820,7 +830,7 @@ void main() {
     final path='/v1/building-research/$_spbId';
     await http.runWithClient(() async {
       await launch(tester,loadCities:true);
-      await _open(tester,'spb','classic');
+      await _open(tester,'spb','classic',supplement:true);
       expect(find.text('Фото ещё проверяется.'),findsOneWidget);
       expect(find.byKey(const ValueKey('unified-research-start')),findsOneWidget);
       final check=find.byKey(const ValueKey('unified-research-check'));
@@ -982,6 +992,7 @@ void main() {
       await launch(tester, loadCities: true);
       await _open(tester, 'spb', 'glass');
       expect(find.textContaining('1890'), findsWidgets);
+      await openBuildingSupplement(tester);
       expect(posts, isEmpty);
       expect(find.byKey(const ValueKey('unified-research-start')), findsNothing);
     }, () => MockClient((r) async {
@@ -1012,6 +1023,7 @@ void main() {
       await launch(tester, loadCities: true);
       await _open(tester, 'spb', 'classic');
       expect(posts, hasLength(1));
+      await openBuildingSupplement(tester);
       final check = find.byKey(const ValueKey('unified-research-check'));
       await tester.ensureVisible(check);
       await tester.pumpAndSettle();
@@ -1020,9 +1032,10 @@ void main() {
       final city = tester.element(find.byType(BuildingCardFacts)).read<CityCubit>();
       await city.setResearchAccuracy(ResearchAccuracy.expanded);
       await tester.pumpAndSettle();
+      await closeBuildingSupplement(tester);
       Navigator.of(tester.element(find.byType(BuildingCardFacts))).pop();
       await tester.pumpAndSettle();
-      await _open(tester, 'spb', 'classic');
+      await _open(tester, 'spb', 'classic', supplement: true);
       expect(posts, hasLength(1));
       expect(find.byKey(const ValueKey('unified-research-start')), findsNothing);
       expect(tester.takeException(), isNull);
@@ -1059,9 +1072,11 @@ void main() {
       expect(posts.single.url.path, '$path/entry');
       expect(posts.single.headers['authorization'], 'Bearer owner-fixture');
       expect(posts.single.headers['x-steria-intent'], 'card-open');
+      await openBuildingSupplement(tester);
       expect(find.byType(ResearchDesk), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
+      await closeBuildingSupplement(tester);
       expect(find.text('Музей'), findsOneWidget);
       expect(posts, hasLength(1));
       Navigator.of(tester.element(find.byType(BuildingCardFacts))).pop();

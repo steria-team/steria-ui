@@ -1,3 +1,4 @@
+import 'building_detail_navigation.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -479,17 +480,7 @@ void main() {
                 await tester.pumpAndSettle();
               }
 
-              Future<void> reveal(Finder finder) async {
-                if (finder.evaluate().isEmpty) {
-                  await tester.scrollUntilVisible(
-                    finder,
-                    160,
-                    scrollable: find.byType(Scrollable).first,
-                  );
-                }
-                await tester.ensureVisible(finder.first);
-                await tester.pumpAndSettle();
-              }
+              Future<void> reveal(Finder finder) => revealBuildingFact(tester, finder);
 
               await openBySearch('350 Fifth Avenue', empire);
               expect(find.text('Рисование пока недоступно для этого города.'), findsOneWidget);
@@ -508,6 +499,7 @@ void main() {
                 ),
                 findsOneWidget,
               );
+              await openBuildingSupplement(tester);
               await reveal(find.text('Об источниках и данных'));
               await tester.tap(find.text('Об источниках и данных'));
               await tester.pumpAndSettle();
@@ -516,6 +508,7 @@ void main() {
                 find.text('Commercial, offices and stores'),
                 findsOneWidget,
               );
+              await closeBuildingSupplement(tester);
               await back();
               await openBySearch('32 Leroy Street', ordinary);
               expect(

@@ -1,5 +1,7 @@
 import 'package:steriaf/ui/widgets/press_feedback.dart';
+
 import 'dart:convert';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,9 +13,12 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:steriaf/ui/glass/glass_architect_page.dart';
+import 'package:steriaf/ui/glass/glass_theme.dart';
 import 'package:steriaf/ui/pages/architect_page.dart';
 import 'package:steriaf/ui/widgets/architect_biography.dart';
 import 'package:steriaf/ui/widgets/research_desk.dart';
+import 'package:url_launcher_platform_interface/link.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
 import 'launch.dart';
 
@@ -73,29 +78,165 @@ Future<void> _open(
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  for (final status in [200,204,202]) {
-    final ready=status==200;
-    testWidgets('public stored biography status=$status never offers a new job',(tester) async {
-      final account=AccountCubit();
-      final policy=OwnerAccessTransport(origin:Uri.parse(HouseRepository.baseUrl),currentSession:()=>'guest-test',onDenied:(){});
-      OwnerAccessTransport.active=policy;
-      expect(policy.confirmGuest('guest-test'),isTrue);
-      final requests=<http.Request>[];
-      addTearDown(() async {policy.revoke();OwnerAccessTransport.active=null;await account.close();});
-      await http.runWithClient(() async {
-        await tester.pumpWidget(BlocProvider.value(value:account,child:MaterialApp(home:Scaffold(body:
-          ArchitectBiography(architect:'Fixture',house:null,frame:(child)=>child,
-            color:Colors.black,secondary:Colors.grey,accent:Colors.blue)))));
-        await tester.pumpAndSettle();
-        expect(find.text(ready?'Архитектор родом из Франции.':'Биографии пока нет.'),findsOneWidget);
-        await tester.pump(const Duration(seconds:15));await tester.pumpAndSettle();
-        expect(requests,hasLength(1));
-        expect(find.text('Найти биографию'),findsNothing);
-        expect(requests.every((r)=>r.method=='GET'&&r.headers['Authorization']=='Bearer guest-test'),isTrue);
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pumpAndSettle();
-      },()=>MockClient((r) async {requests.add(r);return ready?_ready:http.Response('',status);}));
-    });
+  for (final status in [200, 204, 202]) {
+    final ready = status == 200;
+    testWidgets(
+      'public stored biography status=$status never offers a new job',
+      (tester) async {
+        final account = AccountCubit();
+        final policy = OwnerAccessTransport(
+          origin: Uri.parse(HouseRepository.baseUrl),
+          currentSession: () => 'guest-test',
+          onDenied: () {},
+        );
+        OwnerAccessTransport.active = policy;
+        expect(policy.confirmGuest('guest-test'), isTrue);
+        final requests = <http.Request>[];
+        addTearDown(() async {
+          policy.revoke();
+          OwnerAccessTransport.active = null;
+          await account.close();
+        });
+        await http.runWithClient(
+          () async {
+            await tester.pumpWidget(
+              BlocProvider.value(
+                value: account,
+                child: MaterialApp(
+                  home: Scaffold(
+                    body: ArchitectBiography(
+                      architect: 'Fixture',
+                      house: null,
+                      frame: (child) => child,
+                      color: Colors.black,
+                      secondary: Colors.grey,
+                      accent: Colors.blue,
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(
+              find.text(
+                ready ? 'Архитектор родом из Франции.' : 'Биографии пока нет.',
+              ),
+              findsOneWidget,
+            );
+            await tester.pump(const Duration(seconds: 15));
+            await tester.pumpAndSettle();
+            expect(requests, hasLength(1));
+            expect(find.text('Найти биографию'), findsNothing);
+            expect(
+              requests.every(
+                (r) =>
+                    r.method == 'GET' &&
+                    r.headers['Authorization'] == 'Bearer guest-test',
+              ),
+              isTrue,
+            );
+            await tester.pumpWidget(const SizedBox.shrink());
+            await tester.pumpAndSettle();
+          },
+          () => MockClient((r) async {
+            requests.add(r);
+            return ready ? _ready : http.Response('', status);
+          }),
+        );
+      },
+    );
+  }
+
+  for (final glass in [true, false]) {
+    for (final status in [200, 204]) {
+      testWidgets(
+        '$glass guest stored biography stays loading until its GET completes with $status',
+        (tester) async {
+          final account = AccountCubit();
+          final policy = OwnerAccessTransport(
+            origin: Uri.parse(HouseRepository.baseUrl),
+            currentSession: () => 'guest-test',
+            onDenied: () {},
+          );
+          OwnerAccessTransport.active = policy;
+          expect(policy.confirmGuest('guest-test'), isTrue);
+          addTearDown(() async {
+            policy.revoke();
+            OwnerAccessTransport.active = null;
+            await account.close();
+          });
+          final response = Completer<http.Response>();
+          final requests = <http.Request>[];
+          await http.runWithClient(
+            () async {
+              await tester.pumpWidget(
+                BlocProvider.value(
+                  value: account,
+                  child: MaterialApp(
+                    theme: glass
+                        ? glassThemeData(Brightness.dark)
+                        : ThemeData.dark(),
+                    home: Scaffold(
+                      body: SingleChildScrollView(
+                        child: ArchitectBiography(
+                          architect: 'Fixture',
+                          house: null,
+                          frame: (child) => child,
+                          color: Colors.white,
+                          secondary: Colors.grey,
+                          accent: Colors.blue,
+                          detailPresentation: true,
+                          eyebrow: 'Санкт-Петербург',
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+              await tester.pump(const Duration(seconds: 7));
+              expect(find.text('Fixture'), findsOneWidget);
+              expect(find.text('Загружаем биографию'), findsOneWidget);
+              expect(find.text('Биографии пока нет.'), findsNothing);
+              expect(find.text('Найти биографию'), findsNothing);
+              expect(find.byType(ResearchDesk), findsNothing);
+              expect(requests, hasLength(1));
+              response.complete(
+                status == 200 ? _ready : http.Response('', status),
+              );
+              await tester.pumpAndSettle();
+              expect(find.text('Загружаем биографию'), findsNothing);
+              expect(
+                find.text(
+                  status == 200
+                      ? 'Архитектор родом из Франции.'
+                      : 'Биографии пока нет.',
+                ),
+                findsOneWidget,
+              );
+              await tester.pump(const Duration(seconds: 15));
+              await tester.pumpAndSettle();
+              expect(requests, hasLength(1));
+              expect(
+                requests.every(
+                  (request) =>
+                      request.method == 'GET' &&
+                      request.headers['Authorization'] == 'Bearer guest-test',
+                ),
+                isTrue,
+              );
+              expect(find.text('Найти биографию'), findsNothing);
+              expect(find.byType(ResearchDesk), findsNothing);
+              expect(tester.takeException(), isNull);
+              await tester.pumpWidget(const SizedBox.shrink());
+            },
+            () => MockClient((request) async {
+              requests.add(request);
+              return response.future;
+            }),
+          );
+        },
+      );
+    }
   }
 
   testWidgets('A finished biography is shown with its sources', (tester) async {
@@ -108,18 +249,17 @@ void main() {
         expect(find.text('Огюст Монферран'), findsOneWidget);
         expect(find.text('1786–1858'), findsOneWidget);
         expect(find.textContaining('Собрано ИИ'), findsOneWidget);
+        await tester.tap(find.text('Источники'));
+        await tester.pumpAndSettle();
         expect(find.text('a.example'), findsOneWidget);
-        final link = find.ancestor(of: find.text('a.example'), matching: find.byType(SteriaPressable));
+        final link = find.ancestor(
+          of: find.text('a.example'),
+          matching: find.byType(SteriaPressable),
+        );
         expect(tester.getSize(link).height, greaterThanOrEqualTo(44));
         expect(tester.getSize(link).width, greaterThanOrEqualTo(44));
         expect(tester.widget<SteriaPressable>(link).link, isTrue);
-        expect(
-          find.descendant(
-            of: find.byType(ArchitectBiography),
-            matching: find.byType(SteriaPressable),
-          ),
-          findsOneWidget,
-        );
+        expect(find.byType(SteriaPressable), findsOneWidget);
       },
     );
   });
@@ -143,9 +283,16 @@ void main() {
         then: () async {
           await tester.pumpAndSettle();
           expect(find.text('Архитектор родом из Франции.'), findsOneWidget);
-          final link = find.ancestor(of: find.text('a.example'), matching: find.byType(SteriaPressable));
+          await tester.tap(find.text('Источники'));
+          await tester.pumpAndSettle();
+          final link = find.ancestor(
+            of: find.text('a.example'),
+            matching: find.byType(SteriaPressable),
+          );
           expect(tester.getSize(link).height, greaterThanOrEqualTo(44));
           expect(tester.getSize(link).width, greaterThanOrEqualTo(44));
+          Navigator.of(tester.element(find.text('a.example'))).pop();
+          await tester.pumpAndSettle();
           await tester.scrollUntilVisible(
             find.text('Единственная работа'),
             150,
@@ -296,16 +443,21 @@ void main() {
       );
     },
   );
-  testWidgets('Without a biography there is no pane', (tester) async {
-    await _open(
-      tester,
-      get: () => http.Response('{}', 404),
-      then: () async {
-        await tester.pumpAndSettle();
-        expect(tester.getSize(find.byType(ArchitectBiography)).height, 0);
-      },
-    );
-  });
+  testWidgets(
+    'Without a biography the architect heading and honest empty state remain',
+    (tester) async {
+      await _open(
+        tester,
+        get: () => http.Response('{}', 404),
+        then: () async {
+          await tester.pumpAndSettle();
+          expect(find.text('Монферран О.'), findsOneWidget);
+          expect(find.text('Биографии пока нет.'), findsOneWidget);
+          expect(find.text('1786–1858'), findsNothing);
+        },
+      );
+    },
+  );
 
   testWidgets('A failed biography read can only check status', (tester) async {
     var answer = http.Response('{}', 502);
@@ -321,4 +473,176 @@ void main() {
       },
     );
   });
+
+  testWidgets(
+    'a legacy biography source opens only its vetted exact URL without starting research',
+    (tester) async {
+      final launcher = _BiographySourceLauncher(),
+          oldLauncher = UrlLauncherPlatform.instance;
+      UrlLauncherPlatform.instance = launcher;
+      addTearDown(() => UrlLauncherPlatform.instance = oldLauncher);
+      final account = AccountCubit();
+      addTearDown(account.close);
+      final requests = <http.Request>[];
+      await http.runWithClient(
+        () async {
+          await tester.pumpWidget(
+            BlocProvider.value(
+              value: account,
+              child: MaterialApp(
+                home: Scaffold(
+                  body: ArchitectBiography(
+                    architect: 'Монферран О.',
+                    house: null,
+                    frame: (child) => child,
+                    color: Colors.black,
+                    secondary: Colors.grey,
+                    accent: Colors.blue,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.textContaining('javascript:'), findsNothing);
+          await tester.tap(find.text('a.example'));
+          await tester.pumpAndSettle();
+          expect(launcher.urls, ['https://www.a.example/page']);
+          expect(requests, hasLength(1));
+          expect(requests.single.method, 'GET');
+        },
+        () => MockClient((r) async {
+          requests.add(r);
+          return _ready;
+        }),
+      );
+    },
+  );
+
+  testWidgets(
+    'replacement biography read gate detaches the previous host and rejects an old architect reply',
+    (tester) async {
+      final firstGate = ValueNotifier(true), nextGate = ValueNotifier(false);
+      addTearDown(firstGate.dispose);
+      addTearDown(nextGate.dispose);
+      final account = AccountCubit();
+      addTearDown(account.close);
+      final first = Completer<http.Response>(),
+          late = Completer<http.Response>();
+      final requests = <http.Request>[];
+      var gate = firstGate, architect = 'Первый архитектор';
+      late StateSetter change;
+      await http.runWithClient(
+        () async {
+          await tester.pumpWidget(
+            BlocProvider.value(
+              value: account,
+              child: MaterialApp(
+                home: MediaQuery(
+                  data: const MediaQueryData(disableAnimations: true),
+                  child: Scaffold(
+                    body: StatefulBuilder(
+                      builder: (context, setState) {
+                        change = setState;
+                        return ArchitectBiography(
+                          key: const ValueKey('retained-biography'),
+                          architect: architect,
+                          house: null,
+                          readGate: gate,
+                          detailPresentation: true,
+                          frame: (child) => child,
+                          color: Colors.black,
+                          secondary: Colors.grey,
+                          accent: Colors.blue,
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          final retained = tester.state(find.byType(ArchitectBiography));
+          expect(requests, hasLength(1));
+          firstGate.value = false;
+          change(() => gate = nextGate);
+          await tester.pump();
+          firstGate.value = true;
+          await tester.pump(const Duration(seconds: 4));
+          expect(
+            requests,
+            hasLength(1),
+            reason: 'The detached gate cannot resume the current host',
+          );
+          nextGate.value = true;
+          await tester.pump();
+          expect(
+            requests,
+            hasLength(1),
+            reason: 'Returning while a GET is pending never duplicates it',
+          );
+          first.complete(http.Response('', 202));
+          await tester.pump();
+          await tester.pump();
+          expect(find.byType(ResearchDesk), findsOneWidget);
+          nextGate.value = false;
+          firstGate.value = false;
+          firstGate.value = true;
+          await tester.pump(const Duration(seconds: 4));
+          expect(requests, hasLength(1));
+          nextGate.value = true;
+          await tester.pump();
+          await tester.pump();
+          expect(requests, hasLength(2));
+          change(() => architect = 'Второй архитектор');
+          await tester.pump();
+          await tester.pump();
+          expect(requests, hasLength(3));
+          expect(find.text('Подтверждённое второе имя'), findsOneWidget);
+          late.complete(_ready);
+          await tester.pumpAndSettle();
+          expect(tester.state(find.byType(ArchitectBiography)), same(retained));
+          expect(find.text('Подтверждённое второе имя'), findsOneWidget);
+          expect(find.text('Огюст Монферран'), findsNothing);
+          expect(requests.map((r) => r.url.queryParameters['name']), [
+            'Первый архитектор',
+            'Первый архитектор',
+            'Второй архитектор',
+          ]);
+          expect(requests.every((r) => r.method == 'GET'), isTrue);
+          await tester.pump(const Duration(seconds: 10));
+          expect(requests, hasLength(3));
+          expect(tester.takeException(), isNull);
+        },
+        () => MockClient((r) async {
+          requests.add(r);
+          if (requests.length == 1) return first.future;
+          if (requests.length == 2) return late.future;
+          return http.Response.bytes(
+            utf8.encode(
+              json.encode({
+                'full_name': 'Подтверждённое второе имя',
+                'text': 'Другая биография',
+                'sources': [],
+              }),
+            ),
+            200,
+            headers: _json,
+          );
+        }),
+      );
+    },
+  );
+}
+
+class _BiographySourceLauncher extends UrlLauncherPlatform {
+  final urls = <String>[];
+  @override
+  LinkDelegate? get linkDelegate => null;
+  @override
+  Future<bool> launchUrl(String url, LaunchOptions options) async {
+    urls.add(url);
+    return true;
+  }
 }
