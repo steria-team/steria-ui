@@ -260,6 +260,9 @@ class _FactSheet extends StatelessWidget {
     'same_name_near' => 'Совпадение названия, точка рядом с контуром',
     'osm_poi_same_name_inside' => 'Совпадение названия публичного места и точки внутри контура',
     'osm_poi_same_name_near' => 'Совпадение названия публичного места, точка рядом с контуром',
+    'operator_osm_poi_inside' => 'Официальный сайт оператора и одноимённая точка внутри контура',
+    'operator_osm_named_footprint' => 'Официальный сайт оператора и одноимённый контур',
+    'operator_osm_poi_near' => 'Официальный сайт оператора, точка OSM внутри контура и одноимённая точка Overture рядом',
     'building' => 'Здание',
     'site' => 'Объект или территория',
     'organization' => 'Организация',
@@ -294,6 +297,7 @@ class _FactSheet extends StatelessWidget {
   String? _evidence(String? evidence) => switch (evidence) {
     'mytishchi_reviewed_year' || 'mytishchi_city_year_review' || 'mytishchi_supplemental_review' => 'Сведения открытого источника; исторический факт не подтверждён независимо',
     'source_dataset' => 'Из набора данных источника',
+    'reviewed_operator_site_address' => 'Адрес с официального сайта оператора; принадлежность отдельному зданию не подтверждена',
     'thai_reviewed_register' => 'Сведения реестра; источник и привязка проверены, исторический факт не подтверждён независимо',
     'exact_excerpt' => 'Подтверждающий фрагмент источника',
     'free_source_literal' => 'Получено из открытого источника без генерации ИИ',
@@ -421,7 +425,8 @@ class _FactSheet extends StatelessWidget {
                       '${source.searchSnippet || source.freeSourceLiteral || source.confidence == BuildingFactConfidence.sourceReported ? 'Получено' : 'Проверено'}: ${_day(source.checkedAt!)}',
                       style: TextStyle(color: muted),
                     ),
-                  if (source.precision == 'associated_site_address' && source.sourceId != null)
+                  if (source.precision == 'associated_site_address' &&
+                      source.evidence == 'source_dataset' && source.sourceId != null)
                     Text('GERS: ${source.sourceId}', style: TextStyle(color: muted)),
                   if (source.snapshot != null)
                     Text(

@@ -95,6 +95,45 @@ const captions = {
       await page.goto(origin+'/?'+new URLSearchParams({mode,design,theme,motion:'off',...(accuracy?{accuracy}:{})}));
       const placeholder=page.locator('flt-semantics-placeholder');await placeholder.waitFor({state:'attached',timeout:15000}).catch(()=>{});
       if(await placeholder.count())await placeholder.evaluate(e=>{const r=e.getBoundingClientRect();e.dispatchEvent(new MouseEvent('click',{bubbles:true,composed:true,cancelable:true,clientX:r.left+r.width/2,clientY:r.top+r.height/2}));});
+      if(mode.endsWith('-samuioperator')){
+        await get(/Локальная QA-проверка · Самуи/);
+        const rows = [
+          ['Chaweng Bliss','17/37 Chaweng Beach','Chaweng Bliss Bungalow','точка внутри контура'],
+          ['First Bungalow','4/6 Moo 3 Chaweng Beach','First Bungalow Beach Resort','одноимённый контур'],
+          ['Crystal Bay','205 Moo 4, Had Thongtakian','Crystal Bay Beach Resort','точка OSM внутри контура и одноимённая точка Overture рядом'],
+        ];
+        for(const [i,[label,value,title,match]] of rows.entries()){
+          await top();await click(new RegExp('^'+label+'$'));
+          await get(/Год неизвестен|Пока неизвестно/);
+          await get(/Адрес места \(не здания\)/);
+          await get(new RegExp(value));
+          await shot('samuioperator-'+i+'-expanded');
+          await click(/Надёжность сведений:/);
+          await click(/Адрес места \(не здания\)/);
+          await get(new RegExp(title+' — официальный сайт'));
+          await get(/публичное место или территория, не отдельное здание/);
+          await get(new RegExp(match));
+          await get(/адрес здания не установлен/);
+          assert(!(await names()).some(s=>s.includes('GERS:')),'operator incorrectly displays GERS');
+          await shot('samuioperator-'+i+'-source');
+          await page.keyboard.press('Escape');await wait(350);
+          await page.keyboard.press('Escape');await wait(350);
+        }
+        for(const label of ['Сбалансированная','Строгая']){
+          await top();await click(new RegExp('^'+label));
+          const n=await names();
+          assert(!n.some(v=>v.includes('205 Moo 4')),'operator address leaked on card');
+          await click(/Надёжность сведений:/);
+          await get(/Скрыто точностью/);
+          assert(!(await names()).some(v=>v.includes('205 Moo 4')||v.includes('Crystal Bay Beach Resort — официальный сайт')),'hidden operator source leaked in cat');
+          await shot('samuioperator-hidden-'+label);
+          await click(/^Закрыть$/);await wait(350);
+        }
+        await top();await click(/^Расширенная/);
+        await get(/205 Moo 4/);
+        const count=await counters();assert(count.get===1&&count.post===0&&count.blocked===0,'operator evidence read-only');
+        checks.push('three exact official operator site addresses, separate from building/year; source, match, no GERS; expanded→balanced→strict→expanded; guest/owner parity; synthetic auth only');
+      } else {
       await get(/Локальная QA-проверка · Мытищи/);
       if(mode.endsWith('-photosupp')){
         const guest=mode.startsWith('guest-');
@@ -310,6 +349,7 @@ const captions = {
         await shot('blocked');checks.push('server refusal respected without request');
       }
       }
+      }
       assert.deepEqual(upstream,[],'external browser network');assert.deepEqual(errors,[],'page errors');
       const record={name,checks,counters:await counters(),upstream,errors};
       report.push(record);console.log('PASS',JSON.stringify(record));
@@ -330,5 +370,7 @@ const captions = {
       for(const mode of ['owner-cityyear','guest-cityyear'])await run(design,mode,'expanded');
     for(const design of ['glass','classic'])
       for(const mode of ['owner-photosupp','guest-photosupp'])await run(design,mode,'expanded');
+    for(const design of ['glass','classic'])
+      for(const mode of ['owner-samuioperator','guest-samuioperator'])await run(design,mode,'expanded');
   } finally { await browser.close();await new Promise(resolve=>server.close(resolve)); }
 })().catch(e=>{console.error(e);process.exitCode=1;});
